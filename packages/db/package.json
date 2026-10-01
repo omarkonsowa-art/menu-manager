@@ -1,0 +1,1 @@
+{ "name": "@menu/db", "private": true, "type": "module", "main": "src/index.ts", "types": "src/index.ts", "exports": { ".": "./src/index.ts", "./local": "./src/local.ts" } }
