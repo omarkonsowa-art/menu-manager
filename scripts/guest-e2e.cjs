@@ -60,6 +60,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.locator('.sheet .opt').last().click();
   await page.locator('.sheet [data-q="1"]').click();
   check(await page.locator('.sheet textarea').count() === 0, 'dish page has no preferences box');
+  check(!/waiter|النادل/i.test(await page.locator('.sheet').innerText()), 'dish page has no waiter line');
   await page.screenshot({ path: `${shots}/03-ar-dish.png` });
   await page.click('#add');
   await wait(900);
@@ -75,16 +76,34 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await wait(900);
   check((await page.locator('#orderbtn .badge').textContent()) === '3', 'Order badge counts 3');
 
+  // Quick add: the + on a row adds it without opening the dish.
+  const qa = page.locator('.dish:not(.is-sold):not(:has(.from)) .qadd').nth(4);
+  await qa.scrollIntoViewIfNeeded();
+  await qa.click();
+  await wait(300);
+  check(await page.locator('.sheet').count() === 0, 'quick add does not open the dish');
+  check((await page.locator('#orderbtn .badge').textContent()) === '4', 'quick add raises the count to 4');
+  check(await page.locator('.dish.is-sold .qadd').count() === 0, 'sold-out dishes have no quick add');
+  await page.screenshot({ path: `${shots}/03b-quick-add.png` });
+
   // Order sheet rises under the bar.
   await page.click('#orderbtn');
   await wait(1600);
-  check(await page.locator('.scrim.under .check .line').count() === 2, 'Order shows two lines');
+  check(await page.locator('.scrim.under .check .line').count() === 3, 'Order shows three lines');
+  check(await page.locator('.scrim.under .sheet').evaluate((el) => getComputedStyle(el).scrollbarWidth) === 'none', 'Order sheet hides its scrollbar');
+  check(await page.locator('.line .rm svg').count() === 3, 'Remove is a button with an icon');
   check(await page.locator('#orderbtn.small').count() === 1, 'Order button shrinks while open');
   const text = await page.locator('.sheet').innerText();
   check(!/checkout|pay|cart|دفع|سلة/i.test(text), 'Order has no cart, checkout or payment wording');
   await page.screenshot({ path: `${shots}/04-ar-order.png` });
   await page.locator('.line [data-d="1"]').first().click();
   check((await page.locator('#orderbtn .badge').count()) === 1, 'quantity change keeps the badge');
+  // Remove slides one dish off in place.
+  await page.locator('.line .rm').last().click();
+  await wait(250);
+  await page.screenshot({ path: `${shots}/04b-removing.png` });
+  await wait(600);
+  check(await page.locator('.check .line').count() === 2, 'Remove takes one dish off');
   await page.click('#orderbtn');
   await wait(1600);
   check(await page.locator('#scrim[hidden]').count() === 1, 'Order sheet closes');
@@ -146,7 +165,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.screenshot({ path: `${shots}/09b-clear-confirm.png` });
   await page.click('[data-yes]');
   await wait(1500);
-  check(await page.locator('.scrim.under .empty').count() === 1 && await page.locator('#orderbtn .badge').count() === 0, 'Clear order empties the Order');
+  check(await page.locator('.scrim.under .check .empty').count() === 1 && await page.locator('#orderbtn .badge').count() === 0, 'Clear order empties the Order');
+  check((await page.locator('.check .est strong').textContent()).includes('0') && await page.locator('.check .est').count() === 1, 'empty receipt keeps its estimate at 0');
+  await page.screenshot({ path: `${shots}/09c-empty-order.png` });
   await page.click('#orderbtn');
   await wait(1600);
 

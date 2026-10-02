@@ -24,7 +24,7 @@ const page = async (token: string, init: { headers?: Record<string, string> } = 
 };
 
 /** Dish rows with this exact English name. */
-const dishes_ = (html: string, name: string) => html.split('<button type="button" class="dish').filter((row) => row.includes(`<h3>${name}</h3>`));
+const dishes_ = (html: string, name: string) => html.split('<div role="button" tabindex="0" class="dish').filter((row) => row.includes(`<h3>${name}</h3>`));
 const dish_ = (html: string, name: string) => dishes_(html, name)[0] ?? "";
 /** The single price on the first row of this name that has one (not a "from" price). */
 const singlePrice = (html: string, name: string) => dishes_(html, name).map((row) => row.match(/<div class="price"><span>([^<]+)</)?.[1]).find(Boolean);
@@ -147,6 +147,7 @@ describe("availability", () => {
     const a = (await page(seed.branchA.qrToken, { headers: { "accept-language": "en" } })).html;
     expect(dish_(a, "Lamb Chops")).toContain('<span class="tag sold">Sold out</span>');
     expect(dish_(a, "Lamb Chops")).toMatch(/^ is-sold"/);
+    expect(dish_(a, "Lamb Chops")).not.toContain('class="qadd"');
     expect(a).not.toContain("<h3>Pickles</h3>");
     const b = (await page(seed.branchB.qrToken, { headers: { "accept-language": "en" } })).html;
     expect(b).toContain("<h3>Pickles</h3>");

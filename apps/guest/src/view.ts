@@ -10,7 +10,6 @@ export const UI = {
     search: "Search dishes, e.g. kofta, molokheya",
     soldOut: "Sold out",
     from: "from",
-    dishes: (n: number) => `${n} ${n === 1 ? "dish" : "dishes"}`,
     noResults: "No dishes match",
     noResultsHint: "Try another spelling, or search in Arabic.",
     unavailable: "This dish isn't available right now.",
@@ -26,7 +25,9 @@ export const UI = {
     add: "Add to order",
     added: "Added",
     soldOutToday: "Sold out today",
-    addHint: "Saved on this phone. Show it to your waiter when you are ready.",
+    quickAdd: "Quick add",
+    addShort: "Add",
+    addedShort: "Added",
     order: "Order",
     items: (n: number) => `${n} ${n === 1 ? "item" : "items"}`,
     table: "Table ___",
@@ -39,14 +40,13 @@ export const UI = {
     less: "Less",
     more: "More",
     emptyOrder: "Your order is empty",
-    emptyOrderHint: "Open any dish and tap “Add to order”.",
+    emptyOrderHint: "Tap + on any dish, or open it to choose options.",
     notToday: "Not available today",
   },
   ar: {
     search: "ابحث عن طبق، مثل كفتة أو ملوخية",
     soldOut: "نفد",
     from: "يبدأ من",
-    dishes: (n: number) => `${n} طبق`,
     noResults: "لا توجد أطباق مطابقة",
     noResultsHint: "جرّب كتابة أخرى، أو ابحث بالإنجليزية.",
     unavailable: "هذا الطبق غير متاح حالياً.",
@@ -62,7 +62,9 @@ export const UI = {
     add: "أضف إلى الطلب",
     added: "تمت الإضافة",
     soldOutToday: "نفد اليوم",
-    addHint: "محفوظ على هاتفك. اعرضه على النادل عندما تكون جاهزًا.",
+    quickAdd: "إضافة سريعة",
+    addShort: "أضف",
+    addedShort: "تمت",
     order: "طلبي",
     items: (n: number) => `${n} ${n === 1 ? "صنف" : "أصناف"}`,
     table: "طاولة ___",
@@ -75,7 +77,7 @@ export const UI = {
     less: "أقل",
     more: "أكثر",
     emptyOrder: "طلبك فارغ",
-    emptyOrderHint: "افتح أي طبق واضغط «أضف إلى الطلب».",
+    emptyOrderHint: "اضغط + على أي طبق، أو افتحه لاختيار التفاصيل.",
     notToday: "غير متاح اليوم",
   },
 } as const;
@@ -151,6 +153,10 @@ const icon = (d: string, w = 24) =>
   `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 /** A waiter's order pad: the Order button and sheet title. */
 export const PAD = (w = 24) => icon('<path d="M6 4h12v15.5l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.3-2 1.3V4Z"/><path d="M9 2v3M15 2v3M9 9h6M9 12.5h6M9 16h3"/>', w);
+/** The order pad torn in two: removing a dish from the Order. */
+export const TORN = icon('<path d="M9 2v3M15 2v3M5 4h12v6.4l-2.3 1.4-2.2-1.6-2.4 1.6-2.3-1.5L5 11.5Z"/><path d="M8.5 7.5h5"/><g transform="rotate(9 14 18)"><path d="M7.3 14.6l2.3-1.5 2.4 1.6 2.3-1.6 2.3 1.5 2.4-1.4V22l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.3-1.7 1.1Z"/><path d="M10 17.5h5"/></g>', 15);
+export const PLUS =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 export const SEARCH = icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', 18);
 export const TICK =
   '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
@@ -169,26 +175,30 @@ export function dishTile(p: SnapshotProduct, kind: Glyph, extraClass = ""): stri
   return `<div class="tile${extraClass}">${art}</div>`;
 }
 
-/** One dish row. data-product-id / data-placement-id are analytics hooks: keep them stable. */
+/**
+ * One dish row. data-product-id / data-placement-id are analytics hooks: keep them stable.
+ * The row is a div with role=button because it holds the quick-add button (buttons can't nest).
+ */
 export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData, lang: Locale, now: PriceShown): string {
   const ui = UI[lang];
   const promo = now.promotionIds.length ? ` data-promotion-id="${esc(now.promotionIds.join(" "))}"` : "";
   const sold = p.availability === "sold_out";
   const desc = pick(p.description, lang);
-  return `<button type="button" class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${c.id}:${p.id}`)}"${promo}>` +
+  return `<div role="button" tabindex="0" class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${c.id}:${p.id}`)}"${promo}>` +
     `<div class="dish-text"><h3>${esc(pick(p.name, lang))}</h3>${desc ? `<p>${esc(desc)}</p>` : ""}` +
-    `<div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div></div>` +
+    `<div class="price-row"><div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div>` +
+    (sold ? "" : `<button type="button" class="qadd" aria-label="${ui.quickAdd}">${PLUS}<span>${ui.addShort}</span></button>`) +
+    `</div></div>` +
     dishTile(p, kindOf(c)) +
-    `</button>`;
+    `</div>`;
 }
 
 export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: Date): string {
-  const ui = UI[lang];
   return view.categories
     .map((c) => {
       const items = c.productIds.map((id) => data.products[id]).filter((p): p is SnapshotProduct => !!p);
       if (!items.length) return "";
-      return `<section id="${esc(c.id)}" class="cat" data-category-id="${esc(c.id)}"><h2>${esc(pick(c.name, lang))} <small>${ui.dishes(items.length)}</small></h2>` +
+      return `<section id="${esc(c.id)}" class="cat" data-category-id="${esc(c.id)}"><h2>${esc(pick(c.name, lang))}</h2>` +
         items.map((p) => dishRow(p, c, data, lang, priceShown(p, at, view.timezone))).join("") +
         `</section>`;
     })
