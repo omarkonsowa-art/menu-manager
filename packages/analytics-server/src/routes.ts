@@ -12,12 +12,15 @@ import { localDay } from "./time";
 export type Authorize = (c: Context, scope: q.Scope) => boolean | Promise<boolean>;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** Longest range one request may ask for. */
+const MAX_RANGE_DAYS = 400;
 
 function rangeOf(c: Context): q.Range | null {
   const today = localDay(Date.now());
   const to = c.req.query("to") ?? today;
   const from = c.req.query("from") ?? new Date(Date.parse(`${to}T00:00:00Z`) - 6 * 86_400_000).toISOString().slice(0, 10);
   if (!DAY.test(from) || !DAY.test(to) || from > to) return null;
+  if (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > MAX_RANGE_DAYS * 86_400_000) return null;
   return { from, to };
 }
 
@@ -25,9 +28,9 @@ function rangeOf(c: Context): q.Range | null {
  * Read API for the analytics dashboards. Mount under the management API (e.g. at /api/analytics)
  * with an `authorize` that checks the person's grants.
  *
- *   GET /branches/:branchId/{summary,dishes,categories,searches,promotions}?from=&to=
- *   GET /brands/:brandId/{summary,branches,dishes,categories,searches,promotions}?from=&to=
- *   GET /platform/{summary,branches}?from=&to=          (super admin, all restaurants)
+ *   GET /branches/:branchId/{summary,daily,dishes,categories,searches,promotions}?from=&to=
+ *   GET /brands/:brandId/{summary,daily,branches,dishes,categories,searches,promotions}?from=&to=
+ *   GET /platform/{summary,daily,brands,branches,dishes,searches}?from=&to=   (super admin, all restaurants)
  *
  * Dates are local days (YYYY-MM-DD, Africa/Cairo), default the last 7 days.
  */
@@ -40,19 +43,21 @@ export function analyticsReadRoutes(db: Db, authorize: Authorize) {
     categories: q.categories,
     searches: (d: Db, s: q.Scope, r: q.Range) => q.searches(d, s, r),
     promotions: q.promotions,
+    daily: q.daily,
+    brands: q.brands,
   } as const;
   const handle = (scopeOf: (c: Context) => q.Scope, allowed: (keyof typeof views)[]) => async (c: Context) => {
     const view = c.req.param("view") as keyof typeof views;
     if (!allowed.includes(view)) return c.json({ error: "not found" }, 404);
     const range = rangeOf(c);
-    if (!range) return c.json({ error: "from and to must be YYYY-MM-DD, from <= to" }, 400);
+    if (!range) return c.json({ error: "from and to must be YYYY-MM-DD, from <= to, at most 400 days apart" }, 400);
     const scope = scopeOf(c);
     if (!(await authorize(c, scope))) return c.json({ error: "not found" }, 404);
     return c.json(await views[view](db, scope, range));
   };
-  app.get("/branches/:branchId/:view", handle((c) => ({ branchId: c.req.param("branchId")! }), ["summary", "dishes", "categories", "searches", "promotions"]));
-  app.get("/brands/:brandId/:view", handle((c) => ({ brandId: c.req.param("brandId")! }), ["summary", "branches", "dishes", "categories", "searches", "promotions"]));
-  app.get("/platform/:view", handle(() => ({ all: true }), ["summary", "branches"]));
+  app.get("/branches/:branchId/:view", handle((c) => ({ branchId: c.req.param("branchId")! }), ["summary", "daily", "dishes", "categories", "searches", "promotions"]));
+  app.get("/brands/:brandId/:view", handle((c) => ({ brandId: c.req.param("brandId")! }), ["summary", "daily", "branches", "dishes", "categories", "searches", "promotions"]));
+  app.get("/platform/:view", handle(() => ({ all: true }), ["summary", "daily", "brands", "branches", "dishes", "searches"]));
   return app;
 }
 
