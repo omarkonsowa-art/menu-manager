@@ -1,7 +1,9 @@
 import type { Locale, SnapshotCategory, SnapshotProduct } from "@menu/core";
 import {
   PAD,
+  PLUS,
   TICK,
+  TORN,
   UI,
   chipsHTML,
   defaultSelection,
@@ -352,8 +354,7 @@ ${groups}
 <div class="row">
 <div class="stepper"><button type="button" data-q="-1" aria-label="${ui.less}">−</button><span>${draft.qty}</span><button type="button" data-q="1" aria-label="${ui.more}">+</button></div>
 <button type="button" class="primary" id="add" ${sold ? "disabled" : ""}>${sold ? ui.soldOutToday : PAD(18) + ui.add}</button>
-</div>
-<p class="hint">${ui.addHint}</p>`,
+</div>`,
       "dish",
       again,
     );
@@ -382,10 +383,7 @@ ${groups}
         b.disabled = true;
         setTimeout(() => {
           closeSheet();
-          const ob = $("#orderbtn");
-          ob.classList.remove("bump");
-          void ob.offsetWidth;
-          ob.classList.add("bump");
+          bump();
         }, 450);
       }
     });
@@ -397,12 +395,56 @@ ${groups}
   };
   draw(false);
 }
+/** The + on a dish: adds the cheapest size and first choices, without opening the dish. */
+function quickAdd(btn: HTMLButtonElement, pid: string) {
+  const p = data.products[pid];
+  if (!p || p.availability === "sold_out") return;
+  const line: OrderLine = { pid, qty: 1, sel: defaultSelection(p) };
+  const same = order.find((l) => sameLine(l, line));
+  if (same) same.qty = Math.min(99, same.qty + 1);
+  else order.push(line);
+  saveOrder();
+  btn.style.minWidth = `${btn.offsetWidth}px`;
+  btn.innerHTML = `${TICK}<span>${t().addedShort}</span>`;
+  btn.classList.remove("done");
+  void btn.offsetWidth;
+  btn.classList.add("done");
+  clearTimeout(Number(btn.dataset.timer));
+  btn.dataset.timer = String(
+    setTimeout(() => {
+      btn.innerHTML = `${PLUS}<span>${t().addShort}</span>`;
+      btn.classList.remove("done");
+    }, 900),
+  );
+  bump();
+}
+const bump = () => {
+  const ob = $("#orderbtn");
+  ob.classList.remove("bump");
+  void ob.offsetWidth;
+  ob.classList.add("bump");
+};
 $("#main").addEventListener("click", (e) => {
   const d = (e.target as Element).closest<HTMLElement>(".dish");
-  if (d) withData(() => openDish(d.dataset.productId!));
+  if (!d) return;
+  const q = (e.target as Element).closest<HTMLButtonElement>(".qadd");
+  withData(() => (q ? quickAdd(q, d.dataset.productId!) : openDish(d.dataset.productId!)));
+});
+$("#main").addEventListener("keydown", (e) => {
+  const d = e.target as HTMLElement;
+  if ((e.key === "Enter" || e.key === " ") && d.classList.contains("dish")) {
+    e.preventDefault();
+    withData(() => openDish(d.dataset.productId!));
+  }
 });
 
 /** The Order as a guest check. An estimate only: nothing is sent anywhere. */
+const orderTotal = () =>
+  order.reduce((a, l) => {
+    const p = data.products[l.pid]!;
+    return p.availability === "sold_out" ? a : a + unitPrice(p, l.sel, priceNow(p)) * l.qty;
+  }, 0);
+let orderBusy = false;
 function openOrder(confirming = false, again = false) {
   const ui = t();
   const rows = order
@@ -414,28 +456,23 @@ function openOrder(confirming = false, again = false) {
 <span class="q">${l.qty}×</span>
 <div style="min-width:0"><h3>${esc(pick(p.name, lang))}</h3>${det.length ? `<div class="det">${det.map(esc).join(" · ")}</div>` : ""}${sold ? `<div class="det"><span class="tag sold">${ui.notToday}</span></div>` : ""}</div>
 <span class="amt">${p.displayPrice === null ? "" : esc(money(unitPrice(p, l.sel, priceNow(p)) * l.qty))}</span>
-<div class="ctrls"><div class="stepper"><button type="button" data-i="${i}" data-d="-1" aria-label="${ui.less}">−</button><span>${l.qty}</span><button type="button" data-i="${i}" data-d="1" aria-label="${ui.more}">+</button></div><button type="button" class="rm" data-rm="${i}">${ui.remove}</button></div>
+<div class="ctrls"><div class="stepper"><button type="button" data-i="${i}" data-d="-1" aria-label="${ui.less}">−</button><span>${l.qty}</span><button type="button" data-i="${i}" data-d="1" aria-label="${ui.more}">+</button></div><button type="button" class="rm" data-rm="${i}" aria-label="${ui.remove}">${TORN}<span>${ui.remove}</span></button></div>
 </div>`;
     })
     .join("");
-  const total = order.reduce((a, l) => {
-    const p = data.products[l.pid]!;
-    return p.availability === "sold_out" ? a : a + unitPrice(p, l.sel, priceNow(p)) * l.qty;
-  }, 0);
-  const foot = confirming
-    ? `<span class="notch-wrap"><div class="confirm notched"><span>${ui.clearQuestion}</span><span style="display:flex;gap:8px"><button type="button" class="ghost" data-no>${ui.keep}</button><button type="button" class="primary" data-yes>${ui.clearOrder}</button></span></div></span>`
-    : `<span class="notch-wrap"><button type="button" class="ghost notched" data-clear>${ui.clearOrder}</button></span>`;
+  const foot = !order.length
+    ? ""
+    : confirming
+      ? `<span class="notch-wrap"><div class="confirm notched"><span>${ui.clearQuestion}</span><span style="display:flex;gap:8px"><button type="button" class="ghost" data-no>${ui.keep}</button><button type="button" class="primary" data-yes>${ui.clearOrder}</button></span></div></span>`
+      : `<span class="notch-wrap"><button type="button" class="ghost notched" data-clear>${ui.clearOrder}</button></span>`;
+  // Empty or not, the receipt keeps its head and estimate, so it never changes shape abruptly.
   const sheet = openSheet(
     `<div class="grab"></div>
 <div class="sheet-head"><h2>${PAD()}${ui.order}</h2><button type="button" class="x" data-close aria-label="${ui.close}">✕</button></div>
-${
-  order.length
-    ? `<div class="check"><div class="check-head"><strong>${esc(pick(data.brand.name, lang))}</strong><span>${ui.table}</span></div>${rows}
-<div class="est"><span>${ui.estimate}</span><strong>${esc(money(total))}</strong></div>
+<div class="check"><div class="check-head"><strong>${esc(pick(data.brand.name, lang))}</strong><span>${ui.table}</span></div>${order.length ? rows : emptyHTML()}
+<div class="est"><span>${ui.estimate}</span><strong>${esc(money(orderTotal()))}</strong></div>
 <p class="hint" style="text-align:start;margin:4px 0 6px">${ui.estimateNote}</p></div>
-<div class="order-foot">${foot}</div>`
-    : `<div class="empty"><strong>${ui.emptyOrder}</strong>${ui.emptyOrderHint}</div>`
-}`,
+<div class="order-foot">${foot}</div>`,
     "order",
     again,
   );
@@ -443,19 +480,22 @@ ${
     const b = (e.target as Element).closest<HTMLButtonElement>("button");
     if (!b) return;
     if (b.hasAttribute("data-close")) return closeSheet();
+    if (orderBusy) return;
     if (b.hasAttribute("data-clear")) return press(b, 180, () => morphFoot(() => openOrder(true, true)));
     if (b.hasAttribute("data-no")) return press(b, 180, () => morphFoot(() => openOrder(false, true)));
     if (b.hasAttribute("data-yes")) return press(b, 200, clearAll);
-    if (b.dataset.rm) order.splice(Number(b.dataset.rm), 1);
-    else if (b.dataset.d) {
-      const l = order[Number(b.dataset.i)]!;
+    if (b.dataset.rm) return removeAt(Number(b.dataset.rm));
+    if (b.dataset.d) {
+      const i = Number(b.dataset.i);
+      const l = order[i]!;
+      if (l.qty + Number(b.dataset.d) < 1) return removeAt(i);
       l.qty = Math.min(99, l.qty + Number(b.dataset.d));
-      if (l.qty < 1) order.splice(Number(b.dataset.i), 1);
-    } else return;
-    saveOrder();
-    openOrder(false, true);
+      saveOrder();
+      openOrder(false, true);
+    }
   });
 }
+const emptyHTML = () => `<div class="empty"><strong>${t().emptyOrder}</strong>${t().emptyOrderHint}</div>`;
 const calm = () => reduced() || !Element.prototype.animate;
 
 /** A springy press on a button, then the action once it has been felt. */
@@ -480,32 +520,110 @@ function morphFoot(redraw: () => void) {
   a.onfinish = () => (el.style.overflow = "");
 }
 
-/** The dishes slide off the check one by one, then the empty state fades in. */
+/*
+ * Removing dishes happens in place, without redrawing the sheet, so the receipt and its footer
+ * never blink: a dish slides off the check and its row closes up (one dish, or all of them for
+ * Clear order); the total fades to its new value; the last one out brings in the empty note.
+ */
+const slideOut = (ln: HTMLElement, delay = 0) => {
+  const h = ln.offsetHeight;
+  const dx = lang === "ar" ? -60 : 60;
+  return ln.animate(
+    [
+      { transform: "none", opacity: 1, height: `${h}px` },
+      { transform: `translateX(${dx}px)`, opacity: 0, height: `${h}px`, offset: 0.6 },
+      { transform: `translateX(${dx}px)`, opacity: 0, height: "0px", paddingTop: "0px", paddingBottom: "0px", borderBottomWidth: "0px" },
+    ],
+    { duration: 520, delay, easing: "cubic-bezier(.5,0,.3,1)", fill: "forwards" },
+  );
+};
+function setTotal() {
+  const z = $(".check .est strong", scrim);
+  const v = money(orderTotal());
+  if (!z || z.textContent === v) return;
+  z.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160 }).onfinish = () => {
+    z.textContent = v;
+    z.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
+  };
+}
+function reindex() {
+  $$(".check .line", scrim).forEach((ln, i) => {
+    for (const b of $$("[data-rm], [data-i]", ln)) b.dataset[b.dataset.rm !== undefined ? "rm" : "i"] = String(i);
+  });
+}
+/** Clear order folds away once nothing is left to clear. */
+function dropClear() {
+  const w = $(".order-foot .notch-wrap", scrim);
+  if (!w) return;
+  const h = w.offsetHeight;
+  w.animate(
+    [
+      { opacity: 1, transform: "none", height: `${h}px` },
+      { opacity: 0, transform: "translateY(14px) scale(.92)", height: `${h}px`, offset: 0.55 },
+      { opacity: 0, transform: "translateY(14px) scale(.92)", height: "0px" },
+    ],
+    { duration: 620, easing: "cubic-bezier(.45,0,.2,1)", fill: "forwards" },
+  ).onfinish = () => w.remove();
+}
+/**
+ * The empty note opens up where the dishes were. It grows while the last row is still closing,
+ * so the sheet glides to its new height instead of dipping.
+ */
+function toEmpty() {
+  const gone = $$(".check .line", scrim);
+  setTimeout(() => gone.forEach((l) => l.remove()), 260);
+  const head = $(".check .check-head", scrim);
+  head.insertAdjacentHTML("afterend", emptyHTML());
+  const em = head.nextElementSibling as HTMLElement;
+  const h = em.offsetHeight;
+  em.style.overflow = "hidden";
+  em.animate([{ height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px" }, { height: `${h}px`, opacity: 0, offset: 0.5 }, { height: `${h}px`, opacity: 1 }], {
+    duration: 620,
+    easing: "cubic-bezier(.45,0,.2,1)",
+  }).onfinish = () => (em.style.overflow = "");
+}
+function removeAt(i: number) {
+  const ln = $$(".check .line", scrim)[i];
+  if (!ln || calm()) {
+    order.splice(i, 1);
+    saveOrder();
+    return openOrder(false, true);
+  }
+  orderBusy = true;
+  const last = order.length === 1;
+  if (last) {
+    dropClear();
+    setTimeout(toEmpty, 300);
+  }
+  slideOut(ln).onfinish = () => {
+    order.splice(i, 1);
+    if (!last) {
+      ln.remove();
+      reindex();
+    }
+    saveOrder();
+    setTotal();
+    orderBusy = false;
+  };
+}
 function clearAll() {
-  const finish = () => {
+  if (calm()) {
     order = [];
     saveOrder();
-    openOrder(false, true);
-  };
-  if (calm()) return finish();
+    return openOrder(false, true);
+  }
+  orderBusy = true;
   const lines = $$(".check .line", scrim);
-  const dx = lang === "ar" ? -60 : 60;
-  lines.forEach((ln, k) => {
-    const h = ln.offsetHeight;
-    ln.animate(
-      [
-        { transform: "none", opacity: 1, height: `${h}px` },
-        { transform: `translateX(${dx}px)`, opacity: 0, height: `${h}px`, offset: 0.6 },
-        { transform: `translateX(${dx}px)`, opacity: 0, height: "0px", paddingTop: "0px", paddingBottom: "0px" },
-      ],
-      { duration: 520, delay: k * 90, easing: "cubic-bezier(.5,0,.3,1)", fill: "forwards" },
-    );
-  });
-  for (const el of $$(".check .est, .check .hint, .order-foot", scrim)) el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, delay: 200 + lines.length * 90, fill: "forwards" });
+  lines.forEach((ln, k) => slideOut(ln, k * 90));
+  setTimeout(dropClear, 120);
+  const end = 520 + (lines.length - 1) * 90;
+  setTimeout(toEmpty, end - 220);
   setTimeout(() => {
-    finish();
-    $(".empty", scrim)?.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 360, easing: "ease-out" });
-  }, 520 + lines.length * 90);
+    order = [];
+    saveOrder();
+    setTotal();
+    orderBusy = false;
+  }, end);
 }
 
 $("#orderbtn").addEventListener("click", () => {
@@ -643,7 +761,7 @@ function switchLang(next: Locale) {
   const outs = [
     ...chips().map((el) => el.animate([{ transform: "none" }, { transform: `translateX(${d * width(el)}px)` }], { duration: OUT, easing: swipeOut, fill: "forwards" })),
     ...onScreen().map((sec, k) =>
-      sec.animate([{ transform: "none", opacity: 1 }, { transform: `translateY(${-v * lift}px)`, opacity: 0 }], {
+      sec.animate([{ transform: "none", opacity: 1, filter: "blur(0)" }, { opacity: 0.9, filter: "blur(0)", offset: 0.3 }, { transform: `translateY(${-v * lift}px)`, opacity: 0, filter: "blur(3px)" }], {
         duration: OUT - 60 * Math.min(k, 1),
         delay: 60 * Math.min(k, 1),
         easing: swipeOut,
@@ -657,7 +775,7 @@ function switchLang(next: Locale) {
     outs.forEach((a) => a.cancel());
     chips().forEach((el) => el.animate([{ transform: `translateX(${-d * width(el)}px)` }, { transform: "none" }], { duration: IN, easing: swipeIn }));
     onScreen().forEach((sec, k) =>
-      sec.animate([{ transform: `translateY(${v * lift}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], {
+      sec.animate([{ transform: `translateY(${v * lift}px)`, opacity: 0, filter: "blur(3px)" }, { opacity: 0.85, filter: "blur(0)", offset: 0.5 }, { transform: "none", opacity: 1, filter: "blur(0)" }], {
         duration: IN - 90 * Math.min(k, 1),
         delay: 90 * Math.min(k, 1),
         easing: swipeIn,
