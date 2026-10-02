@@ -1,6 +1,6 @@
-import type { BranchProductState, CatalogProduct, Localized, SnapshotInput } from "@menu/core";
+import { buildSnapshot, type BranchProductState, type CatalogProduct, type Localized, type SnapshotInput } from "@menu/core";
 import type { Db } from "@menu/db";
-import { getBranchWithBrand, loadBranchStates, loadCatalog, toBranchInfo, toBrandInfo } from "../catalog";
+import { getBranchWithBrand, loadBranchMenus, loadBranchPromotions, loadBranchStates, loadCatalog, toBranchInfo, toBrandInfo } from "../catalog";
 import { sha256 } from "../ids";
 
 /** Everything a branch snapshot is built from. Stored with each publication so later edits can be compared to what is live. */
@@ -12,9 +12,12 @@ export type MenuSource = Omit<SnapshotInput, "publicationId" | "publishedAt">;
  *   price.branch  branch price overrides
  *   availability  sold out / hidden / back in stock
  *   catalog       names, descriptions, images, options, category names, brand details
- *   menu          which products the branch sells, placements and order, branch details
+ *   menu          which products the branch sells, placements and order, branch details, scheduled menus
+ *   promotion     promotions added, ended or edited (targets, amount, priority, schedule), and offer
+ *                 prices that move because a price under them changed
+ *   promotion.zero_price  any of those where the offer may make a dish free
  */
-export const CHANGE_CATEGORIES = ["price.master", "price.branch", "availability", "catalog", "menu"] as const;
+export const CHANGE_CATEGORIES = ["price.master", "price.branch", "availability", "catalog", "menu", "promotion", "promotion.zero_price"] as const;
 export type ChangeCategory = (typeof CHANGE_CATEGORIES)[number];
 
 export interface Change {
@@ -29,7 +32,15 @@ export async function buildSource(db: Db, branchId: string): Promise<MenuSource 
   if (!row) return null;
   const catalog = await loadCatalog(db, row.brand.id);
   const branchStates = (await loadBranchStates(db, branchId)).sort((a, b) => a.productId.localeCompare(b.productId));
-  return { brand: toBrandInfo(row.brand), branch: toBranchInfo(row.branch), categories: catalog.categories, products: catalog.products, branchStates };
+  return {
+    brand: toBrandInfo(row.brand),
+    branch: toBranchInfo(row.branch),
+    categories: catalog.categories,
+    products: catalog.products,
+    branchStates,
+    menus: await loadBranchMenus(db, branchId),
+    promotions: await loadBranchPromotions(db, row.brand.id, branchId),
+  };
 }
 
 /**
@@ -73,6 +84,7 @@ export function diffSources(live: MenuSource | null, draft: MenuSource): Change[
     }
     if (draft.branchStates.some((s) => s.priceOverride != null || Object.keys(s.optionPriceOverrides).length)) out.push({ category: "price.branch", text: "Branch prices set for the first publication" });
     if (draft.branchStates.length) out.push({ category: "price.master", text: "Master prices published to this branch for the first time" });
+    diffSchedules(out, null, draft);
     return out;
   }
 
@@ -107,7 +119,51 @@ export function diffSources(live: MenuSource | null, draft: MenuSource): Change[
   if (!same(live.categories.map((c) => c.id), draft.categories.map((c) => c.id))) out.push({ category: "menu", text: "Sections added, removed or reordered" });
   if (!same(live.brand, draft.brand)) out.push({ category: "catalog", text: "Brand details changed" });
   if (!same(live.branch, draft.branch)) out.push({ category: "menu", text: "Branch details changed" });
+  diffSchedules(out, live, draft);
   return dedupe(out);
+}
+
+const promoLabel = (p: { kind: string; value: number }) => (p.kind === "percent_off" ? `${p.value}% off` : p.kind === "amount_off" ? `${money(p.value)} off` : `fixed price ${money(p.value)}`);
+
+/** Scheduled menus and promotions, including offer prices that move because a price under them changed. */
+function diffSchedules(out: Change[], live: MenuSource | null, draft: MenuSource) {
+  const liveMenus = new Map((live?.menus ?? []).map((m) => [m.id, m]));
+  const draftMenus = new Map((draft.menus ?? []).map((m) => [m.id, m]));
+  for (const [id, m] of draftMenus) {
+    const before = liveMenus.get(id);
+    if (!before) out.push({ category: "menu", text: `Menu ${nameOf(m.name)} added${m.fallback ? " as the fallback" : ""}` });
+    else if (!same(before, m)) out.push({ category: "menu", text: `Menu ${nameOf(m.name)}: schedule, priority or sections changed` });
+  }
+  for (const [id, m] of liveMenus) if (!draftMenus.has(id)) out.push({ category: "menu", text: `Menu ${nameOf(m.name)} removed` });
+
+  const livePromos = new Map((live?.promotions ?? []).map((p) => [p.id, p]));
+  const draftPromos = new Map((draft.promotions ?? []).map((p) => [p.id, p]));
+  const reported = new Set<string>();
+  for (const [id, p] of draftPromos) {
+    const before = livePromos.get(id);
+    if (before && same(before, p)) continue;
+    reported.add(id);
+    out.push({ category: "promotion", text: `Promotion ${nameOf(p.name)} ${before ? "changed" : "added"}: ${promoLabel(p)}, priority ${p.priority}` });
+    if (p.allowZeroPrice) out.push({ category: "promotion.zero_price", text: `Promotion ${nameOf(p.name)} may make dishes free` });
+  }
+  for (const [id, p] of livePromos) if (!draftPromos.has(id)) {
+    reported.add(id);
+    out.push({ category: "promotion", text: `Promotion ${nameOf(p.name)} ended` });
+  }
+
+  // A promotion that didn't change can still give new prices when the price under it changed.
+  if (!live || !draftPromos.size) return;
+  const offersOf = (src: MenuSource) => buildSnapshot({ ...src, publicationId: "diff", publishedAt: new Date(0).toISOString() }).products;
+  const [before, after] = [offersOf(live), offersOf(draft)];
+  for (const [productId, p] of Object.entries(after)) {
+    for (const o of p.offers ?? []) {
+      if (reported.has(o.promotionId)) continue;
+      const was = before[productId]?.offers?.find((x) => x.promotionId === o.promotionId);
+      if (was && same({ b: was.base, o: was.options }, { b: o.base, o: o.options })) continue;
+      const price = (x: typeof o | undefined) => (x ? money(x.base ?? Math.min(...Object.values(x.options))) : "none");
+      out.push({ category: "promotion", text: `${nameOf(p.name)}: ${nameOf(o.name)} offer price ${price(was)} → ${price(o)}`, productId });
+    }
+  }
 }
 
 function diffProduct(out: Change[], lp: CatalogProduct, p: CatalogProduct, before: BranchProductState, s: BranchProductState) {

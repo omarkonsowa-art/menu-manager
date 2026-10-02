@@ -1,4 +1,4 @@
-import { formatMoney, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
+import { formatMoney, menuAt, priceAt, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
 
 /**
  * Markup shared by the server (first paint) and the browser (language switch, search, sheets),
@@ -95,10 +95,7 @@ export const pick = (t: { en: string; ar: string }, lang: Locale) => (lang === "
 export type MenuData = MenuSnapshot;
 export const menuData = (snap: MenuSnapshot): MenuData => snap;
 
-/**
- * What the guest sees at one moment. Today every section is always on; scheduled menus plug in
- * here (menuAt from @menu/core) without changing the page.
- */
+/** What the guest sees at one moment: the sections of the menus on now (menuAt from @menu/core). */
 export interface MenuView {
   categories: SnapshotCategory[];
   menus: { id: string; name: { en: string; ar: string } }[];
@@ -106,9 +103,9 @@ export interface MenuView {
   nextChange: Date | null;
   timezone: string;
 }
-export const viewAt = (data: MenuData, _at: Date): MenuView => ({ categories: data.categories, menus: [], unavailable: data.unavailable, nextChange: null, timezone: "Africa/Cairo" });
+export const viewAt = (data: MenuData, at: Date): MenuView => menuAt(data, at);
 
-/** A dish's prices at one moment. Offers plug in here (priceAt from @menu/core). */
+/** A dish's prices at one moment, offers included (priceAt from @menu/core). */
 export interface PriceShown {
   displayPrice: Minor | null;
   priceIsFrom: boolean;
@@ -118,7 +115,7 @@ export interface PriceShown {
   optionPrices: Record<string, Minor>;
   promotionIds: string[];
 }
-export const priceShown = (p: SnapshotProduct, _at: Date, _tz: string): PriceShown => ({ displayPrice: p.displayPrice, priceIsFrom: p.priceIsFrom, wasPrice: null, optionPrices: {}, promotionIds: [] });
+export const priceShown = (p: SnapshotProduct, at: Date, tz: string): PriceShown => priceAt(p, at, tz);
 
 export const money = (minor: number, data: MenuData, lang: Locale) => formatMoney(minor, data.brand.currency, lang);
 
