@@ -9,6 +9,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 const id = () => text("id").primaryKey();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -223,9 +224,14 @@ export const qrCodes = pgTable("qr_codes", {
   token: text("token").primaryKey(),
   branchId: text("branch_id").notNull().references(() => branches.id),
   label: text("label").notNull().default(""),
+  /** Table number or name for a code on one table; null for a code for the whole branch (door, flyer). */
+  table: text("table"),
   active: boolean("active").notNull().default(true),
   createdAt: createdAt(),
-});
+}, (t) => [
+  // At most one active code per table, so a printed table card is never ambiguous.
+  uniqueIndex("qr_codes_active_table").on(t.branchId, t.table).where(sql`${t.active} and ${t.table} is not null`),
+]);
 
 export const publications = pgTable("publications", {
   id: id(),

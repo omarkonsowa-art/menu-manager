@@ -126,6 +126,13 @@ menu imported into one shared catalog and live on two test branches.
   and publishes none if any still needs an approval the publisher can't give;
   `POST /api/brands/:id/approval-requests` asks for each branch that needs it, and
   `POST /api/approval-requests/decide` approves or rejects many requests in one go.
+- **Printable QR codes**: codes for a whole branch or one per table (`POST /api/branches/:id/qr`
+  with `{ table }` or `{ tables: [...] }`), switched off when a card is lost and back on (`PATCH
+  /api/qr/:token`), effective at once. Each code holds only `/m/<token>`, which points at the
+  branch rather than a menu version, so menu, price, name and address changes never need a reprint
+  (keep the guest domain stable for the same reason). Exports: `GET /api/qr/:token/code.svg|png|pdf`
+  and `GET /api/branches/:id/qr/sheet.pdf`, an A4 sheet of six cut-out table cards per page.
+  PDF text is Latin only (built-in Helvetica); the SVG caption can be Arabic.
 
 - **Staff dashboard** (`apps/dashboard`, React + Vite): sign-in, invitations and password resets;
   brand catalog and master prices; each branch's dishes, branch prices (including size prices) and

@@ -18,6 +18,7 @@ import { registerPlatformRoutes } from "./routes/platform";
 import { registerTeamRoutes } from "./routes/team";
 import { registerApprovalRoutes } from "./routes/approvals";
 import { registerAuditRoutes } from "./routes/audit";
+import { registerQrRoutes } from "./routes/qr";
 import { registerBulkRoutes } from "./routes/bulk";
 import { registerHistoryRoutes } from "./routes/history";
 import { registerAnalyticsRoutes } from "./routes/analytics";
@@ -67,6 +68,7 @@ export function createApi(deps: ApiDeps) {
   registerTeamRoutes(app, deps);
   registerApprovalRoutes(app, deps);
   registerAuditRoutes(app, deps);
+  registerQrRoutes(app, deps);
   registerAnalyticsRoutes(app, deps);
   registerOpsRoutes(app, deps);
   registerScheduleRoutes(app, deps);
@@ -292,14 +294,6 @@ export function createApi(deps: ApiDeps) {
     const t = await branchTarget(db, p, c.req.param("branchId"));
     demand(p, "catalog.view", t);
     return c.json(await db.select().from(publications).where(eq(publications.branchId, t.branchId)).orderBy(desc(publications.createdAt)));
-  });
-
-  app.get("/branches/:branchId/qr", async (c) => {
-    const p = merchant(c);
-    const t = await branchTarget(db, p, c.req.param("branchId"));
-    demand(p, "catalog.view", t);
-    const rows = await db.select().from(qrCodes).where(eq(qrCodes.branchId, t.branchId));
-    return c.json(rows.map((q) => ({ ...q, url: `${guestBaseUrl}/m/${q.token}` })));
   });
 
   return app;
