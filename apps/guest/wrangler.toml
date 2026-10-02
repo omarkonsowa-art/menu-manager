@@ -4,9 +4,15 @@
 # Cloudflare account exists; docs/deploy/README.md says where each one comes from.
 # Wrangler does not copy bindings into environments, so each environment lists its own.
 name = "menu-guest"
-main = "src/index.ts"
+# The worker inlines a browser script bundled by build.ts, so deploy the built file.
+main = "dist/worker.js"
 compatibility_date = "2026-09-01"
 workers_dev = false
+no_bundle = true
+
+[build]
+# Named by workspace so it works whether wrangler runs from the repo root (the Deploy workflow) or here.
+command = "npm run build -w @menu/guest"
 
 # Local `wrangler dev` only; the tests and `npm run dev` use Miniflare directly.
 [[kv_namespaces]]
