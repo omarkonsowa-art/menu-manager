@@ -283,7 +283,7 @@ function closeSheet() {
   };
   if (!sheet || !Element.prototype.animate || reduced()) return done();
   const isOrder = scrim.dataset.kind === "order";
-  const dur = isOrder ? ms("--sheet-ms", 2000) : ms("--dish-sheet-ms", 220);
+  const dur = isOrder ? ms("--sheet-ms", 1300) : ms("--dish-sheet-ms", 220);
   sheet.animate([{ transform: "none" }, { transform: "translateY(100%)" }], {
     duration: dur,
     easing: isOrder ? getComputedStyle(root).getPropertyValue("--sheet-ease").trim() || "ease-in-out" : "cubic-bezier(.5,0,.75,0)",
@@ -299,12 +299,12 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeSheet();
 });
 
-/** A dish: pick size and options, add a note, choose how many, add it to the Order. */
+/** A dish: pick size and options, choose how many, add it to the Order. */
 function openDish(pid: string) {
   const p = data.products[pid];
   if (!p) return;
   const cat = categoryOf(pid);
-  const draft: OrderLine = { pid, qty: 1, sel: defaultSelection(p), note: "" };
+  const draft: OrderLine = { pid, qty: 1, sel: defaultSelection(p) };
   const sold = p.availability === "sold_out";
   const draw = (again: boolean) => {
     const ui = t();
@@ -330,7 +330,6 @@ ${dishTile(p, cat ? kindOf(cat) : "glass", " hero-tile")}
 <div class="price" style="font-size:17px">${p.displayPrice === null ? "" : `<span>${esc(money(unitPrice(p, draft.sel)))}</span>`}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div>
 ${desc ? `<p class="desc">${esc(desc)}</p>` : ""}
 ${groups}
-<div class="group"><h4>${ui.preferences}</h4><textarea id="note" rows="2" maxlength="200" placeholder="${ui.preferencesHint}">${esc(draft.note)}</textarea></div>
 <div class="row">
 <div class="stepper"><button type="button" data-q="-1" aria-label="${ui.less}">−</button><span>${draft.qty}</span><button type="button" data-q="1" aria-label="${ui.more}">+</button></div>
 <button type="button" class="primary" id="add" ${sold ? "disabled" : ""}>${sold ? ui.soldOutToday : PAD(18) + ui.add}</button>
@@ -339,7 +338,6 @@ ${groups}
       "dish",
       again,
     );
-    $<HTMLTextAreaElement>("#note", sheet).addEventListener("input", (e) => (draft.note = (e.target as HTMLTextAreaElement).value));
     sheet.addEventListener("click", (e) => {
       const b = (e.target as Element).closest<HTMLButtonElement>("button");
       if (!b) return;
@@ -356,7 +354,7 @@ ${groups}
         return redraw();
       }
       if (b.id === "add") {
-        const line = { ...draft, note: draft.note.trim() };
+        const line = { ...draft };
         const same = order.find((l) => sameLine(l, line));
         if (same) same.qty = Math.min(99, same.qty + line.qty);
         else order.push(line);
@@ -395,7 +393,7 @@ function openOrder(confirming = false, again = false) {
       const det = selectionNames(p, l.sel, lang);
       return `<div class="line${sold ? " gone" : ""}">
 <span class="q">${l.qty}×</span>
-<div style="min-width:0"><h3>${esc(pick(p.name, lang))}</h3>${det.length ? `<div class="det">${det.map(esc).join(" · ")}</div>` : ""}${l.note ? `<div class="det"><i>“${esc(l.note)}”</i></div>` : ""}${sold ? `<div class="det"><span class="tag sold">${ui.notToday}</span></div>` : ""}</div>
+<div style="min-width:0"><h3>${esc(pick(p.name, lang))}</h3>${det.length ? `<div class="det">${det.map(esc).join(" · ")}</div>` : ""}${sold ? `<div class="det"><span class="tag sold">${ui.notToday}</span></div>` : ""}</div>
 <span class="amt">${p.displayPrice === null ? "" : esc(money(unitPrice(p, l.sel) * l.qty))}</span>
 <div class="ctrls"><div class="stepper"><button type="button" data-i="${i}" data-d="-1" aria-label="${ui.less}">−</button><span>${l.qty}</span><button type="button" data-i="${i}" data-d="1" aria-label="${ui.more}">+</button></div><button type="button" class="rm" data-rm="${i}">${ui.remove}</button></div>
 </div>`;

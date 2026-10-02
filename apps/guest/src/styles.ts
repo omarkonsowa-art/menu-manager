@@ -20,7 +20,7 @@ export const TOKENS = `
   --switch-out-ms: 600;  /* language switch: old language leaves */
   --switch-in-ms: 900;   /* language switch: new language arrives */
   --toggle-time: 1.5s;   /* the language toggle highlight; matches out + in */
-  --sheet-ms: 2000;      /* the Order sheet rising and falling */
+  --sheet-ms: 1300;      /* the Order sheet rising and falling */
   --dish-sheet-ms: 220;  /* a dish's sheet */
 }
 @media (prefers-color-scheme: dark) {
@@ -127,7 +127,6 @@ main{padding:4px 16px 0}
 .line .q{font-weight:700;color:var(--ember);font-variant-numeric:tabular-nums;font-size:16px}
 .line h3{margin:0;font-size:15px;font-weight:600}
 .line .det{font-size:13px;color:var(--muted)}
-.line .det i{font-style:normal;color:var(--ink)}
 .line .amt{font-variant-numeric:tabular-nums;font-size:13.5px;white-space:nowrap}
 .line.gone h3,.line.gone .amt{color:var(--sold);text-decoration:line-through}
 .line .ctrls{grid-column:2/-1;display:flex;align-items:center;gap:12px;margin-top:4px}
@@ -161,7 +160,6 @@ main{padding:4px 16px 0}
 .opt{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 12px;font-size:14px;display:inline-flex;gap:8px;align-items:baseline}
 .opt[aria-pressed="true"]{border-color:var(--ember);background:var(--ember-soft);color:var(--ink);box-shadow:inset 0 0 0 1px var(--ember)}
 .opt small{color:var(--muted);font-variant-numeric:tabular-nums}
-textarea{width:100%;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:10px 12px;font:inherit;font-size:14px;resize:vertical;min-height:64px}
 .row{display:flex;align-items:center;gap:12px;margin-top:18px}
 .stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:12px}
 .stepper button{border:0;background:none;width:40px;height:44px;font-size:20px}

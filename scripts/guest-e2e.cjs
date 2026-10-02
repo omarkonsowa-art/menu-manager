@@ -59,7 +59,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await wait(300);
   await page.locator('.sheet .opt').last().click();
   await page.locator('.sheet [data-q="1"]').click();
-  await page.fill('#note', 'بدون بصل');
+  check(await page.locator('.sheet textarea').count() === 0, 'dish page has no preferences box');
   await page.screenshot({ path: `${shots}/03-ar-dish.png` });
   await page.click('#add');
   await wait(900);
@@ -77,7 +77,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // Order sheet rises under the bar.
   await page.click('#orderbtn');
-  await wait(2300);
+  await wait(1600);
   check(await page.locator('.scrim.under .check .line').count() === 2, 'Order shows two lines');
   check(await page.locator('#orderbtn.small').count() === 1, 'Order button shrinks while open');
   const text = await page.locator('.sheet').innerText();
@@ -86,7 +86,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.locator('.line [data-d="1"]').first().click();
   check((await page.locator('#orderbtn .badge').count()) === 1, 'quantity change keeps the badge');
   await page.click('#orderbtn');
-  await wait(2300);
+  await wait(1600);
   check(await page.locator('#scrim[hidden]').count() === 1, 'Order sheet closes');
 
   // Survives a refresh.
@@ -105,11 +105,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   check(Math.abs(wm2.x - wm.x) < 2, 'header stays put through the switch');
   await page.screenshot({ path: `${shots}/06-en-top.png` });
   await page.click('#orderbtn');
-  await wait(2300);
+  await wait(1600);
   check((await page.locator('.sheet h2').innerText()).includes('Order'), 'Order sheet in English');
   await page.screenshot({ path: `${shots}/07-en-order.png` });
   await page.click('#orderbtn');
-  await wait(2300);
+  await wait(1600);
 
   // A refresh keeps the chosen language.
   await page.reload({ waitUntil: 'networkidle' });
@@ -134,7 +134,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   check((await page.locator('#orderbtn .badge').textContent().catch(() => '')) === '4', 'Order survives a dropped connection');
   check(await page.locator('.offline').count() === 1, 'offline note shows');
   await page.click('#orderbtn');
-  await wait(2300);
+  await wait(1600);
   check(await page.locator('.check .line').count() === 2, 'Order opens offline');
   await page.screenshot({ path: `${shots}/09-offline-order.png` });
   await context.setOffline(false);

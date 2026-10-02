@@ -23,8 +23,6 @@ export const UI = {
     size: "Size",
     choose: "Choose one",
     extras: "Extras",
-    preferences: "Preferences",
-    preferencesHint: "e.g. no onions, well done, extra sauce",
     add: "Add to order",
     added: "Added",
     soldOutToday: "Sold out today",
@@ -61,8 +59,6 @@ export const UI = {
     size: "الحجم",
     choose: "اختر واحدًا",
     extras: "إضافات",
-    preferences: "تفضيلاتك",
-    preferencesHint: "مثلًا: بدون بصل، استواء كامل، صوص زيادة",
     add: "أضف إلى الطلب",
     added: "تمت الإضافة",
     soldOutToday: "نفد اليوم",
@@ -207,7 +203,6 @@ export interface OrderLine {
   qty: number;
   /** option group id -> chosen option ids */
   sel: Record<string, string[]>;
-  note: string;
 }
 
 /** Default choices for a dish: the cheapest size, the first choice, no extras. */
@@ -235,7 +230,7 @@ export function reconcileLine(line: OrderLine, data: MenuData): OrderLine | null
     const kept = (line.sel?.[g.id] ?? []).filter((id) => g.options.some((o) => o.id === id));
     sel[g.id] = g.kind === "extra" ? kept : kept.length ? kept.slice(0, 1) : (defaults[g.id] ?? []);
   }
-  return { pid: p.id, qty: Math.min(99, Math.floor(line.qty)), sel, note: typeof line.note === "string" ? line.note : "" };
+  return { pid: p.id, qty: Math.min(99, Math.floor(line.qty)), sel };
 }
 
 /** Price of one unit: a size carries the full price; choices and extras add to it. */
@@ -254,4 +249,4 @@ export function selectionNames(p: SnapshotProduct, sel: Record<string, string[]>
 }
 
 export const sameLine = (a: OrderLine, b: OrderLine) =>
-  a.pid === b.pid && a.note.trim() === b.note.trim() && JSON.stringify(a.sel) === JSON.stringify(b.sel);
+  a.pid === b.pid && JSON.stringify(a.sel) === JSON.stringify(b.sel);
