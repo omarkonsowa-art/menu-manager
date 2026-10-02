@@ -33,8 +33,13 @@ Each line needs the named person's say-so. Nothing is switched on by default.
 - [ ] Print the QR codes and scan each one in the branch.
 
 ## Analytics (only after the privacy notice is final)
-- [ ] Add the analytics service Worker and rollup cron, create the `menu-analytics` queue, add the
-      queue and `INGEST` bindings under `[env.production]` in `apps/guest/wrangler.toml`, deploy.
+- [ ] Fill in the privacy notice details as guest Worker variables (`PRIVACY_CONTROLLER_EN/_AR`,
+      `PRIVACY_EMAIL`, `PRIVACY_PROVIDERS_EN/_AR`); until then the notice shows placeholders.
+- [ ] Analytics service (`apps/analytics/wrangler.toml`, Worker `menu-analytics`): set its Hyperdrive
+      id and `INGEST_TOKEN` (same value as the guest's), turn on its `*/5 * * * *` cron, deploy it.
+      Its tables are created on first use by the service, not by `db:migrate`.
+- [ ] Create the `menu-analytics` queue and add the queue and `INGEST` bindings under
+      `[env.production]` in `apps/guest/wrangler.toml`.
 - [ ] Set `ANALYTICS = "on"` in `apps/guest/wrangler.toml` for production and redeploy the guest menu.
 - [ ] Check staff phones are excluded and the first day's figures appear the next morning.
 - [ ] Uptime checks: Omar decides whether to switch on the schedule in `.github/workflows/uptime.yml`.
