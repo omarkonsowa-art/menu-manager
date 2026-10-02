@@ -13,6 +13,11 @@ export class ApiError extends Error {
 
 /** Calls the management API on the same origin; the session cookie identifies the person. */
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  // Ids from the address bar go into these paths as they are; a crafted link with "../" in an id
+  // must not be able to point a request at a different endpoint.
+  if (path.split(/[?#]/)[0]!.split("/").some((seg) => /^(\.|%2e){1,2}$/i.test(seg) || seg.includes("\\"))) {
+    throw new ApiError("That link isn't valid.", 400, {});
+  }
   const isForm = body instanceof FormData;
   const res = await fetch(`/api${path}`, {
     method,
