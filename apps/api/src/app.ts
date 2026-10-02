@@ -16,11 +16,12 @@ import { registerAuthRoutes } from "./routes/auth";
 import { registerPlatformRoutes } from "./routes/platform";
 import { registerTeamRoutes } from "./routes/team";
 import { registerApprovalRoutes } from "./routes/approvals";
+import { registerAuditRoutes } from "./routes/audit";
 
 export { DEFAULT_THEME } from "./brands";
 export type { ApiDeps } from "./env";
 
-const { brands, branches, products, branchProducts, branchOptionPrices, qrCodes, publications, importJobs, auditLog } = schema;
+const { brands, branches, products, branchProducts, branchOptionPrices, qrCodes, publications, importJobs } = schema;
 
 const isPrice = (v: unknown): v is number | null => v === null || (typeof v === "number" && Number.isInteger(v) && v >= 0);
 
@@ -60,6 +61,7 @@ export function createApi(deps: ApiDeps) {
   registerPlatformRoutes(app, deps);
   registerTeamRoutes(app, deps);
   registerApprovalRoutes(app, deps);
+  registerAuditRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 
@@ -271,14 +273,6 @@ export function createApi(deps: ApiDeps) {
     demand(p, "catalog.view", t);
     const rows = await db.select().from(qrCodes).where(eq(qrCodes.branchId, t.branchId));
     return c.json(rows.map((q) => ({ ...q, url: `${guestBaseUrl}/m/${q.token}` })));
-  });
-
-  /** Organization-wide audit log. Brand- and branch-level views come with the dashboard. */
-  app.get("/audit", async (c) => {
-    const p = merchant(c);
-    const orgId = p.user.organizationId!;
-    demand(p, "audit.view", { orgId });
-    return c.json(await db.select().from(auditLog).where(eq(auditLog.organizationId, orgId)).orderBy(desc(auditLog.createdAt)).limit(200));
   });
 
   return app;

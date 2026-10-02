@@ -37,7 +37,11 @@ export function registerAuthRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const [user] = e ? await db.select().from(users).where(eq(users.email, e)) : [];
     // Always run the hash so a missing account takes as long as a wrong password.
     const ok = await verifyPassword(String(password ?? ""), user?.passwordHash);
-    if (!user || !ok || user.status !== "active") throw new HTTPException(401, { message: "Email or password is incorrect" });
+    if (!user || !ok || user.status !== "active") {
+      // Recorded against the account when there is one, so repeated guessing shows up in the log.
+      if (user) await audit(db, { actor: user.id, actorKind: user.kind, organizationId: user.organizationId, action: "auth.login_failed", entity: "user", entityId: user.id, after: { reason: !ok ? "wrong_password" : `account_${user.status}` } });
+      throw new HTTPException(401, { message: "Email or password is incorrect" });
+    }
     await startSession(c, user.id);
     await audit(db, { actor: user.id, actorKind: user.kind, organizationId: user.organizationId, action: "auth.login", entity: "user", entityId: user.id });
     return c.json({ user: publicUser(user) });

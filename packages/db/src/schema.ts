@@ -1,5 +1,6 @@
 import {
   boolean,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -163,19 +164,27 @@ export const importJobs = pgTable("import_jobs", {
   createdAt: createdAt(),
 });
 
+/** Append-only: a database trigger refuses UPDATE and DELETE (migration 0003). */
 export const auditLog = pgTable("audit_log", {
   id: id(),
   /** Null for platform-level actions (creating organizations or admins). */
   organizationId: text("organization_id"),
   actor: text("actor").notNull(),
   actorKind: text("actor_kind", { enum: ["merchant", "platform", "system"] }).notNull().default("system"),
+  /** Brand and branch the entry concerns, so brand and branch managers can read their own part of the log. */
+  brandId: text("brand_id"),
+  branchId: text("branch_id"),
   action: text("action").notNull(),
   entity: text("entity").notNull(),
   entityId: text("entity_id").notNull(),
   before: jsonb("before"),
   after: jsonb("after"),
   createdAt: createdAt(),
-});
+}, (t) => [
+  index("audit_log_org_time").on(t.organizationId, t.createdAt),
+  index("audit_log_branch_time").on(t.branchId, t.createdAt),
+  index("audit_log_brand_time").on(t.brandId, t.createdAt),
+]);
 
 /**
  * Everyone who signs in. Platform accounts (super admin, platform admin) have no organization and

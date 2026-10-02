@@ -18,8 +18,14 @@ menu imported into one shared catalog and live on two test branches.
 - **Guest menu** (Cloudflare Worker): Arabic (full RTL) and English, defaults to the browser
   language, remembers the guest's choice, category chips, search. It reads only KV and R2, so it
   stays up when the API, dashboard or database is down.
-- **Audit log** of every change, with the organization and whether a restaurant person or a
-  platform admin did it.
+- **Audit log** of every change, sign-in, failed sign-in, approval, publication, access change and
+  export, with the person, their organization, the brand and branch concerned, and before/after
+  values (passwords and tokens are never stored). A database trigger refuses any update, delete or
+  truncate, so entries are permanent. `GET /api/audit` shows each reader only the scopes their
+  `audit.view` covers, with filters (`brandId`, `branchId`, `actor`, `action`, `entity`, `from`,
+  `to`), paging (`before`, `limit`) and `format=csv`; exports are logged too. The platform console
+  reads `GET /api/platform/audit`. Retention is the pilot plus 24 months; removing older entries
+  will be a database-owner job, since the API can't delete them.
 - **Sign-in and accounts**: email and password (PBKDF2), HttpOnly session cookie, invitation and
   password-reset emails in English and Arabic, sign-out everywhere on password change.
 - **Super admin console API** (`/api/platform/*`): create organizations and brand shells, create
