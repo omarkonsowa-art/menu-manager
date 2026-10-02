@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router";
 import { designTokens, fontById, fontsUrl, PALETTE_KEYS, type Palette } from "@menu/core";
 import { ApiError, api, get, type Branding, type DesignDraft, type DesignLibrary, type DesignState, type Layout } from "../api";
@@ -55,10 +55,16 @@ export function Design() {
   const { busy, error, setError, run } = useAction();
   const mayEdit = can("branding.edit");
 
+  // What the last save sent, so edits made while it was saving survive the reload after it.
+  const sent = useRef<string | null>(null);
+
   // Local edits start from the saved draft each time it loads.
   useEffect(() => {
     if (state.data) {
-      setDraft(structuredClone(state.data.design));
+      const fresh = state.data.design;
+      const wasSent = sent.current;
+      sent.current = null;
+      setDraft((cur) => (cur && wasSent !== null && JSON.stringify(cur) !== wasSent ? cur : structuredClone(fresh)));
       setWarnings(state.data.warnings);
     }
   }, [state.data]);
@@ -74,12 +80,14 @@ export function Design() {
 
   const save = async () => {
     setSaved(null);
+    sent.current = JSON.stringify(draft);
     try {
       const r = await api<{ revision: number; warnings: string[] }>("PATCH", `/brands/${brandId}/design`, { revision: s.revision, layout: draft.layout, branding: draft.branding });
       setWarnings(r.warnings);
       setSaved("Saved to the draft. Guests see it after a branch publishes or you release the design below.");
       await state.reload();
     } catch (e) {
+      sent.current = null;
       setError(e instanceof ApiError && e.status === 409 ? `${e.message} Your unsaved changes are still on screen.` : e instanceof Error ? e.message : String(e));
     }
   };
