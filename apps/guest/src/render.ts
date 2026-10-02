@@ -1,116 +1,70 @@
-import { formatMoney, type Locale, type MenuSnapshot, type SnapshotProduct } from "@menu/core";
+import type { Locale, MenuSnapshot } from "@menu/core";
+import { CSS } from "./styles";
+import { GLYPH_DEFS, PAD, SEARCH, UI, chipsHTML, esc, menuData, pick, sectionsHTML, updatedText } from "./view";
 
-const esc = (s: string) =>
-  s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
-
-const UI = {
-  en: { search: "Search the menu", soldOut: "Sold out", from: "from", noResults: "No dishes match your search.", unavailable: "This dish isn't available right now.", other: "العربية", notFound: "This menu is not available.", published: "Updated" },
-  ar: { search: "ابحث في القائمة", soldOut: "نفدت الكمية", from: "يبدأ من", noResults: "لا توجد أطباق مطابقة لبحثك.", unavailable: "هذا الطبق غير متاح حالياً.", other: "English", notFound: "هذه القائمة غير متاحة.", published: "آخر تحديث" },
-} as const;
-
-/** Arabic text falls back to English when a translation is missing, and vice versa. */
-const pick = (t: { en: string; ar: string }, lang: Locale) => (lang === "ar" ? t.ar || t.en : t.en || t.ar);
-
-function productCard(p: SnapshotProduct, snap: MenuSnapshot, lang: Locale, categoryId: string): string {
-  const ui = UI[lang];
-  const money = (m: number) => formatMoney(m, snap.brand.currency, lang);
-  const price =
-    p.displayPrice === null ? "" : `<span class="price">${p.priceIsFrom ? `${ui.from} ` : ""}${esc(money(p.displayPrice))}</span>`;
-  const groups = p.optionGroups
-    .map((g) => {
-      const opts = g.options
-        .map((o) => {
-          const showPrice = g.kind === "size" ? money(o.price) : o.price > 0 ? `+${money(o.price)}` : "";
-          return `<li>${esc(pick(o.name, lang))}${showPrice ? ` <span class="opt-price">${esc(showPrice)}</span>` : ""}</li>`;
-        })
-        .join("");
-      return `<div class="group"><span class="group-name">${esc(pick(g.name, lang))}</span><ul>${opts}</ul></div>`;
-    })
-    .join("");
-  const soldOut = p.availability === "sold_out";
-  const search = esc(`${p.name.en} ${p.name.ar} ${p.description.en} ${p.description.ar}`.toLowerCase());
-  return `<article class="dish${soldOut ? " sold-out" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${categoryId}:${p.id}`)}" data-search="${search}">
-${p.imageUrl ? `<img src="${esc(p.imageUrl)}" alt="" loading="lazy" width="96" height="96">` : ""}
-<div class="body"><div class="head"><h3>${esc(pick(p.name, lang))}</h3>${soldOut ? `<span class="badge">${ui.soldOut}</span>` : price}</div>
-${pick(p.description, lang) ? `<p>${esc(pick(p.description, lang))}</p>` : ""}${groups}</div></article>`;
-}
+/** The browser script, bundled from src/client.ts at build time (see apps/guest/build.ts). */
+declare const __CLIENT_JS__: string | undefined;
+const CLIENT_JS = typeof __CLIENT_JS__ === "string" ? __CLIENT_JS__ : "";
 
 /** JSON safe to embed in a <script> element. */
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
 
+const FONTS = "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Reem+Kufi:wght@500;600;700&display=swap";
+
+/** The skewer under the wordmark: a placeholder brand mark until the logo arrives. */
+const SKEWER = `<svg class="skewer" viewBox="0 0 320 18" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="9" x2="320" y2="9" stroke="var(--char-muted)" stroke-width="1.5"/><circle cx="312" cy="9" r="4" fill="none" stroke="var(--char-muted)" stroke-width="1.5"/><rect x="24" y="2" width="34" height="14" rx="7" fill="var(--ember)"/><rect x="64" y="3" width="26" height="12" rx="6" fill="var(--on-char)" opacity=".85"/><rect x="96" y="2" width="34" height="14" rx="7" fill="var(--ember)"/><rect x="136" y="3" width="26" height="12" rx="6" fill="var(--on-char)" opacity=".85"/><rect x="168" y="2" width="34" height="14" rx="7" fill="var(--ember)"/></svg>`;
+
+const HUMP = `<svg class="hump" viewBox="0 0 132 44" aria-hidden="true"><path d="M0 16C34 16 36 0 66 0S98 16 132 16V44H0Z" fill="var(--gold-fill)"/></svg>`;
+
+/**
+ * The whole menu in one language, readable before (or without) the script. The script then
+ * takes over: Order, search, the category bar and switching language in place.
+ */
 export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string): string {
   const ui = UI[lang];
-  const t = snap.brand.theme;
+  const data = menuData(snap);
   const dir = lang === "ar" ? "rtl" : "ltr";
   const other: Locale = lang === "ar" ? "en" : "ar";
-  const nav = snap.categories.map((c) => `<a href="#${c.id}">${esc(pick(c.name, lang))}</a>`).join("");
-  const sections = snap.categories
-    .map(
-      (c) => `<section id="${c.id}" class="cat" data-category-id="${esc(c.id)}"><h2>${esc(pick(c.name, lang))}</h2>
-${c.productIds.map((id) => productCard(snap.products[id]!, snap, lang, c.id)).join("\n")}</section>`,
-    )
-    .join("\n");
   const title = `${pick(snap.brand.name, lang)} · ${pick(snap.branch.name, lang)}`;
-  const published = new Date(snap.publishedAt).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const opt = (l: Locale, label: string) => `<span class="lopt${l === lang ? " on" : ""}" data-l="${l}">${label}</span>`;
 
   return `<!doctype html>
 <html lang="${lang}" dir="${dir}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#231F1C">
 <title>${esc(title)}</title>
-<style>
-:root{--p:${t.primary};--bg:${t.background};--s:${t.surface};--t:${t.text};--m:color-mix(in srgb,var(--t) 60%,transparent)}
-*{box-sizing:border-box}
-[hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--t);font:16px/1.5 ${lang === "ar" ? t.fontAr : t.fontEn}}
-header{padding:20px 16px 8px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
-header h1{margin:0;font-size:1.4rem}
-header .branch{color:var(--m);font-size:.9rem}
-.lang{color:var(--p);text-decoration:none;font-weight:600;padding:6px 10px;border:1px solid var(--p);border-radius:999px;white-space:nowrap}
-.notice{margin:0 16px 8px;padding:8px 12px;border-radius:8px;background:#fef3c7;color:#78350f;font-size:.85rem}
-.bar{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px 16px;border-bottom:1px solid color-mix(in srgb,var(--t) 10%,transparent)}
-.bar input{width:100%;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--t) 20%,transparent);font:inherit;background:var(--s)}
-nav{display:flex;gap:8px;overflow-x:auto;padding-top:8px;scrollbar-width:none}
-nav a{flex:none;color:var(--t);text-decoration:none;padding:6px 12px;border-radius:999px;background:var(--s);font-size:.85rem;border:1px solid color-mix(in srgb,var(--t) 12%,transparent)}
-main{padding:0 16px 48px}
-.cat h2{font-size:1.1rem;margin:24px 0 8px;color:var(--p);scroll-margin-top:110px}
-.dish{display:flex;gap:12px;background:var(--s);border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 2px rgb(0 0 0/.06)}
-.dish img{border-radius:8px;object-fit:cover;flex:none}
-.body{flex:1;min-width:0}
-.head{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
-.head h3{margin:0;font-size:1rem}
-.price{font-weight:700;white-space:nowrap;color:var(--p)}
-.dish p{margin:4px 0 0;color:var(--m);font-size:.9rem}
-.group{margin-top:6px;font-size:.85rem}
-.group-name{font-weight:600;margin-inline-end:6px}
-.group ul{display:inline;margin:0;padding:0;list-style:none}
-.group li{display:inline}
-.group li+li::before{content:" · ";color:var(--m)}
-.opt-price{color:var(--m)}
-.sold-out{opacity:.6}
-.badge{font-size:.75rem;font-weight:700;background:var(--t);color:var(--s);padding:2px 8px;border-radius:999px;white-space:nowrap}
-.empty{display:none;text-align:center;color:var(--m);padding:32px 0}
-footer{color:var(--m);font-size:.75rem;text-align:center;padding:0 16px 24px}
-</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="${FONTS}" media="print" onload="this.media='all'">
+<style>${CSS}</style>
 </head>
 <body>
-<header><div><h1>${esc(pick(snap.brand.name, lang))}</h1><div class="branch">${esc(pick(snap.branch.name, lang))}</div></div>
-<a class="lang" href="/m/${esc(token)}?lang=${other}" hreflang="${other}" lang="${other}">${UI[lang].other}</a></header>
-${snap.brand.notice ? `<div class="notice" role="note">${esc(pick(snap.brand.notice, lang))}</div>` : ""}
-<div class="bar"><input type="search" id="q" placeholder="${ui.search}" aria-label="${ui.search}" autocomplete="off"><nav>${nav}</nav></div>
-<main>${sections}<p class="empty" id="empty" data-none="${ui.noResults}" data-unavailable="${ui.unavailable}">${ui.noResults}</p></main>
+${GLYPH_DEFS}
+<div class="app">
+${snap.brand.notice ? `<div class="notice" id="notice" role="note">${esc(pick(snap.brand.notice, lang))}</div>` : ""}
+<header class="brand" dir="ltr">
+<div class="brand-top">
+<div class="wordmark"><span class="ar" lang="ar">${esc(snap.brand.name.ar || snap.brand.name.en)}</span><span class="en" lang="en">${esc(snap.brand.name.en)}</span></div>
+<a class="lang" id="lang" href="/m/${esc(token)}?lang=${other}" role="switch" aria-checked="${lang === "ar"}" aria-label="${ui.language}"><span class="thumb" aria-hidden="true"><span class="thumb-in"><span class="lopt">EN</span><span class="lopt">عربي</span></span></span>${opt("en", "EN")}${opt("ar", "عربي")}</a>
+</div>
+${SKEWER}
+<div class="branch" id="branch">${esc(pick(snap.branch.name, lang))}</div>
+</header>
+<div class="nav">
+<label class="search">${SEARCH}<input id="q" type="search" autocomplete="off" placeholder="${ui.search}" aria-label="${ui.search}"><button type="button" class="clear" id="clear" hidden aria-label="${ui.clear}">✕</button></label>
+<div class="chips" id="chips">${chipsHTML(data, lang)}</div>
+</div>
+<main id="main" data-menu="/m/${esc(token)}/menu.json?pub=${esc(snap.publicationId)}">${sectionsHTML(data, lang)}</main>
+<div class="empty" id="empty" hidden></div>
+<footer class="foot" id="foot"><span>${esc(updatedText(data, lang))}</span></footer>
+</div>
+<nav class="tabbar" id="tabbar" dir="ltr" hidden><div class="bar"><div class="side"></div>${HUMP}<div class="side"></div></div><div class="safe"></div><button type="button" class="orderbtn" id="orderbtn" aria-label="${ui.order}">${PAD()}</button></nav>
+<div class="scrim" id="scrim" hidden></div>
 <script type="application/json" id="menu-meta">${scriptJson({ publicationId: snap.publicationId, branchId: snap.branch.id, brandId: snap.brand.id, qrId: token })}</script>
 <script type="application/json" id="menu-unavailable">${scriptJson(snap.unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase()))}</script>
-<footer>${ui.published} ${esc(published)}</footer>
-<script>
-(()=>{const q=document.getElementById('q'),e=document.getElementById('empty');
-q.addEventListener('input',()=>{const v=q.value.trim().toLowerCase();let any=false;
-document.querySelectorAll('.cat').forEach(s=>{let n=0;s.querySelectorAll('.dish').forEach(d=>{const m=!v||d.dataset.search.includes(v);d.hidden=!m;if(m)n++});s.hidden=n===0;if(n)any=true});
-const un=JSON.parse(document.getElementById('menu-unavailable').textContent);
-e.textContent=!any&&v&&un.some(n=>n.includes(v))?e.dataset.unavailable:e.dataset.none;
-e.style.display=any?'none':'block'})})();
-</script>
+<script>${CLIENT_JS}</script>
 </body>
 </html>`;
 }

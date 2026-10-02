@@ -16,8 +16,15 @@ menu imported into one shared catalog and live on two test branches.
   live pointer in KV. Unchanged menus don't create new versions. Rollback to any earlier version.
 - **QR links** point at a branch token, never at a version, so printed codes keep working.
 - **Guest menu** (Cloudflare Worker): Arabic (full RTL) and English, defaults to the browser
-  language, remembers the guest's choice, category chips, search. It reads only KV and R2, so it
-  stays up when the API, dashboard or database is down.
+  language, remembers the guest's choice, search. It reads only KV and R2, so it stays up when the
+  API, dashboard or database is down. Styled after the approved mockup: a swipeable category bar
+  that follows the section on screen, an animated in-place language switch (the header never
+  mirrors), and the guest **Order / طلبي**: a guest check kept on the phone (localStorage, per
+  branch) that rises from the gold bottom bar. It shows an estimated total only and sends nothing.
+  A service worker keeps the last menu so a refresh works with the connection down. The server
+  draws the page in one language (about 33 KB compressed); both languages of that exact
+  publication load right after from `menu.json?pub=…`, cached as immutable. Colors and timings
+  are tokens at the top of `apps/guest/src/styles.ts`.
 - **Audit log** of every change.
 - **Analytics hooks** (no tracking yet): dish cards carry `data-product-id` and `data-placement-id`
   (`categoryId:productId`), sections carry `data-category-id`, the page embeds `#menu-meta` with
@@ -28,7 +35,7 @@ menu imported into one shared catalog and live on two test branches.
   handlers, never touchstart.
 
 Not built yet: sign-in and roles (the API trusts an `X-Actor` header, so it must not be exposed
-publicly), the dashboard UI, schedules, promotions, My list, images, analytics.
+publicly), the dashboard UI, schedules, promotions, images, analytics.
 
 ## Layout
 
@@ -46,11 +53,14 @@ publicly), the dashboard UI, schedules, promotions, My list, images, analytics.
 
 ```sh
 npm install
-npm test            # 22 tests: unit + milestone acceptance
+npm test            # unit + milestone acceptance tests
 npm run seed        # imports the test sheet into .data/ and prints both branch menu URLs
 npm run dev         # guest menu on :8787, API on :8788
 npm run guest       # guest menu only, no API or database (outage check)
 ```
+
+`node scripts/guest-e2e.cjs <qr token>` walks the guest menu on a phone in a real browser (needs
+Playwright, which is not a project dependency, and `npm run guest` running).
 
 Prices in `tests/seekh-mashwy-test-prices.xlsx` are random test values, and every menu built from
 it shows a "test prices" notice.
