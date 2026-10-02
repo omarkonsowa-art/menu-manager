@@ -100,9 +100,11 @@ menu imported into one shared catalog and live on two test branches.
 
 - **Staff dashboard** (`apps/dashboard`, React + Vite): sign-in, invitations and password resets;
   brand catalog and master prices; each branch's dishes, branch prices (including size prices) and
-  sold out / hidden, usable on a phone; menu import with review; preview and publish with a live
-  phone preview of the draft in Arabic or English, approval requests, QR links, published versions
-  and restore; approvals inbox; Team (people, roles, approval rules); activity log with CSV export;
+  sold out / hidden, usable on a phone; brand menus (such as Breakfast) and each branch's menus,
+  hours and time zone; offers with branches, targets, priority and schedule; menu import from Excel,
+  or from PDFs and photos read by Claude with the cost shown before reading; preview and publish
+  with a live phone preview of the draft in Arabic or English at any date and time, problems that
+  block publishing and offer warnings, approval requests, QR links, published versions and restore; approvals inbox; Team (people, roles, approval rules); activity log with CSV export;
   and the platform console for organizations, Owners and admins. Screens and buttons follow what the
   signed-in person can do; the API still checks every request.
 
@@ -146,8 +148,8 @@ menu imported into one shared catalog and live on two test branches.
   `npx tsx scripts/demo-analytics.ts` plus `npm run dashboard` shows them with 30 days of made-up visits.
 
 
-Not built yet: dashboard screens for schedules, promotions and brand designs, the guest page
-applying brand designs and banners, approvals for rollbacks, schedules on single dishes, scheduled
+Not built yet: dashboard screens for brand designs, the guest page applying brand designs and
+banners, approvals for rollbacks and multi-branch releases, schedules on single dishes, scheduled
 releases, My list, images, the analytics dashboard screens.
 
 ## Layout
@@ -186,7 +188,9 @@ npm run build:collector    # after changing packages/analytics, regenerate the g
 
 `scripts/dashboard-e2e.cjs` walks through the dashboard in a real browser (Owner edits and publishes,
 invites a branch manager, who marks a dish sold out and asks for a price approval, a second Owner
-approves, the guest menu shows the result). It needs Playwright installed separately.
+approves, the guest menu shows the result). `scripts/dashboard-offers-e2e.cjs` covers menus, hours,
+offers, previewing at a time and PDF import (that last step needs AI import switched on). Both need
+Playwright installed separately.
 
 Prices in `tests/seekh-mashwy-test-prices.xlsx` are random test values, and every menu built from
 it shows a "test prices" notice.
