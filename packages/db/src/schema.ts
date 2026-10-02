@@ -158,11 +158,43 @@ export const importJobs = pgTable("import_jobs", {
   id: id(),
   brandId: text("brand_id").notNull().references(() => brands.id),
   fileName: text("file_name").notNull(),
-  status: text("status", { enum: ["previewed", "accepted", "discarded"] }).notNull(),
+  /** failed: the AI extraction gave up (the attempts it made are still costed here). */
+  status: text("status", { enum: ["previewed", "accepted", "discarded", "failed"] }).notNull(),
   preview: jsonb("preview").notNull(),
+  /** xlsx, or ai for PDFs and photos read by Claude. */
+  kind: text("kind", { enum: ["xlsx", "ai"] }).notNull().default("xlsx"),
+  /** SHA-256 of the uploaded file. */
+  fileHash: text("file_hash"),
+  aiModel: text("ai_model"),
+  aiAttempts: integer("ai_attempts").notNull().default(0),
+  aiInputTokens: integer("ai_input_tokens").notNull().default(0),
+  aiOutputTokens: integer("ai_output_tokens").notNull().default(0),
+  /** What the job cost, in millionths of a US dollar. 0 for spreadsheets and reused results. */
+  aiCostMicroUsd: integer("ai_cost_micro_usd").notNull().default(0),
+  /** The result was reused from an earlier extraction of the same file, so nothing was paid. */
+  aiCached: boolean("ai_cached").notNull().default(false),
+  error: text("error"),
   createdBy: text("created_by").notNull(),
   createdAt: createdAt(),
 });
+
+/**
+ * AI extraction results, reused when the same file is imported again in the same organization
+ * with the same model and prompt, so a file is never paid for twice.
+ */
+export const aiExtractions = pgTable(
+  "ai_extractions",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    fileHash: text("file_hash").notNull(),
+    model: text("model").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    result: jsonb("result").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("ai_extractions_key").on(t.organizationId, t.fileHash, t.model, t.promptVersion)],
+);
 
 /** Append-only: a database trigger refuses UPDATE and DELETE (migration 0003). */
 export const auditLog = pgTable("audit_log", {
