@@ -149,6 +149,16 @@ menu imported into one shared catalog and live on two test branches.
   staff phones and opted-out browsers stay out, and the dashboard figures after the rollup match.
   Dishes are opened through the menu's own dish sheet, which reports opens, closes and Order
   changes to the collector; cards redrawn after a language switch are still measured.
+- **Running costs and reliability** (platform console, super admin; `packages/ops`,
+  `apps/api/src/routes/ops.ts`): estimated cost per branch, per 1,000 menu visits and per AI
+  import job, with menu delivery, photos, analytics, publishing and fixed plans kept apart, from
+  recorded usage and an editable price list (list-price assumptions until real invoices exist);
+  public-menu availability per branch against the 99.9% monthly target and publish health, from a
+  synthetic checker (`scripts/uptime-check.ts`, `.github/workflows/uptime.yml`, schedule off until
+  approved, needs `OPS_TOKEN`); and the 1.5 million visits a year capacity plan.
+  `tests/menu-load-time.perf.test.ts` (run alone with `npm run test:perf`, and `scripts/perf-menu.ts <url>`) times the first dish names and
+  prices on a throttled phone against the 2 s typical / 3 s p95 target, and `scripts/load-test.ts
+  <url> --profile peak|surge|stress` replays mealtime peaks and the PRD stress targets.
 - **Analytics screens** (dashboard, **Analytics**): brand and branch pages with headline figures,
   a day-by-day chart, branches side by side, most viewed dishes, sections read, searches and
   promotions; the super admin gets **Analytics, all restaurants** in the platform console with
@@ -169,6 +179,7 @@ scheduled releases, images, the analytics dashboard screens.
 | `packages/db` | Drizzle schema and migrations (Postgres; PGlite locally, Neon later) |
 | `packages/importer` | Spreadsheet reader and import preview |
 | `packages/analytics` | Measurement rules v1, guest-side collector, reporting rules (`computeMetrics`) |
+| `packages/ops` | Cost model, availability maths, uptime checker, capacity plan |
 | `packages/analytics-server` | Event ingest, partitioned storage, daily rollups, dashboard queries and routes |
 | `apps/api` | Hono management API (runs on Node locally, Workers later) |
 | `apps/api/src/auth` | Capabilities and starter roles, passwords, sessions, permission checks |

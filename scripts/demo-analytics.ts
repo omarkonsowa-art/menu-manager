@@ -11,11 +11,11 @@ import { seedAccounts, seedSeekhMashwy } from "./seed";
  * Throwaway demo for the analytics screens: an in-memory API on :8788 with the test menu, a second
  * brand, and 30 days of made-up guest visits. Run `npx tsx scripts/demo-analytics.ts`, then
  * `npm run dashboard` and sign in as owner1@local.test or admin@local.test (password "local-test-password").
- * Nothing here is real guest data.
+ * Nothing here is real guest data or real uptime.
  */
 const { db } = await createLocalDb();
 const mailer = new MemoryMailer();
-const api = createApi({ db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://localhost:5173" });
+const api = createApi({ db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://localhost:5173", opsToken: "demo" });
 const accounts = await seedAccounts(api, db, mailer);
 const seed = await seedSeekhMashwy(accounts.owner, "tests/seekh-mashwy-test-prices.xlsx");
 const mabroom = await accounts.owner<{ id: string }>("POST", "/brands", { slug: "mabroom", nameEn: "Mabroom", nameAr: "مبروم" });
@@ -70,6 +70,17 @@ for (let d = 29; d >= 0; d--) {
     }
   }
   await rollupDay(db, localDay(today - d * 864e5));
+}
+// Made-up uptime checks every 5 minutes for 30 days: one 40-minute outage at branch B.
+for (const b of branchesToFill) {
+  const results = [];
+  for (let t = today - 30 * 864e5; t < Date.now(); t += 300_000) {
+    const down = b.branchId === seed.branchB.id && t > today - 12 * 864e5 && t < today - 12 * 864e5 + 40 * 60_000;
+    results.push({ checkedAt: new Date(t).toISOString(), branchId: b.branchId, url: "demo", ok: !down, status: down ? 503 : 200, latencyMs: 180 + Math.floor(rnd() * 250), servedPublicationId: "p", livePublicationId: "p", error: down ? "HTTP 503" : null });
+  }
+  for (let i = 0; i < results.length; i += 500) {
+    await api.request("/api/ops/uptime", { method: "POST", headers: { authorization: "Bearer demo", "content-type": "application/json" }, body: JSON.stringify({ checker: "demo", results: results.slice(i, i + 500) }) });
+  }
 }
 serve({ fetch: api.fetch, port: 8788 });
 console.log("Demo API on :8788 with 30 days of made-up visits. Sign in as owner1@local.test or admin@local.test.");
