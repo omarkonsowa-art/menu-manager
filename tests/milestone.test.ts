@@ -132,7 +132,9 @@ describe("branch price override", () => {
     // Names like "Meat & Onion Tagine" appear HTML-escaped in the page.
     const escaped = `${shared.name.en} (renamed)`.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
     expect(html.split(escaped).length - 1).toBeGreaterThan(1);
+    // Put the live menu back too: the shared dish can be Pickles, which later tests look for by name.
     await seed.call("PATCH", `/products/${shared.id}`, { nameEn: shared.name.en });
+    await seed.call("POST", `/branches/${seed.branchB.id}/publish`);
   });
 });
 
