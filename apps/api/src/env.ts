@@ -17,6 +17,8 @@ export interface ApiDeps {
   appBaseUrl: string;
   /** Send the session cookie only over HTTPS. True in production; false for local http. */
   secureCookies?: boolean;
+  /** Bearer token for the synthetic uptime checker (/api/ops/*). Unset = those endpoints don't exist. */
+  opsToken?: string;
 }
 
 export type AppEnv = { Variables: { principal: Principal | null; sessionToken: string | null } };
