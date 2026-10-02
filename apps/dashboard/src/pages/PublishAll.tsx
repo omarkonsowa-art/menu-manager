@@ -1,0 +1,175 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router";
+import { ApiError, api, get, type ChangeCategory, type PendingChanges } from "../api";
+import { useOrg } from "../Shell";
+import { useSession } from "../session";
+import { CATEGORY_LABELS, Loading, Notice, useAction, useLoad } from "../ui";
+
+type Blocked = { branchId: string; name: string; problems?: string[]; needsApproval?: ChangeCategory[] };
+type PublishResults = { results: { branchId: string; unchanged?: boolean; selfApproved?: boolean; approvalRequestId?: string }[] };
+type RequestResults = { results: { branchId: string; request: { id: string; status: string; notified?: number } | null; error?: string }[] };
+
+const labels = (cats: ChangeCategory[]) => cats.map((c) => (CATEGORY_LABELS[c] ?? c).toLowerCase()).join(", ");
+
+/**
+ * Publish several branches of a brand together, for example after a master price change. All or
+ * nothing: if any chosen branch can't go out yet, none does, and each one's blocker is listed.
+ */
+export function PublishAll() {
+  const { brandId } = useParams();
+  const { brands, branches } = useOrg();
+  const brand = brands.find((b) => b.id === brandId);
+  const brandBranches = branches.filter((b) => b.brandId === brandId);
+  const { can } = useSession();
+  const pending = useLoad(
+    async () => Object.fromEntries(await Promise.all(brandBranches.map(async (b) => [b.id, await get<PendingChanges>(`/branches/${b.id}/changes`)] as const))),
+    [brandId, brandBranches.length],
+  );
+  const [chosen, setChosen] = useState<string[] | null>(null);
+  const [note, setNote] = useState("");
+  const [blocked, setBlocked] = useState<Blocked[]>([]);
+  const [result, setResult] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAction();
+
+  const data = pending.data;
+  const withChanges = brandBranches.filter((b) => data?.[b.id]?.changes.length);
+  const selected = chosen ?? withChanges.map((b) => b.id);
+  const toggle = (id: string) => setChosen(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+  const nameOf = (id: string) => brandBranches.find((b) => b.id === id)?.nameEn ?? "A branch";
+  const askable = selected.filter((id) => data?.[id]?.needsApproval.length && !data[id]!.approvalRequest && !data[id]!.problems?.length);
+
+  const publish = async () => {
+    setResult(null);
+    setBlocked([]);
+    setError(null);
+    try {
+      const r = await api<PublishResults>("POST", `/brands/${brandId}/publish`, { branchIds: selected });
+      const fresh = r.results.filter((x) => !x.unchanged);
+      setResult(
+        fresh.length
+          ? `Published ${fresh.map((x) => nameOf(x.branchId)).join(", ")}.${fresh.some((x) => x.selfApproved) ? " Your approval was recorded in the activity log." : ""}`
+          : "Nothing new to publish. Guests already see these menus.",
+      );
+      setChosen(null);
+      await pending.reload();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body.blocked)) {
+        setBlocked(e.body.blocked as Blocked[]);
+        setError("Nothing was published. These branches have to be sorted out first, or left out.");
+      } else setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const ask = async () => {
+    const r = await run(() => api<RequestResults>("POST", `/brands/${brandId}/approval-requests`, { branchIds: askable, note }));
+    if (r) {
+      const made = r.results.filter((x) => x.request);
+      const failed = r.results.filter((x) => x.error);
+      const notified = made.reduce((a, x) => a + (x.request?.notified ?? 0), 0);
+      setResult(
+        `Approval requested for ${made.map((x) => nameOf(x.branchId)).join(", ") || "no branches"}${notified ? `. ${notified} email${notified === 1 ? "" : "s"} sent` : ""}.` +
+          (failed.length ? ` Not asked: ${failed.map((x) => `${nameOf(x.branchId)} (${x.error})`).join("; ")}.` : ""),
+      );
+      setNote("");
+      setBlocked([]);
+      await pending.reload();
+    }
+  };
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Publish branches together</h1>
+          <p className="muted">{brand?.nameEn}: put several branches' drafts live in one step. If any can't go out yet, none of them does.</p>
+        </div>
+      </div>
+      <Notice kind="success">{result}</Notice>
+      <Notice kind="error">{error || pending.error}</Notice>
+      {blocked.length > 0 && (
+        <Notice kind="warning">
+          <ul className="problems">
+            {blocked.map((b) => (
+              <li key={b.branchId}>
+                <strong>{b.name}:</strong> {b.problems?.length ? `fix first: ${b.problems.join("; ")}` : `needs approval for ${labels(b.needsApproval ?? [])}`}
+              </li>
+            ))}
+          </ul>
+        </Notice>
+      )}
+      {!data ? (
+        <Loading />
+      ) : (
+        <>
+          <table className="table card publish-all">
+            <thead>
+              <tr>
+                <th />
+                <th>Branch</th>
+                <th>Waiting to go live</th>
+                <th>Approval</th>
+              </tr>
+            </thead>
+            <tbody>
+              {brandBranches.map((b) => {
+                const p = data[b.id]!;
+                const req = p.approvalRequest;
+                return (
+                  <tr key={b.id}>
+                    <td>
+                      <input type="checkbox" aria-label={`Publish ${b.nameEn}`} checked={selected.includes(b.id)} disabled={!p.changes.length} onChange={() => toggle(b.id)} />
+                    </td>
+                    <td>
+                      <Link to={`/branches/${b.id}/publish`}>{b.nameEn}</Link>
+                    </td>
+                    <td>
+                      {p.changes.length ? `${p.changes.length} change${p.changes.length === 1 ? "" : "s"}: ${labels(p.categories)}` : <span className="muted">Nothing, guests see the draft</span>}
+                      {p.problems?.length ? <div className="error small">Fix first: {p.problems.join("; ")}</div> : null}
+                    </td>
+                    <td>
+                      {!p.needsApproval.length ? (
+                        <span className="muted">Not needed</span>
+                      ) : req?.status === "approved" ? (
+                        <span className="pill ok">Approved</span>
+                      ) : req?.status === "pending" ? (
+                        <Link to={`/approvals/${req.id}`}>
+                          <span className="pill warn">Waiting</span>
+                        </Link>
+                      ) : (
+                        <span className="pill warn">Needs approval</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {askable.length > 0 && (
+            <section className="card stack">
+              <h2>Ask for approval</h2>
+              <p className="muted">
+                {askable.map(nameOf).join(", ")} {askable.length === 1 ? "has" : "have"} changes that need someone else's approval. One request per branch is sent to the people who can approve it.
+              </p>
+              <label>
+                Note for the approvers (optional)
+                <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: new prices across all branches from Monday" />
+              </label>
+              <div className="row-end">
+                <button disabled={busy} onClick={() => void ask()}>
+                  Ask for approval for {askable.length} branch{askable.length === 1 ? "" : "es"}
+                </button>
+              </div>
+            </section>
+          )}
+          {can("publish") && (
+            <div className="row-end">
+              <button className="primary" disabled={busy || !selected.length} onClick={() => void run(publish)}>
+                Publish {selected.length} branch{selected.length === 1 ? "" : "es"}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+}

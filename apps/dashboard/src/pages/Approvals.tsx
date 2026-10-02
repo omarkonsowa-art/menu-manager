@@ -27,7 +27,25 @@ function usePeople() {
 
 export function Approvals() {
   const [status, setStatus] = useState<"pending" | "all">("pending");
-  const { data, error } = useLoad(() => get<ApprovalRequest[]>(`/approval-requests?status=${status}`), [status]);
+  const { data, error, reload } = useLoad(() => get<ApprovalRequest[]>(`/approval-requests?status=${status}`), [status]);
+  const { me } = useSession();
+  const [picked, setPicked] = useState<string[]>([]);
+  const [reason, setReason] = useState("");
+  const [done, setDone] = useState<string | null>(null);
+  const action = useAction();
+  // Requests you could decide: waiting, and asked for by someone else.
+  const decidable = (data ?? []).filter((r) => r.status === "pending" && r.requestedBy !== me?.user.id);
+  const decideMany = async (approve: boolean) => {
+    const r = await action.run(() => api<{ results: { id: string; ok: boolean; error?: string }[] }>("POST", "/approval-requests/decide", { ids: picked, approve, reason }));
+    if (r) {
+      const ok = r.results.filter((x) => x.ok).length;
+      const failed = r.results.filter((x) => !x.ok);
+      setDone(`${approve ? "Approved" : "Rejected"} ${ok} request${ok === 1 ? "" : "s"}.${failed.length ? ` ${failed.length} couldn't be: ${[...new Set(failed.map((x) => x.error))].join("; ")}` : ""}`);
+      setPicked([]);
+      setReason("");
+      await reload();
+    }
+  };
   const { branches, brands } = useOrg();
   const nameOf = usePeople();
   const branchName = (id: string) => {
@@ -52,6 +70,31 @@ export function Approvals() {
         </div>
       </div>
       {error && <Notice kind="error">{error}</Notice>}
+      <Notice kind="success">{done}</Notice>
+      <Notice kind="error">{action.error}</Notice>
+      {decidable.length > 1 && (
+        <div className="card bulk-decide">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={picked.length === decidable.length}
+              onChange={(e) => setPicked(e.target.checked ? decidable.map((r) => r.id) : [])}
+            />
+            <span>{picked.length ? `${picked.length} chosen` : "Choose all you can decide"}</span>
+          </label>
+          {picked.length > 0 && (
+            <>
+              <input aria-label="Reason (optional)" placeholder="Reason (optional, sent to the people who asked)" value={reason} onChange={(e) => setReason(e.target.value)} />
+              <button className="ghost danger" disabled={action.busy} onClick={() => void decideMany(false)}>
+                Reject {picked.length}
+              </button>
+              <button className="primary" disabled={action.busy} onClick={() => void decideMany(true)}>
+                Approve {picked.length}
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {!data ? (
         <Loading />
       ) : data.length === 0 ? (
@@ -59,7 +102,16 @@ export function Approvals() {
       ) : (
         <ul className="request-list">
           {data.map((r) => (
-            <li key={r.id} className="card">
+            <li key={r.id} className={`card${decidable.length > 1 && decidable.includes(r) ? " pickable" : ""}`}>
+              {decidable.length > 1 && decidable.includes(r) && (
+                <input
+                  type="checkbox"
+                  className="pick"
+                  aria-label="Choose this request"
+                  checked={picked.includes(r.id)}
+                  onChange={() => setPicked((ids) => (ids.includes(r.id) ? ids.filter((x) => x !== r.id) : [...ids, r.id]))}
+                />
+              )}
               <Link to={`/approvals/${r.id}`} className="request-link">
                 <strong>{branchName(r.branchId)}</strong>
                 <span className={`pill ${r.status === "pending" ? "warn" : r.status === "approved" || r.status === "published" ? "ok" : ""}`}>{STATUS_LABEL[r.status]}</span>

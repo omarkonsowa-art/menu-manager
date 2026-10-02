@@ -264,3 +264,12 @@ label.color input { width: 40px; height: 32px; padding: 2px; flex: none; min-hei
 .banner-highlight { background: #c9a042; color: #231f1c; }
 .banner-deep { background: #231f1c; color: #f5eee6; }
 .banner-warm { background: #5b4536; color: #f2c9a8; }
+
+/* Bulk editing and publishing branches together */
+.bulk-decide { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; padding: 10px 14px; }
+.bulk-decide input:not([type]) { flex: 1; min-width: 200px; }
+.request-list .card.pickable { display: flex; align-items: center; }
+.request-list .card.pickable .pick { margin-inline-start: 14px; flex: none; }
+.request-list .card.pickable .request-link { flex: 1; }
+.publish-all td:first-child { width: 36px; }
+.publish-all .error { color: var(--danger); }
