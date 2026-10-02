@@ -17,7 +17,8 @@
     "admin:create": "tsx scripts/create-admin.ts",
     "dashboard": "npm run dev -w @menu/dashboard",
     "build:dashboard": "npm run build -w @menu/dashboard",
-    "db:migrate": "tsx scripts/db-migrate.ts"
+    "db:migrate": "tsx scripts/db-migrate.ts",
+    "build:collector": "tsx scripts/build-collector.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261001.1",
@@ -27,6 +28,7 @@
     "drizzle-kit": "^0.31.11",
     "esbuild": "^0.28.2",
     "miniflare": "^4.20260730.0",
+    "playwright-core": "^1.63.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.0.3",

@@ -27,9 +27,34 @@ bucket_name = "menu-snapshots"
 binding = "MENUS_SERVED"
 dataset = "menus_served"
 
+# Guest analytics. Off until Omar approves going live: set ANALYTICS = "on" to serve the collector.
+[vars]
+ANALYTICS = "off"
+
+[[queues.producers]]
+binding = "ANALYTICS_QUEUE"
+queue = "menu-analytics"
+
+[[queues.consumers]]
+queue = "menu-analytics"
+max_batch_size = 100
+max_batch_timeout = 5
+
+# The analytics service (apps/analytics). INGEST_TOKEN is a secret: wrangler secret put INGEST_TOKEN
+[[services]]
+binding = "INGEST"
+service = "menu-analytics"
+
+# Analytics stays off in both environments until Omar approves going live. Turning it on also
+# needs the menu-analytics queue and the analytics Worker created, then the same queue and
+# INGEST bindings as above added under this environment (see docs/deploy/go-live.md).
+
 [env.staging]
 name = "menu-guest-staging"
 routes = [{ pattern = "menu-staging.thefoodgallery.biz", custom_domain = true }]
+
+[env.staging.vars]
+ANALYTICS = "off"
 
 [[env.staging.kv_namespaces]]
 binding = "MENU_KV"
@@ -47,6 +72,9 @@ dataset = "menus_served_staging"
 [env.production]
 name = "menu-guest"
 routes = [{ pattern = "menu.thefoodgallery.biz", custom_domain = true }]
+
+[env.production.vars]
+ANALYTICS = "off"
 
 [[env.production.kv_namespaces]]
 binding = "MENU_KV"

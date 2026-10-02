@@ -44,11 +44,11 @@ None needed. Sign-in sessions, invitations and reset links are random 32-byte to
 SHA-256 is stored in the database, so there is no signing key to set or rotate. Signing everyone
 out is `UPDATE sessions SET revoked_at = now()`.
 
-## Arriving with the open analytics PRs
+## Analytics and uptime
 
 | Name | Worker | What |
 | --- | --- | --- |
-| `INGEST_TOKEN` | guest and analytics service (PR #3) | Shared random string the queue consumer sends to the ingest endpoint |
+| `INGEST_TOKEN` | guest and analytics service, once analytics is switched on | Shared random string the queue consumer sends to the ingest endpoint |
 | `OPS_TOKEN` | API, and the uptime workflow's GitHub secret (PR #13) | Bearer token for the uptime checker; unset means those endpoints don't exist |
 
 Generate random values with `openssl rand -base64 32`.

@@ -30,7 +30,8 @@ Each line needs the named person's say-so. Nothing is switched on by default.
 - [ ] Print the QR codes and scan each one in the branch.
 
 ## Analytics (only after the privacy notice is final)
-- [ ] Merge PRs #3, #8 and #13 and deploy the analytics service.
+- [ ] Add the analytics service Worker and rollup cron, create the `menu-analytics` queue, add the
+      queue and `INGEST` bindings under `[env.production]` in `apps/guest/wrangler.toml`, deploy.
 - [ ] Set `ANALYTICS = "on"` in `apps/guest/wrangler.toml` for production and redeploy the guest menu.
 - [ ] Check staff phones are excluded and the first day's figures appear the next morning.
 - [ ] Uptime checks: Omar decides whether to switch on the schedule in `.github/workflows/uptime.yml`.
