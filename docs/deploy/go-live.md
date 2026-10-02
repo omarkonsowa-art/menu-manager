@@ -24,6 +24,9 @@ Each line needs the named person's say-so. Nothing is switched on by default.
       real menu, publish two branches, open each QR link on an Android and an iPhone.
 - [ ] Time the menu on a phone over mobile data (target: 2 s typical, 3 s at worst).
 
+- [ ] Backups: set `BACKUP_PASSPHRASE`, run the Database backup workflow by hand, and do the restore
+      drill on staging ([backups.md](backups.md)). Omar decides whether to switch on its daily schedule.
+
 ## Production
 - [ ] Deploy to production (Omar approves the run in GitHub), create Omar's super admin account.
 - [ ] Create the organization and Owners, import and publish the pilot branches' menus.

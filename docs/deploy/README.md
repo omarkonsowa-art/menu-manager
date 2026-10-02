@@ -54,4 +54,4 @@ Migrations only add; a bad one is fixed with a new migration, never by editing a
   bindings per environment get added before analytics is switched on.
 - Dish photos (Cloudflare Images or R2) are not built yet.
 
-See also: [go-live checklist](go-live.md) and [pilot running cost](cost.md).
+See also: [backups and recovery](backups.md), [go-live checklist](go-live.md) and [pilot running cost](cost.md).

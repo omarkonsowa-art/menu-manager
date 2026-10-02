@@ -36,7 +36,8 @@ the value. Staging and production get different values.
 | --- | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | Deploy workflow | Token from the "Edit Cloudflare Workers" template, limited to this account and zone |
 | `CLOUDFLARE_ACCOUNT_ID` | Deploy workflow | Account id |
-| `DATABASE_URL` | Deploy workflow (migrations only) | Neon **direct** connection string for that branch |
+| `DATABASE_URL` | Deploy workflow (migrations only), Database backup workflow | Neon **direct** connection string for that branch |
+| `BACKUP_PASSPHRASE` | Database backup workflow | Long random passphrase the daily dumps are encrypted with. Keep a copy in the password manager: without it the backups can't be opened |
 
 ## Session secrets
 
