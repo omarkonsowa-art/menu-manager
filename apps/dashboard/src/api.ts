@@ -97,7 +97,7 @@ export interface BranchProduct extends Product {
   effectivePrice: number | null;
 }
 
-export type ChangeCategory = "price.master" | "price.branch" | "availability" | "catalog" | "menu" | "promotion" | "promotion.zero_price";
+export type ChangeCategory = "price.master" | "price.branch" | "availability" | "catalog" | "menu" | "promotion" | "promotion.zero_price" | "branding";
 
 export interface Change {
   category: ChangeCategory;
@@ -328,3 +328,27 @@ export interface Owner {
 }
 
 export type { MenuSnapshot };
+
+/* ----- brand design ----- */
+
+export type { Banner, Branding, DesignDraft, FontInfo, Layout, Palette, Template } from "@menu/core";
+import type { Banner, DesignDraft, FontInfo, Template } from "@menu/core";
+
+export interface DesignState {
+  revision: number;
+  /** False until someone saves a design; the template's defaults show until then. */
+  saved: boolean;
+  design: DesignDraft;
+  problems: string[];
+  warnings: string[];
+  css: string;
+  fontsUrl: string;
+  branches: { branchId: string; name: Localized; published: boolean; upToDate: boolean }[];
+}
+
+export interface DesignLibrary {
+  templates: Template[];
+  fonts: FontInfo[];
+}
+
+export type BannerRecord = Banner;

@@ -105,7 +105,8 @@ menu imported into one shared catalog and live on two test branches.
   or from PDFs and photos read by Claude with the cost shown before reading; preview and publish
   with a live phone preview of the draft in Arabic or English at any date and time, problems that
   block publishing and offer warnings, approval requests, QR links, published versions and restore;
-  approvals inbox; Team (people, roles, approval rules); activity log with CSV export;
+  brand design (template, layout, colors, fonts, shapes, logo and links) with a live sample preview,
+  banners, and releasing a design to branches; approvals inbox; Team (people, roles, approval rules); activity log with CSV export;
   and the platform console for organizations, Owners and admins. Screens and buttons follow what the
   signed-in person can do; the API still checks every request.
 
@@ -143,7 +144,8 @@ npm run guest       # guest menu only, no API or database (outage check)
 `scripts/dashboard-e2e.cjs` walks through the dashboard in a real browser (Owner edits and publishes,
 invites a branch manager, who marks a dish sold out and asks for a price approval, a second Owner
 approves, the guest menu shows the result). `scripts/dashboard-offers-e2e.cjs` covers menus, hours,
-offers, previewing at a time and PDF import (that last step needs AI import switched on). Both need
+offers, previewing at a time and PDF import (that last step needs AI import switched on), and
+`scripts/dashboard-design-e2e.cjs` covers design, banners and release. All need
 Playwright installed separately.
 
 Prices in `tests/seekh-mashwy-test-prices.xlsx` are random test values, and every menu built from

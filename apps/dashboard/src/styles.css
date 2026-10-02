@@ -217,3 +217,50 @@ tr.ended { opacity: 0.6; }
 .budget { display: flex; gap: 18px; flex-wrap: wrap; }
 .preview-when { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; }
 .preview-when label { flex: 1; }
+
+/* ----- design ----- */
+.plain-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.templates { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.template { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.template.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.swatch { display: flex; height: 26px; border-radius: 6px; overflow: hidden; }
+.swatch span { flex: 1; }
+.colors { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 14px; }
+label.color { flex-direction: row; align-items: center; gap: 10px; font-weight: 400; }
+label.color input { width: 40px; height: 32px; padding: 2px; flex: none; min-height: 0; }
+.release { margin-top: 14px; }
+
+/* Sample phone in the design preview. Every color comes from the theme's variables. */
+.theme { height: 100%; overflow: hidden; background: var(--bg) var(--page-image) center / cover; color: var(--ink); font-family: var(--font-body); font-size: calc(14px * var(--type-scale)); display: flex; flex-direction: column; gap: 10px; padding-bottom: 70px; position: relative; }
+.theme.paper { background-image: radial-gradient(rgb(0 0 0 / 0.035) 1px, transparent 1px); background-size: 6px 6px; }
+.theme .t-display { font-family: var(--font-display); }
+.t-head { background: var(--char); color: var(--on-char); padding: 22px 16px 14px; display: flex; flex-direction: column; gap: 2px; }
+.t-head strong { font-size: 1.6em; }
+.t-head small { color: var(--char-muted); }
+.t-head img { max-height: 40px; max-width: 60%; object-fit: contain; align-self: flex-start; }
+.t-banner { margin: 0 14px; background: var(--gold-fill); color: var(--on-gold-fill); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--shadow); }
+.t-banner strong { font-size: 1.3em; }
+.t-search { margin: 0 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--button-radius); padding: 9px 14px; color: var(--muted); }
+.t-chips { display: flex; gap: 0; padding: 0 14px; align-items: center; }
+.t-chips span { padding: 5px 10px; color: var(--muted); border-inline-start: 1px solid var(--line); line-height: 1.1; }
+.t-chips span:first-child { border-inline-start: 0; }
+.t-chips span.on { background: var(--char); color: var(--on-char); border-radius: var(--button-radius); border-color: transparent; }
+.t-chips span.on + span { border-inline-start-color: transparent; }
+.t-section { margin: 6px 14px 0; color: var(--ember); font-size: 1.25em; }
+.t-dishes { display: flex; flex-direction: column; gap: 8px; padding: 0 14px; }
+.theme-grid .t-dishes { display: grid; grid-template-columns: 1fr 1fr; }
+.t-dish { background: var(--surface); border-radius: var(--radius); padding: 10px; display: flex; gap: 10px; align-items: center; box-shadow: var(--shadow); }
+.sections-plain .t-dish { box-shadow: none; border: 1px solid var(--line); }
+.theme-grid .t-dish { flex-direction: column; align-items: stretch; }
+.t-tile { width: 56px; height: 56px; flex: none; border-radius: calc(var(--radius) * 0.7); background: linear-gradient(135deg, var(--tile-a), var(--tile-b)); }
+.theme-grid .t-tile { width: 100%; height: 70px; }
+.t-text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.t-price { color: var(--ember); font-weight: 600; }
+.t-price s { color: var(--muted); font-weight: 400; }
+.t-add { background: var(--gold-fill); color: var(--on-gold-fill); border-radius: 9px; padding: 4px 10px; font-size: 0.85em; font-weight: 700; align-self: flex-end; }
+.t-bar { position: absolute; inset: auto 0 0; height: 46px; background: var(--gold-fill); display: flex; justify-content: center; }
+.t-order { background: var(--char); color: var(--on-char); border-radius: var(--button-radius); padding: 10px 26px; transform: translateY(-14px); font-weight: 700; box-shadow: var(--shadow); height: fit-content; }
+.banner-chip { display: inline-block; font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 6px; margin-inline-end: 8px; vertical-align: top; }
+.banner-highlight { background: #c9a042; color: #231f1c; }
+.banner-deep { background: #231f1c; color: #f5eee6; }
+.banner-warm { background: #5b4536; color: #f2c9a8; }
