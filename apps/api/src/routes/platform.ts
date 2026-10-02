@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { and, asc, eq, gt, inArray, isNull, ne, or } from "drizzle-orm";
-import { schema } from "@menu/db";
+import { schema, type Db } from "@menu/db";
 import { revokeAllSessions } from "../auth/sessions";
 import { ensureStarterRoles, findOrCreateMember, insertGrants, normalizeEmail, publicUser, resolveGrantInput, sendInvite } from "../accounts";
 import { createBrand, type BrandInput } from "../brands";
@@ -45,10 +45,21 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return { ownerRoleId, owners: [...byUser.values()] };
   };
 
+  /**
+   * Runs an Owner change in one transaction that first locks the organization row, so the last-Owner
+   * check and the change it allows are atomic per organization: concurrent Owner changes in the same
+   * organization run one after another, and each sees what the one before it committed.
+   */
+  const withOrgLock = <T>(orgId: string, fn: (tx: Db) => Promise<T>) =>
+    db.transaction(async (tx) => {
+      await tx.select({ id: organizations.id }).from(organizations).where(eq(organizations.id, orgId)).for("update");
+      return fn(tx);
+    });
+
   /** People who are active and hold a live Owner grant on the whole organization. */
-  const activeFullOwners = async (orgId: string) => {
-    const ownerRoleId = (await ensureStarterRoles(db, orgId)).get("owner")!.id;
-    const rows = await db
+  const activeFullOwners = async (tx: Db, orgId: string) => {
+    const ownerRoleId = (await ensureStarterRoles(tx, orgId)).get("owner")!.id;
+    const rows = await tx
       .selectDistinct({ id: users.id })
       .from(grants)
       .innerJoin(users, eq(users.id, grants.userId))
@@ -71,10 +82,11 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
    * Plan section 2 rule 7: an organization always keeps at least one active Owner of the whole
    * organization. A change that would take away the last one is refused, except by a super admin who
    * confirms it with `force: true`. Returns whether this is such an override, so the caller can audit
-   * it once the change has gone through.
+   * it once the change has gone through. Call it inside withOrgLock, with that transaction, and make the
+   * change in the same transaction.
    */
-  const guardLastOwner = async (p: ReturnType<typeof platform>, orgId: string, userId: string, change: OwnerChange, force: unknown): Promise<boolean> => {
-    const full = await activeFullOwners(orgId);
+  const guardLastOwner = async (tx: Db, p: ReturnType<typeof platform>, orgId: string, userId: string, change: OwnerChange, force: unknown): Promise<boolean> => {
+    const full = await activeFullOwners(tx, orgId);
     if (!full.includes(userId) || full.length > 1) return false;
     const base = `This is the organization's last active Owner of all brands, so you can't ${CHANGE_TEXT[change]}. Add another Owner first.`;
     if (p.user.platformRole !== "super_admin") throw new HTTPException(409, { message: `${base} Only a super admin can override this.` });
@@ -82,8 +94,8 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return true;
   };
 
-  const auditOwnerOverride = (p: ReturnType<typeof platform>, orgId: string, userId: string, change: OwnerChange) =>
-    audit(db, { ...actorOf(p), organizationId: orgId, action: "owner.last_owner_override", entity: "organization", entityId: orgId, after: { userId, change } });
+  const auditOwnerOverride = (tx: Db, p: ReturnType<typeof platform>, orgId: string, userId: string, change: OwnerChange) =>
+    audit(tx, { ...actorOf(p), organizationId: orgId, action: "owner.last_owner_override", entity: "organization", entityId: orgId, after: { userId, change } });
 
   /** Optional JSON body: these routes also accept a bare POST or DELETE. */
   const optionalBody = async <T>(c: Ctx): Promise<Partial<T>> => {
@@ -95,14 +107,14 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   };
 
   /** Replaces a person's Owner grants: whole organization when brandIds is empty or missing, otherwise those brands. */
-  const setOwnerScope = async (orgId: string, userId: string, brandIds: string[] | undefined | null, by: ReturnType<typeof actorOf>) => {
-    const ownerRoleId = (await ensureStarterRoles(db, orgId)).get("owner")!.id;
+  const setOwnerScope = async (tx: Db, orgId: string, userId: string, brandIds: string[] | undefined | null, by: ReturnType<typeof actorOf>) => {
+    const ownerRoleId = (await ensureStarterRoles(tx, orgId)).get("owner")!.id;
     const wanted = brandIds?.length
-      ? await Promise.all([...new Set(brandIds)].map((id) => resolveGrantInput(db, orgId, { roleId: ownerRoleId, scopeType: "brand", scopeId: id })))
-      : [await resolveGrantInput(db, orgId, { roleId: ownerRoleId, scopeType: "organization", scopeId: orgId })];
-    const removed = await db.delete(grants).where(and(eq(grants.userId, userId), eq(grants.roleId, ownerRoleId))).returning();
-    for (const r of removed) await audit(db, { ...by, organizationId: orgId, action: "grant.remove", entity: "user", entityId: userId, before: r });
-    await insertGrants(db, userId, orgId, wanted, { ...by, organizationId: orgId });
+      ? await Promise.all([...new Set(brandIds)].map((id) => resolveGrantInput(tx, orgId, { roleId: ownerRoleId, scopeType: "brand", scopeId: id })))
+      : [await resolveGrantInput(tx, orgId, { roleId: ownerRoleId, scopeType: "organization", scopeId: orgId })];
+    const removed = await tx.delete(grants).where(and(eq(grants.userId, userId), eq(grants.roleId, ownerRoleId))).returning();
+    for (const r of removed) await audit(tx, { ...by, organizationId: orgId, action: "grant.remove", entity: "user", entityId: userId, before: r });
+    await insertGrants(tx, userId, orgId, wanted, { ...by, organizationId: orgId });
   };
 
   /* ----- organizations ----- */
@@ -212,9 +224,11 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const { user, created } = await findOrCreateMember(db, org.id, normalizeEmail(email), name ?? "");
     const by = { ...actorOf(p), organizationId: org.id };
     if (created) await audit(db, { ...by, action: "create", entity: "user", entityId: user.id, after: publicUser(user) });
-    const override = brandIds?.length ? await guardLastOwner(p, org.id, user.id, "narrow", force) : false;
-    await setOwnerScope(org.id, user.id, brandIds, by);
-    if (override) await auditOwnerOverride(p, org.id, user.id, "narrow");
+    await withOrgLock(org.id, async (tx) => {
+      const override = brandIds?.length ? await guardLastOwner(tx, p, org.id, user.id, "narrow", force) : false;
+      await setOwnerScope(tx, org.id, user.id, brandIds, by);
+      if (override) await auditOwnerOverride(tx, p, org.id, user.id, "narrow");
+    });
     const invited = await sendInvite(db, deps, user, p.user.name || "The platform admin");
     return c.json({ user: publicUser(user), invited }, created ? 201 : 200);
   });
@@ -227,9 +241,11 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const { owners } = await ownersOf(org.id);
     if (!owners.some((o) => o.user.id === userId)) throw new HTTPException(404, { message: "Owner not found" });
     const { brandIds, force } = await c.req.json<{ brandIds?: string[] | null; force?: boolean }>();
-    const override = brandIds?.length ? await guardLastOwner(p, org.id, userId, "narrow", force) : false;
-    await setOwnerScope(org.id, userId, brandIds, { ...actorOf(p), organizationId: org.id });
-    if (override) await auditOwnerOverride(p, org.id, userId, "narrow");
+    await withOrgLock(org.id, async (tx) => {
+      const override = brandIds?.length ? await guardLastOwner(tx, p, org.id, userId, "narrow", force) : false;
+      await setOwnerScope(tx, org.id, userId, brandIds, { ...actorOf(p), organizationId: org.id });
+      if (override) await auditOwnerOverride(tx, p, org.id, userId, "narrow");
+    });
     return c.json((await ownersOf(org.id)).owners.find((o) => o.user.id === userId));
   });
 
@@ -240,10 +256,13 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const userId = c.req.param("userId");
     const { owners, ownerRoleId } = await ownersOf(org.id);
     if (!owners.some((o) => o.user.id === userId)) throw new HTTPException(404, { message: "Owner not found" });
-    const override = await guardLastOwner(p, org.id, userId, "remove", (await optionalBody<{ force: boolean }>(c)).force);
-    const removed = await db.delete(grants).where(and(eq(grants.userId, userId), eq(grants.roleId, ownerRoleId))).returning();
-    for (const r of removed) await audit(db, { ...actorOf(p), organizationId: org.id, action: "grant.remove", entity: "user", entityId: r.userId, before: r });
-    if (override) await auditOwnerOverride(p, org.id, userId, "remove");
+    const { force } = await optionalBody<{ force: boolean }>(c);
+    await withOrgLock(org.id, async (tx) => {
+      const override = await guardLastOwner(tx, p, org.id, userId, "remove", force);
+      const removed = await tx.delete(grants).where(and(eq(grants.userId, userId), eq(grants.roleId, ownerRoleId))).returning();
+      for (const r of removed) await audit(tx, { ...actorOf(p), organizationId: org.id, action: "grant.remove", entity: "user", entityId: r.userId, before: r });
+      if (override) await auditOwnerOverride(tx, p, org.id, userId, "remove");
+    });
     return c.json({ ok: true });
   });
 
@@ -273,11 +292,19 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const user = await managedAccount(p, c.req.param("userId"));
     if (user.id === p.user.id) throw new HTTPException(400, { message: "You can't disable your own account" });
     if (user.platformRole === "super_admin") await assertAnotherSuperAdmin(user.id);
-    const override = user.organizationId ? await guardLastOwner(p, user.organizationId, user.id, "disable", (await optionalBody<{ force: boolean }>(c)).force) : false;
-    await db.update(users).set({ status: "disabled", updatedAt: new Date() }).where(eq(users.id, user.id));
-    await revokeAllSessions(db, user.id);
-    await audit(db, { ...actorOf(p), organizationId: user.organizationId, action: "user.disable", entity: "user", entityId: user.id });
-    if (override) await auditOwnerOverride(p, user.organizationId!, user.id, "disable");
+    const orgId = user.organizationId;
+    const disable = async (tx: Db, override: boolean) => {
+      await tx.update(users).set({ status: "disabled", updatedAt: new Date() }).where(eq(users.id, user.id));
+      await revokeAllSessions(tx, user.id);
+      await audit(tx, { ...actorOf(p), organizationId: orgId, action: "user.disable", entity: "user", entityId: user.id });
+      if (override && orgId) await auditOwnerOverride(tx, p, orgId, user.id, "disable");
+    };
+    if (orgId) {
+      const { force } = await optionalBody<{ force: boolean }>(c);
+      await withOrgLock(orgId, async (tx) => disable(tx, await guardLastOwner(tx, p, orgId, user.id, "disable", force)));
+    } else {
+      await disable(db, false);
+    }
     return c.json({ ok: true });
   });
 

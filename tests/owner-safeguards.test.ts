@@ -112,6 +112,29 @@ describe("last Owner", () => {
     expect((await auditRows(o.orgId, "owner.last_owner_override"))[0]?.after).toEqual({ userId: id, change: "remove" });
   });
 
+  // The routes lock the organization row (SELECT ... FOR UPDATE) around the check and the change.
+  // PGlite is one connection, so this can't force the interleaving a real Postgres pool allows; it
+  // checks that the locked path works and that concurrent requests still end with one full Owner.
+  it("lets only one of two concurrent changes to the last two Owners through", async () => {
+    const remove = await orgWithOwners("Race Remove Co", ["race-a@local.test", "race-b@local.test"]);
+    const [a, b] = [await userId("race-a@local.test"), await userId("race-b@local.test")];
+    const removals = await Promise.all([a, b].map((id) => failure(padmin("DELETE", `/platform/organizations/${remove.orgId}/owners/${id}`))));
+    expect(removals.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(removals.find((r) => r.status === 409)!.message).toMatch(/last active Owner/);
+    expect(await accounts.admin<unknown[]>("GET", `/platform/organizations/${remove.orgId}/owners`)).toHaveLength(1);
+
+    const mixed = await orgWithOwners("Race Mixed Co", ["race-c@local.test", "race-d@local.test"]);
+    const [c, d] = [await userId("race-c@local.test"), await userId("race-d@local.test")];
+    const brand = await accounts.admin<{ id: string }>("POST", `/platform/organizations/${mixed.orgId}/brands`, { slug: "race-mixed", nameEn: "Race", nameAr: "سباق" });
+    const changes = await Promise.all([
+      status(padmin("POST", `/platform/users/${c}/disable`)),
+      status(padmin("PUT", `/platform/organizations/${mixed.orgId}/owners/${d}`, { brandIds: [brand.id] })),
+    ]);
+    expect(changes.sort()).toEqual([200, 409]);
+    const owners = await accounts.admin<{ user: { status: string }; scope: unknown }[]>("GET", `/platform/organizations/${mixed.orgId}/owners`);
+    expect(owners.filter((o) => o.user.status === "active" && o.scope === "all_brands")).toHaveLength(1);
+  });
+
   it("does not count an Owner who hasn't accepted the invitation, so a mistyped invite can be removed", async () => {
     const org = await accounts.admin<{ id: string }>("POST", "/platform/organizations", { name: "Typo Co" });
     const { user } = await padmin<{ user: { id: string } }>("POST", `/platform/organizations/${org.id}/owners`, { email: "typo@local.test" });
