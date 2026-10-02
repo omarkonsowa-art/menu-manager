@@ -5,6 +5,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { loadBranchStates, loadCatalog, getBranchProduct } from "./catalog";
 import { acceptImport, createImportJob } from "./imports";
+import { aiBudget, createAiImportJob, estimateAiImport, mediaTypeOf } from "./ai-import";
 import { draftSnapshot, publishAvailability, rollbackBranch } from "./publish";
 import { audit } from "./audit";
 import { newQrToken, newId } from "./ids";
@@ -110,15 +111,35 @@ export function createApi(deps: ApiDeps) {
 
   /* ----- imports ----- */
 
+  /**
+   * Upload a spreadsheet, or a PDF or photo of a menu for Claude to read. Either way the result is
+   * a preview nobody has accepted yet. For PDFs and photos, send estimate=1 first to see what it
+   * would cost (nothing is paid); the real upload refuses with 402 when it would go over budget.
+   */
   app.post("/brands/:brandId/imports", async (c) => {
     const p = merchant(c);
     const t = await brandTarget(db, p, c.req.param("brandId"));
     demand(p, "import.run", t);
     const form = await c.req.formData();
     const file = form.get("file");
-    if (!(file instanceof File)) throw new HTTPException(400, { message: "Upload a spreadsheet in the 'file' field" });
+    if (!(file instanceof File)) throw new HTTPException(400, { message: "Upload a file in the 'file' field" });
+    if (mediaTypeOf(file)) {
+      if (!deps.ai) throw new HTTPException(503, { message: "Reading PDFs and photos isn't set up yet. Upload a spreadsheet instead." });
+      if (form.get("estimate") === "1") return c.json(await estimateAiImport(db, deps.ai, t.orgId, t.brandId!, file));
+      return c.json(await createAiImportJob(db, deps.ai, t.orgId, t.brandId!, file, actorOf(p)), 201);
+    }
     const job = await createImportJob(db, t.brandId!, file.name, await file.arrayBuffer(), actorOf(p));
     return c.json(job, 201);
+  });
+
+  /** This month's AI import spend and limits, shown before any paid import. */
+  app.get("/brands/:brandId/imports/ai-budget", async (c) => {
+    const p = merchant(c);
+    const t = await brandTarget(db, p, c.req.param("brandId"));
+    demand(p, "import.run", t);
+    if (!deps.ai) return c.json({ enabled: false });
+    const { spentMicros: _, ...budget } = await aiBudget(db, deps.ai, t.orgId, t.brandId!);
+    return c.json({ enabled: true, ...budget });
   });
 
   app.get("/imports/:id", async (c) => {

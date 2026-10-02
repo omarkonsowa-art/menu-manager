@@ -4,6 +4,7 @@ import { createApi } from "../apps/api/src/app";
 import { mailerFromEnv } from "../apps/api/src/email/mailer";
 import { ensureAnalyticsSchema } from "@menu/analytics-server";
 import { createAnalyticsService } from "../apps/analytics/src/app";
+import { aiImportFromEnv } from "../apps/api/src/ai-import";
 import { startGuest } from "./local-env";
 
 export const GUEST_PORT = 8787;
@@ -29,7 +30,7 @@ export async function openLocal() {
     port: GUEST_PORT,
     ...(withAnalytics ? { analytics: { token: LOCAL_INGEST_TOKEN, ingest: (req) => analytics.fetch(req) } } : {}),
   });
-  const api = createApi({ db, store: guest.store, guestBaseUrl: guest.url, mailer, appBaseUrl: APP_BASE_URL, secureCookies: false });
+  const api = createApi({ db, store: guest.store, guestBaseUrl: guest.url, mailer, appBaseUrl: APP_BASE_URL, secureCookies: false, ai: aiImportFromEnv(process.env) });
   return { api, db, mailer, analytics: withAnalytics ? analytics : null, guestUrl: guest.url, close: async () => { await close(); await guest.mf.dispose(); } };
 }
 

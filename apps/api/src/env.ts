@@ -4,6 +4,7 @@ import type { Db } from "@menu/db";
 import type { Principal } from "./auth/access";
 import type { AuditActor } from "./audit";
 import type { Mailer } from "./email/mailer";
+import type { AiImport } from "./ai-import";
 import type { MenuStore } from "./store";
 
 export interface ApiDeps {
@@ -19,6 +20,8 @@ export interface ApiDeps {
   secureCookies?: boolean;
   /** Bearer token for the synthetic uptime checker (/api/ops/*). Unset = those endpoints don't exist. */
   opsToken?: string;
+  /** Reading PDFs and photos with Claude. Missing: those uploads are refused. */
+  ai?: AiImport | null;
 }
 
 export type AppEnv = { Variables: { principal: Principal | null; sessionToken: string | null } };
