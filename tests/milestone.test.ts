@@ -72,6 +72,16 @@ describe("two live test branches", () => {
   });
 });
 
+describe("guest analytics", () => {
+  it("is off unless switched on: no collector, no event endpoint, no tracking script on the menu", async () => {
+    const { html } = await page(seed.branchA.qrToken, { headers: { "accept-language": "en" } });
+    expect(html).not.toContain("/a/c.js");
+    expect((await guest.mf.dispatchFetch("http://menu.local/a/c.js")).status).toBe(404);
+    const post = await guest.mf.dispatchFetch("http://menu.local/a/events", { method: "POST", body: "{}" });
+    expect(post.status).toBe(404);
+  });
+});
+
 describe("languages", () => {
   it("defaults to the browser language", async () => {
     const ar = await page(seed.branchA.qrToken, { headers: { "accept-language": "ar-EG,ar;q=0.9" } });

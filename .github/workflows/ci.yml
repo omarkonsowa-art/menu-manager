@@ -16,4 +16,6 @@ jobs:
       # Chromium for the analytics accuracy tests (scripted guests).
       - run: npx playwright-core install --with-deps chromium
       - run: npm run typecheck
+      # The guest worker ships a generated copy of the collector; fail if it is stale.
+      - run: npx tsx scripts/build-collector.ts --check
       - run: npm test

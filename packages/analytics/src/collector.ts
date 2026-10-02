@@ -10,8 +10,17 @@ export interface CollectorOptions {
 }
 
 export interface CollectorApi {
-  /** Call from the click/keyboard handler that opens a dish's detail. Returns false if ignored. */
-  detailOpened(productId: string, placementId?: string): boolean;
+  /**
+   * Call from the click/keyboard handler that opens a dish's detail. Returns false if ignored.
+   * `promotionId` = the promotion whose price the card showed, from the published snapshot.
+   */
+  detailOpened(productId: string, placementId?: string, opts?: { promotionId?: string; source?: "promotion" | "list" }): boolean;
+  /** Guest changed a dish's quantity in their Order list (a reminder list, never an order). */
+  listChanged(productId: string, quantityDelta: number, opts?: { variantId?: string; promotionId?: string }): void;
+  /** Guest opened their Order list. */
+  listOpened(): void;
+  /** Guest tapped an actionable promotion banner. Returns false if not a deliberate tap. */
+  promotionClicked(promotionId: string): boolean;
   /** Call when the dish detail closes. */
   detailClosed(): void;
   /** Send everything queued now. */
@@ -67,7 +76,7 @@ function sessionId(now: number): string {
  * every failure is swallowed and events are sent after the menu has rendered.
  */
 export function startCollector(opts: CollectorOptions): CollectorApi {
-  const noop: CollectorApi = { detailOpened: () => false, detailClosed() {}, flush: async () => {}, stop() {} };
+  const noop: CollectorApi = { detailOpened: () => false, detailClosed() {}, listChanged() {}, listOpened() {}, promotionClicked: () => false, flush: async () => {}, stop() {} };
   if (safe(() => localStorage.getItem(KEYS.optOut) === "off", false)) return noop;
   const metaEl = document.getElementById("menu-meta");
   if (!metaEl) return noop;
@@ -167,16 +176,21 @@ export function startCollector(opts: CollectorOptions): CollectorApi {
     clearTimeout(timers.get(el));
     timers.delete(el);
   };
+  /** Dish cards count once per dish; promotion banners once per promotion. */
+  const exposureKey = (el: HTMLElement) => (el.dataset.productId ? `i:${el.dataset.productId}` : `p:${el.dataset.promotionId}`);
   const startTimer = (el: Element) => {
-    const productId = (el as HTMLElement).dataset.productId!;
-    if (seen.has(`i:${productId}`) || timers.has(el) || exposurePaused()) return;
+    const card = el as HTMLElement;
+    const key = exposureKey(card);
+    if (seen.has(key) || timers.has(el) || exposurePaused()) return;
     timers.set(
       el,
       setTimeout(() => {
         timers.delete(el);
-        if (exposurePaused() || !qualifying.get(el) || seen.has(`i:${productId}`)) return;
-        remember(`i:${productId}`);
-        emit("item_impression", { product_id: productId, placement_id: (el as HTMLElement).dataset.placementId });
+        if (exposurePaused() || !qualifying.get(el) || seen.has(key)) return;
+        remember(key);
+        const promo = card.dataset.promotionId ? { promotion_id: card.dataset.promotionId } : {};
+        if (card.dataset.productId) emit("item_impression", { product_id: card.dataset.productId, placement_id: card.dataset.placementId, ...promo });
+        else emit("promotion_impression", promo);
       }, RULES_V1.impressionMs),
     );
   };
@@ -193,7 +207,7 @@ export function startCollector(opts: CollectorOptions): CollectorApi {
     },
     { threshold: [0, 0.25, 0.5, 0.75, 1] },
   );
-  document.querySelectorAll("[data-product-id]").forEach((el) => io.observe(el));
+  document.querySelectorAll("[data-product-id], [data-promotion-id]:not([data-product-id])").forEach((el) => io.observe(el));
   const pauseExposure = () => {
     for (const el of [...timers.keys()]) stopTimer(el);
     category = null;
@@ -303,18 +317,19 @@ export function startCollector(opts: CollectorOptions): CollectorApi {
   emit("menu_open");
 
   return {
-    detailOpened(productId, placementId) {
+    detailOpened(productId, placementId, opts = {}) {
       const now = mono();
       if (detail || now - lastDeliberate > RULES_V1.deliberateWindowMs) return false;
-      const fromSearch = episode !== null && !!input?.value.trim();
+      const fromSearch = !opts.source && episode !== null && !!input?.value.trim();
       detail = { openId: uuidv7(), productId, openedAt: now };
       pauseExposure();
       emit("item_open", {
         product_id: productId,
         placement_id: placementId,
         open_id: detail.openId,
-        source: fromSearch ? "search" : "card",
+        source: opts.source ?? (fromSearch ? "search" : "card"),
         ...(fromSearch ? { episode_id: episode!.id } : {}),
+        ...(opts.promotionId ? { promotion_id: opts.promotionId } : {}),
       });
       if (fromSearch) episode = null;
       return true;
@@ -325,6 +340,23 @@ export function startCollector(opts: CollectorOptions): CollectorApi {
       emit("item_close", { product_id: detail.productId, open_id: detail.openId, duration_ms: duration, quick_close: duration < RULES_V1.quickCloseMs });
       detail = null;
       resumeExposure();
+    },
+    listChanged(productId, quantityDelta, opts = {}) {
+      if (!quantityDelta) return;
+      emit(quantityDelta > 0 ? "list_add" : "list_remove", {
+        product_id: productId,
+        quantity_delta: quantityDelta,
+        ...(opts.variantId ? { variant_id: opts.variantId } : {}),
+        ...(opts.promotionId ? { promotion_id: opts.promotionId } : {}),
+      });
+    },
+    listOpened() {
+      emit("list_open");
+    },
+    promotionClicked(promotionId) {
+      if (mono() - lastDeliberate > RULES_V1.deliberateWindowMs) return false;
+      emit("promotion_click", { promotion_id: promotionId });
+      return true;
     },
     async flush() {
       flushActive();

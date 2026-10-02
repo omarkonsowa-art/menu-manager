@@ -27,18 +27,30 @@ menu imported into one shared catalog and live on two test branches.
   `promotionId` per product and time window, and dish detail opens come from click/keyboard
   handlers, never touchstart.
 
+- **Guest analytics** (built, **switched off** until going live is approved): with
+  `ANALYTICS = "on"` the menu loads the collector (`/a/c.js`), shows a Privacy link with a
+  "Stop measuring this browser" switch (`/m/:token/privacy`), and posts event batches to
+  `/a/events`. The guest worker only checks size and drops known bots, then puts the batch on a
+  Cloudflare Queue; the consumer forwards it to the analytics service (`apps/analytics`), which
+  validates each event (bad ones go to a quarantine table with the reason), corrects phone clocks,
+  stores each event once in a month-partitioned Postgres table, keeps IP addresses only in a
+  separate table for 30 days, and rebuilds daily rollups (Africa/Cairo days) with the same
+  counting rules the tests use. The read API for the dashboards:
+  `GET /analytics/branches/:id/{summary,dishes,categories,searches,promotions}`,
+  `GET /analytics/brands/:id/{summary,branches,dishes,categories,searches,promotions}` and
+  `GET /analytics/platform/{summary,branches}` (super admin), all with `?from=&to=` (YYYY-MM-DD).
+  Rates are hidden below 30 observations, and failed-search text below 2 sessions.
 - **Analytics accuracy tests** (`tests/analytics-accuracy.test.ts`): scripted guests browse the
-  real test menu in Chromium with the analytics collector loaded (`packages/analytics`), and the
-  events they send are checked against the expected results from the
+  real test menu in Chromium with analytics on, and what reaches Postgres through the whole
+  pipeline is checked against the expected results from the
   [analytics measurement spec](https://claude.ai/code/artifact/4cb3ea0c-abbb-409b-8c31-41a4b24dbe03):
   a fast fling counts no views, a quick close is not a view, locked-phone and idle time add nothing,
-  resent batches change nothing, searches settle on the last query and say why they failed, and
-  staff phones and opted-out browsers stay out. The collector is not loaded by the live menu yet,
-  and there is no event endpoint or dashboard; the tests inject the collector and a stand-in dish
-  detail dialog.
+  resent batches are stored once, searches settle on the last query and say why they failed,
+  staff phones and opted-out browsers stay out, and the dashboard figures after the rollup match.
+  There is no dish detail view yet, so the tests inject a stand-in dialog.
 
 Not built yet: sign-in and roles (the API trusts an `X-Actor` header, so it must not be exposed
-publicly), the dashboard UI, schedules, promotions, My list, images, analytics.
+publicly), the dashboard UI, schedules, promotions, My list, images, the analytics dashboard screens.
 
 ## Layout
 
@@ -48,8 +60,10 @@ publicly), the dashboard UI, schedules, promotions, My list, images, analytics.
 | `packages/db` | Drizzle schema and migrations (Postgres; PGlite locally, Neon later) |
 | `packages/importer` | Spreadsheet reader and import preview |
 | `packages/analytics` | Measurement rules v1, guest-side collector, reporting rules (`computeMetrics`) |
+| `packages/analytics-server` | Event ingest, partitioned storage, daily rollups, dashboard queries and routes |
 | `apps/api` | Hono management API (runs on Node locally, Workers later) |
 | `apps/guest` | Guest menu Worker |
+| `apps/analytics` | Analytics service: ingest, rollups, read API |
 | `scripts` | Local stack, seed, guest-only server |
 | `tests` | Milestone acceptance tests (real Workers runtime via Miniflare) |
 
@@ -61,6 +75,8 @@ npm test            # unit, milestone acceptance and analytics accuracy (needs C
 npm run seed        # imports the test sheet into .data/ and prints both branch menu URLs
 npm run dev         # guest menu on :8787, API on :8788
 npm run guest       # guest menu only, no API or database (outage check)
+ANALYTICS=on npm run dev   # also measure the local menu; read API on :8789/analytics
+npm run build:collector    # after changing packages/analytics, regenerate the guest bundle
 ```
 
 Prices in `tests/seekh-mashwy-test-prices.xlsx` are random test values, and every menu built from

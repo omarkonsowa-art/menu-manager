@@ -8,7 +8,7 @@ const ev = (name: AnalyticsEvent["name"], f: Partial<AnalyticsEvent> = {}): Anal
   name,
   schema_version: 1,
   rule_version: 1,
-  occurred_at: n,
+  occurred_at: n * 1000,
   page_instance_id: "p",
   session_id: "s1",
   visitor_id: "v1",
@@ -71,5 +71,36 @@ describe("reporting rules", () => {
     expect(m.internalExcluded).toBe(1);
     expect(m.engagedMsBySession).toEqual({ s1: 15_000 });
     expect(m.rejectedDeltas).toBe(1);
+  });
+});
+
+describe("suspect traffic", () => {
+  it("leaves out a session opening dishes faster than a person can", () => {
+    const m = computeMetrics([
+      ev("menu_open", { session_id: "bot", occurred_at: 0 }),
+      ev("item_open", { session_id: "bot", product_id: "a", open_id: "b1", occurred_at: 1000 }),
+      ev("item_open", { session_id: "bot", product_id: "b", open_id: "b2", occurred_at: 1100 }),
+      ev("menu_open", { occurred_at: 0 }),
+      ev("item_open", { product_id: "a", open_id: "g1", occurred_at: 5000 }),
+    ]);
+    expect(m.suspectSessions).toBe(1);
+    expect(m.sessions).toBe(1);
+    expect(m.dishViews).toBe(1);
+  });
+});
+
+describe("promotions and the Order list", () => {
+  it("counts a promotion engaged by a banner tap or by opening a dish it discounted", () => {
+    const m = computeMetrics([
+      ev("menu_open"),
+      ev("promotion_impression", { promotion_id: "happy" }),
+      ev("promotion_click", { promotion_id: "happy" }),
+      ev("item_open", { product_id: "a", open_id: "o1", promotion_id: "happy" }),
+      ev("menu_open", { session_id: "s2" }),
+      ev("item_impression", { session_id: "s2", product_id: "a", promotion_id: "happy" }),
+      ev("list_add", { session_id: "s2", product_id: "a", quantity_delta: 1 }),
+    ]);
+    expect(m.promotions.happy).toEqual({ exposedSessions: 2, engagedSessions: 1, clicks: 1 });
+    expect(m.listAddsByProduct).toEqual({ a: 1 });
   });
 });
