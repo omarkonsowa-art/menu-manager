@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
 import { createLocalDb } from "@menu/db/local";
+import { schema } from "@menu/db";
+import { asc, eq } from "drizzle-orm";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
 import { acceptInvite, client, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail, type ApiCall } from "../scripts/seed";
@@ -180,5 +182,17 @@ describe("catalog history", () => {
     expect(livePrice(seed.branchB.id, dish.id)).toBe(dish.price);
     const log = await owner<{ action: string; entity: string }[]>("GET", "/audit?entity=brand");
     expect(log.some((e) => e.action === "restore")).toBe(true);
+  });
+  it("keeps dishes added since in the sections they were put in", async () => {
+    const { products, categories, placements } = schema;
+    const [section] = await dbHandle.db.select().from(categories).where(eq(categories.brandId, seed.brandId)).orderBy(asc(categories.sort)).limit(1);
+    await dbHandle.db.insert(products).values({ id: "prd_added_since", brandId: seed.brandId, nameEn: "New dish", nameAr: "طبق جديد", price: 10000 });
+    await dbHandle.db.insert(placements).values({ categoryId: section!.id, productId: "prd_added_since", sort: 999 });
+    const [, oldest] = await owner<{ publicationId: string }[]>("GET", `/brands/${seed.brandId}/catalog/history`);
+    const restored = await owner<{ dishesAddedSince: string[]; sectionsChanged: string[] }>("POST", `/brands/${seed.brandId}/catalog/restore`, { publicationId: oldest!.publicationId });
+    expect(restored.dishesAddedSince).toEqual(["prd_added_since"]);
+    expect(restored.sectionsChanged).toContain(section!.id);
+    const placed = await dbHandle.db.select().from(placements).where(eq(placements.categoryId, section!.id)).orderBy(asc(placements.sort));
+    expect(placed.at(-1)!.productId).toBe("prd_added_since");
   });
 });
