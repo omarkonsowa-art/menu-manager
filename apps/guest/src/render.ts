@@ -1,10 +1,19 @@
-import { fontsUrl, type Locale, type MenuSnapshot } from "@menu/core";
+import { fontsUrl, type BrandDesign, type Locale, type MenuSnapshot } from "@menu/core";
 import { cssFor } from "./styles";
 import { GLYPH_DEFS, PAD, SEARCH, UI, bannersHTML, chipsHTML, esc, layoutClass, menuData, menusLine, pick, scheduleMeta, sectionsHTML, updatedText, viewAt } from "./view";
 
 /** The browser script, bundled from src/client.ts at build time (see apps/guest/build.ts). */
 declare const __CLIENT_JS__: string | undefined;
 const CLIENT_JS = typeof __CLIENT_JS__ === "string" ? __CLIENT_JS__ : "";
+
+/** Browser chrome follows the menu's colors: the header band's color in each scheme the menu shows. */
+function themeMeta(design?: BrandDesign): string {
+  const light = design?.branding.light.deep ?? "#231F1C";
+  const dark = design ? design.branding.dark?.deep : "#0D0C0B";
+  const scheme = dark ? (design?.branding.colorScheme ?? "auto") : "light";
+  if (scheme === "auto") return `<meta name="color-scheme" content="light dark">\n<meta name="theme-color" content="${esc(light)}" media="(prefers-color-scheme: light)">\n<meta name="theme-color" content="${esc(dark!)}" media="(prefers-color-scheme: dark)">`;
+  return `<meta name="color-scheme" content="${esc(scheme)}">\n<meta name="theme-color" content="${esc(scheme === "dark" ? dark! : light)}">`;
+}
 
 /** JSON safe to embed in a <script> element. */
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
@@ -39,7 +48,7 @@ export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: 
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="${esc(design?.branding.light.deep ?? "#231F1C")}">
+${themeMeta(design)}
 <title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
