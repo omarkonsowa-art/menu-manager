@@ -1,0 +1,26 @@
+name: Menu uptime check
+# Synthetic availability check for the public menus (PRD section 15). It runs outside Cloudflare, so a
+# platform outage can't take the check down with it. Off until Omar approves: the schedule below is
+# commented out, and it needs the OPS_API and OPS_TOKEN repository secrets. Run it by hand from the
+# Actions tab meanwhile. GitHub may delay scheduled runs by a few minutes; use a dedicated monitor
+# for minute-level precision once one is approved.
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: "*/5 * * * *"
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsx scripts/uptime-check.ts
+        env:
+          OPS_API: ${{ secrets.OPS_API }}
+          OPS_TOKEN: ${{ secrets.OPS_TOKEN }}
+          OPS_CHECKER: github-actions

@@ -14,6 +14,7 @@ import { Audit } from "./pages/Audit";
 import { Account } from "./pages/Account";
 import { Admins, OrganizationDetail, Organizations } from "./pages/Console";
 import { AnalyticsHome, PlaceAnalytics, PlatformAnalytics } from "./pages/Analytics";
+import { Operations } from "./pages/Operations";
 import { Loading } from "./ui";
 import "./styles.css";
 
@@ -64,6 +65,7 @@ function App() {
           <Route path="/console/organizations/:orgId" element={<OrganizationDetail />} />
           <Route path="/console/admins" element={<Admins />} />
           <Route path="/console/analytics" element={<PlatformAnalytics />} />
+          <Route path="/console/operations" element={<Operations />} />
           <Route path="/console/analytics/brands/:brandId" element={<PlaceAnalytics base="/console/analytics" />} />
           <Route path="/console/analytics/branches/:branchId" element={<PlaceAnalytics base="/console/analytics" />} />
           <Route path="/account" element={<Account />} />

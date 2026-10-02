@@ -219,3 +219,4 @@ legend { font-weight: 600; font-size: 0.85rem; padding: 0 4px; }
   .kpi-value { font-size: 1.25rem; }
   .kpi .small { display: none; }
 }
+.table-scroll { overflow-x: auto; }
