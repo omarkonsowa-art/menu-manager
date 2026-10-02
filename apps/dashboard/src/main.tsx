@@ -13,6 +13,7 @@ import { Team } from "./pages/Team";
 import { Audit } from "./pages/Audit";
 import { Account } from "./pages/Account";
 import { Admins, OrganizationDetail, Organizations } from "./pages/Console";
+import { AnalyticsHome, PlaceAnalytics, PlatformAnalytics } from "./pages/Analytics";
 import { Loading } from "./ui";
 import "./styles.css";
 
@@ -62,6 +63,9 @@ function App() {
           <Route path="/console" element={<Organizations />} />
           <Route path="/console/organizations/:orgId" element={<OrganizationDetail />} />
           <Route path="/console/admins" element={<Admins />} />
+          <Route path="/console/analytics" element={<PlatformAnalytics />} />
+          <Route path="/console/analytics/brands/:brandId" element={<PlaceAnalytics base="/console/analytics" />} />
+          <Route path="/console/analytics/branches/:branchId" element={<PlaceAnalytics base="/console/analytics" />} />
           <Route path="/account" element={<Account />} />
         </Route>
         <Route path="*" element={<Navigate to="/console" replace />} />
@@ -82,6 +86,9 @@ function App() {
         <Route path="/approvals/:id" element={<ApprovalDetail />} />
         <Route path="/team" element={<Team />} />
         <Route path="/audit" element={<Audit />} />
+        <Route path="/analytics" element={<AnalyticsHome />} />
+        <Route path="/analytics/brands/:brandId" element={<PlaceAnalytics base="/analytics" />} />
+        <Route path="/analytics/branches/:branchId" element={<PlaceAnalytics base="/analytics" />} />
         <Route path="/account" element={<Account />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

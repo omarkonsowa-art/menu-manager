@@ -82,6 +82,13 @@ menu imported into one shared catalog and live on two test branches.
   resent batches are stored once, searches settle on the last query and say why they failed,
   staff phones and opted-out browsers stay out, and the dashboard figures after the rollup match.
   There is no dish detail view yet, so the tests inject a stand-in dialog.
+- **Analytics screens** (dashboard, **Analytics**): brand and branch pages with headline figures,
+  a day-by-day chart, branches side by side, most viewed dishes, sections read, searches and
+  promotions; the super admin gets **Analytics, all restaurants** in the platform console with
+  brand and branch rankings and drill-down into any branch. Rates on fewer than 30 observations
+  say "Not enough data", every page says the figures are browsing, never sales, and CSV downloads
+  need `analytics.export`. Served from `/api/analytics` (`apps/api/src/routes/analytics.ts`).
+  `npx tsx scripts/demo-analytics.ts` plus `npm run dashboard` shows them with 30 days of made-up visits.
 
 Not built yet: approvals for rollbacks and multi-branch releases, schedules, promotions, My list,
 images.

@@ -130,6 +130,7 @@ export function RestaurantShell() {
           <p className="nav-heading">Organization</p>
           <NavLink to="/approvals">Approvals</NavLink>
           {(can("access.grant") || can("roles.manage")) && <NavLink to="/team">Team</NavLink>}
+          {can("analytics.view") && <NavLink to="/analytics">Analytics</NavLink>}
           {can("audit.view") && <NavLink to="/audit">Activity log</NavLink>}
           <NavLink to="/account">Your account</NavLink>
           <button className="ghost signout" onClick={() => void signOut().then(() => navigate("/sign-in"))}>
@@ -160,6 +161,7 @@ export function ConsoleShell() {
           Organizations and Owners
         </NavLink>
         <NavLink to="/console/admins">Platform admins</NavLink>
+        {me?.user.platformRole === "super_admin" && <NavLink to="/console/analytics">Analytics, all restaurants</NavLink>}
         <NavLink to="/account">Your account</NavLink>
         <button className="ghost signout" onClick={() => void signOut().then(() => navigate("/sign-in"))}>
           Sign out

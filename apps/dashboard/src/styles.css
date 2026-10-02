@@ -197,3 +197,25 @@ legend { font-weight: 600; font-size: 0.85rem; padding: 0 4px; }
   .toolbar select { min-width: 0; flex: 1 1 160px; }
   .dish-controls { width: 100%; }
 }
+
+/* Analytics */
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-bottom: 8px; }
+.kpis .card { margin-bottom: 0; }
+.kpi-label { margin: 0; font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+.kpi-value { margin: 4px 0; font-size: 1.6rem; font-weight: 700; }
+.kpi .small { margin: 0; }
+.analytics-section { margin-top: 24px; overflow-x: auto; }
+.inline-date { flex-direction: row; align-items: center; gap: 6px; font-weight: 400; }
+.inline-date input { width: auto; }
+.crumbs { margin: 0 0 4px; min-height: 1em; }
+.trend { width: 100%; height: auto; display: block; }
+.trend-bar { fill: var(--accent); opacity: 0.8; }
+.trend-bar:hover { opacity: 1; }
+.trend-axis { stroke: var(--line); }
+.trend-label { font-size: 11px; fill: var(--muted); }
+@media (max-width: 760px) {
+  .kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kpis .card { padding: 10px 12px; }
+  .kpi-value { font-size: 1.25rem; }
+  .kpi .small { display: none; }
+}
