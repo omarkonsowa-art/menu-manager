@@ -102,6 +102,22 @@ const STATEMENTS = [
     clicks integer NOT NULL,
     PRIMARY KEY (day, branch_id, promotion_id)
   )`,
+  // Visits split by one property of the visit: local hour it started ('hour', '0'..'23'),
+  // menu language at open ('language') or device class ('device').
+  `CREATE TABLE IF NOT EXISTS analytics_daily_breakdown (
+    day date NOT NULL,
+    branch_id text NOT NULL,
+    dimension text NOT NULL,
+    value text NOT NULL,
+    sessions integer NOT NULL,
+    PRIMARY KEY (day, branch_id, dimension, value)
+  )`,
+  // One row: when the rollup job last finished, shown as the figures' freshness.
+  `CREATE TABLE IF NOT EXISTS analytics_rollup_run (
+    id integer PRIMARY KEY,
+    finished_at timestamptz NOT NULL,
+    day date NOT NULL
+  )`,
 ];
 
 export async function ensureAnalyticsSchema(db: Db): Promise<void> {
