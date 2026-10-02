@@ -17,6 +17,7 @@ import { registerPlatformRoutes } from "./routes/platform";
 import { registerTeamRoutes } from "./routes/team";
 import { registerApprovalRoutes } from "./routes/approvals";
 import { registerAuditRoutes } from "./routes/audit";
+import { registerQrRoutes } from "./routes/qr";
 
 export { DEFAULT_THEME } from "./brands";
 export type { ApiDeps } from "./env";
@@ -62,6 +63,7 @@ export function createApi(deps: ApiDeps) {
   registerTeamRoutes(app, deps);
   registerApprovalRoutes(app, deps);
   registerAuditRoutes(app, deps);
+  registerQrRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 
@@ -265,14 +267,6 @@ export function createApi(deps: ApiDeps) {
     const { publicationId } = await c.req.json<{ publicationId: string }>();
     await rollbackBranch(db, store, t.branchId, publicationId, actorOf(p));
     return c.json({ ok: true });
-  });
-
-  app.get("/branches/:branchId/qr", async (c) => {
-    const p = merchant(c);
-    const t = await branchTarget(db, p, c.req.param("branchId"));
-    demand(p, "catalog.view", t);
-    const rows = await db.select().from(qrCodes).where(eq(qrCodes.branchId, t.branchId));
-    return c.json(rows.map((q) => ({ ...q, url: `${guestBaseUrl}/m/${q.token}` })));
   });
 
   return app;

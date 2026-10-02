@@ -52,6 +52,13 @@ menu imported into one shared catalog and live on two test branches.
   point per branch. Still to honour when those features land: snapshots store the resolved
   `promotionId` per product and time window, and dish detail opens come from click/keyboard
   handlers, never touchstart.
+- **Printable QR codes**: codes for a whole branch or one per table (`POST /api/branches/:id/qr`
+  with `{ table }` or `{ tables: [...] }`), switched off when a card is lost and back on (`PATCH
+  /api/qr/:token`), effective at once. Each code holds only `/m/<token>`, which points at the
+  branch rather than a menu version, so menu, price, name and address changes never need a reprint
+  (keep the guest domain stable for the same reason). Exports: `GET /api/qr/:token/code.svg|png|pdf`
+  and `GET /api/branches/:id/qr/sheet.pdf`, an A4 sheet of six cut-out table cards per page.
+  PDF text is Latin only (built-in Helvetica); the SVG caption can be Arabic.
 
 Not built yet: the dashboard screens, approvals for rollbacks and multi-branch releases, schedules, promotions, My list,
 images, analytics.
