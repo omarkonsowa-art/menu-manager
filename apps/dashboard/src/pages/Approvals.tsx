@@ -27,7 +27,25 @@ function usePeople() {
 
 export function Approvals() {
   const [status, setStatus] = useState<"pending" | "all">("pending");
-  const { data, error } = useLoad(() => get<ApprovalRequest[]>(`/approval-requests?status=${status}`), [status]);
+  const { data, error, reload } = useLoad(() => get<ApprovalRequest[]>(`/approval-requests?status=${status}`), [status]);
+  const { me } = useSession();
+  const [picked, setPicked] = useState<string[]>([]);
+  const [reason, setReason] = useState("");
+  const [done, setDone] = useState<string | null>(null);
+  const action = useAction();
+  // Requests you could decide: waiting, and asked for by someone else.
+  const decidable = (data ?? []).filter((r) => r.status === "pending" && r.requestedBy !== me?.user.id);
+  const decideMany = async (approve: boolean) => {
+    const r = await action.run(() => api<{ results: { id: string; ok: boolean; error?: string }[] }>("POST", "/approval-requests/decide", { ids: picked, approve, reason }));
+    if (r) {
+      const ok = r.results.filter((x) => x.ok).length;
+      const failed = r.results.filter((x) => !x.ok);
+      setDone(`${approve ? "Approved" : "Rejected"} ${ok} request${ok === 1 ? "" : "s"}.${failed.length ? ` ${failed.length} couldn't be: ${[...new Set(failed.map((x) => x.error))].join("; ")}` : ""}`);
+      setPicked([]);
+      setReason("");
+      await reload();
+    }
+  };
   const { branches, brands } = useOrg();
   const nameOf = usePeople();
   const branchName = (id: string) => {
@@ -52,6 +70,31 @@ export function Approvals() {
         </div>
       </div>
       {error && <Notice kind="error">{error}</Notice>}
+      <Notice kind="success">{done}</Notice>
+      <Notice kind="error">{action.error}</Notice>
+      {decidable.length > 1 && (
+        <div className="card bulk-decide">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={picked.length === decidable.length}
+              onChange={(e) => setPicked(e.target.checked ? decidable.map((r) => r.id) : [])}
+            />
+            <span>{picked.length ? `${picked.length} chosen` : "Choose all you can decide"}</span>
+          </label>
+          {picked.length > 0 && (
+            <>
+              <input aria-label="Reason (optional)" placeholder="Reason (optional, sent to the people who asked)" value={reason} onChange={(e) => setReason(e.target.value)} />
+              <button className="ghost danger" disabled={action.busy} onClick={() => void decideMany(false)}>
+                Reject {picked.length}
+              </button>
+              <button className="primary" disabled={action.busy} onClick={() => void decideMany(true)}>
+                Approve {picked.length}
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {!data ? (
         <Loading />
       ) : data.length === 0 ? (
@@ -59,9 +102,21 @@ export function Approvals() {
       ) : (
         <ul className="request-list">
           {data.map((r) => (
-            <li key={r.id} className="card">
+            <li key={r.id} className={`card${decidable.length > 1 && decidable.includes(r) ? " pickable" : ""}`}>
+              {decidable.length > 1 && decidable.includes(r) && (
+                <input
+                  type="checkbox"
+                  className="pick"
+                  aria-label="Choose this request"
+                  checked={picked.includes(r.id)}
+                  onChange={() => setPicked((ids) => (ids.includes(r.id) ? ids.filter((x) => x !== r.id) : [...ids, r.id]))}
+                />
+              )}
               <Link to={`/approvals/${r.id}`} className="request-link">
-                <strong>{branchName(r.branchId)}</strong>
+                <strong>
+                  {branchName(r.branchId)}
+                  {r.kind === "rollback" && <span className="muted">: go back to an earlier version</span>}
+                </strong>
                 <span className={`pill ${r.status === "pending" ? "warn" : r.status === "approved" || r.status === "published" ? "ok" : ""}`}>{STATUS_LABEL[r.status]}</span>
                 <span className="muted">
                   {r.categories.map((c) => CATEGORY_LABELS[c] ?? c).join(", ")} · {r.changes.length} change{r.changes.length === 1 ? "" : "s"} · asked by {nameOf(r.requestedBy)} {dateTime(r.createdAt)}
@@ -78,7 +133,7 @@ export function Approvals() {
 export function ApprovalDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { me } = useSession();
+  const { me, can } = useSession();
   const { data, error, loading, reload } = useLoad(async () => (await get<ApprovalRequest[]>("/approval-requests?status=all")).find((r) => r.id === id) ?? null, [id]);
   const { branches } = useOrg();
   const nameOf = usePeople();
@@ -94,7 +149,13 @@ export function ApprovalDetail() {
   const decide = async (approve: boolean) => {
     const r = await action.run(() => api("POST", `/approval-requests/${data.id}/${approve ? "approve" : "reject"}`, { reason }));
     if (r) {
-      setDone(approve ? "Approved. Anyone who can publish this branch can now make it live." : "Rejected. The person who asked has been told.");
+      setDone(
+        approve
+          ? data.kind === "rollback"
+            ? "Approved. Anyone who can go back on this branch can now do it."
+            : "Approved. Anyone who can publish this branch can now make it live."
+          : "Rejected. The person who asked has been told.",
+      );
       await reload();
     }
   };
@@ -108,7 +169,10 @@ export function ApprovalDetail() {
           <p>
             <Link to="/approvals">← Approvals</Link>
           </p>
-          <h1>{branch ? `${branch.nameEn}: ` : ""}approval request</h1>
+          <h1>
+            {branch ? `${branch.nameEn}: ` : ""}
+            {data.kind === "rollback" ? "going back to an earlier version" : "approval request"}
+          </h1>
           <p className="muted">
             Asked by {nameOf(data.requestedBy)} {dateTime(data.createdAt)} · <span className="pill">{STATUS_LABEL[data.status]}</span>
           </p>
@@ -151,11 +215,27 @@ export function ApprovalDetail() {
       )}
       {data.status === "pending" && mine && <Notice>Waiting for someone else to approve. You'll get an email when they decide.</Notice>}
       {(data.status === "approved" || data.status === "rejected") && data.reason && <Notice>Reason: {data.reason}</Notice>}
-      {data.status === "approved" && branch && (
+      {data.status === "approved" && branch && data.kind !== "rollback" && (
         <button className="primary" onClick={() => navigate(`/branches/${branch.id}/publish`)}>
           Go to publish
         </button>
       )}
+      {data.status === "approved" && branch && data.kind === "rollback" && data.targetPublicationId && can("menu.rollback") && (
+        <button
+          className="primary"
+          disabled={action.busy}
+          onClick={async () => {
+            const r = await action.run(() => api("POST", `/branches/${branch.id}/rollback`, { publicationId: data.targetPublicationId }));
+            if (r) {
+              setDone("Gone back. Guests see that version again now.");
+              await reload();
+            }
+          }}
+        >
+          Go back now
+        </button>
+      )}
+      {data.status === "published" && branch && data.kind === "rollback" && <Link to={`/branches/${branch.id}/history`}>See the version history</Link>}
     </>
   );
 }

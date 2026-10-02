@@ -1,0 +1,240 @@
+import { useState, type FormEvent } from "react";
+import { Link, useParams } from "react-router";
+import { api, type Branch } from "../api";
+import { useOrg } from "../Shell";
+import { useSession } from "../session";
+import { Notice, useAction } from "../ui";
+
+const slugOf = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 60);
+
+/** The brand's branches: open a new one set up like an existing one, or copy one branch's setup onto another. */
+export function Branches() {
+  const { brandId } = useParams();
+  const { brands, branches, reload } = useOrg();
+  const brand = brands.find((b) => b.id === brandId);
+  const brandBranches = branches.filter((b) => b.brandId === brandId);
+  const { can } = useSession();
+  const [cloning, setCloning] = useState(false);
+  const [copyTo, setCopyTo] = useState<Branch | null>(null);
+  const [done, setDone] = useState<{ text: string; branchId?: string } | null>(null);
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Branches</h1>
+          <p className="muted">{brand?.nameEn}: each branch chooses which dishes it sells and can set its own prices.</p>
+        </div>
+        {can("branch.manage") && can("branch.assign") && brandBranches.length > 0 && (
+          <button className="primary" onClick={() => setCloning(true)}>
+            New branch like an existing one
+          </button>
+        )}
+      </div>
+      {done && (
+        <Notice kind="success">
+          {done.text}{" "}
+          {done.branchId && (
+            <>
+              <Link to={`/branches/${done.branchId}/menu`}>Check its dishes</Link> or <Link to={`/branches/${done.branchId}/publish`}>publish it</Link>.
+            </>
+          )}
+        </Notice>
+      )}
+      <table className="table card">
+        <thead>
+          <tr>
+            <th>Branch</th>
+            <th>Address in links</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {brandBranches.map((b) => (
+            <tr key={b.id}>
+              <td>
+                <Link to={`/branches/${b.id}/menu`}>{b.nameEn}</Link>
+                <div className="muted small" dir="rtl" lang="ar">
+                  {b.nameAr}
+                </div>
+              </td>
+              <td className="muted">{b.slug}</td>
+              <td className="actions">
+                {can("branch.assign") && brandBranches.length > 1 && (
+                  <button className="ghost" onClick={() => setCopyTo(b)}>
+                    Copy setup from another branch
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {cloning && (
+        <CloneBranch
+          brandId={brandId!}
+          from={brandBranches}
+          onClose={() => setCloning(false)}
+          onDone={async (text, branchId) => {
+            setCloning(false);
+            setDone({ text, branchId });
+            await reload();
+          }}
+        />
+      )}
+      {copyTo && (
+        <CopySetup
+          to={copyTo}
+          from={brandBranches.filter((b) => b.id !== copyTo.id)}
+          onClose={() => setCopyTo(null)}
+          onDone={(text) => {
+            setCopyTo(null);
+            setDone({ text, branchId: copyTo.id });
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function CloneBranch({ brandId, from, onClose, onDone }: { brandId: string; from: Branch[]; onClose: () => void; onDone: (text: string, branchId: string) => void }) {
+  const { can } = useSession();
+  const [nameEn, setNameEn] = useState("");
+  const [nameAr, setNameAr] = useState("");
+  const [slug, setSlug] = useState("");
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [copyFrom, setCopyFrom] = useState(from[0]?.id ?? "");
+  const [prices, setPrices] = useState(can("branch.price.edit"));
+  const { busy, error, run } = useAction();
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const r = await run(() =>
+      api<{ id: string; nameEn: string; dishes: number; branchPrices: number }>("POST", `/brands/${brandId}/branches/clone`, { nameEn: nameEn.trim(), nameAr: nameAr.trim(), slug, copyFrom, prices }),
+    );
+    if (r) {
+      const source = from.find((b) => b.id === copyFrom)?.nameEn ?? "the other branch";
+      onDone(
+        `${r.nameEn} is set up like ${source}: ${r.dishes} dishes${prices ? ` and ${r.branchPrices} branch price${r.branchPrices === 1 ? "" : "s"}` : ""}. It has its own QR code, and guests see nothing until it's published.`,
+        r.id,
+      );
+    }
+  };
+
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label="New branch">
+        <h2>New branch</h2>
+        <div className="grid-2">
+          <label>
+            Name (English)
+            <input
+              value={nameEn}
+              required
+              onChange={(e) => {
+                setNameEn(e.target.value);
+                if (!slugTouched) setSlug(slugOf(e.target.value));
+              }}
+              placeholder="Nasr City"
+            />
+          </label>
+          <label>
+            الاسم (عربي)
+            <input dir="rtl" lang="ar" value={nameAr} required onChange={(e) => setNameAr(e.target.value)} placeholder="مدينة نصر" />
+          </label>
+        </div>
+        <label>
+          Address in links
+          <input
+            value={slug}
+            required
+            pattern="[a-z0-9\-]{1,60}"
+            onChange={(e) => {
+              setSlugTouched(true);
+              setSlug(e.target.value);
+            }}
+          />
+          <small className="muted">Lowercase letters, numbers and dashes.</small>
+        </label>
+        <label>
+          Set it up like
+          <select value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
+            {from.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.nameEn}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={prices} disabled={!can("branch.price.edit")} onChange={(e) => setPrices(e.target.checked)} />
+          <span>Copy its branch prices too</span>
+        </label>
+        <p className="muted small">The new branch sells the same dishes, with the same sold-out states. Nothing is published.</p>
+        <Notice kind="error">{error}</Notice>
+        <div className="row-end">
+          <button type="button" className="ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="primary" disabled={busy}>
+            {busy ? "Creating…" : "Create branch"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function CopySetup({ to, from, onClose, onDone }: { to: Branch; from: Branch[]; onClose: () => void; onDone: (text: string) => void }) {
+  const { can } = useSession();
+  const [fromBranchId, setFromBranchId] = useState(from[0]?.id ?? "");
+  const [prices, setPrices] = useState(can("branch.price.edit"));
+  const { busy, error, run } = useAction();
+  const source = from.find((b) => b.id === fromBranchId);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const r = await run(() => api<{ dishes: number; branchPrices: number }>("POST", `/branches/${to.id}/copy-setup`, { fromBranchId, prices }));
+    if (r) onDone(`${to.nameEn} now sells the same ${r.dishes} dishes as ${source?.nameEn}${prices ? `, with ${r.branchPrices} branch price${r.branchPrices === 1 ? "" : "s"}` : ""}. Guests see it after ${to.nameEn} publishes.`);
+  };
+
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label="Copy setup">
+        <h2>Set up {to.nameEn} like another branch</h2>
+        <label>
+          Copy from
+          <select value={fromBranchId} onChange={(e) => setFromBranchId(e.target.value)}>
+            {from.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.nameEn}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={prices} disabled={!can("branch.price.edit")} onChange={(e) => setPrices(e.target.checked)} />
+          <span>Copy its branch prices too</span>
+        </label>
+        <Notice kind="warning">
+          This replaces which dishes {to.nameEn} sells{prices ? " and its branch prices" : ""} in the draft. Guests keep seeing the current menu until it's published.
+        </Notice>
+        <Notice kind="error">{error}</Notice>
+        <div className="row-end">
+          <button type="button" className="ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="primary" disabled={busy || !fromBranchId}>
+            {busy ? "Copying…" : "Copy setup"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

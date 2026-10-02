@@ -114,6 +114,25 @@ menu imported into one shared catalog and live on two test branches.
   put its master catalog back to any published version (`GET /api/brands/:id/catalog/history`,
   `POST /api/brands/:id/catalog/restore`); that edits the draft, so each branch's next publish
   asks for approval as usual.
+- **Bulk editing**: change many master prices at once by dish or section (`POST
+  /api/brands/:id/bulk/prices`: set, percent or amount, optional rounding; size prices move with
+  the base price), or many dishes on many branches (`POST /api/brands/:id/bulk/branch-products`:
+  add or remove, sold out, branch prices up or down or cleared). Both take `dryRun: true` to show
+  what would change, and check every branch before writing anything. Open a branch set up like
+  another (`POST /api/brands/:id/branches/clone`), copy one branch's setup onto another (`POST
+  /api/branches/:id/copy-setup`), and reuse sections with their dishes from another brand (`POST
+  /api/brands/:id/categories/copy`).
+- **Several branches at once**: `POST /api/brands/:id/publish` publishes all (or chosen) branches
+  and publishes none if any still needs an approval the publisher can't give;
+  `POST /api/brands/:id/approval-requests` asks for each branch that needs it, and
+  `POST /api/approval-requests/decide` approves or rejects many requests in one go.
+- **Printable QR codes**: codes for a whole branch or one per table (`POST /api/branches/:id/qr`
+  with `{ table }` or `{ tables: [...] }`), switched off when a card is lost and back on (`PATCH
+  /api/qr/:token`), effective at once. Each code holds only `/m/<token>`, which points at the
+  branch rather than a menu version, so menu, price, name and address changes never need a reprint
+  (keep the guest domain stable for the same reason). Exports: `GET /api/qr/:token/code.svg|png|pdf`
+  and `GET /api/branches/:id/qr/sheet.pdf`, an A4 sheet of six cut-out table cards per page.
+  PDF text is Latin only (built-in Helvetica); the SVG caption can be Arabic.
 
 - **Staff dashboard** (`apps/dashboard`, React + Vite): sign-in, invitations and password resets;
   brand catalog and master prices; each branch's dishes, branch prices (including size prices) and
@@ -168,8 +187,7 @@ menu imported into one shared catalog and live on two test branches.
   `npx tsx scripts/demo-analytics.ts` plus `npm run dashboard` shows them with 30 days of made-up visits.
 
 
-Not built yet: dashboard screens for version history, approvals for multi-branch releases, schedules on single dishes,
-scheduled releases, images, the analytics dashboard screens.
+Not built yet: schedules on single dishes, scheduled releases, images.
 
 ## Layout
 
@@ -208,8 +226,12 @@ npm run build:collector    # after changing packages/analytics, regenerate the g
 `scripts/dashboard-e2e.cjs` walks through the dashboard in a real browser (Owner edits and publishes,
 invites a branch manager, who marks a dish sold out and asks for a price approval, a second Owner
 approves, the guest menu shows the result). `scripts/dashboard-offers-e2e.cjs` covers menus, hours,
-offers, previewing at a time and PDF import (that last step needs AI import switched on), and
-`scripts/dashboard-design-e2e.cjs` covers design, banners and release. All need
+offers, previewing at a time and PDF import (that last step needs AI import switched on),
+`scripts/dashboard-design-e2e.cjs` covers design, banners and release,
+`scripts/dashboard-history-e2e.cjs` covers version history, going back and catalog restore,
+`scripts/dashboard-bulk-e2e.cjs` covers bulk prices, dishes across branches, branch cloning, publishing
+branches together and approving several requests at once, and
+`scripts/dashboard-qr-e2e.cjs` covers table QR codes, printing and switching a lost card off. All need
 Playwright installed separately.
 
 `node scripts/guest-e2e.cjs <qr token>` walks the guest menu on a phone in a real browser (needs

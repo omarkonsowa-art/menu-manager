@@ -70,14 +70,6 @@ export function Publish() {
     }
   };
 
-  const rollback = async (p: Publication) => {
-    if (!confirm(`Show guests the menu published ${dateTime(p.createdAt)} again?`)) return;
-    if (await run(() => api("POST", `/branches/${branchId}/rollback`, { publicationId: p.id }))) {
-      setResult(`Guests now see the menu from ${dateTime(p.createdAt)}.`);
-      await refresh();
-    }
-  };
-
   const c = changes.data;
   const byCategory = new Map<ChangeCategory, string[]>();
   for (const ch of c?.changes ?? []) byCategory.set(ch.category, [...(byCategory.get(ch.category) ?? []), ch.text]);
@@ -167,9 +159,12 @@ export function Publish() {
           </section>
 
           <section className="card">
-            <h2>QR links</h2>
+            <div className="preview-head">
+              <h2>QR links</h2>
+              <Link to={`/branches/${branchId}/qr`}>Table codes and printing</Link>
+            </div>
             <p className="muted">Printed codes always open the latest published menu, so they never need reprinting.</p>
-            {qr.data?.map((q) => (
+            {qr.data?.filter((q) => q.active && !q.table).map((q) => (
               <div key={q.token} className="qr-row">
                 <span>{q.label || "QR link"}</span>
                 <a href={q.url} target="_blank" rel="noreferrer">
@@ -183,7 +178,10 @@ export function Publish() {
           </section>
 
           <section className="card">
-            <h2>Published versions</h2>
+            <div className="preview-head">
+              <h2>Published versions</h2>
+              <Link to={`/branches/${branchId}/history`}>All versions and going back</Link>
+            </div>
             {!history.data ? (
               <Loading />
             ) : history.data.length === 0 ? (
@@ -191,19 +189,12 @@ export function Publish() {
             ) : (
               <table className="table">
                 <tbody>
-                  {history.data.slice(0, 15).map((p, i) => (
+                  {history.data.slice(0, 5).map((p) => (
                     <tr key={p.id}>
                       <td>{dateTime(p.createdAt)}</td>
                       <td>
-                        {p.kind === "availability" ? "Sold-out update" : "Full publish"}
+                        {p.kind === "availability" ? "Sold-out update" : p.kind === "design" ? "Design update" : p.kind === "rollback" ? "Went back to an earlier version" : "Full publish"}
                         {p.id === c?.livePublicationId && <span className="pill ok">Live</span>}
-                      </td>
-                      <td className="actions">
-                        {i > 0 && can("menu.rollback") && p.id !== c?.livePublicationId && (
-                          <button className="ghost" disabled={busy} onClick={() => void rollback(p)}>
-                            Restore
-                          </button>
-                        )}
                       </td>
                     </tr>
                   ))}

@@ -122,6 +122,10 @@ export function RestaurantShell() {
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/design`}>Design</NavLink>}
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/banners`}>Banners</NavLink>}
               {can("import.run") && <NavLink to={`/brands/${brand.id}/import`}>Import a menu</NavLink>}
+              {(can("price.edit") || can("branch.assign") || can("branch.price.edit") || can("availability.submit") || can("availability.publish")) && <NavLink to={`/brands/${brand.id}/bulk`}>Change many at once</NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/branches`}>Branches</NavLink>}
+              {can("publish") && <NavLink to={`/brands/${brand.id}/publish`}>Publish branches together</NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/history`}>Catalog history</NavLink>}
             </>
           )}
           {branchId && (
@@ -130,6 +134,8 @@ export function RestaurantShell() {
               <NavLink to={`/branches/${branchId}/menu`}>Dishes, prices and sold out</NavLink>
               <NavLink to={`/branches/${branchId}/schedule`}>Menus and hours</NavLink>
               <NavLink to={`/branches/${branchId}/publish`}>Preview and publish</NavLink>
+              <NavLink to={`/branches/${branchId}/qr`}>QR codes</NavLink>
+              <NavLink to={`/branches/${branchId}/history`}>Version history</NavLink>
             </>
           )}
           <p className="nav-heading">Organization</p>

@@ -119,6 +119,9 @@ export interface ApprovalRequest {
   changes: Change[];
   note: string;
   status: "pending" | "approved" | "rejected" | "stale" | "published";
+  /** publish: the branch draft. rollback: going back to targetPublicationId. Missing on servers before version history. */
+  kind?: "publish" | "rollback";
+  targetPublicationId?: string | null;
   requestedBy: string;
   decidedBy: string | null;
   decidedAt: string | null;
@@ -148,10 +151,61 @@ export interface Publication {
   kind?: string;
 }
 
+export type PublicationKind = "full" | "availability" | "design" | "rollback";
+
+/** One version in a branch's history, with what it changed from the one before. */
+export interface HistoryEntry {
+  id: string;
+  publishedAt: string;
+  kind: PublicationKind;
+  /** For a rollback: the version brought back. */
+  restoredFrom: string | null;
+  publishedBy: { id: string; name: string };
+  approvalRequestId: string | null;
+  selfApproved: boolean;
+  live: boolean;
+  canRestore: boolean;
+  changes: Change[];
+}
+
+/** What going back to a version would change on the live menu, and what of that needs approval. */
+export interface RollbackPlan {
+  publicationId: string;
+  livePublicationId: string | null;
+  changes: Change[];
+  categories: ChangeCategory[];
+  needsApproval: ChangeCategory[];
+  approvalRequest: ApprovalRequest | null;
+}
+
+/** A version of the brand's master catalog as branches published it. */
+export interface CatalogVersion {
+  publicationId: string;
+  publishedAt: string;
+  branchIds: string[];
+  dishes: number;
+  sections: number;
+  /** The draft catalog is exactly this version now. */
+  matchesDraft: boolean;
+  changes: string[];
+}
+
+export interface CatalogRestoreResult {
+  restoredFrom: string;
+  dishesChanged: string[];
+  sectionsChanged: string[];
+  dishesAddedSince: string[];
+  sectionsAddedSince: string[];
+}
+
 export interface QrCode {
   token: string;
+  branchId?: string;
   label: string;
+  /** Table name or number; null for a code for the whole branch. Missing on servers before table codes. */
+  table?: string | null;
   active: boolean;
+  createdAt?: string;
   url: string;
 }
 
