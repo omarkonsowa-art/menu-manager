@@ -199,6 +199,7 @@ describe("analytics accuracy (scripted guests)", () => {
     expect(m.dishViews).toBe(0);
     expect(m.categoryViews).toBe(0);
     expect(m.dishSeen).toBe(0);
+    expect((await stored()).filter((e) => e.name === "promotion_impression")).toHaveLength(0);
     await g.context.close();
   });
 
@@ -268,6 +269,22 @@ describe("analytics accuracy (scripted guests)", () => {
     expect(accepted).toBe(false);
     await flush(page);
     expect(computeMetrics(await stored()).dishViews).toBe(0);
+    await g.context.close();
+  });
+
+  it("an offer banner left on screen for over 2 s is seen exactly once, with its offer", async () => {
+    const g = await newGuest();
+    const page = await g.visit();
+    await page.waitForTimeout(2500);
+    // Away and back: the banner was already counted, so it is not counted again.
+    await page.mouse.move(195, 500);
+    await page.mouse.wheel(0, 1500);
+    await page.waitForTimeout(300);
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.waitForTimeout(2500);
+    await flush(page);
+    const seen = (await stored()).filter((e) => e.name === "promotion_impression");
+    expect(seen.map((e) => e.promotion_id)).toEqual([promotionId]);
     await g.context.close();
   });
 
