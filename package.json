@@ -13,7 +13,8 @@
     "db:generate": "drizzle-kit generate",
     "seed": "tsx scripts/seed.ts",
     "dev": "tsx scripts/dev.ts",
-    "guest": "tsx scripts/guest-only.ts"
+    "guest": "tsx scripts/guest-only.ts",
+    "admin:create": "tsx scripts/create-admin.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261001.1",

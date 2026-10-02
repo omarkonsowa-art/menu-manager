@@ -1,0 +1,46 @@
+import type { Context } from "hono";
+import { HTTPException } from "hono/http-exception";
+import type { Db } from "@menu/db";
+import type { Principal } from "./auth/access";
+import type { AuditActor } from "./audit";
+import type { Mailer } from "./email/mailer";
+import type { MenuStore } from "./store";
+
+export interface ApiDeps {
+  db: Db;
+  store: MenuStore;
+  /** Base URL of the guest menu, used to build QR links. */
+  guestBaseUrl: string;
+  /** Sends invitations and password resets. */
+  mailer: Mailer;
+  /** Base URL of the dashboard, used in email links (…/accept-invite?token=, …/reset-password?token=). */
+  appBaseUrl: string;
+  /** Send the session cookie only over HTTPS. True in production; false for local http. */
+  secureCookies?: boolean;
+}
+
+export type AppEnv = { Variables: { principal: Principal | null; sessionToken: string | null } };
+export type Ctx = Context<AppEnv>;
+
+/** The signed-in restaurant-side person. Platform accounts are refused: they only use the platform console. */
+export function merchant(c: Ctx): Principal {
+  const p = c.get("principal");
+  if (!p) throw new HTTPException(401, { message: "Sign in first" });
+  if (p.user.kind !== "merchant" || !p.user.organizationId) throw new HTTPException(403, { message: "Platform accounts can't change restaurant data" });
+  return p;
+}
+
+/** The signed-in platform admin. `superOnly` limits the route to super admins. */
+export function platform(c: Ctx, superOnly = false): Principal {
+  const p = c.get("principal");
+  if (!p) throw new HTTPException(401, { message: "Sign in first" });
+  if (p.user.kind !== "platform") throw new HTTPException(403, { message: "Only platform admins can do this" });
+  if (superOnly && p.user.platformRole !== "super_admin") throw new HTTPException(403, { message: "Only a super admin can do this" });
+  return p;
+}
+
+export const actorOf = (p: Principal): AuditActor => ({
+  actor: p.user.id,
+  actorKind: p.user.kind,
+  organizationId: p.user.organizationId,
+});
