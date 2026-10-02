@@ -179,3 +179,52 @@ export async function promotions(db: Db, scope: Scope, range: Range) {
     bannerClicks: num(r.clicks),
   }));
 }
+
+/** One row per local day in the range, for trend charts. Days with no visits are filled with zeros. */
+export async function daily(db: Db, scope: Scope, range: Range) {
+  const rows = rowsOf<Record<string, unknown>>(
+    await db.execute(sql`
+      SELECT to_char(d.day, 'YYYY-MM-DD') local_day, sum(sessions)::int sessions, sum(dish_views)::int dish_views,
+        sum(engaged_sessions)::int engaged_sessions, sum(searches)::int searches,
+        (sum(failed_no_match) + sum(failed_unavailable))::int failed_searches, sum(list_add_sessions)::int order_list_sessions
+      FROM analytics_daily_branch d WHERE ${scopeFilter(scope, "d")} AND day BETWEEN ${range.from} AND ${range.to}
+      GROUP BY d.day ORDER BY d.day`),
+  );
+  const byDay = new Map(rows.map((r) => [String(r.local_day), r]));
+  const out = [];
+  for (let t = Date.parse(`${range.from}T00:00:00Z`); t <= Date.parse(`${range.to}T00:00:00Z`); t += 86_400_000) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    const r = byDay.get(day) ?? {};
+    out.push({
+      day,
+      sessions: num(r.sessions),
+      dishViews: num(r.dish_views),
+      engagedSessions: num(r.engaged_sessions),
+      searches: num(r.searches),
+      failedSearches: num(r.failed_searches),
+      orderListSessions: num(r.order_list_sessions),
+    });
+  }
+  return out;
+}
+
+/** Brands side by side (platform view), with rates per session so size alone doesn't rank a brand first. */
+export async function brands(db: Db, scope: Scope, range: Range) {
+  return rowsOf<Record<string, unknown>>(
+    await db.execute(sql`
+      SELECT brand_id, count(DISTINCT branch_id)::int branches, sum(sessions)::int sessions, sum(dish_views)::int dish_views,
+        sum(dish_seen)::int dish_seen, sum(engaged_sessions)::int engaged_sessions, sum(searches)::int searches,
+        (sum(failed_no_match) + sum(failed_unavailable))::int failed_searches, sum(list_add_sessions)::int order_list_sessions
+      FROM analytics_daily_branch d WHERE ${scopeFilter(scope, "d")} AND day BETWEEN ${range.from} AND ${range.to}
+      GROUP BY brand_id ORDER BY sessions DESC`),
+  ).map((r) => ({
+    brandId: String(r.brand_id),
+    branches: num(r.branches),
+    sessions: num(r.sessions),
+    dishViews: num(r.dish_views),
+    viewRate: rate(num(r.dish_views), num(r.dish_seen)),
+    engagedRate: rate(num(r.engaged_sessions), num(r.sessions)),
+    failedSearchRate: rate(num(r.failed_searches), num(r.searches)),
+    orderListSessions: num(r.order_list_sessions),
+  }));
+}

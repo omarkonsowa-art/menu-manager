@@ -139,6 +139,13 @@ menu imported into one shared catalog and live on two test branches.
   staff phones and opted-out browsers stay out, and the dashboard figures after the rollup match.
   Dishes are opened through the menu's own dish sheet, which reports opens, closes and Order
   changes to the collector; cards redrawn after a language switch are still measured.
+- **Analytics screens** (dashboard, **Analytics**): brand and branch pages with headline figures,
+  a day-by-day chart, branches side by side, most viewed dishes, sections read, searches and
+  promotions; the super admin gets **Analytics, all restaurants** in the platform console with
+  brand and branch rankings and drill-down into any branch. Rates on fewer than 30 observations
+  say "Not enough data", every page says the figures are browsing, never sales, and CSV downloads
+  need `analytics.export`. Served from `/api/analytics` (`apps/api/src/routes/analytics.ts`).
+  `npx tsx scripts/demo-analytics.ts` plus `npm run dashboard` shows them with 30 days of made-up visits.
 
 
 Not built yet: approvals for rollbacks and multi-branch releases, schedules on single dishes,
