@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { renderMenu } from "@menu/guest/src/render";
-import { ApiError, api, get, type ChangeCategory, type MenuSnapshot, type PendingChanges, type Publication, type QrCode } from "../api";
+import { ApiError, api, get, type ChangeCategory, type DraftPreview, type PendingChanges, type Publication, type QrCode } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
@@ -16,7 +16,14 @@ export function Publish() {
   const branch = branches.find((b) => b.id === branchId);
   const { can } = useSession();
   const changes = useLoad(() => get<PendingChanges>(`/branches/${branchId}/changes`), [branchId]);
-  const preview = useLoad(() => get<MenuSnapshot>(`/branches/${branchId}/preview`), [branchId]);
+  // Empty = now. Otherwise a wall-clock time in the branch's time zone, such as "2026-10-09T09:00".
+  const [when, setWhen] = useState("");
+  const preview = useLoad(async () => {
+    const draft = await get<DraftPreview>(`/branches/${branchId}/preview`);
+    if (!when) return draft;
+    const at = zonedToUtc(when, draft.branch.timezone ?? "Africa/Cairo");
+    return get<DraftPreview>(`/branches/${branchId}/preview?at=${encodeURIComponent(at.toISOString())}`);
+  }, [branchId, when]);
   const history = useLoad(() => get<Publication[]>(`/branches/${branchId}/publications`), [branchId]);
   const qr = useLoad(() => get<QrCode[]>(`/branches/${branchId}/qr`), [branchId]);
   const [lang, setLang] = useState<"ar" | "en">("ar");
@@ -26,7 +33,10 @@ export function Publish() {
 
   // The guest page's own language link would navigate the frame away; the toggle above replaces it.
   const html = useMemo(
-    () => (preview.data ? renderMenu(preview.data, lang, "preview").replace("</head>", "<style>.lang{visibility:hidden}</style></head>") : ""),
+    () =>
+      preview.data
+        ? renderMenu(preview.data, lang, "preview", preview.data.view ? new Date(preview.data.view.at) : new Date()).replace("</head>", "<style>.lang{visibility:hidden}</style></head>")
+        : "",
     [preview.data, lang],
   );
 
@@ -41,7 +51,10 @@ export function Publish() {
       setResult(r.unchanged ? "Nothing new to publish. Guests already see this menu." : r.selfApproved ? "Published. Your approval was recorded in the activity log." : "Published. Guests see the new menu now.");
       await refresh();
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
+      if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body.problems)) {
+        setError("Fix the problems listed under the changes before publishing.");
+        await changes.reload();
+      } else if (e instanceof ApiError && e.status === 409) {
         setError("These changes need someone else's approval before they can go live. Ask for approval below.");
         await changes.reload();
       } else setError(e instanceof Error ? e.message : String(e));
@@ -69,6 +82,9 @@ export function Publish() {
   const byCategory = new Map<ChangeCategory, string[]>();
   for (const ch of c?.changes ?? []) byCategory.set(ch.category, [...(byCategory.get(ch.category) ?? []), ch.text]);
   const request = c?.approvalRequest;
+  const problems = c?.problems ?? [];
+  const warnings = c?.warnings ?? [];
+  const view = preview.data?.view;
 
   return (
     <>
@@ -85,6 +101,26 @@ export function Publish() {
           <section className="card">
             <h2>Changes waiting to go live</h2>
             {changes.error && <Notice kind="error">{changes.error}</Notice>}
+            {problems.length > 0 && (
+              <Notice kind="error">
+                <strong>Fix these before publishing:</strong>
+                <ul className="problems">
+                  {problems.map((p, i) => (
+                    <li key={i}>{p}</li>
+                  ))}
+                </ul>
+              </Notice>
+            )}
+            {warnings.length > 0 && (
+              <Notice kind="warning">
+                <strong>Check these offers:</strong>
+                <ul className="problems">
+                  {[...new Set(warnings.map((w) => w.text))].slice(0, 15).map((t, i) => (
+                    <li key={i}>{t}</li>
+                  ))}
+                </ul>
+              </Notice>
+            )}
             {!c ? (
               <Loading />
             ) : c.changes.length === 0 ? (
@@ -110,7 +146,7 @@ export function Publish() {
                   </Notice>
                 )}
                 {request?.status === "approved" && <Notice kind="success">Approved. Ready to publish.</Notice>}
-                {c.needsApproval.length > 0 && !request && (
+                {c.needsApproval.length > 0 && !request && problems.length === 0 && (
                   <div className="stack">
                     <label>
                       Note for the approver (optional)
@@ -122,7 +158,7 @@ export function Publish() {
                   </div>
                 )}
                 {can("publish") && (
-                  <button className="primary" disabled={busy} onClick={() => void publish()}>
+                  <button className="primary" disabled={busy || problems.length > 0} onClick={() => void publish()}>
                     Publish to guests
                   </button>
                 )}
@@ -192,9 +228,39 @@ export function Publish() {
           <div className="phone">
             {preview.error ? <Notice kind="error">{preview.error}</Notice> : preview.data ? <iframe title="Draft menu preview" srcDoc={html} sandbox="allow-scripts" /> : <Loading />}
           </div>
-          <p className="muted small">Exactly what guests will see after publishing, including sold-out labels and branch prices.</p>
+          <div className="preview-when">
+            <label>
+              Show the menu at
+              <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+            </label>
+            {when && (
+              <button className="ghost" onClick={() => setWhen("")}>
+                Now
+              </button>
+            )}
+          </div>
+          {view && (
+            <p className="muted small">
+              {view.menus.length ? `Menus on: ${view.menus.map((m) => m.name.en || m.name.ar).join(", ")}. ` : ""}
+              {view.nextChange ? `Changes next at ${new Date(view.nextChange).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: view.timezone })}. ` : ""}
+              Times are {view.timezone}.
+            </p>
+          )}
+          <p className="muted small">Exactly what guests will see after publishing, including sold-out labels, branch prices and offers.</p>
         </section>
       </div>
     </>
   );
+}
+
+/** A wall-clock time in a time zone ("2026-10-09T09:00" in Africa/Cairo) as an instant. */
+function zonedToUtc(local: string, timeZone: string): Date {
+  const guess = new Date(`${local}:00Z`);
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+      .formatToParts(guess)
+      .map((p) => [p.type, p.value]),
+  );
+  const shown = Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!, +parts.hour!, +parts.minute!);
+  return new Date(guess.getTime() - (shown - guess.getTime()));
 }
