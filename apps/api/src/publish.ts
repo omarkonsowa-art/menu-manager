@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { buildSnapshot, keys, type MenuSnapshot } from "@menu/core";
+import { buildSnapshot, keys, type BrandDesign, type MenuSnapshot } from "@menu/core";
 import { schema, type Db } from "@menu/db";
 import { loadBranchStates } from "./catalog";
 import { buildSource, type MenuSource } from "./approvals/changes";
@@ -32,7 +32,7 @@ export async function livePublication(db: Db, branchId: string) {
 export interface PublishOptions {
   /** Build from this data instead of the current draft (used for availability-only releases). */
   source?: MenuSource;
-  kind?: "full" | "availability";
+  kind?: "full" | "availability" | "design";
   approvalRequestId?: string | null;
   selfApproved?: boolean;
 }
@@ -85,7 +85,7 @@ export async function publishBranch(db: Db, store: MenuStore, branchId: string, 
   await db.update(schema.branches).set({ livePublicationId: publicationId }).where(eq(schema.branches.id, branchId));
   await audit(db, {
     ...by,
-    action: opts.kind === "availability" ? "publish.availability" : "publish",
+    action: opts.kind === "availability" ? "publish.availability" : opts.kind === "design" ? "publish.design" : "publish",
     entity: "branch",
     entityId: branchId,
     after: { publicationId, approvalRequestId: opts.approvalRequestId ?? null, selfApproved: opts.selfApproved ?? false },
@@ -111,6 +111,20 @@ export async function publishAvailability(db: Db, store: MenuStore, branchId: st
   });
   if (!changed) return null;
   return publishBranch(db, store, branchId, by, { source: { ...live.source, branchStates }, kind: "availability" });
+}
+
+/**
+ * Design release: the live menu with only the brand's current design applied, so price or menu
+ * changes waiting in the branch draft don't go out with it. Null when the branch has never been
+ * published or its design is already live.
+ */
+export async function publishDesign(db: Db, store: MenuStore, branchId: string, by: AuditActor, design: BrandDesign | undefined, opts: { selfApproved?: boolean } = {}): Promise<PublishResult | null> {
+  const live = await livePublication(db, branchId);
+  if (!live?.source) return null;
+  const { design: _, ...brand } = live.source.brand;
+  const source = { ...live.source, brand: design ? { ...brand, design } : brand };
+  const result = await publishBranch(db, store, branchId, by, { source, kind: "design", selfApproved: opts.selfApproved });
+  return result.unchanged ? null : result;
 }
 
 /** Point a branch back at an earlier publication. */

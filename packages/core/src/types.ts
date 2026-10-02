@@ -1,3 +1,4 @@
+import type { BrandDesign } from "./design";
 import type { Schedule } from "./schedule";
 
 /** Text in both supported languages. Arabic may be missing on imported data. */
@@ -65,8 +66,11 @@ export interface BrandInfo {
   name: Localized;
   defaultLocale: Locale;
   currency: string;
+  /** Original milestone 1 colors and fonts. Superseded by design once a brand saves one. */
   theme: Theme;
   notice: Localized | null;
+  /** Template, branding and this branch's banners. Missing until the brand saves a design (use defaultDesign then). */
+  design?: BrandDesign;
 }
 
 export interface BranchInfo {

@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { defaultDesign, resolveDesign, type Banner, type BrandDesign, type DesignDraft } from "@menu/core";
 import type {
   BranchInfo,
   BranchMenu,
@@ -14,7 +15,7 @@ import type {
 } from "@menu/core";
 import { schema, type Db } from "@menu/db";
 
-const { brands, branches, products, optionGroups, options, categories, placements, branchProducts, branchOptionPrices, menus, branchMenus, promotions } = schema;
+const { brands, branches, products, optionGroups, options, categories, placements, branchProducts, branchOptionPrices, menus, branchMenus, promotions, banners } = schema;
 
 export function toBrandInfo(row: typeof brands.$inferSelect): BrandInfo {
   return {
@@ -148,4 +149,26 @@ export const toPromotionInput = (r: typeof promotions.$inferSelect): PromotionIn
 export async function loadBranchPromotions(db: Db, brandId: string, branchId: string): Promise<PromotionInput[]> {
   const rows = await db.select().from(promotions).where(and(eq(promotions.brandId, brandId), isNull(promotions.archivedAt))).orderBy(asc(promotions.createdAt), asc(promotions.id));
   return rows.filter((r) => r.allBranches || r.branchIds.includes(branchId)).map(toPromotionInput);
+}
+
+export const toBanner = (r: typeof banners.$inferSelect): Banner => ({
+  id: r.id,
+  kicker: r.kicker as Localized,
+  headline: r.headline as Localized,
+  meta: r.meta as Localized,
+  badge: r.badge,
+  imageUrl: r.imageUrl,
+  style: r.style,
+  categoryId: r.categoryId,
+  promotionId: r.promotionId,
+  schedule: (r.schedule as Schedule | null) ?? null,
+  branchIds: r.branchIds,
+  sort: r.sort,
+});
+
+/** The brand's draft design for one branch. Nothing until the brand saves a design or adds a banner, so older menus don't change. */
+export async function loadBranchDesign(db: Db, brand: typeof brands.$inferSelect, branchId: string): Promise<{ design?: BrandDesign }> {
+  const rows = await db.select().from(banners).where(and(eq(banners.brandId, brand.id), isNull(banners.archivedAt)));
+  if (!brand.design && !rows.length) return {};
+  return { design: resolveDesign((brand.design as DesignDraft | null) ?? defaultDesign(), rows.map(toBanner), branchId) };
 }
