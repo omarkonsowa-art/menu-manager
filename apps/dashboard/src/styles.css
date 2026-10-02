@@ -264,3 +264,11 @@ label.color input { width: 40px; height: 32px; padding: 2px; flex: none; min-hei
 .banner-highlight { background: #c9a042; color: #231f1c; }
 .banner-deep { background: #231f1c; color: #f5eee6; }
 .banner-warm { background: #5b4536; color: #f2c9a8; }
+
+/* Version history */
+.versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.version.live { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok); }
+.version-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.version-head .row-end { margin: 0; }
+.version .pill:first-of-type { margin-inline-start: 10px; }
+.plain-changes { margin: 0; padding-inline-start: 20px; }
