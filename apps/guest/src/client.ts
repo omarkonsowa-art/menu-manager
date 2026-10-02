@@ -200,6 +200,8 @@ $("#clear").addEventListener("click", () => {
 let activeCat: string | null = null;
 let spyLockUntil = 0;
 let chipsTouchedAt = 0;
+/** Set while the language switch lands the bar on the current category without scrolling it visibly. */
+let instantChips = false;
 function setActiveCat(id: string) {
   if (id === activeCat) return;
   activeCat = id;
@@ -210,7 +212,7 @@ function setActiveCat(id: string) {
   if (!chip || Date.now() - chipsTouchedAt < 1500) return;
   const a = chip.getBoundingClientRect();
   const b = chips.getBoundingClientRect();
-  chips.scrollBy({ left: a.left + a.width / 2 - (b.left + b.width / 2), behavior: reduced() ? "auto" : "smooth" });
+  chips.scrollBy({ left: a.left + a.width / 2 - (b.left + b.width / 2), behavior: reduced() || instantChips ? "auto" : "smooth" });
 }
 function spy() {
   if (query || Date.now() < spyLockUntil) return;
@@ -424,19 +426,71 @@ ${
     const b = (e.target as Element).closest<HTMLButtonElement>("button");
     if (!b) return;
     if (b.hasAttribute("data-close")) return closeSheet();
+    if (b.hasAttribute("data-clear")) return press(b, 180, () => morphFoot(() => openOrder(true, true)));
+    if (b.hasAttribute("data-no")) return press(b, 180, () => morphFoot(() => openOrder(false, true)));
+    if (b.hasAttribute("data-yes")) return press(b, 200, clearAll);
     if (b.dataset.rm) order.splice(Number(b.dataset.rm), 1);
     else if (b.dataset.d) {
       const l = order[Number(b.dataset.i)]!;
       l.qty = Math.min(99, l.qty + Number(b.dataset.d));
       if (l.qty < 1) order.splice(Number(b.dataset.i), 1);
-    } else if (b.hasAttribute("data-clear")) return openOrder(true, true);
-    else if (b.hasAttribute("data-no")) return openOrder(false, true);
-    else if (b.hasAttribute("data-yes")) order = [];
-    else return;
+    } else return;
     saveOrder();
     openOrder(false, true);
   });
 }
+const calm = () => reduced() || !Element.prototype.animate;
+
+/** A springy press on a button, then the action once it has been felt. */
+function press(el: HTMLElement, after: number, then: () => void) {
+  if (calm()) return then();
+  el.animate([{ transform: "scale(1)" }, { transform: "scale(.93)", offset: 0.35 }, { transform: "scale(1.02)", offset: 0.75 }, { transform: "scale(1)" }], { duration: 280, easing: "ease-out" });
+  setTimeout(then, after);
+}
+
+/** "Clear order" grows into the confirm box and back, instead of jumping. */
+function morphFoot(redraw: () => void) {
+  const before = $(".order-foot .notched", scrim);
+  const h0 = before?.offsetHeight ?? 0;
+  const w0 = before?.offsetWidth ?? 0;
+  redraw();
+  const el = $(".order-foot .notched", scrim);
+  if (!el || !h0 || calm()) return;
+  el.style.overflow = "hidden";
+  const a = el.animate([{ height: `${h0}px`, width: `${w0}px` }, { height: `${el.offsetHeight}px`, width: `${el.offsetWidth}px` }], { duration: 420, easing: "cubic-bezier(.45,0,.2,1)" });
+  if (el.children.length) for (const c of el.children) c.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], { duration: 420, easing: "ease-out" });
+  else el.animate([{ color: "transparent" }, { color: "transparent", offset: 0.35 }, { color: getComputedStyle(el).color }], { duration: 420 });
+  a.onfinish = () => (el.style.overflow = "");
+}
+
+/** The dishes slide off the check one by one, then the empty state fades in. */
+function clearAll() {
+  const finish = () => {
+    order = [];
+    saveOrder();
+    openOrder(false, true);
+  };
+  if (calm()) return finish();
+  const lines = $$(".check .line", scrim);
+  const dx = lang === "ar" ? -60 : 60;
+  lines.forEach((ln, k) => {
+    const h = ln.offsetHeight;
+    ln.animate(
+      [
+        { transform: "none", opacity: 1, height: `${h}px` },
+        { transform: `translateX(${dx}px)`, opacity: 0, height: `${h}px`, offset: 0.6 },
+        { transform: `translateX(${dx}px)`, opacity: 0, height: "0px", paddingTop: "0px", paddingBottom: "0px" },
+      ],
+      { duration: 520, delay: k * 90, easing: "cubic-bezier(.5,0,.3,1)", fill: "forwards" },
+    );
+  });
+  for (const el of $$(".check .est, .check .hint, .order-foot", scrim)) el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, delay: 200 + lines.length * 90, fill: "forwards" });
+  setTimeout(() => {
+    finish();
+    $(".empty", scrim)?.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 360, easing: "ease-out" });
+  }, 520 + lines.length * 90);
+}
+
 $("#orderbtn").addEventListener("click", () => {
   if (!scrim.hidden && scrim.dataset.kind === "order" && !closing) closeSheet();
   else withData(() => openOrder());
@@ -528,7 +582,7 @@ function switchLang(next: Locale) {
   if (location.search.includes("lang=")) history.replaceState(null, "", location.pathname + location.hash);
   // Keep the guest on the same section after the layout flips direction.
   const navH = $(".nav").getBoundingClientRect().bottom;
-  const anchor = $$("#main .cat:not([hidden])").find((el) => el.getBoundingClientRect().bottom > navH);
+  const anchor = (activeCat && document.getElementById(activeCat)) || $$("#main .cat:not([hidden])").find((el) => el.getBoundingClientRect().bottom > navH);
   const offset = anchor ? anchor.getBoundingClientRect().top : 0;
   const wasScrolled = scrollY > 0;
   const apply = () => {
@@ -537,6 +591,12 @@ function switchLang(next: Locale) {
     renderMain();
     const el = anchor && wasScrolled && document.getElementById(anchor.id);
     if (el) scrollTo(0, scrollY + el.getBoundingClientRect().top - offset);
+    // Land the category bar on the current category before it swipes in.
+    activeCat = null;
+    chipsTouchedAt = 0;
+    instantChips = true;
+    spy();
+    instantChips = false;
     if (!scrim.hidden && !closing) scrim.dataset.kind === "order" ? openOrder(false, true) : closeSheet();
   };
   for (const o of $$(".lang > .lopt")) o.classList.toggle("on", o.dataset.l === next);
@@ -546,8 +606,8 @@ function switchLang(next: Locale) {
   // The chips swipe sideways inside their bar; the sections on screen swipe away as cards
   // (up when going to English, down when going to Arabic) and their translations rise in.
   switching = true;
-  const OUT = ms("--switch-out-ms", 600);
-  const IN = ms("--switch-in-ms", 900);
+  const OUT = ms("--switch-out-ms", 720);
+  const IN = ms("--switch-in-ms", 1080);
   const d = next === "ar" ? 1 : -1;
   const v = next === "en" ? 1 : -1;
   const lift = Math.round(innerHeight * 0.38);

@@ -17,9 +17,9 @@ export const TOKENS = `
   /* motion */
   --swap-ease: cubic-bezier(.65,0,.35,1);
   --sheet-ease: cubic-bezier(.45,0,.2,1);
-  --switch-out-ms: 600;  /* language switch: old language leaves */
-  --switch-in-ms: 900;   /* language switch: new language arrives */
-  --toggle-time: 1.5s;   /* the language toggle highlight; matches out + in */
+  --switch-out-ms: 720;  /* language switch: old language leaves */
+  --switch-in-ms: 1080;  /* language switch: new language arrives */
+  --toggle-time: 1.8s;   /* the language toggle highlight; matches out + in */
   --sheet-ms: 1300;      /* the Order sheet rising and falling */
   --dish-sheet-ms: 220;  /* a dish's sheet */
 }
@@ -142,7 +142,7 @@ main{padding:4px 16px 0}
 @keyframes up{from{transform:translateY(24px);opacity:.6}}
 /* the Order sheet rises out of the bottom edge, underneath the bottom bar */
 .scrim.under{z-index:6;animation:fadein calc(var(--sheet-ms) * 1ms) var(--sheet-ease)}
-.scrim.under .sheet{max-height:calc(88vh - 40px);padding-bottom:calc(44px + env(safe-area-inset-bottom,0px));animation:rise calc(var(--sheet-ms) * 1ms) var(--sheet-ease)}
+.scrim.under .sheet{max-height:calc(88vh - 40px);padding-bottom:0;animation:rise calc(var(--sheet-ms) * 1ms) var(--sheet-ease)}
 .scrim.under .sheet.static{animation:none}
 @keyframes rise{from{transform:translateY(100%)}}
 @keyframes fadein{from{background:rgba(10,8,7,0)}}
@@ -168,7 +168,11 @@ main{padding:4px 16px 0}
 .primary:disabled{background:var(--line);color:var(--sold);cursor:not-allowed}
 .ghost{border:1px solid var(--line);background:none;border-radius:12px;padding:12px 14px;font-weight:600}
 .hint{font-size:12px;color:var(--muted);margin-top:10px;text-align:center}
-.order-foot{position:sticky;bottom:0;background:var(--surface);padding-top:10px;margin-top:4px}
+/* solid down to the bar, so the check never shows below it */
+.order-foot{position:sticky;bottom:0;z-index:1;background:var(--surface);padding-top:10px;margin-top:4px;padding-bottom:calc(44px + env(safe-area-inset-bottom,0px))}
+.order-foot button{transition:transform .15s ease,filter .15s ease}
+.order-foot button:active{transform:scale(.96);filter:brightness(.94)}
+.scrim.under .sheet>.empty{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .notched{--notch:radial-gradient(circle 27px at 50% calc(100% + 7px),transparent 26px,#000 27px);-webkit-mask:var(--notch);mask:var(--notch)}
 .notch-wrap{display:block;filter:drop-shadow(0 0 .6px rgba(0,0,0,.35)) drop-shadow(0 3px 6px rgba(0,0,0,.14))}
 .order-foot .ghost.notched{width:100%;padding:12px 14px 26px;border:0;background:var(--ember-soft);color:var(--ink)}

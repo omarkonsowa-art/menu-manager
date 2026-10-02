@@ -98,7 +98,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.click('#lang');
   await wait(700);
   await page.screenshot({ path: `${shots}/05-switching.png` });
-  await wait(1200);
+  await wait(1300);
   check(await page.locator('html[dir=ltr][lang=en]').count() === 1, 'switches to English in place');
   check((await page.locator('#q').getAttribute('placeholder')).startsWith('Search'), 'search placeholder is English');
   const wm2 = await page.locator('.wordmark').boundingBox();
@@ -138,6 +138,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   check(await page.locator('.check .line').count() === 2, 'Order opens offline');
   await page.screenshot({ path: `${shots}/09-offline-order.png` });
   await context.setOffline(false);
+
+  // Clear order: the button grows into a confirm box, then the dishes slide off the check.
+  await page.click('[data-clear]');
+  await wait(700);
+  check(await page.locator('.confirm [data-yes]').count() === 1, 'Clear order asks to confirm');
+  await page.screenshot({ path: `${shots}/09b-clear-confirm.png` });
+  await page.click('[data-yes]');
+  await wait(1500);
+  check(await page.locator('.scrim.under .empty').count() === 1 && await page.locator('#orderbtn .badge').count() === 0, 'Clear order empties the Order');
+  await page.click('#orderbtn');
+  await wait(1600);
 
   // Dark mode.
   const dark = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'dark', locale: 'ar-EG' });
