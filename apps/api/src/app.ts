@@ -25,6 +25,7 @@ import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerOpsRoutes } from "./routes/ops";
 import { registerScheduleRoutes } from "./routes/schedules";
 import { registerDesignRoutes } from "./routes/design";
+import { registerExportRoutes } from "./routes/export";
 import { menuAt, priceAt } from "@menu/core";
 
 export { DEFAULT_THEME } from "./brands";
@@ -75,6 +76,7 @@ export function createApi(deps: ApiDeps) {
   registerDesignRoutes(app, deps);
   registerBulkRoutes(app, deps);
   registerHistoryRoutes(app, deps);
+  registerExportRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 
