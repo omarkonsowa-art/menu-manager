@@ -39,6 +39,11 @@ const errors = [];
     const after = await page.locator('table tbody tr td:nth-child(3) strong').first().innerText();
     if (Number(after) % 5) throw new Error(`not rounded: ${after}`);
     await page.screenshot({ path: `${shots}/01-prices-preview.png`, fullPage: true });
+    // Editing the change hides the old preview, so Save can only apply what was previewed.
+    await page.locator('label:has-text("Percent") input').fill('20');
+    if (await page.locator('button:has-text("to the draft")').count()) throw new Error('old preview still offered after editing the change');
+    await page.locator('label:has-text("Percent") input').fill('10');
+    await page.waitForSelector('button:has-text("to the draft")');
     await page.click('button:has-text("to the draft")');
     await page.waitForSelector('.notice-success >> text=changed in the draft');
   });

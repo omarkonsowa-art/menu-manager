@@ -150,20 +150,24 @@ function MasterPrices({ brandId, catalog, onSaved }: { brandId: string; catalog:
   const [productIds, setProductIds] = useState<string[]>([]);
   const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const { change, ui } = usePriceChange();
-  const [preview, setPreview] = useState<PricesResult | null>(null);
+  const [previewed, setPreviewed] = useState<{ key: string; result: PricesResult } | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const { busy, error, run } = useAction();
   const body = { productIds, categoryIds, change };
   const chosen = productIds.length + categoryIds.length > 0;
+  // A preview only counts for the exact change it was made for: editing anything hides it, and a late answer for an older change never shows.
+  const key = JSON.stringify(body);
+  const preview = previewed?.key === key ? previewed.result : null;
 
   const check = async () => {
     setDone(null);
-    setPreview((await run(() => api<PricesResult>("POST", `/brands/${brandId}/bulk/prices`, { ...body, dryRun: true }))) ?? null);
+    const r = await run(() => api<PricesResult>("POST", `/brands/${brandId}/bulk/prices`, { ...body, dryRun: true }));
+    setPreviewed(r ? { key, result: r } : null);
   };
   const apply = async () => {
     const r = await run(() => api<PricesResult>("POST", `/brands/${brandId}/bulk/prices`, body));
     if (r) {
-      setPreview(null);
+      setPreviewed(null);
       setDone(`${r.changes.length} master price${r.changes.length === 1 ? "" : "s"} changed in the draft.`);
       onSaved();
     }
@@ -173,7 +177,7 @@ function MasterPrices({ brandId, catalog, onSaved }: { brandId: string; catalog:
     <div className="stack">
       <section className="card stack">
         <h2>Which dishes</h2>
-        <DishPicker catalog={catalog} productIds={productIds} categoryIds={categoryIds} onChange={(p, c) => (setProductIds(p), setCategoryIds(c), setPreview(null))} />
+        <DishPicker catalog={catalog} productIds={productIds} categoryIds={categoryIds} onChange={(p, c) => (setProductIds(p), setCategoryIds(c))} />
       </section>
       <section className="card stack">
         <h2>How the price changes</h2>
@@ -254,7 +258,7 @@ function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog 
   const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const [action, setAction] = useState<BranchAction>(can("availability.publish") || can("availability.submit") ? "sold_out" : "add");
   const { change, ui } = usePriceChange();
-  const [preview, setPreview] = useState<BranchResult | null>(null);
+  const [previewed, setPreviewed] = useState<{ key: string; result: BranchResult } | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const { busy, error, run } = useAction();
 
@@ -275,16 +279,19 @@ function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog 
     { availability: action };
   const body = what && { branchIds, productIds, categoryIds, ...what };
   const ready = !!body && branchIds.length > 0 && productIds.length + categoryIds.length > 0;
+  const key = JSON.stringify(body);
+  const preview = previewed?.key === key ? previewed.result : null;
   const branchName = (id: string) => brandBranches.find((b) => b.id === id)?.nameEn ?? "A branch";
 
   const check = async () => {
     setDone(null);
-    setPreview((await run(() => api<BranchResult>("POST", `/brands/${brandId}/bulk/branch-products`, { ...body, dryRun: true }))) ?? null);
+    const r = await run(() => api<BranchResult>("POST", `/brands/${brandId}/bulk/branch-products`, { ...body, dryRun: true }));
+    setPreviewed(r ? { key, result: r } : null);
   };
   const apply = async () => {
     const r = await run(() => api<BranchResult>("POST", `/brands/${brandId}/bulk/branch-products`, body));
     if (r) {
-      setPreview(null);
+      setPreviewed(null);
       const live = r.branches.filter((b) => b.publishedAvailability).map((b) => b.name);
       setDone(`${r.changes.length} change${r.changes.length === 1 ? "" : "s"} saved.${live.length ? ` Sold-out changes are already live at ${live.join(", ")}.` : ""}`);
     }
@@ -297,7 +304,7 @@ function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog 
         <div className="check-list">
           {brandBranches.map((b) => (
             <label key={b.id} className="check">
-              <input type="checkbox" checked={branchIds.includes(b.id)} onChange={() => (setBranchIds((ids) => (ids.includes(b.id) ? ids.filter((x) => x !== b.id) : [...ids, b.id])), setPreview(null))} />
+              <input type="checkbox" checked={branchIds.includes(b.id)} onChange={() => (setBranchIds((ids) => (ids.includes(b.id) ? ids.filter((x) => x !== b.id) : [...ids, b.id])))} />
               <span>{b.nameEn}</span>
             </label>
           ))}
@@ -305,7 +312,7 @@ function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog 
       </section>
       <section className="card stack">
         <h2>Which dishes</h2>
-        <DishPicker catalog={catalog} productIds={productIds} categoryIds={categoryIds} onChange={(p, c) => (setProductIds(p), setCategoryIds(c), setPreview(null))} />
+        <DishPicker catalog={catalog} productIds={productIds} categoryIds={categoryIds} onChange={(p, c) => (setProductIds(p), setCategoryIds(c))} />
       </section>
       <section className="card stack">
         <h2>What to do</h2>
@@ -313,7 +320,7 @@ function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog 
           {actions
             .filter(([, , ok]) => ok)
             .map(([k, label]) => (
-              <button key={k} type="button" className={`chip${action === k ? " on" : ""}`} aria-pressed={action === k} onClick={() => (setAction(k), setPreview(null))}>
+              <button key={k} type="button" className={`chip${action === k ? " on" : ""}`} aria-pressed={action === k} onClick={() => setAction(k)}>
                 {label}
               </button>
             ))}
