@@ -19,6 +19,8 @@ import { registerApprovalRoutes } from "./routes/approvals";
 import { registerAuditRoutes } from "./routes/audit";
 import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerOpsRoutes } from "./routes/ops";
+import { registerScheduleRoutes } from "./routes/schedules";
+import { menuAt, priceAt } from "@menu/core";
 
 export { DEFAULT_THEME } from "./brands";
 export type { ApiDeps } from "./env";
@@ -66,6 +68,7 @@ export function createApi(deps: ApiDeps) {
   registerAuditRoutes(app, deps);
   registerAnalyticsRoutes(app, deps);
   registerOpsRoutes(app, deps);
+  registerScheduleRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 
@@ -252,7 +255,12 @@ export function createApi(deps: ApiDeps) {
     demand(p, "catalog.view", t);
     const snap = await draftSnapshot(db, t.branchId);
     if (!snap) throw notFound("Branch");
-    return c.json(snap);
+    // What guests would see at ?at= (default now): which menus are on and every price with offers applied.
+    const at = c.req.query("at") ? new Date(c.req.query("at")!) : new Date();
+    if (Number.isNaN(at.getTime())) throw new HTTPException(400, { message: "at must be a date and time" });
+    const now = menuAt(snap, at);
+    const prices = Object.fromEntries(Object.values(snap.products).map((prod) => [prod.id, priceAt(prod, at, now.timezone)]));
+    return c.json({ ...snap, view: { at: at.toISOString(), ...now, prices } });
   });
 
   app.get("/branches/:branchId/publications", async (c) => {
