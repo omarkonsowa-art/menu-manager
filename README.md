@@ -28,8 +28,15 @@ menu imported into one shared catalog and live on two test branches.
   live pointer in KV. Unchanged menus don't create new versions. Rollback to any earlier version.
 - **QR links** point at a branch token, never at a version, so printed codes keep working.
 - **Guest menu** (Cloudflare Worker): Arabic (full RTL) and English, defaults to the browser
-  language, remembers the guest's choice, category chips, search. It reads only KV and R2, so it
-  stays up when the API, dashboard or database is down.
+  language, remembers the guest's choice, search. It reads only KV and R2, so it stays up when the
+  API, dashboard or database is down. Styled after the approved mockup: a swipeable category bar
+  that follows the section on screen, an animated in-place language switch (the header never
+  mirrors), and the guest **Order / طلبي**: a guest check kept on the phone (localStorage, per
+  branch) that rises from the gold bottom bar. It shows an estimated total only and sends nothing.
+  A service worker keeps the last menu so a refresh works with the connection down. The server
+  draws the page in one language (about 33 KB compressed); both languages of that exact
+  publication load right after from `menu.json?pub=…`, cached as immutable. Colors and timings
+  are tokens at the top of `apps/guest/src/styles.ts`.
 - **Audit log** of every change, sign-in, failed sign-in, approval, publication, access change and
   export, with the person, their organization, the brand and branch concerned, and before/after
   values (passwords and tokens are never stored). A database trigger refuses any update, delete or
@@ -108,9 +115,8 @@ menu imported into one shared catalog and live on two test branches.
   and the platform console for organizations, Owners and admins. Screens and buttons follow what the
   signed-in person can do; the API still checks every request.
 
-Not built yet: dashboard screens for brand designs, the guest page applying brand designs and
-banners, approvals for rollbacks and multi-branch releases, schedules on single dishes, scheduled
-releases, My list, images, analytics.
+Not built yet: dashboard screens for brand designs, approvals for rollbacks and multi-branch
+releases, schedules on single dishes, scheduled releases, images, analytics.
 
 ## Layout
 
@@ -145,6 +151,9 @@ invites a branch manager, who marks a dish sold out and asks for a price approva
 approves, the guest menu shows the result). `scripts/dashboard-offers-e2e.cjs` covers menus, hours,
 offers, previewing at a time and PDF import (that last step needs AI import switched on). Both need
 Playwright installed separately.
+
+`node scripts/guest-e2e.cjs <qr token>` walks the guest menu on a phone in a real browser (needs
+Playwright, which is not a project dependency, and `npm run guest` running).
 
 Prices in `tests/seekh-mashwy-test-prices.xlsx` are random test values, and every menu built from
 it shows a "test prices" notice.
