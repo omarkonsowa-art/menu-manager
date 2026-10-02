@@ -97,6 +97,18 @@ menu imported into one shared catalog and live on two test branches.
   branding approval rule (Marketing needs a brand manager or Owner; they don't). Routes:
   `/api/design/templates`, `/api/brands/:id/design` (+ `/template`, `/preview`, `/release`),
   `/api/brands/:id/banners`, `/api/banners/:id` (+ `/archive`).
+- **Bulk editing**: change many master prices at once by dish or section (`POST
+  /api/brands/:id/bulk/prices`: set, percent or amount, optional rounding; size prices move with
+  the base price), or many dishes on many branches (`POST /api/brands/:id/bulk/branch-products`:
+  add or remove, sold out, branch prices up or down or cleared). Both take `dryRun: true` to show
+  what would change, and check every branch before writing anything. Open a branch set up like
+  another (`POST /api/brands/:id/branches/clone`), copy one branch's setup onto another (`POST
+  /api/branches/:id/copy-setup`), and reuse sections with their dishes from another brand (`POST
+  /api/brands/:id/categories/copy`).
+- **Several branches at once**: `POST /api/brands/:id/publish` publishes all (or chosen) branches
+  and publishes none if any still needs an approval the publisher can't give;
+  `POST /api/brands/:id/approval-requests` asks for each branch that needs it, and
+  `POST /api/approval-requests/decide` approves or rejects many requests in one go.
 
 - **Staff dashboard** (`apps/dashboard`, React + Vite): sign-in, invitations and password resets;
   brand catalog and master prices; each branch's dishes, branch prices (including size prices) and
@@ -110,8 +122,8 @@ menu imported into one shared catalog and live on two test branches.
   and the platform console for organizations, Owners and admins. Screens and buttons follow what the
   signed-in person can do; the API still checks every request.
 
-Not built yet: the guest page applying brand designs and banners, approvals for rollbacks and
-multi-branch releases, schedules on single dishes, scheduled releases, My list, images, analytics.
+Not built yet: the guest page applying brand designs and banners, approvals for rollbacks,
+schedules on single dishes, scheduled releases, My list, images, analytics.
 
 ## Layout
 

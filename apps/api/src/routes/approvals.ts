@@ -1,9 +1,9 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { checkSource } from "@menu/core";
 import { schema } from "@menu/db";
-import { branchTarget, can, demand, loadGrants, type Principal, type Target } from "../auth/access";
+import { branchTarget, brandTarget, can, demand, loadGrants, reaches, type Principal, type Target } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
 import { approvalHash, buildSource, categoriesOf, CHANGE_CATEGORIES, diffSources, type Change, type ChangeCategory } from "../approvals/changes";
 import { APPROVE_CAP, DEFAULT_RULES, editorsSince, mayApprove, rulesFor } from "../approvals/policy";
@@ -54,6 +54,18 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return b ? `${b.brand} · ${b.en}` : branchId;
   };
 
+  /** The brand's branches this person reaches, or the chosen ones ({ branchIds } in the body); 404 if a chosen one isn't in the brand. */
+  const brandBranches = async (p: Principal, brandId: string, c: Ctx): Promise<BranchTarget[]> => {
+    const bt = await brandTarget(db, p, brandId);
+    const body = await c.req.json<{ branchIds?: string[] }>().catch(() => ({}) as { branchIds?: string[] });
+    const rows = await db.select({ id: branches.id }).from(branches).where(eq(branches.brandId, bt.brandId!)).orderBy(asc(branches.createdAt));
+    if (body.branchIds !== undefined && (!Array.isArray(body.branchIds) || !body.branchIds.length)) throw new HTTPException(400, { message: "branchIds must be a non-empty list" });
+    const ids = body.branchIds ? [...new Set(body.branchIds)] : rows.map((r) => r.id).filter((id) => reaches(p, { orgId: bt.orgId, brandId: bt.brandId!, branchId: id }));
+    if (ids.some((id) => !rows.some((r) => r.id === id))) throw new HTTPException(404, { message: "Branch not found in this brand" });
+    if (!ids.length) throw new HTTPException(400, { message: "No branches to work on" });
+    return ids.map((branchId) => ({ orgId: bt.orgId, brandId: bt.brandId!, branchId }));
+  };
+
   const nameOf = async (userId: string) => {
     const [u] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, userId));
     return u?.name || u?.email || "Someone";
@@ -95,45 +107,100 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
    * for exactly this draft exists, or when the publisher may approve it themselves (Owners, or a
    * rule that allows it). Otherwise answers 409 with what needs approval.
    */
+  /**
+   * How a publish of this branch's draft would go: straight through (nothing needs approval), on an
+   * approval for exactly this draft, approved by the publisher themselves (Owners, or a rule that
+   * allows it), or blocked. Nothing is published here.
+   */
+  const planPublish = async (p: Principal, t: BranchTarget) => {
+    const pending = await pendingFor(t);
+    if (pending.problems.length) return { ...pending, mode: "problems" as const };
+    if (!pending.needsApproval.length) return { ...pending, mode: "direct" as const };
+    const approved = await db
+      .select()
+      .from(approvalRequests)
+      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.changeHash, pending.hash), eq(approvalRequests.status, "approved")));
+    const match = approved.find((r) => pending.needsApproval.every((cat) => r.categories.includes(cat)));
+    if (match) return { ...pending, mode: "approved" as const, match };
+    const authors = await authorsOf(t, pending.live, [p.user.id]);
+    if (mayApprove(p, t, pending.needsApproval, pending.rules, authors).ok) return { ...pending, mode: "self" as const };
+    return { ...pending, mode: "blocked" as const };
+  };
+
+  const executePublish = async (p: Principal, t: BranchTarget, plan: Awaited<ReturnType<typeof planPublish>>) => {
+    if (plan.mode === "direct") return publishBranch(db, store, t.branchId, actorOf(p), { source: plan.source });
+    if (plan.mode === "approved") {
+      const result = await publishBranch(db, store, t.branchId, actorOf(p), { source: plan.source, approvalRequestId: plan.match.id });
+      await db.update(approvalRequests).set({ status: "published" }).where(eq(approvalRequests.id, plan.match.id));
+      return { ...result, approvalRequestId: plan.match.id };
+    }
+    if (plan.mode === "self") return { ...(await publishBranch(db, store, t.branchId, actorOf(p), { source: plan.source, selfApproved: true })), selfApproved: true };
+    throw new Error("A blocked publish, or one with problems, can't go out");
+  };
+
+  const blockedBody = (plan: Awaited<ReturnType<typeof planPublish>>) => ({
+    needsApproval: plan.needsApproval,
+    changes: plan.changes.filter((x) => plan.needsApproval.includes(x.category)),
+    changeHash: plan.hash,
+  });
+
+  /**
+   * Publish the branch draft. Goes straight through when nothing needs approval, when an approval
+   * for exactly this draft exists, or when the publisher may approve it themselves (Owners, or a
+   * rule that allows it). Otherwise answers 409 with what needs approval.
+   */
   app.post("/branches/:branchId/publish", async (c) => {
     const p = merchant(c);
     const t = (await branchTarget(db, p, c.req.param("branchId"))) as BranchTarget;
     demand(p, "publish", t);
-    const { source, live, changes, needsApproval, problems, hash, rules } = await pendingFor(t);
-    if (problems.length) return c.json({ error: "Fix these before publishing", problems }, 409);
-    if (!needsApproval.length) return c.json(await publishBranch(db, store, t.branchId, actorOf(p), { source }));
+    const plan = await planPublish(p, t);
+    if (plan.mode === "problems") return c.json({ error: "Fix these before publishing", problems: plan.problems }, 409);
+    if (plan.mode === "blocked") return c.json({ error: "These changes need approval before they can be published", ...blockedBody(plan) }, 409);
+    return c.json(await executePublish(p, t, plan));
+  });
 
-    const approved = await db
-      .select()
-      .from(approvalRequests)
-      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.changeHash, hash), eq(approvalRequests.status, "approved")));
-    const match = approved.find((r) => needsApproval.every((cat) => r.categories.includes(cat)));
-    if (match) {
-      const result = await publishBranch(db, store, t.branchId, actorOf(p), { source, approvalRequestId: match.id });
-      await db.update(approvalRequests).set({ status: "published" }).where(eq(approvalRequests.id, match.id));
-      return c.json({ ...result, approvalRequestId: match.id });
+  /**
+   * Publish several branches of a brand in one go (all of them unless branchIds is given), e.g. after
+   * a master price change. Every branch is checked first: if any can't be published by this person,
+   * nothing is published and the answer lists what each blocked branch needs.
+   */
+  app.post("/brands/:brandId/publish", async (c) => {
+    const p = merchant(c);
+    const chosen = await brandBranches(p, c.req.param("brandId"), c);
+    const plans = [];
+    for (const t of chosen) {
+      demand(p, "publish", t);
+      plans.push({ t, plan: await planPublish(p, t) });
     }
-
-    const authors = await authorsOf(t, live, [p.user.id]);
-    if (mayApprove(p, t, needsApproval, rules, authors).ok) {
-      return c.json({ ...(await publishBranch(db, store, t.branchId, actorOf(p), { source, selfApproved: true })), selfApproved: true });
+    const blocked = plans.filter(({ plan }) => plan.mode === "blocked" || plan.mode === "problems");
+    if (blocked.length) {
+      return c.json(
+        {
+          error: "Some branches can't be published yet. Nothing was published.",
+          blocked: await Promise.all(
+            blocked.map(async ({ t, plan }) => ({
+              branchId: t.branchId,
+              name: await branchName(t.branchId),
+              ...(plan.mode === "problems" ? { problems: plan.problems } : blockedBody(plan)),
+            })),
+          ),
+        },
+        409,
+      );
     }
-    return c.json(
-      { error: "These changes need approval before they can be published", needsApproval, changes: changes.filter((x) => needsApproval.includes(x.category)), changeHash: hash },
-      409,
-    );
+    const results = [];
+    for (const { t, plan } of plans) results.push({ branchId: t.branchId, ...(await executePublish(p, t, plan)) });
+    return c.json({ results });
   });
 
   /* ----- approval requests ----- */
 
-  app.post("/branches/:branchId/approval-requests", async (c) => {
-    const p = merchant(c);
-    const t = (await branchTarget(db, p, c.req.param("branchId"))) as BranchTarget;
+  /** Ask for approval of this branch's draft; returns the open request for it if there already is one. */
+  const requestApproval = async (p: Principal, t: BranchTarget, note: string) => {
     if (!EDIT_CAPS.some((cap) => can(p, cap, t))) demand(p, "publish", t);
-    const { note } = await c.req.json<{ note?: string }>().catch(() => ({ note: "" }));
     const { live, changes, needsApproval, problems, hash, rules } = await pendingFor(t);
     if (problems.length) throw new HTTPException(400, { message: `Fix these before asking for approval: ${problems.join(" ")}` });
-    if (!needsApproval.length) throw new HTTPException(400, { message: "Nothing here needs approval. Publish it directly." });
+    if (!needsApproval.length) return null;
 
     // Earlier requests for a different draft can never be used now.
     await db
@@ -144,7 +211,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       .select()
       .from(approvalRequests)
       .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.changeHash, hash), inArray(approvalRequests.status, ["pending", "approved"])));
-    if (existing) return c.json(existing);
+    if (existing) return { request: existing, created: false };
 
     const row = {
       id: newId("apr"),
@@ -153,7 +220,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       changeHash: hash,
       categories: needsApproval,
       changes: changes.filter((x) => needsApproval.includes(x.category)),
-      note: (note ?? "").slice(0, 1000),
+      note: note.slice(0, 1000),
       requestedBy: p.user.id,
     };
     await db.insert(approvalRequests).values(row);
@@ -165,7 +232,35 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     for (const a of approvers) {
       await deps.mailer.send(approvalRequestedEmail({ to: a.email, requesterName: requester, branchName: branch, changes: (row.changes as Change[]).map((x) => x.text), note: row.note, link: requestLink(row.id) }));
     }
-    return c.json({ ...row, status: "pending", notified: approvers.length }, 201);
+    return { request: { ...row, status: "pending" as const, notified: approvers.length }, created: true };
+  };
+
+  app.post("/branches/:branchId/approval-requests", async (c) => {
+    const p = merchant(c);
+    const t = (await branchTarget(db, p, c.req.param("branchId"))) as BranchTarget;
+    const { note } = await c.req.json<{ note?: string }>().catch(() => ({ note: "" }));
+    const r = await requestApproval(p, t, note ?? "");
+    if (!r) throw new HTTPException(400, { message: "Nothing here needs approval. Publish it directly." });
+    return c.json(r.request, r.created ? 201 : 200);
+  });
+
+  /** Ask for approval on several branches of a brand at once: one request per branch that needs one. */
+  app.post("/brands/:brandId/approval-requests", async (c) => {
+    const p = merchant(c);
+    const chosen = await brandBranches(p, c.req.param("brandId"), c);
+    const { note } = await c.req.json<{ note?: string }>().catch(() => ({ note: "" }));
+    const out = [];
+    for (const t of chosen) {
+      try {
+        const r = await requestApproval(p, t, note ?? "");
+        out.push({ branchId: t.branchId, request: r?.request ?? null });
+      } catch (e) {
+        // One branch that can't be asked for (problems to fix, no access) doesn't stop the others.
+        if (!(e instanceof HTTPException)) throw e;
+        out.push({ branchId: t.branchId, request: null, error: e.message });
+      }
+    }
+    return c.json({ results: out });
   });
 
   /** Requests you could decide, plus your own. ?status=pending (default), approved, rejected, stale, published or all. */
@@ -189,9 +284,8 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     );
   });
 
-  const decide = (approve: boolean) => async (c: Ctx) => {
-    const p = merchant(c);
-    const [req] = await db.select().from(approvalRequests).where(and(eq(approvalRequests.id, c.req.param("id")!), eq(approvalRequests.organizationId, p.user.organizationId!)));
+  const decideOne = async (p: Principal, id: string, approve: boolean, reason: string) => {
+    const [req] = await db.select().from(approvalRequests).where(and(eq(approvalRequests.id, id), eq(approvalRequests.organizationId, p.user.organizationId!)));
     if (!req) throw new HTTPException(404, { message: "Approval request not found" });
     if (req.status !== "pending") throw new HTTPException(409, { message: `This request is already ${req.status}` });
     const t = (await branchTarget(db, p, req.branchId)) as BranchTarget;
@@ -204,7 +298,6 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const check = mayApprove(p, t, req.categories as ChangeCategory[], rules, authors);
     if (!check.ok) throw new HTTPException(403, { message: check.reason });
 
-    const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: "" }));
     const set = { status: approve ? ("approved" as const) : ("rejected" as const), decidedBy: p.user.id, decidedAt: new Date(), reason: (reason ?? "").slice(0, 1000) };
     await db.update(approvalRequests).set(set).where(eq(approvalRequests.id, req.id));
     await audit(db, {
@@ -218,8 +311,35 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (requester && requester.id !== p.user.id) {
       await deps.mailer.send(approvalDecidedEmail({ to: requester.email, deciderName: await nameOf(p.user.id), branchName: await branchName(req.branchId), approved: approve, reason: set.reason, link: requestLink(req.id) }));
     }
-    return c.json({ ...req, ...set });
+    return { ...req, ...set };
   };
+
+  const decide = (approve: boolean) => async (c: Ctx) => {
+    const p = merchant(c);
+    const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: "" }));
+    return c.json(await decideOne(p, c.req.param("id")!, approve, reason ?? ""));
+  };
+
+  /**
+   * Approve or reject several requests at once: { ids, approve, reason? }. Each is decided on its
+   * own; the answer says which went through and why the others didn't.
+   */
+  app.post("/approval-requests/decide", async (c) => {
+    const p = merchant(c);
+    const b = await c.req.json<{ ids?: string[]; approve?: boolean; reason?: string }>();
+    if (!Array.isArray(b.ids) || !b.ids.length || typeof b.approve !== "boolean") throw new HTTPException(400, { message: "Send ids (a list) and approve (true or false)" });
+    const results = [];
+    for (const id of [...new Set(b.ids)]) {
+      try {
+        const r = await decideOne(p, id, b.approve, b.reason ?? "");
+        results.push({ id, ok: true, status: r.status });
+      } catch (e) {
+        if (!(e instanceof HTTPException)) throw e;
+        results.push({ id, ok: false, error: e.message });
+      }
+    }
+    return c.json({ results });
+  });
 
   app.post("/approval-requests/:id/approve", decide(true));
   app.post("/approval-requests/:id/reject", decide(false));
