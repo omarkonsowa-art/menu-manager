@@ -12,7 +12,7 @@ function themeMeta(design?: BrandDesign): string {
   const dark = design ? design.branding.dark?.deep : "#0D0C0B";
   const scheme = dark ? (design?.branding.colorScheme ?? "auto") : "light";
   if (scheme === "auto") return `<meta name="color-scheme" content="light dark">\n<meta name="theme-color" content="${esc(light)}" media="(prefers-color-scheme: light)">\n<meta name="theme-color" content="${esc(dark!)}" media="(prefers-color-scheme: dark)">`;
-  return `<meta name="color-scheme" content="${scheme}">\n<meta name="theme-color" content="${esc(scheme === "dark" ? dark! : light)}">`;
+  return `<meta name="color-scheme" content="${esc(scheme)}">\n<meta name="theme-color" content="${esc(scheme === "dark" ? dark! : light)}">`;
 }
 
 /** JSON safe to embed in a <script> element. */
