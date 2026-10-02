@@ -33,6 +33,11 @@ export function parseTables(text: string): string[] | string {
  */
 export function QrCodes() {
   const { branchId } = useParams();
+  // A fresh page per branch, so picked cards, messages and late answers never carry over to another branch.
+  return <BranchQrCodes key={branchId} branchId={branchId!} />;
+}
+
+function BranchQrCodes({ branchId }: { branchId: string }) {
   const { branches } = useOrg();
   const branch = branches.find((b) => b.id === branchId);
   const { can } = useSession();
@@ -75,6 +80,8 @@ export function QrCodes() {
   };
 
   const active = codes.data?.filter((q) => q.active) ?? [];
+  // Switched-off cards can't be printed, so they never count as picked.
+  const printable = picked.filter((t) => active.some((q) => q.token === t));
   const sheet = (tokens: string[]) => `/api/branches/${branchId}/qr/sheet.pdf${tokens.length ? `?tokens=${tokens.join(",")}` : ""}`;
   const toggle = (t: string) => setPicked((p) => (p.includes(t) ? p.filter((x) => x !== t) : [...p, t]));
 
@@ -86,8 +93,8 @@ export function QrCodes() {
           <p className="muted">{branch?.nameEn}: printed codes always open the latest published menu, so they never need reprinting after a change.</p>
         </div>
         {active.length > 0 && (
-          <a className="button primary" href={sheet(picked.filter((t) => active.some((q) => q.token === t)))} target="_blank" rel="noreferrer">
-            {picked.length ? `Print ${picked.length} table card${picked.length === 1 ? "" : "s"} (PDF)` : "Print all table cards (PDF)"}
+          <a className="button primary" href={sheet(printable)} target="_blank" rel="noreferrer">
+            {printable.length ? `Print ${printable.length} table card${printable.length === 1 ? "" : "s"} (PDF)` : "Print all table cards (PDF)"}
           </a>
         )}
       </div>
@@ -132,7 +139,7 @@ export function QrCodes() {
           {codes.data.map((q) => (
             <div key={q.token} className={`card qr-card${q.active ? "" : " off"}`}>
               <label className="check qr-pick">
-                <input type="checkbox" checked={picked.includes(q.token)} disabled={!q.active} onChange={() => toggle(q.token)} aria-label="Choose for printing" />
+                <input type="checkbox" checked={printable.includes(q.token)} disabled={!q.active} onChange={() => toggle(q.token)} aria-label="Choose for printing" />
                 <strong>{q.table ? `Table ${q.table}` : q.label || "Branch"}</strong>
                 {!q.active && <span className="pill">Off</span>}
               </label>

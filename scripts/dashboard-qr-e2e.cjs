@@ -67,6 +67,17 @@ const errors = [];
     if ((await guest('Table 2')) !== 200) throw new Error('not back on');
   });
 
+  await step('a switched-off card drops out of the print count', async () => {
+    await card('Table 5').locator('text=Switch off').click();
+    await page.waitForSelector('a:has-text("Print 1 table card")');
+    await card('Table 6').locator('text=Switch off').click();
+    await page.waitForSelector('a:has-text("Print all table cards")');
+    await card('Table 5').locator('text=Switch on').click();
+    await page.waitForSelector('.qr-card:not(.off):has(strong:text-is("Table 5"))');
+    await card('Table 6').locator('text=Switch on').click();
+    await page.waitForSelector('.qr-card:not(.off):has(strong:text-is("Table 6"))');
+  });
+
   await step('renames the terrace code to table T1', async () => {
     await card('Table Terrace').locator('text=Rename').click();
     await page.locator('.dialog label:has-text("Table") input').fill('T1');
