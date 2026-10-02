@@ -13,8 +13,16 @@ const id = () => text("id").primaryKey();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
 
+/** A customer account on the platform. TFG and Mabroom are one organization. */
+export const organizations = pgTable("organizations", {
+  id: id(),
+  name: text("name").notNull(),
+  createdAt: createdAt(),
+});
+
 export const brands = pgTable("brands", {
   id: id(),
+  organizationId: text("organization_id").notNull().references(() => organizations.id),
   slug: text("slug").notNull().unique(),
   nameEn: text("name_en").notNull(),
   nameAr: text("name_ar").notNull(),
@@ -148,11 +156,87 @@ export const importJobs = pgTable("import_jobs", {
 
 export const auditLog = pgTable("audit_log", {
   id: id(),
+  /** Null for platform-level actions (creating organizations or admins). */
+  organizationId: text("organization_id"),
   actor: text("actor").notNull(),
+  actorKind: text("actor_kind", { enum: ["merchant", "platform", "system"] }).notNull().default("system"),
   action: text("action").notNull(),
   entity: text("entity").notNull(),
   entityId: text("entity_id").notNull(),
   before: jsonb("before"),
   after: jsonb("after"),
+  createdAt: createdAt(),
+});
+
+/**
+ * Everyone who signs in. Platform accounts (super admin, platform admin) have no organization and
+ * can only use the platform console; merchant accounts belong to exactly one organization and get
+ * their access from grants.
+ */
+export const users = pgTable("users", {
+  id: id(),
+  /** Stored lower-case. */
+  email: text("email").notNull().unique(),
+  name: text("name").notNull().default(""),
+  kind: text("kind", { enum: ["merchant", "platform"] }).notNull(),
+  platformRole: text("platform_role", { enum: ["super_admin", "platform_admin"] }),
+  organizationId: text("organization_id").references(() => organizations.id),
+  /** Null until the person accepts their invitation and sets a password. */
+  passwordHash: text("password_hash"),
+  status: text("status", { enum: ["invited", "active", "disabled"] }).notNull().default("invited"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** A named bundle of capabilities, defined per organization. Starter roles are created with the organization. */
+export const roles = pgTable(
+  "roles",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    /** Starter template key (owner, brand_manager, ...) or null for a custom role. */
+    starterKey: text("starter_key"),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    capabilities: jsonb("capabilities").$type<string[]>().notNull(),
+    /** The Owner role cannot be edited, and is only granted from the platform console. */
+    locked: boolean("locked").notNull().default(false),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("roles_org_name").on(t.organizationId, t.name)],
+);
+
+/** One role applied to one scope for one person. */
+export const grants = pgTable("grants", {
+  id: id(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  organizationId: text("organization_id").notNull().references(() => organizations.id),
+  roleId: text("role_id").notNull().references(() => roles.id),
+  scopeType: text("scope_type", { enum: ["organization", "brand", "branch"] }).notNull(),
+  /** Organization, brand or branch id, matching scopeType. */
+  scopeId: text("scope_id").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  createdBy: text("created_by").notNull(),
+  createdAt: createdAt(),
+});
+
+/** Signed-in sessions. Only a hash of the token is stored. */
+export const sessions = pgTable("sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+/** One-time links sent by email: invitations and password resets. Only a hash is stored. */
+export const emailTokens = pgTable("email_tokens", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  purpose: text("purpose", { enum: ["invite", "reset"] }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
   createdAt: createdAt(),
 });

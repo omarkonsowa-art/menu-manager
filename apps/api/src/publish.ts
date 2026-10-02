@@ -3,7 +3,7 @@ import { buildSnapshot, keys, type MenuSnapshot } from "@menu/core";
 import { schema, type Db } from "@menu/db";
 import { getBranchWithBrand, loadBranchStates, loadCatalog, toBranchInfo, toBrandInfo } from "./catalog";
 import { newId, sha256 } from "./ids";
-import { audit } from "./audit";
+import { audit, type AuditActor } from "./audit";
 import type { MenuStore } from "./store";
 
 /** Build the branch menu from current draft data without publishing it (for previews). */
@@ -34,7 +34,7 @@ export interface PublishResult {
  * earlier snapshot stays available for rollback. QR tokens are (re)registered on every
  * publish; they point at the branch, never at a snapshot, so printed codes never change.
  */
-export async function publishBranch(db: Db, store: MenuStore, branchId: string, actor: string): Promise<PublishResult> {
+export async function publishBranch(db: Db, store: MenuStore, branchId: string, by: AuditActor): Promise<PublishResult> {
   const draft = await draftSnapshot(db, branchId);
   if (!draft) throw new Error("Branch not found");
 
@@ -63,15 +63,15 @@ export async function publishBranch(db: Db, store: MenuStore, branchId: string, 
   const snapshotKey = keys.snapshot(branchId, publicationId);
   await store.r2.put(snapshotKey, JSON.stringify(snapshot), { httpMetadata: { contentType: "application/json" } });
   await store.kv.put(keys.live(branchId), snapshotKey);
-  await db.insert(schema.publications).values({ id: publicationId, branchId, snapshotKey, contentHash, publishedBy: actor });
-  await audit(db, { actor, action: "publish", entity: "branch", entityId: branchId, after: { publicationId } });
+  await db.insert(schema.publications).values({ id: publicationId, branchId, snapshotKey, contentHash, publishedBy: by.actor });
+  await audit(db, { ...by, action: "publish", entity: "branch", entityId: branchId, after: { publicationId } });
   return { publicationId, snapshotKey, unchanged: false };
 }
 
 /** Point a branch back at an earlier publication. */
-export async function rollbackBranch(db: Db, store: MenuStore, branchId: string, publicationId: string, actor: string) {
+export async function rollbackBranch(db: Db, store: MenuStore, branchId: string, publicationId: string, by: AuditActor) {
   const [pub] = await db.select().from(schema.publications).where(eq(schema.publications.id, publicationId));
   if (!pub || pub.branchId !== branchId) throw new Error("Publication not found for this branch");
   await store.kv.put(keys.live(branchId), pub.snapshotKey);
-  await audit(db, { actor, action: "rollback", entity: "branch", entityId: branchId, after: { publicationId } });
+  await audit(db, { ...by, action: "rollback", entity: "branch", entityId: branchId, after: { publicationId } });
 }

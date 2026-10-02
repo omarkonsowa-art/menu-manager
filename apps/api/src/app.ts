@@ -1,47 +1,50 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { and, asc, desc, eq } from "drizzle-orm";
-import type { Theme } from "@menu/core";
-import { schema, type Db } from "@menu/db";
+import { getCookie } from "hono/cookie";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { schema } from "@menu/db";
 import { loadBranchStates, loadCatalog, getBranchProduct } from "./catalog";
 import { acceptImport, createImportJob } from "./imports";
 import { draftSnapshot, publishBranch, rollbackBranch } from "./publish";
 import { audit } from "./audit";
-import { newId, newQrToken } from "./ids";
-import type { MenuStore } from "./store";
+import { newQrToken, newId } from "./ids";
+import { assertOptionInBrand, assertProductInBrand, branchTarget, brandTarget, demand, importTarget, loadGrants, productTarget, scopeCovers, type Principal } from "./auth/access";
+import { resolveSession, SESSION_COOKIE } from "./auth/sessions";
+import { createBrand, type BrandInput } from "./brands";
+import { actorOf, merchant, type ApiDeps, type AppEnv } from "./env";
+import { registerAuthRoutes } from "./routes/auth";
+import { registerPlatformRoutes } from "./routes/platform";
+import { registerTeamRoutes } from "./routes/team";
+
+export { DEFAULT_THEME } from "./brands";
+export type { ApiDeps } from "./env";
 
 const { brands, branches, products, branchProducts, branchOptionPrices, qrCodes, publications, importJobs, auditLog } = schema;
 
-export const DEFAULT_THEME: Theme = {
-  primary: "#9a3412",
-  background: "#fdf8f3",
-  surface: "#ffffff",
-  text: "#1c1917",
-  fontEn: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
-  fontAr: "'Noto Kufi Arabic', 'Segoe UI', Tahoma, sans-serif",
-};
-
-export interface ApiDeps {
-  db: Db;
-  store: MenuStore;
-  /** Base URL of the guest menu, used to build QR links. */
-  guestBaseUrl: string;
-}
-
 const isPrice = (v: unknown): v is number | null => v === null || (typeof v === "number" && Number.isInteger(v) && v >= 0);
+
+/** Whether any of the person's grants reaches this brand or branch at all (used to filter lists). */
+const reaches = (p: Principal, t: { orgId: string; brandId: string; branchId?: string }) =>
+  p.grants.some((g) => scopeCovers(g, t) || (!t.branchId && g.scopeType === "branch" && g.brandOfBranch === t.brandId));
 
 /**
  * Management API. The same app runs on Node locally and on Cloudflare Workers in production;
- * only the database client and the KV/R2 bindings passed in differ.
+ * only the database client, the KV/R2 bindings and the mailer passed in differ.
  *
- * Sign-in and roles are not built yet: the acting person is read from the X-Actor header
- * and recorded in the audit log. Do not expose this API publicly until auth lands.
+ * Every request is identified by its session cookie (or an Authorization: Bearer token for scripts).
+ * Restaurant routes check the person's capabilities on the brand or branch they touch; ids from
+ * another organization answer "not found".
  */
-export function createApi({ db, store, guestBaseUrl }: ApiDeps) {
-  const app = new Hono<{ Variables: { actor: string } }>().basePath("/api");
+export function createApi(deps: ApiDeps) {
+  const { db, store, guestBaseUrl } = deps;
+  const app = new Hono<AppEnv>().basePath("/api");
 
   app.use(async (c, next) => {
-    c.set("actor", c.req.header("x-actor") || "local-dev");
+    const bearer = c.req.header("authorization")?.match(/^Bearer (.+)$/i)?.[1];
+    const token = bearer ?? getCookie(c, SESSION_COOKIE) ?? null;
+    const user = token ? await resolveSession(db, token) : null;
+    c.set("sessionToken", user ? token : null);
+    c.set("principal", user ? { user, grants: user.kind === "merchant" ? await loadGrants(db, user.id) : [] } : null);
     await next();
   });
 
@@ -52,66 +55,97 @@ export function createApi({ db, store, guestBaseUrl }: ApiDeps) {
 
   const notFound = (what: string) => new HTTPException(404, { message: `${what} not found` });
 
+  registerAuthRoutes(app, deps);
+  registerPlatformRoutes(app, deps);
+  registerTeamRoutes(app, deps);
+
   /* ----- brands and branches ----- */
 
-  app.get("/brands", async (c) => c.json(await db.select().from(brands).orderBy(asc(brands.createdAt))));
-
-  app.post("/brands", async (c) => {
-    const b = await c.req.json<{ slug: string; nameEn: string; nameAr: string; notice?: { en: string; ar: string } }>();
-    const row = { id: newId("brd"), slug: b.slug, nameEn: b.nameEn, nameAr: b.nameAr, theme: DEFAULT_THEME, notice: b.notice ?? null };
-    await db.insert(brands).values(row);
-    await audit(db, { actor: c.get("actor"), action: "create", entity: "brand", entityId: row.id, after: row });
-    return c.json(row, 201);
+  app.get("/brands", async (c) => {
+    const p = merchant(c);
+    const rows = await db.select().from(brands).where(eq(brands.organizationId, p.user.organizationId!)).orderBy(asc(brands.createdAt));
+    return c.json(rows.filter((b) => reaches(p, { orgId: b.organizationId, brandId: b.id })));
   });
 
-  app.get("/brands/:brandId/branches", async (c) =>
-    c.json(await db.select().from(branches).where(eq(branches.brandId, c.req.param("brandId"))).orderBy(asc(branches.createdAt))),
-  );
+  app.post("/brands", async (c) => {
+    const p = merchant(c);
+    const orgId = p.user.organizationId!;
+    demand(p, "brand.manage", { orgId });
+    return c.json(await createBrand(db, orgId, await c.req.json<BrandInput>(), actorOf(p)), 201);
+  });
+
+  app.get("/brands/:brandId/branches", async (c) => {
+    const p = merchant(c);
+    const t = await brandTarget(db, p, c.req.param("brandId"));
+    const rows = await db.select().from(branches).where(eq(branches.brandId, t.brandId!)).orderBy(asc(branches.createdAt));
+    return c.json(rows.filter((b) => reaches(p, { orgId: t.orgId, brandId: b.brandId, branchId: b.id })));
+  });
 
   /** Creating a branch also issues its first QR token. */
   app.post("/brands/:brandId/branches", async (c) => {
+    const p = merchant(c);
+    const t = await brandTarget(db, p, c.req.param("brandId"));
+    demand(p, "branch.manage", t);
     const b = await c.req.json<{ slug: string; nameEn: string; nameAr: string }>();
-    const row = { id: newId("brn"), brandId: c.req.param("brandId"), slug: b.slug, nameEn: b.nameEn, nameAr: b.nameAr };
+    const row = { id: newId("brn"), brandId: t.brandId!, slug: b.slug, nameEn: b.nameEn, nameAr: b.nameAr };
     await db.insert(branches).values(row);
     const token = newQrToken();
     await db.insert(qrCodes).values({ token, branchId: row.id, label: "Tables" });
-    await audit(db, { actor: c.get("actor"), action: "create", entity: "branch", entityId: row.id, after: row });
+    await audit(db, { ...actorOf(p), action: "create", entity: "branch", entityId: row.id, after: row });
     return c.json({ ...row, qrToken: token }, 201);
   });
 
   /* ----- imports ----- */
 
   app.post("/brands/:brandId/imports", async (c) => {
+    const p = merchant(c);
+    const t = await brandTarget(db, p, c.req.param("brandId"));
+    demand(p, "import.run", t);
     const form = await c.req.formData();
     const file = form.get("file");
     if (!(file instanceof File)) throw new HTTPException(400, { message: "Upload a spreadsheet in the 'file' field" });
-    const job = await createImportJob(db, c.req.param("brandId"), file.name, await file.arrayBuffer(), c.get("actor"));
+    const job = await createImportJob(db, t.brandId!, file.name, await file.arrayBuffer(), actorOf(p));
     return c.json(job, 201);
   });
 
   app.get("/imports/:id", async (c) => {
+    const p = merchant(c);
+    demand(p, "import.run", await importTarget(db, p, c.req.param("id")));
     const [job] = await db.select().from(importJobs).where(eq(importJobs.id, c.req.param("id")));
     if (!job) throw notFound("Import");
     return c.json(job);
   });
 
-  app.post("/imports/:id/accept", async (c) => c.json(await acceptImport(db, c.req.param("id"), c.get("actor"))));
+  /** Accepting writes master content and prices, so it needs those capabilities as well as import.run. */
+  app.post("/imports/:id/accept", async (c) => {
+    const p = merchant(c);
+    demand(p, ["import.run", "catalog.edit", "price.edit"], await importTarget(db, p, c.req.param("id")));
+    return c.json(await acceptImport(db, c.req.param("id"), actorOf(p)));
+  });
 
   /* ----- master catalog ----- */
 
-  app.get("/brands/:brandId/catalog", async (c) => c.json(await loadCatalog(db, c.req.param("brandId"))));
+  app.get("/brands/:brandId/catalog", async (c) => {
+    const p = merchant(c);
+    const t = await brandTarget(db, p, c.req.param("brandId"));
+    demand(p, "catalog.view", t);
+    return c.json(await loadCatalog(db, t.brandId!));
+  });
 
   /** Edit master product content or price. Every branch picks it up on its next publish. */
   app.patch("/products/:id", async (c) => {
+    const p = merchant(c);
     const id = c.req.param("id");
+    const t = await productTarget(db, p, id);
     const body = await c.req.json<Partial<{ nameEn: string; nameAr: string; descriptionEn: string; descriptionAr: string; price: number | null; imageUrl: string | null }>>();
     if ("price" in body && !isPrice(body.price)) throw new HTTPException(400, { message: "price must be a whole number of piastres, or null" });
     const allowed = ["nameEn", "nameAr", "descriptionEn", "descriptionAr", "price", "imageUrl"] as const;
     const set = Object.fromEntries(allowed.filter((k) => k in body).map((k) => [k, body[k]]));
+    demand(p, [...("price" in set ? (["price.edit"] as const) : []), ...(Object.keys(set).some((k) => k !== "price") ? (["catalog.edit"] as const) : [])], t);
     const [before] = await db.select().from(products).where(eq(products.id, id));
     if (!before) throw notFound("Product");
     await db.update(products).set({ ...set, updatedAt: new Date() }).where(eq(products.id, id));
-    await audit(db, { actor: c.get("actor"), action: "update", entity: "product", entityId: id, before, after: set });
+    await audit(db, { ...actorOf(p), action: "update", entity: "product", entityId: id, before, after: set });
     return c.json({ ok: true });
   });
 
@@ -119,21 +153,21 @@ export function createApi({ db, store, guestBaseUrl }: ApiDeps) {
 
   /** Master catalog merged with this branch's activations, overrides and availability. */
   app.get("/branches/:branchId/products", async (c) => {
-    const branchId = c.req.param("branchId");
-    const [branch] = await db.select().from(branches).where(eq(branches.id, branchId));
-    if (!branch) throw notFound("Branch");
-    const { products: all } = await loadCatalog(db, branch.brandId);
-    const states = new Map((await loadBranchStates(db, branchId)).map((s) => [s.productId, s]));
+    const p = merchant(c);
+    const t = await branchTarget(db, p, c.req.param("branchId"));
+    demand(p, "catalog.view", t);
+    const { products: all } = await loadCatalog(db, t.brandId);
+    const states = new Map((await loadBranchStates(db, t.branchId)).map((s) => [s.productId, s]));
     return c.json(
-      all.map((p) => {
-        const s = states.get(p.id);
+      all.map((prod) => {
+        const s = states.get(prod.id);
         return {
-          ...p,
+          ...prod,
           active: !!s,
           availability: s?.availability ?? null,
           priceOverride: s?.priceOverride ?? null,
           optionPriceOverrides: s?.optionPriceOverrides ?? {},
-          effectivePrice: s?.priceOverride ?? p.price,
+          effectivePrice: s?.priceOverride ?? prod.price,
         };
       }),
     );
@@ -141,21 +175,30 @@ export function createApi({ db, store, guestBaseUrl }: ApiDeps) {
 
   /** Activate every master product in the branch (used when opening a branch). */
   app.post("/branches/:branchId/activate-all", async (c) => {
-    const branchId = c.req.param("branchId");
-    const [branch] = await db.select().from(branches).where(eq(branches.id, branchId));
-    if (!branch) throw notFound("Branch");
-    const all = await db.select({ id: products.id }).from(products).where(eq(products.brandId, branch.brandId));
-    if (all.length) await db.insert(branchProducts).values(all.map((p) => ({ branchId, productId: p.id }))).onConflictDoNothing();
-    await audit(db, { actor: c.get("actor"), action: "activate_all", entity: "branch", entityId: branchId, after: { count: all.length } });
+    const p = merchant(c);
+    const t = await branchTarget(db, p, c.req.param("branchId"));
+    demand(p, "branch.assign", t);
+    const all = await db.select({ id: products.id }).from(products).where(eq(products.brandId, t.brandId));
+    if (all.length) await db.insert(branchProducts).values(all.map((x) => ({ branchId: t.branchId, productId: x.id }))).onConflictDoNothing();
+    await audit(db, { ...actorOf(p), action: "activate_all", entity: "branch", entityId: t.branchId, after: { count: all.length } });
     return c.json({ activated: all.length });
   });
 
-  /** Activate/deactivate a product in a branch, set availability, or set/clear its price override. */
+  /**
+   * Activate/deactivate a product in a branch, set availability, or set/clear its price override.
+   * Each part needs its own capability, so staff can mark sold out without touching prices.
+   */
   app.put("/branches/:branchId/products/:productId", async (c) => {
-    const { branchId, productId } = c.req.param();
+    const p = merchant(c);
+    const t = await branchTarget(db, p, c.req.param("branchId"));
+    const { branchId } = t;
+    const productId = c.req.param("productId");
+    await assertProductInBrand(db, productId, t.brandId);
     const body = await c.req.json<{ active?: boolean; availability?: "available" | "sold_out" | "hidden"; priceOverride?: number | null }>();
     if ("priceOverride" in body && !isPrice(body.priceOverride)) throw new HTTPException(400, { message: "priceOverride must be a whole number of piastres, or null" });
     const before = await getBranchProduct(db, branchId, productId);
+    const changesAssignment = body.active === false || !before;
+    demand(p, [...(changesAssignment ? (["branch.assign"] as const) : []), ...(body.availability ? (["availability.publish"] as const) : []), ...("priceOverride" in body ? (["branch.price.edit"] as const) : [])], t);
     const where = and(eq(branchProducts.branchId, branchId), eq(branchProducts.productId, productId));
     if (body.active === false) {
       await db.delete(branchProducts).where(where);
@@ -168,47 +211,75 @@ export function createApi({ db, store, guestBaseUrl }: ApiDeps) {
       await db.insert(branchProducts).values({ branchId, productId, ...set }).onConflictDoUpdate({ target: [branchProducts.branchId, branchProducts.productId], set });
     }
     const after = await getBranchProduct(db, branchId, productId);
-    await audit(db, { actor: c.get("actor"), action: "update", entity: "branch_product", entityId: `${branchId}/${productId}`, before, after });
+    await audit(db, { ...actorOf(p), action: "update", entity: "branch_product", entityId: `${branchId}/${productId}`, before, after });
     return c.json(after ?? { active: false });
   });
 
   app.put("/branches/:branchId/options/:optionId/price", async (c) => {
-    const { branchId, optionId } = c.req.param();
+    const p = merchant(c);
+    const t = await branchTarget(db, p, c.req.param("branchId"));
+    demand(p, "branch.price.edit", t);
+    const { branchId } = t;
+    const optionId = c.req.param("optionId");
+    await assertOptionInBrand(db, optionId, t.brandId);
     const { price } = await c.req.json<{ price: number | null }>();
     if (!isPrice(price)) throw new HTTPException(400, { message: "price must be a whole number of piastres, or null" });
     const where = and(eq(branchOptionPrices.branchId, branchId), eq(branchOptionPrices.optionId, optionId));
     if (price === null) await db.delete(branchOptionPrices).where(where);
     else await db.insert(branchOptionPrices).values({ branchId, optionId, price }).onConflictDoUpdate({ target: [branchOptionPrices.branchId, branchOptionPrices.optionId], set: { price } });
-    await audit(db, { actor: c.get("actor"), action: "update", entity: "branch_option_price", entityId: `${branchId}/${optionId}`, after: { price } });
+    await audit(db, { ...actorOf(p), action: "update", entity: "branch_option_price", entityId: `${branchId}/${optionId}`, after: { price } });
     return c.json({ ok: true });
   });
 
   /* ----- preview, publish, QR ----- */
 
   app.get("/branches/:branchId/preview", async (c) => {
-    const snap = await draftSnapshot(db, c.req.param("branchId"));
+    const p = merchant(c);
+    const t = await branchTarget(db, p, c.req.param("branchId"));
+    demand(p, "catalog.view", t);
+    const snap = await draftSnapshot(db, t.branchId);
     if (!snap) throw notFound("Branch");
     return c.json(snap);
   });
 
-  app.post("/branches/:branchId/publish", async (c) => c.json(await publishBranch(db, store, c.req.param("branchId"), c.get("actor"))));
+  app.post("/branches/:branchId/publish", async (c) => {
+    const p = merchant(c);
+    const t = await branchTarget(db, p, c.req.param("branchId"));
+    demand(p, "publish", t);
+    return c.json(await publishBranch(db, store, t.branchId, actorOf(p)));
+  });
 
-  app.get("/branches/:branchId/publications", async (c) =>
-    c.json(await db.select().from(publications).where(eq(publications.branchId, c.req.param("branchId"))).orderBy(desc(publications.createdAt))),
-  );
+  app.get("/branches/:branchId/publications", async (c) => {
+    const p = merchant(c);
+    const t = await branchTarget(db, p, c.req.param("branchId"));
+    demand(p, "catalog.view", t);
+    return c.json(await db.select().from(publications).where(eq(publications.branchId, t.branchId)).orderBy(desc(publications.createdAt)));
+  });
 
   app.post("/branches/:branchId/rollback", async (c) => {
+    const p = merchant(c);
+    const t = await branchTarget(db, p, c.req.param("branchId"));
+    demand(p, "menu.rollback", t);
     const { publicationId } = await c.req.json<{ publicationId: string }>();
-    await rollbackBranch(db, store, c.req.param("branchId"), publicationId, c.get("actor"));
+    await rollbackBranch(db, store, t.branchId, publicationId, actorOf(p));
     return c.json({ ok: true });
   });
 
   app.get("/branches/:branchId/qr", async (c) => {
-    const rows = await db.select().from(qrCodes).where(eq(qrCodes.branchId, c.req.param("branchId")));
+    const p = merchant(c);
+    const t = await branchTarget(db, p, c.req.param("branchId"));
+    demand(p, "catalog.view", t);
+    const rows = await db.select().from(qrCodes).where(eq(qrCodes.branchId, t.branchId));
     return c.json(rows.map((q) => ({ ...q, url: `${guestBaseUrl}/m/${q.token}` })));
   });
 
-  app.get("/audit", async (c) => c.json(await db.select().from(auditLog).orderBy(desc(auditLog.createdAt)).limit(200)));
+  /** Organization-wide audit log. Brand- and branch-level views come with the dashboard. */
+  app.get("/audit", async (c) => {
+    const p = merchant(c);
+    const orgId = p.user.organizationId!;
+    demand(p, "audit.view", { orgId });
+    return c.json(await db.select().from(auditLog).where(eq(auditLog.organizationId, orgId)).orderBy(desc(auditLog.createdAt)).limit(200));
+  });
 
   return app;
 }
