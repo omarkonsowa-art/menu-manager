@@ -223,6 +223,8 @@ export const qrCodes = pgTable("qr_codes", {
   token: text("token").primaryKey(),
   branchId: text("branch_id").notNull().references(() => branches.id),
   label: text("label").notNull().default(""),
+  /** Table number or name for a code on one table; null for a code for the whole branch (door, flyer). */
+  table: text("table"),
   active: boolean("active").notNull().default(true),
   createdAt: createdAt(),
 });

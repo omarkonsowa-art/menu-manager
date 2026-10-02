@@ -50,6 +50,13 @@
       "when": 1790914057067,
       "tag": "0006_ai_import",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1790930463940,
+      "tag": "0007_qr_tables",
+      "breakpoints": true
     }
   ]
 }
