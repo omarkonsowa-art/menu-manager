@@ -217,27 +217,34 @@ describe("analytics accuracy (scripted guests)", () => {
   it("five minutes with the phone locked add no engaged time", async () => {
     const g = await newGuest({ clock: new Date("2026-10-05T13:00:00") });
     const page = await g.visit();
-    await page.mouse.wheel(0, 200);
+    // Count only time from here on: page load time is not part of this script.
+    await flush(page);
+    const from = g.received.length;
+    // One input with no after-effects (a wheel keeps firing scroll events while the fake clock jumps).
+    await page.keyboard.press("Shift");
     await page.clock.runFor(5_000);
     await setVisible(page, false);
     await page.clock.runFor(5 * 60_000);
     await setVisible(page, true);
     await flush(page);
-    const ms = engagedMs(g.received);
+    const ms = engagedMs(g.received.slice(from));
     expect(ms).toBeGreaterThanOrEqual(5_000);
-    expect(ms).toBeLessThanOrEqual(5_000 * 1.02 + 1_000);
+    expect(ms).toBeLessThanOrEqual(5_000 * 1.02);
     await g.context.close();
   });
 
   it("three idle minutes with the menu open add at most 30 engaged seconds", async () => {
     const g = await newGuest({ clock: new Date("2026-10-05T13:00:00") });
     const page = await g.visit();
-    await page.mouse.wheel(0, 200);
+    await flush(page);
+    const from = g.received.length;
+    // One input with no after-effects (a wheel keeps firing scroll events while the fake clock jumps).
+    await page.keyboard.press("Shift");
     await page.clock.runFor(3 * 60_000);
     await flush(page);
-    const ms = engagedMs(g.received);
+    const ms = engagedMs(g.received.slice(from));
     expect(ms).toBeGreaterThanOrEqual(30_000 * 0.98);
-    expect(ms).toBeLessThanOrEqual(30_000 * 1.02 + 1_000);
+    expect(ms).toBeLessThanOrEqual(30_000 * 1.02);
     await g.context.close();
   });
 
