@@ -49,7 +49,7 @@ const invite = async (email: string, roleKey: string, scopeType: string, scopeId
 
 const live = (branchId: string): MenuSnapshot => store.liveSnapshot(branchId)!;
 const html = (branchId: string, when: Date) => renderMenu(live(branchId), "en", "qr", when);
-const cardOf = (page: string, productId: string) => page.match(new RegExp(`<article[^>]*data-product-id="${productId}"[\\s\\S]*?</article>`))?.[0] ?? "";
+const cardOf = (page: string, productId: string) => page.match(new RegExp(`<div role="button" tabindex="0" class="dish[^"]*" data-product-id="${productId}"[\\s\\S]*?(?=<div role="button"|</section>)`))?.[0] ?? "";
 
 beforeAll(async () => {
   dbHandle = await createLocalDb();
@@ -108,7 +108,7 @@ describe("promotions", () => {
     expect(snap.products[dish.id]!.offers).toEqual([expect.objectContaining({ promotionId: promo.id, base: Math.round(dish.price * 0.9) })]);
     const card = cardOf(html(seed.branchA.id, new Date()), dish.id);
     expect(card).toContain(`data-promotion-id="${promo.id}"`);
-    expect(card).toContain(`<s class="was">${egp(dish.price)}</s> ${egp(Math.round(dish.price * 0.9))}<`);
+    expect(card).toContain(`<s class="was">${egp(dish.price)}</s><span class="now">${egp(Math.round(dish.price * 0.9))}<`);
     // Branch B wasn't targeted.
     expect(live(seed.branchB.id).products[dish.id]!.offers).toBeUndefined();
   });

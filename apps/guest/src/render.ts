@@ -1,141 +1,85 @@
-import { formatMoney, menuAt, priceAt, type Locale, type MenuNow, type MenuSnapshot, type SnapshotProduct } from "@menu/core";
+import { fontsUrl, type Locale, type MenuSnapshot } from "@menu/core";
+import { cssFor } from "./styles";
+import { GLYPH_DEFS, PAD, SEARCH, UI, bannersHTML, chipsHTML, esc, layoutClass, menuData, menusLine, pick, scheduleMeta, sectionsHTML, updatedText, viewAt } from "./view";
 
-const esc = (s: string) =>
-  s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
-
-const UI = {
-  en: { privacy: "Privacy", search: "Search the menu", soldOut: "Sold out", from: "from", noResults: "No dishes match your search.", unavailable: "This dish isn't available right now.", other: "العربية", notFound: "This menu is not available.", published: "Updated" },
-  ar: { privacy: "الخصوصية", search: "ابحث في القائمة", soldOut: "نفدت الكمية", from: "يبدأ من", noResults: "لا توجد أطباق مطابقة لبحثك.", unavailable: "هذا الطبق غير متاح حالياً.", other: "English", notFound: "هذه القائمة غير متاحة.", published: "آخر تحديث" },
-} as const;
-
-/** Arabic text falls back to English when a translation is missing, and vice versa. */
-const pick = (t: { en: string; ar: string }, lang: Locale) => (lang === "ar" ? t.ar || t.en : t.en || t.ar);
-
-function productCard(p: SnapshotProduct, snap: MenuSnapshot, lang: Locale, categoryId: string, view: MenuNow, at: Date): string {
-  const ui = UI[lang];
-  const money = (m: number) => formatMoney(m, snap.brand.currency, lang);
-  // One winning offer per price at this moment; the current branch price is shown struck through beside it.
-  const now = priceAt(p, at, view.timezone);
-  const was = now.wasPrice !== null ? `<s class="was">${esc(money(now.wasPrice))}</s> ` : "";
-  const price =
-    now.displayPrice === null ? "" : `<span class="price${now.wasPrice !== null ? " offer" : ""}">${was}${now.priceIsFrom ? `${ui.from} ` : ""}${esc(money(now.displayPrice))}</span>`;
-  const groups = p.optionGroups
-    .map((g) => {
-      const opts = g.options
-        .map((o) => {
-          const current = now.optionPrices[o.id] ?? o.price;
-          const struck = o.id in now.optionPrices ? `<s class="was">${esc(g.kind === "size" ? money(o.price) : `+${money(o.price)}`)}</s> ` : "";
-          const showPrice = g.kind === "size" ? money(current) : current > 0 || struck ? `+${money(current)}` : "";
-          return `<li>${esc(pick(o.name, lang))}${showPrice ? ` <span class="opt-price">${struck}${esc(showPrice)}</span>` : ""}</li>`;
-        })
-        .join("");
-      return `<div class="group"><span class="group-name">${esc(pick(g.name, lang))}</span><ul>${opts}</ul></div>`;
-    })
-    .join("");
-  const soldOut = p.availability === "sold_out";
-  const search = esc(`${p.name.en} ${p.name.ar} ${p.description.en} ${p.description.ar}`.toLowerCase());
-  const promo = now.promotionIds.length ? ` data-promotion-id="${esc(now.promotionIds.join(" "))}"` : "";
-  return `<article class="dish${soldOut ? " sold-out" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${categoryId}:${p.id}`)}"${promo} data-search="${search}">
-${p.imageUrl ? `<img src="${esc(p.imageUrl)}" alt="" loading="lazy" width="96" height="96">` : ""}
-<div class="body"><div class="head"><h3>${esc(pick(p.name, lang))}</h3>${soldOut ? `<span class="badge">${ui.soldOut}</span>` : price}</div>
-${pick(p.description, lang) ? `<p>${esc(pick(p.description, lang))}</p>` : ""}${groups}</div></article>`;
-}
+/** The browser script, bundled from src/client.ts at build time (see apps/guest/build.ts). */
+declare const __CLIENT_JS__: string | undefined;
+const CLIENT_JS = typeof __CLIENT_JS__ === "string" ? __CLIENT_JS__ : "";
 
 /** JSON safe to embed in a <script> element. */
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
 
+const FONTS = "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Reem+Kufi:wght@500;600;700&display=swap";
+
+/** The skewer under the wordmark: a placeholder brand mark until the logo arrives. */
+const SKEWER = `<svg class="skewer" viewBox="0 0 320 18" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="9" x2="320" y2="9" stroke="var(--char-muted)" stroke-width="1.5"/><circle cx="312" cy="9" r="4" fill="none" stroke="var(--char-muted)" stroke-width="1.5"/><rect x="24" y="2" width="34" height="14" rx="7" fill="var(--ember)"/><rect x="64" y="3" width="26" height="12" rx="6" fill="var(--on-char)" opacity=".85"/><rect x="96" y="2" width="34" height="14" rx="7" fill="var(--ember)"/><rect x="136" y="3" width="26" height="12" rx="6" fill="var(--on-char)" opacity=".85"/><rect x="168" y="2" width="34" height="14" rx="7" fill="var(--ember)"/></svg>`;
+
+const HUMP = `<svg class="hump" viewBox="0 0 132 44" aria-hidden="true"><path d="M0 16C34 16 36 0 66 0S98 16 132 16V44H0Z" fill="var(--gold-fill)"/></svg>`;
+
+/**
+ * The whole menu in one language, readable before (or without) the script. The script then
+ * takes over: Order, search, the category bar and switching language in place.
+ */
 export interface RenderOptions {
   /** Load the analytics collector and show the privacy link. Off until the privacy notice is approved. */
   analytics?: boolean;
 }
 
-/** The guest page as it is at `at`: only the menus on now, and the offers on now. */
 export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: Date = new Date(), opts: RenderOptions = {}): string {
   const ui = UI[lang];
-  const view = menuAt(snap, at);
-  const t = snap.brand.theme;
+  const data = menuData(snap);
+  const view = viewAt(data, at);
   const dir = lang === "ar" ? "rtl" : "ltr";
   const other: Locale = lang === "ar" ? "en" : "ar";
-  const nav = view.categories.map((c) => `<a href="#${c.id}">${esc(pick(c.name, lang))}</a>`).join("");
-  const sections = view.categories
-    .map(
-      (c) => `<section id="${c.id}" class="cat" data-category-id="${esc(c.id)}"><h2>${esc(pick(c.name, lang))}</h2>
-${c.productIds.map((id) => productCard(snap.products[id]!, snap, lang, c.id, view, at)).join("\n")}</section>`,
-    )
-    .join("\n");
-  const menuNames = view.menus.length ? `<div class="menus" aria-live="polite">${view.menus.map((m) => esc(pick(m.name, lang))).join(" · ")}</div>` : "";
   const title = `${pick(snap.brand.name, lang)} · ${pick(snap.branch.name, lang)}`;
-  const published = new Date(snap.publishedAt).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const design = snap.brand.design;
+  const logo = design?.layout.header === "logo" ? design.branding.logoUrl : null;
+  const wordmark = logo
+    ? `<img class="logo" src="${esc(logo)}" alt="${esc(pick(snap.brand.name, lang))}">`
+    : `<span class="ar" lang="ar">${esc(snap.brand.name.ar || snap.brand.name.en)}</span><span class="en" lang="en">${esc(snap.brand.name.en)}</span>`;
+  const opt = (l: Locale, label: string) => `<span class="lopt${l === lang ? " on" : ""}" data-l="${l}">${label}</span>`;
 
   return `<!doctype html>
-<html lang="${lang}" dir="${dir}">
+<html lang="${lang}" dir="${dir}"${design?.branding.background.kind === "paper" ? ' class="paper"' : ""}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="${esc(design?.branding.light.deep ?? "#231F1C")}">
 <title>${esc(title)}</title>
-<style>
-:root{--p:${t.primary};--bg:${t.background};--s:${t.surface};--t:${t.text};--m:color-mix(in srgb,var(--t) 60%,transparent)}
-*{box-sizing:border-box}
-[hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--t);font:16px/1.5 ${lang === "ar" ? t.fontAr : t.fontEn}}
-header{padding:20px 16px 8px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
-header h1{margin:0;font-size:1.4rem}
-header .branch{color:var(--m);font-size:.9rem}
-.lang{color:var(--p);text-decoration:none;font-weight:600;padding:6px 10px;border:1px solid var(--p);border-radius:999px;white-space:nowrap}
-.notice{margin:0 16px 8px;padding:8px 12px;border-radius:8px;background:#fef3c7;color:#78350f;font-size:.85rem}
-.bar{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px 16px;border-bottom:1px solid color-mix(in srgb,var(--t) 10%,transparent)}
-.bar input{width:100%;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--t) 20%,transparent);font:inherit;background:var(--s)}
-nav{display:flex;gap:8px;overflow-x:auto;padding-top:8px;scrollbar-width:none}
-nav a{flex:none;color:var(--t);text-decoration:none;padding:6px 12px;border-radius:999px;background:var(--s);font-size:.85rem;border:1px solid color-mix(in srgb,var(--t) 12%,transparent)}
-main{padding:0 16px 48px}
-.cat h2{font-size:1.1rem;margin:24px 0 8px;color:var(--p);scroll-margin-top:110px}
-.dish{display:flex;gap:12px;background:var(--s);border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 2px rgb(0 0 0/.06)}
-.dish img{border-radius:8px;object-fit:cover;flex:none}
-.body{flex:1;min-width:0}
-.head{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
-.head h3{margin:0;font-size:1rem}
-.price{font-weight:700;white-space:nowrap;color:var(--p)}
-.was{font-weight:400;color:var(--m);margin-inline-end:4px}
-.menus{margin:0 16px 4px;color:var(--m);font-size:.85rem}
-.dish p{margin:4px 0 0;color:var(--m);font-size:.9rem}
-.group{margin-top:6px;font-size:.85rem}
-.group-name{font-weight:600;margin-inline-end:6px}
-.group ul{display:inline;margin:0;padding:0;list-style:none}
-.group li{display:inline}
-.group li+li::before{content:" · ";color:var(--m)}
-.opt-price{color:var(--m)}
-.sold-out{opacity:.6}
-.badge{font-size:.75rem;font-weight:700;background:var(--t);color:var(--s);padding:2px 8px;border-radius:999px;white-space:nowrap}
-.empty{display:none;text-align:center;color:var(--m);padding:32px 0}
-footer{color:var(--m);font-size:.75rem;text-align:center;padding:0 16px 24px}
-</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="${esc(design ? fontsUrl(design) : FONTS)}" media="print" onload="this.media='all'">
+<style>${cssFor(design)}</style>
 </head>
 <body>
-<header><div><h1>${esc(pick(snap.brand.name, lang))}</h1><div class="branch">${esc(pick(snap.branch.name, lang))}</div></div>
-<a class="lang" href="/m/${esc(token)}?lang=${other}" hreflang="${other}" lang="${other}">${UI[lang].other}</a></header>
-${snap.brand.notice ? `<div class="notice" role="note">${esc(pick(snap.brand.notice, lang))}</div>` : ""}
-${menuNames}
-<div class="bar"><input type="search" id="q" placeholder="${ui.search}" aria-label="${ui.search}" autocomplete="off"><nav>${nav}</nav></div>
-<main>${sections}<p class="empty" id="empty" data-none="${ui.noResults}" data-unavailable="${ui.unavailable}">${ui.noResults}</p></main>
+${GLYPH_DEFS}
+<div class="app">
+${snap.brand.notice ? `<div class="notice" id="notice" role="note">${esc(pick(snap.brand.notice, lang))}</div>` : ""}
+<header class="brand" dir="ltr">
+<div class="brand-top">
+<div class="wordmark">${wordmark}</div>
+<a class="lang" id="lang" href="/m/${esc(token)}?lang=${other}" role="switch" aria-checked="${lang === "ar"}" aria-label="${ui.language}"><span class="thumb" aria-hidden="true"><span class="thumb-in"><span class="lopt">EN</span><span class="lopt">عربي</span></span></span>${opt("en", "EN")}${opt("ar", "عربي")}</a>
+</div>
+${logo ? "" : SKEWER}
+<div class="branch" id="branch">${esc(pick(snap.branch.name, lang))}</div>
+<div id="menus">${menusLine(view, lang)}</div>
+</header>
+${bannersHTML(data, lang, at, view.timezone)}
+<div class="nav">
+<label class="search">${SEARCH}<input id="q" type="search" autocomplete="off" placeholder="${ui.search}" aria-label="${ui.search}"><button type="button" class="clear" id="clear" hidden aria-label="${ui.clear}">✕</button></label>
+<div class="chips" id="chips">${chipsHTML(data, lang, view)}</div>
+</div>
+<main id="main" data-menu="/m/${esc(token)}/menu.json?pub=${esc(snap.publicationId)}" class="${layoutClass(data)}">${sectionsHTML(data, lang, view, at)}</main>
+<div class="empty" id="empty" hidden></div>
+<footer class="foot" id="foot">${opts.analytics ? `<a id="privacy" href="/m/${esc(token)}/privacy" data-en="${PRIVACY.en.link}" data-ar="${PRIVACY.ar.link}" style="color:inherit">${PRIVACY[lang].link}</a> · ` : ""}<span>${esc(updatedText(data, lang))}</span></footer>
+</div>
+<nav class="tabbar" id="tabbar" dir="ltr" hidden><div class="bar"><div class="side"></div>${HUMP}<div class="side"></div></div><div class="safe"></div><button type="button" class="orderbtn" id="orderbtn" aria-label="${ui.order}">${PAD()}</button></nav>
+<div class="scrim" id="scrim" hidden></div>
 <script type="application/json" id="menu-meta">${scriptJson({ publicationId: snap.publicationId, branchId: snap.branch.id, brandId: snap.brand.id, qrId: token })}</script>
-<script type="application/json" id="menu-schedule">${scriptJson({ menuIds: view.menus.map((m) => m.id), nextChange: view.nextChange?.toISOString() ?? null })}</script>
+<script type="application/json" id="menu-schedule">${scriptJson(scheduleMeta(view))}</script>
 <script type="application/json" id="menu-unavailable">${scriptJson(view.unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase()))}</script>
-<footer>${ui.published} ${esc(published)}${opts.analytics ? ` · <a href="/m/${esc(token)}/privacy?lang=${lang}" style="color:inherit">${ui.privacy}</a>` : ""}</footer>
+<script>${CLIENT_JS}</script>
 ${opts.analytics ? `<script src="/a/c.js" defer></script>` : ""}
-<script>
-(()=>{const q=document.getElementById('q'),e=document.getElementById('empty');
-q.addEventListener('input',()=>{const v=q.value.trim().toLowerCase();let any=false;
-document.querySelectorAll('.cat').forEach(s=>{let n=0;s.querySelectorAll('.dish').forEach(d=>{const m=!v||d.dataset.search.includes(v);d.hidden=!m;if(m)n++});s.hidden=n===0;if(n)any=true});
-const un=JSON.parse(document.getElementById('menu-unavailable').textContent);
-e.textContent=!any&&v&&un.some(n=>n.includes(v))?e.dataset.unavailable:e.dataset.none;
-e.style.display=any?'none':'block'})})();
-(()=>{const meta=JSON.parse(document.getElementById('menu-schedule').textContent);if(!meta.nextChange)return;
-const at=Date.parse(meta.nextChange),k='menu-scroll:'+location.pathname;
-try{const y=sessionStorage.getItem(k);if(y!==null){sessionStorage.removeItem(k);scrollTo(0,+y)}}catch{}
-const go=()=>{try{sessionStorage.setItem(k,String(scrollY))}catch{}location.reload()};
-const check=()=>{if(Date.now()>=at&&document.visibilityState==='visible')go()};
-setTimeout(check,Math.min(Math.max(at-Date.now()+1000,0),2147483647));document.addEventListener('visibilitychange',check)})();
-</script>
 </body>
 </html>`;
 }
@@ -147,6 +91,7 @@ export function renderNotFound(lang: Locale): string {
 
 const PRIVACY = {
   en: {
+    link: "Privacy",
     title: "Privacy on this menu",
     intro: "You can browse this menu without an account, and we never ask for your name, phone number or email. To keep the menu working well and learn which dishes guests are interested in, we measure how the menu is used.",
     collect: ["A random browser id kept on your phone for up to 180 days. It is not linked to your name, number or any account.", "Which categories and dishes you open, what you search for, which offers you tap, what you add to your Order list (the dish only), your language, and how long the menu is actively open.", "Whether you use a phone, tablet or computer.", "Your IP address, used for approximate city and to protect the service. It is kept apart from menu activity and deleted after 30 days."],
@@ -158,6 +103,7 @@ const PRIVACY = {
     back: "Back to the menu",
   },
   ar: {
+    link: "الخصوصية",
     title: "الخصوصية في هذا المنيو",
     intro: "يمكنك تصفح هذا المنيو دون إنشاء حساب، ولا نطلب منك أبدًا اسمك أو رقم هاتفك أو بريدك الإلكتروني. لكي يعمل المنيو بشكل جيد ولنعرف الأطباق التي تهم ضيوفنا، نقيس طريقة استخدام المنيو.",
     collect: ["معرّف عشوائي للمتصفح يُحفظ على هاتفك لمدة أقصاها 180 يومًا، ولا يرتبط باسمك أو رقمك أو أي حساب.", "الأقسام والأطباق التي تفتحها، وما تبحث عنه، والعروض التي تضغط عليها، وما تضيفه إلى «طلبي» (اسم الطبق فقط)، واللغة، والمدة التي يكون فيها المنيو مفتوحًا وقيد الاستخدام.", "هل تستخدم هاتفًا أم جهازًا لوحيًا أم كمبيوتر.", "عنوان IP لتقدير مدينتك التقريبية ولحماية الخدمة، ويُحفظ منفصلًا عن نشاط التصفح ويُحذف بعد 30 يومًا."],
