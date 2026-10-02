@@ -1,12 +1,12 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, ne, or } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { revokeAllSessions } from "../auth/sessions";
 import { ensureStarterRoles, findOrCreateMember, insertGrants, normalizeEmail, publicUser, resolveGrantInput, sendInvite } from "../accounts";
 import { createBrand, type BrandInput } from "../brands";
 import { audit } from "../audit";
-import { actorOf, platform, type ApiDeps, type AppEnv } from "../env";
+import { actorOf, platform, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { newId } from "../ids";
 
 const { organizations, brands, branches, users, grants } = schema;
@@ -43,6 +43,55 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       byUser.set(user.id, entry);
     }
     return { ownerRoleId, owners: [...byUser.values()] };
+  };
+
+  /** People who are active and hold a live Owner grant on the whole organization. */
+  const activeFullOwners = async (orgId: string) => {
+    const ownerRoleId = (await ensureStarterRoles(db, orgId)).get("owner")!.id;
+    const rows = await db
+      .selectDistinct({ id: users.id })
+      .from(grants)
+      .innerJoin(users, eq(users.id, grants.userId))
+      .where(
+        and(
+          eq(grants.organizationId, orgId),
+          eq(grants.roleId, ownerRoleId),
+          eq(grants.scopeType, "organization"),
+          or(isNull(grants.expiresAt), gt(grants.expiresAt, new Date())),
+          eq(users.status, "active"),
+        ),
+      );
+    return rows.map((r) => r.id);
+  };
+
+  type OwnerChange = "remove" | "disable" | "narrow";
+  const CHANGE_TEXT: Record<OwnerChange, string> = { remove: "remove their Owner access", disable: "disable their account", narrow: "limit them to some brands" };
+
+  /**
+   * Plan section 2 rule 7: an organization always keeps at least one active Owner of the whole
+   * organization. A change that would take away the last one is refused, except by a super admin who
+   * confirms it with `force: true`. Returns whether this is such an override, so the caller can audit
+   * it once the change has gone through.
+   */
+  const guardLastOwner = async (p: ReturnType<typeof platform>, orgId: string, userId: string, change: OwnerChange, force: unknown): Promise<boolean> => {
+    const full = await activeFullOwners(orgId);
+    if (!full.includes(userId) || full.length > 1) return false;
+    const base = `This is the organization's last active Owner of all brands, so you can't ${CHANGE_TEXT[change]}. Add another Owner first.`;
+    if (p.user.platformRole !== "super_admin") throw new HTTPException(409, { message: `${base} Only a super admin can override this.` });
+    if (force !== true) throw new HTTPException(409, { message: `${base} As a super admin you can override this by confirming (force).` });
+    return true;
+  };
+
+  const auditOwnerOverride = (p: ReturnType<typeof platform>, orgId: string, userId: string, change: OwnerChange) =>
+    audit(db, { ...actorOf(p), organizationId: orgId, action: "owner.last_owner_override", entity: "organization", entityId: orgId, after: { userId, change } });
+
+  /** Optional JSON body: these routes also accept a bare POST or DELETE. */
+  const optionalBody = async <T>(c: Ctx): Promise<Partial<T>> => {
+    try {
+      return ((await c.req.json<T>()) ?? {}) as Partial<T>;
+    } catch {
+      return {};
+    }
   };
 
   /** Replaces a person's Owner grants: whole organization when brandIds is empty or missing, otherwise those brands. */
@@ -82,11 +131,58 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const brandRows = await db.select().from(brands).where(eq(brands.organizationId, org.id)).orderBy(asc(brands.createdAt));
     const branchRows = brandRows.length ? await db.select().from(branches).where(inArray(branches.brandId, brandRows.map((b) => b.id))) : [];
     const { owners } = await ownersOf(org.id);
+    const [suspender] = org.suspendedBy ? await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, org.suspendedBy)) : [];
     return c.json({
       ...org,
+      suspendedByName: suspender ? suspender.name || suspender.email : null,
       brands: brandRows.map((b) => ({ id: b.id, slug: b.slug, nameEn: b.nameEn, nameAr: b.nameAr, branches: branchRows.filter((x) => x.brandId === b.id).map((x) => ({ id: x.id, slug: x.slug, nameEn: x.nameEn, nameAr: x.nameAr })) })),
       owners,
     });
+  });
+
+  /**
+   * Suspends an organization (PRD 18): every one of its people is refused on their next request until
+   * it is reactivated. Sessions are kept, so reactivating restores access without signing everyone in
+   * again. `hideMenu` records whether the public menu should also go offline; the guest page acts on it.
+   */
+  app.post("/platform/organizations/:orgId/suspend", async (c) => {
+    const p = platform(c);
+    const org = await orgOr404(c.req.param("orgId"));
+    const { reason, hideMenu } = await optionalBody<{ reason: string; hideMenu: boolean }>(c);
+    if (typeof reason !== "string" || !reason.trim()) throw new HTTPException(400, { message: "Give a reason for the suspension" });
+    if (org.status === "suspended") throw new HTTPException(409, { message: "This organization is already suspended" });
+    const set = { status: "suspended" as const, suspendedAt: new Date(), suspendedBy: p.user.id, suspensionReason: reason.trim(), suspensionHidesMenu: hideMenu === true };
+    await db.update(organizations).set(set).where(eq(organizations.id, org.id));
+    await audit(db, {
+      ...actorOf(p),
+      organizationId: org.id,
+      action: "organization.suspend",
+      entity: "organization",
+      entityId: org.id,
+      before: { status: org.status },
+      after: { status: set.status, reason: set.suspensionReason, hideMenu: set.suspensionHidesMenu },
+    });
+    return c.json({ ...org, ...set });
+  });
+
+  app.post("/platform/organizations/:orgId/reactivate", async (c) => {
+    const p = platform(c);
+    const org = await orgOr404(c.req.param("orgId"));
+    const { reason } = await optionalBody<{ reason: string }>(c);
+    if (typeof reason !== "string" || !reason.trim()) throw new HTTPException(400, { message: "Give a reason for reactivating" });
+    if (org.status !== "suspended") throw new HTTPException(409, { message: "This organization isn't suspended" });
+    const set = { status: "active" as const, suspendedAt: null, suspendedBy: null, suspensionReason: null, suspensionHidesMenu: false };
+    await db.update(organizations).set(set).where(eq(organizations.id, org.id));
+    await audit(db, {
+      ...actorOf(p),
+      organizationId: org.id,
+      action: "organization.reactivate",
+      entity: "organization",
+      entityId: org.id,
+      before: { status: org.status, reason: org.suspensionReason, hideMenu: org.suspensionHidesMenu, suspendedAt: org.suspendedAt, suspendedBy: org.suspendedBy },
+      after: { status: set.status, reason: reason.trim() },
+    });
+    return c.json({ ...org, ...set });
   });
 
   /** Brand shells for onboarding. Content (catalog, prices, branding) is then the Owners' job. */
@@ -112,11 +208,13 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.post("/platform/organizations/:orgId/owners", async (c) => {
     const p = platform(c);
     const org = await orgOr404(c.req.param("orgId"));
-    const { email, name, brandIds } = await c.req.json<{ email?: string; name?: string; brandIds?: string[] }>();
+    const { email, name, brandIds, force } = await c.req.json<{ email?: string; name?: string; brandIds?: string[]; force?: boolean }>();
     const { user, created } = await findOrCreateMember(db, org.id, normalizeEmail(email), name ?? "");
     const by = { ...actorOf(p), organizationId: org.id };
     if (created) await audit(db, { ...by, action: "create", entity: "user", entityId: user.id, after: publicUser(user) });
+    const override = brandIds?.length ? await guardLastOwner(p, org.id, user.id, "narrow", force) : false;
     await setOwnerScope(org.id, user.id, brandIds, by);
+    if (override) await auditOwnerOverride(p, org.id, user.id, "narrow");
     const invited = await sendInvite(db, deps, user, p.user.name || "The platform admin");
     return c.json({ user: publicUser(user), invited }, created ? 201 : 200);
   });
@@ -128,8 +226,10 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const userId = c.req.param("userId");
     const { owners } = await ownersOf(org.id);
     if (!owners.some((o) => o.user.id === userId)) throw new HTTPException(404, { message: "Owner not found" });
-    const { brandIds } = await c.req.json<{ brandIds?: string[] | null }>();
+    const { brandIds, force } = await c.req.json<{ brandIds?: string[] | null; force?: boolean }>();
+    const override = brandIds?.length ? await guardLastOwner(p, org.id, userId, "narrow", force) : false;
     await setOwnerScope(org.id, userId, brandIds, { ...actorOf(p), organizationId: org.id });
+    if (override) await auditOwnerOverride(p, org.id, userId, "narrow");
     return c.json((await ownersOf(org.id)).owners.find((o) => o.user.id === userId));
   });
 
@@ -137,10 +237,13 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.delete("/platform/organizations/:orgId/owners/:userId", async (c) => {
     const p = platform(c);
     const org = await orgOr404(c.req.param("orgId"));
-    const { ownerRoleId } = await ownersOf(org.id);
-    const removed = await db.delete(grants).where(and(eq(grants.userId, c.req.param("userId")), eq(grants.roleId, ownerRoleId))).returning();
-    if (!removed.length) throw new HTTPException(404, { message: "Owner not found" });
+    const userId = c.req.param("userId");
+    const { owners, ownerRoleId } = await ownersOf(org.id);
+    if (!owners.some((o) => o.user.id === userId)) throw new HTTPException(404, { message: "Owner not found" });
+    const override = await guardLastOwner(p, org.id, userId, "remove", (await optionalBody<{ force: boolean }>(c)).force);
+    const removed = await db.delete(grants).where(and(eq(grants.userId, userId), eq(grants.roleId, ownerRoleId))).returning();
     for (const r of removed) await audit(db, { ...actorOf(p), organizationId: org.id, action: "grant.remove", entity: "user", entityId: r.userId, before: r });
+    if (override) await auditOwnerOverride(p, org.id, userId, "remove");
     return c.json({ ok: true });
   });
 
@@ -170,9 +273,11 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const user = await managedAccount(p, c.req.param("userId"));
     if (user.id === p.user.id) throw new HTTPException(400, { message: "You can't disable your own account" });
     if (user.platformRole === "super_admin") await assertAnotherSuperAdmin(user.id);
+    const override = user.organizationId ? await guardLastOwner(p, user.organizationId, user.id, "disable", (await optionalBody<{ force: boolean }>(c)).force) : false;
     await db.update(users).set({ status: "disabled", updatedAt: new Date() }).where(eq(users.id, user.id));
     await revokeAllSessions(db, user.id);
     await audit(db, { ...actorOf(p), organizationId: user.organizationId, action: "user.disable", entity: "user", entityId: user.id });
+    if (override) await auditOwnerOverride(p, user.organizationId!, user.id, "disable");
     return c.json({ ok: true });
   });
 
