@@ -27,6 +27,16 @@ menu imported into one shared catalog and live on two test branches.
   `promotionId` per product and time window, and dish detail opens come from click/keyboard
   handlers, never touchstart.
 
+- **Analytics accuracy tests** (`tests/analytics-accuracy.test.ts`): scripted guests browse the
+  real test menu in Chromium with the analytics collector loaded (`packages/analytics`), and the
+  events they send are checked against the expected results from the
+  [analytics measurement spec](https://claude.ai/code/artifact/4cb3ea0c-abbb-409b-8c31-41a4b24dbe03):
+  a fast fling counts no views, a quick close is not a view, locked-phone and idle time add nothing,
+  resent batches change nothing, searches settle on the last query and say why they failed, and
+  staff phones and opted-out browsers stay out. The collector is not loaded by the live menu yet,
+  and there is no event endpoint or dashboard; the tests inject the collector and a stand-in dish
+  detail dialog.
+
 Not built yet: sign-in and roles (the API trusts an `X-Actor` header, so it must not be exposed
 publicly), the dashboard UI, schedules, promotions, My list, images, analytics.
 
@@ -37,6 +47,7 @@ publicly), the dashboard UI, schedules, promotions, My list, images, analytics.
 | `packages/core` | Shared types, pricing engine, snapshot builder |
 | `packages/db` | Drizzle schema and migrations (Postgres; PGlite locally, Neon later) |
 | `packages/importer` | Spreadsheet reader and import preview |
+| `packages/analytics` | Measurement rules v1, guest-side collector, reporting rules (`computeMetrics`) |
 | `apps/api` | Hono management API (runs on Node locally, Workers later) |
 | `apps/guest` | Guest menu Worker |
 | `scripts` | Local stack, seed, guest-only server |
@@ -46,7 +57,7 @@ publicly), the dashboard UI, schedules, promotions, My list, images, analytics.
 
 ```sh
 npm install
-npm test            # 22 tests: unit + milestone acceptance
+npm test            # unit, milestone acceptance and analytics accuracy (needs Chromium)
 npm run seed        # imports the test sheet into .data/ and prints both branch menu URLs
 npm run dev         # guest menu on :8787, API on :8788
 npm run guest       # guest menu only, no API or database (outage check)
