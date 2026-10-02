@@ -52,8 +52,20 @@ menu imported into one shared catalog and live on two test branches.
   point per branch. Still to honour when those features land: snapshots store the resolved
   `promotionId` per product and time window, and dish detail opens come from click/keyboard
   handlers, never touchstart.
+- **Bulk editing**: change many master prices at once by dish or section (`POST
+  /api/brands/:id/bulk/prices`: set, percent or amount, optional rounding; size prices move with
+  the base price), or many dishes on many branches (`POST /api/brands/:id/bulk/branch-products`:
+  add or remove, sold out, branch prices up or down or cleared). Both take `dryRun: true` to show
+  what would change, and check every branch before writing anything. Open a branch set up like
+  another (`POST /api/brands/:id/branches/clone`), copy one branch's setup onto another (`POST
+  /api/branches/:id/copy-setup`), and reuse sections with their dishes from another brand (`POST
+  /api/brands/:id/categories/copy`).
+- **Several branches at once**: `POST /api/brands/:id/publish` publishes all (or chosen) branches
+  and publishes none if any still needs an approval the publisher can't give;
+  `POST /api/brands/:id/approval-requests` asks for each branch that needs it, and
+  `POST /api/approval-requests/decide` approves or rejects many requests in one go.
 
-Not built yet: the dashboard screens, approvals for rollbacks and multi-branch releases, schedules, promotions, My list,
+Not built yet: the dashboard screens, approvals for rollbacks, schedules, promotions, My list,
 images, analytics.
 
 ## Layout
