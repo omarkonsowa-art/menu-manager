@@ -1,8 +1,14 @@
-# Guest menu worker. Bindings are placeholders until the Cloudflare account exists.
+# Guest menu Worker: serves /m/:token from KV and R2. It never touches the database.
+# Deploy with `wrangler deploy -c apps/guest/wrangler.toml --env staging|production`
+# (the hand-run "Deploy" workflow does this). Every REPLACE_… id is filled in once the
+# Cloudflare account exists; docs/deploy/README.md says where each one comes from.
+# Wrangler does not copy bindings into environments, so each environment lists its own.
 name = "menu-guest"
 main = "src/index.ts"
 compatibility_date = "2026-09-01"
+workers_dev = false
 
+# Local `wrangler dev` only; the tests and `npm run dev` use Miniflare directly.
 [[kv_namespaces]]
 binding = "MENU_KV"
 id = "REPLACE_WITH_KV_NAMESPACE_ID"
@@ -12,5 +18,39 @@ binding = "SNAPSHOTS"
 bucket_name = "menu-snapshots"
 
 [[analytics_engine_datasets]]
+binding = "MENUS_SERVED"
+dataset = "menus_served"
+
+[env.staging]
+name = "menu-guest-staging"
+routes = [{ pattern = "menu-staging.thefoodgallery.biz", custom_domain = true }]
+
+[[env.staging.kv_namespaces]]
+binding = "MENU_KV"
+id = "REPLACE_WITH_STAGING_KV_NAMESPACE_ID"
+
+[[env.staging.r2_buckets]]
+binding = "SNAPSHOTS"
+bucket_name = "menu-snapshots-staging"
+jurisdiction = "eu"
+
+[[env.staging.analytics_engine_datasets]]
+binding = "MENUS_SERVED"
+dataset = "menus_served_staging"
+
+[env.production]
+name = "menu-guest"
+routes = [{ pattern = "menu.thefoodgallery.biz", custom_domain = true }]
+
+[[env.production.kv_namespaces]]
+binding = "MENU_KV"
+id = "REPLACE_WITH_PRODUCTION_KV_NAMESPACE_ID"
+
+[[env.production.r2_buckets]]
+binding = "SNAPSHOTS"
+bucket_name = "menu-snapshots"
+jurisdiction = "eu"
+
+[[env.production.analytics_engine_datasets]]
 binding = "MENUS_SERVED"
 dataset = "menus_served"

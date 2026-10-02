@@ -16,11 +16,14 @@
     "guest": "tsx scripts/guest-only.ts",
     "admin:create": "tsx scripts/create-admin.ts",
     "dashboard": "npm run dev -w @menu/dashboard",
-    "build:dashboard": "npm run build -w @menu/dashboard"
+    "build:dashboard": "npm run build -w @menu/dashboard",
+    "db:migrate": "tsx scripts/db-migrate.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261001.1",
+    "@electric-sql/pglite-socket": "^0.2.11",
     "@types/node": "^26.6.4",
+    "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",
     "esbuild": "^0.28.2",
     "miniflare": "^4.20260730.0",
@@ -34,6 +37,7 @@
     "@hono/node-server": "^2.1.3",
     "drizzle-orm": "^0.45.3",
     "exceljs": "^4.4.0",
-    "hono": "^4.13.12"
+    "hono": "^4.13.12",
+    "pg": "^8.23.1"
   }
 }

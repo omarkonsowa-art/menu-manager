@@ -12,5 +12,5 @@
     "lib": ["ES2024", "DOM"],
     "types": ["node", "@cloudflare/workers-types"]
   },
-  "include": ["packages/*/src", "apps/api/src", "apps/guest/src", "scripts", "tests"]
+  "include": ["packages/*/src", "apps/api/src", "apps/guest/src", "apps/dashboard/worker.ts", "scripts", "tests"]
 }

@@ -1,0 +1,54 @@
+# Secrets and settings
+
+Secrets never go in the repository, in chat, or in a `wrangler.toml`. Worker secrets are set with
+`npx wrangler secret put NAME -c apps/<app>/wrangler.toml --env staging|production`, which asks for
+the value. Staging and production get different values.
+
+## Worker secrets
+
+| Name | Worker | What it is | Who provides it | If missing |
+| --- | --- | --- | --- | --- |
+| `RESEND_API_KEY` | API | Resend key with "sending access" for `thefoodgallery.biz` only | Omar creates it in Resend once the domain is verified | Invitations and password resets aren't emailed (the API logs them instead) |
+| `ANTHROPIC_API_KEY` | API | Claude API key for reading menu PDFs and photos | Omar | PDF and photo imports are refused; spreadsheet imports still work |
+
+## Worker settings (not secret, in `wrangler.toml` under `[env.*.vars]`)
+
+| Name | Worker | Value |
+| --- | --- | --- |
+| `APP_BASE_URL` | API | `https://admin.thefoodgallery.biz` (links in emails) |
+| `GUEST_BASE_URL` | API | `https://menu.thefoodgallery.biz` (QR links) |
+| `EMAIL_FROM` | API | `Menu Manager <no-reply@thefoodgallery.biz>` |
+| `IMPORT_AI_*` | API | Optional AI import limits (model, prices, $1 per job, $20 per organization a month, 3 jobs per branch a month); defaults in `apps/api/src/ai-import.ts` |
+
+## Bindings (ids in `wrangler.toml`, not secret)
+
+| Binding | Workers | Resource |
+| --- | --- | --- |
+| `HYPERDRIVE` | API | Hyperdrive config holding the Neon connection string (the database password lives inside Hyperdrive, not in the Worker) |
+| `MENU_KV` | guest, API | KV namespace with the published-menu pointers |
+| `SNAPSHOTS` | guest, API | R2 bucket (EU) with the published menu snapshots |
+| `MENUS_SERVED` | guest | Analytics Engine dataset, one point per menu served |
+| `API` | dashboard | Service binding to the API Worker |
+
+## GitHub (Settings → Environments → staging / production → secrets)
+
+| Name | Used by | What |
+| --- | --- | --- |
+| `CLOUDFLARE_API_TOKEN` | Deploy workflow | Token from the "Edit Cloudflare Workers" template, limited to this account and zone |
+| `CLOUDFLARE_ACCOUNT_ID` | Deploy workflow | Account id |
+| `DATABASE_URL` | Deploy workflow (migrations only) | Neon **direct** connection string for that branch |
+
+## Session secrets
+
+None needed. Sign-in sessions, invitations and reset links are random 32-byte tokens; only their
+SHA-256 is stored in the database, so there is no signing key to set or rotate. Signing everyone
+out is `UPDATE sessions SET revoked_at = now()`.
+
+## Arriving with the open analytics PRs
+
+| Name | Worker | What |
+| --- | --- | --- |
+| `INGEST_TOKEN` | guest and analytics service (PR #3) | Shared random string the queue consumer sends to the ingest endpoint |
+| `OPS_TOKEN` | API, and the uptime workflow's GitHub secret (PR #13) | Bearer token for the uptime checker; unset means those endpoints don't exist |
+
+Generate random values with `openssl rand -base64 32`.

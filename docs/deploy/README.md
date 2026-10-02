@@ -1,0 +1,56 @@
+# Deploying
+
+Nothing here has been run yet: there are no Cloudflare or Neon accounts. This is the plan and the
+tooling, ready for when Omar approves going live. Deploys only ever start by hand (Actions → Deploy).
+
+## What runs where
+
+| Piece | Runs on | Address (proposed) | Config |
+| --- | --- | --- | --- |
+| Guest menu | Cloudflare Worker `menu-guest`, reads KV + R2 only | `menu.thefoodgallery.biz/m/:token` | `apps/guest/wrangler.toml` |
+| Staff dashboard | Cloudflare Worker `menu-dashboard`, static files from `apps/dashboard/dist` | `admin.thefoodgallery.biz` | `apps/dashboard/wrangler.toml` |
+| Management API | Cloudflare Worker `menu-api`, no public route; the dashboard forwards `/api/*` to it | `admin.thefoodgallery.biz/api` | `apps/api/wrangler.toml` |
+| Database | Neon Postgres, Frankfurt (`aws-eu-central-1`), reached through Cloudflare Hyperdrive | none | [database.md](database.md) |
+| Email | Resend, EU region, sender `no-reply@thefoodgallery.biz` | none | [secrets.md](secrets.md) |
+
+Staging is the same with `-staging` names and `menu-staging.` / `admin-staging.` addresses, its own
+KV, R2 bucket, Hyperdrive and Neon branch, so nothing in staging touches real menus.
+
+`tests/deploy-workers.test.ts` runs the API Worker exactly as `wrangler deploy` bundles it, in the
+Workers runtime, against Postgres over a real connection through a Hyperdrive binding: it migrates,
+signs in, imports the test spreadsheet, publishes, and checks the guest Worker serves the menu.
+
+## First-time setup (once, by whoever holds the accounts)
+
+1. **Cloudflare**: create the account, add `thefoodgallery.biz` as a zone (or delegate only the
+   subdomains), take the Workers paid plan.
+2. Create, for staging and for production:
+   - a KV namespace: `npx wrangler kv namespace create menu-kv-staging` (and `menu-kv`);
+   - an R2 bucket in the EU: `npx wrangler r2 bucket create menu-snapshots-staging --jurisdiction eu`
+     (and `menu-snapshots`);
+   - a Hyperdrive config pointing at Neon (step 3): `npx wrangler hyperdrive create menu-db-staging --connection-string "<direct URL>"`.
+   Put each id printed into the `REPLACE_WITH_…` places in the three `wrangler.toml` files and commit.
+   The Deploy workflow refuses to run while any placeholder is left.
+3. **Neon**: follow [database.md](database.md) to create the project and the staging branch.
+4. **Secrets**: set each one listed in [secrets.md](secrets.md).
+5. **GitHub**: create environments `staging` and `production` (Settings → Environments), give
+   `production` Omar as required reviewer, and add `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
+   and `DATABASE_URL` to each.
+6. Run **Actions → Deploy** for staging, then create the first super admin (database.md, step 5).
+
+## Every deploy
+
+Actions → Deploy → pick the environment, whether to migrate, and which Workers. It typechecks,
+runs the tests, migrates if asked, then deploys the API, the dashboard and the guest menu in that
+order. Production waits for Omar's approval in GitHub before it starts. Rolling back: re-run the
+workflow on the previous commit, or `npx wrangler rollback --env production -c apps/<app>/wrangler.toml`.
+Migrations only add; a bad one is fixed with a new migration, never by editing an applied one.
+
+## Not covered yet
+
+- The analytics service and its daily rollup schedule, the uptime checker's token and the
+  operations screens arrive with PRs #3, #8 and #13; their Workers, secrets and cron triggers get
+  added here once those are merged.
+- Dish photos (Cloudflare Images or R2) are not built yet.
+
+See also: [go-live checklist](go-live.md) and [pilot running cost](cost.md).
