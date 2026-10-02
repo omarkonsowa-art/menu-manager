@@ -52,8 +52,18 @@ menu imported into one shared catalog and live on two test branches.
   point per branch. Still to honour when those features land: snapshots store the resolved
   `promotionId` per product and time window, and dish detail opens come from click/keyboard
   handlers, never touchstart.
+- **Version history and going back**: every publish is kept as a version. `GET
+  /api/branches/:id/history` lists them with what each changed; `/history/:publicationId` returns
+  the snapshot guests saw. Going back (`POST /api/branches/:id/rollback`) publishes the old version
+  again as a new "rollback" version, keeps today's sold-out states, and by default puts the
+  branch's own dishes and prices back in its draft. It follows the approval rules like a publish:
+  `GET /api/branches/:id/rollback/:publicationId` shows what it would change, and
+  `POST /api/branches/:id/rollback-requests` asks a second person when prices change. A brand can
+  put its master catalog back to any published version (`GET /api/brands/:id/catalog/history`,
+  `POST /api/brands/:id/catalog/restore`); that edits the draft, so each branch's next publish
+  asks for approval as usual.
 
-Not built yet: the dashboard screens, approvals for rollbacks and multi-branch releases, schedules, promotions, My list,
+Not built yet: the dashboard screens, multi-branch releases, schedules, promotions, My list,
 images, analytics.
 
 ## Layout

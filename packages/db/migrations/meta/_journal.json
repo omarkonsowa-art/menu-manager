@@ -29,6 +29,13 @@
       "when": 1790909386294,
       "tag": "0003_audit_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1790912520465,
+      "tag": "0004_version_history",
+      "breakpoints": true
     }
   ]
 }

@@ -144,8 +144,12 @@ export const publications = pgTable("publications", {
   snapshotKey: text("snapshot_key").notNull(),
   contentHash: text("content_hash").notNull(),
   publishedBy: text("published_by").notNull(),
-  /** "full" publishes everything in the draft; "availability" only applies sold-out/hidden changes to the live menu. */
-  kind: text("kind", { enum: ["full", "availability"] }).notNull().default("full"),
+  /**
+   * "full" publishes everything in the draft; "availability" only applies sold-out/hidden changes
+   * to the live menu; "rollback" brings back an earlier publication (restoredFrom) as a new version.
+   */
+  kind: text("kind", { enum: ["full", "availability", "rollback"] }).notNull().default("full"),
+  restoredFrom: text("restored_from"),
   /** The catalog and branch data the snapshot was built from, so later changes can be compared against it. */
   source: jsonb("source"),
   /** Approval request this publication carried, or null when none was needed or the publisher self-approved. */
@@ -285,7 +289,14 @@ export const approvalRequests = pgTable("approval_requests", {
   id: id(),
   organizationId: text("organization_id").notNull().references(() => organizations.id),
   branchId: text("branch_id").notNull().references(() => branches.id),
-  /** Hash of the draft (without availability) when requested. Any later edit changes it and the approval no longer applies. */
+  /** "publish" approves the branch draft; "rollback" approves going back to targetPublicationId. */
+  kind: text("kind", { enum: ["publish", "rollback"] }).notNull().default("publish"),
+  targetPublicationId: text("target_publication_id"),
+  /**
+   * Publish: hash of the draft (without availability) when requested; any later edit changes it and
+   * the approval no longer applies. Rollback: hash of the live and target publications, so a publish
+   * in between makes it stale.
+   */
   changeHash: text("change_hash").notNull(),
   categories: jsonb("categories").$type<string[]>().notNull(),
   changes: jsonb("changes").notNull(),

@@ -5,7 +5,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { loadBranchStates, loadCatalog, getBranchProduct } from "./catalog";
 import { acceptImport, createImportJob } from "./imports";
-import { draftSnapshot, publishAvailability, rollbackBranch } from "./publish";
+import { draftSnapshot, publishAvailability } from "./publish";
 import { audit } from "./audit";
 import { newQrToken, newId } from "./ids";
 import { assertOptionInBrand, assertProductInBrand, branchTarget, brandTarget, can, demand, importTarget, loadGrants, productTarget, scopeCovers, type Principal } from "./auth/access";
@@ -17,6 +17,7 @@ import { registerPlatformRoutes } from "./routes/platform";
 import { registerTeamRoutes } from "./routes/team";
 import { registerApprovalRoutes } from "./routes/approvals";
 import { registerAuditRoutes } from "./routes/audit";
+import { registerHistoryRoutes } from "./routes/history";
 
 export { DEFAULT_THEME } from "./brands";
 export type { ApiDeps } from "./env";
@@ -62,6 +63,7 @@ export function createApi(deps: ApiDeps) {
   registerTeamRoutes(app, deps);
   registerApprovalRoutes(app, deps);
   registerAuditRoutes(app, deps);
+  registerHistoryRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 
@@ -256,15 +258,6 @@ export function createApi(deps: ApiDeps) {
     const t = await branchTarget(db, p, c.req.param("branchId"));
     demand(p, "catalog.view", t);
     return c.json(await db.select().from(publications).where(eq(publications.branchId, t.branchId)).orderBy(desc(publications.createdAt)));
-  });
-
-  app.post("/branches/:branchId/rollback", async (c) => {
-    const p = merchant(c);
-    const t = await branchTarget(db, p, c.req.param("branchId"));
-    demand(p, "menu.rollback", t);
-    const { publicationId } = await c.req.json<{ publicationId: string }>();
-    await rollbackBranch(db, store, t.branchId, publicationId, actorOf(p));
-    return c.json({ ok: true });
   });
 
   app.get("/branches/:branchId/qr", async (c) => {

@@ -7,10 +7,10 @@ import type { Capability } from "../auth/capabilities";
 import { approvalHash, buildSource, categoriesOf, CHANGE_CATEGORIES, diffSources, type Change, type ChangeCategory } from "../approvals/changes";
 import { APPROVE_CAP, DEFAULT_RULES, editorsSince, mayApprove, rulesFor } from "../approvals/policy";
 import { approvalDecidedEmail, approvalRequestedEmail } from "../email/templates";
-import { livePublication, publishBranch } from "../publish";
+import { livePublication, publicationOf, publishBranch, rollbackBranch, rollbackSource } from "../publish";
 import { audit } from "../audit";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
-import { newId } from "../ids";
+import { newId, sha256 } from "../ids";
 
 const { approvalRequests, approvalPolicies, branches, brands, users, grants } = schema;
 
@@ -38,6 +38,25 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const rules = await rulesFor(db, t);
     const needsApproval = categories.filter((c) => rules[c].required);
     return { source, live, changes, categories, rules, needsApproval, hash: await approvalHash(source) };
+  };
+
+  /**
+   * What going back to an earlier publication would change on the live menu, and what of that
+   * needs approval. Tied to the live and target publications: any publish in between changes it.
+   */
+  const rollbackPlan = async (t: BranchTarget, publicationId: string) => {
+    const target = await publicationOf(db, t.branchId, publicationId);
+    if (!target) throw new HTTPException(404, { message: "Version not found for this branch" });
+    if (!target.source) throw new HTTPException(400, { message: "This version is too old to go back to" });
+    const live = await livePublication(db, t.branchId);
+    if (live?.id === target.id) throw new HTTPException(400, { message: "This version is already live" });
+    const source = await rollbackSource(db, t.branchId, target.source);
+    const changes = diffSources(live?.source ?? null, source);
+    const categories = categoriesOf(changes);
+    const rules = await rulesFor(db, t);
+    const needsApproval = categories.filter((c) => rules[c].required);
+    const hash = await sha256(`rollback:${live?.id ?? "none"}:${target.id}`);
+    return { target: { id: target.id, createdAt: target.createdAt, source: target.source }, live, changes, categories, needsApproval, rules, hash };
   };
 
   const authorsOf = async (t: BranchTarget, live: { createdAt: Date } | null, also: string[] = []) => {
@@ -81,7 +100,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const [request] = await db
       .select()
       .from(approvalRequests)
-      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.changeHash, hash), inArray(approvalRequests.status, ["pending", "approved"])))
+      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "publish"), eq(approvalRequests.changeHash, hash), inArray(approvalRequests.status, ["pending", "approved"])))
       .orderBy(desc(approvalRequests.createdAt))
       .limit(1);
     return c.json({ livePublicationId: live?.id ?? null, changes, categories, needsApproval, changeHash: hash, approvalRequest: request ?? null });
@@ -102,7 +121,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const approved = await db
       .select()
       .from(approvalRequests)
-      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.changeHash, hash), eq(approvalRequests.status, "approved")));
+      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "publish"), eq(approvalRequests.changeHash, hash), eq(approvalRequests.status, "approved")));
     const match = approved.find((r) => needsApproval.every((cat) => r.categories.includes(cat)));
     if (match) {
       const result = await publishBranch(db, store, t.branchId, actorOf(p), { source, approvalRequestId: match.id });
@@ -134,11 +153,11 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await db
       .update(approvalRequests)
       .set({ status: "stale" })
-      .where(and(eq(approvalRequests.branchId, t.branchId), ne(approvalRequests.changeHash, hash), inArray(approvalRequests.status, ["pending", "approved"])));
+      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "publish"), ne(approvalRequests.changeHash, hash), inArray(approvalRequests.status, ["pending", "approved"])));
     const [existing] = await db
       .select()
       .from(approvalRequests)
-      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.changeHash, hash), inArray(approvalRequests.status, ["pending", "approved"])));
+      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "publish"), eq(approvalRequests.changeHash, hash), inArray(approvalRequests.status, ["pending", "approved"])));
     if (existing) return c.json(existing);
 
     const row = {
@@ -159,6 +178,96 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const [requester, branch] = [p.user.name || p.user.email, await branchName(t.branchId)];
     for (const a of approvers) {
       await deps.mailer.send(approvalRequestedEmail({ to: a.email, requesterName: requester, branchName: branch, changes: (row.changes as Change[]).map((x) => x.text), note: row.note, link: requestLink(row.id) }));
+    }
+    return c.json({ ...row, status: "pending", notified: approvers.length }, 201);
+  });
+
+  /* ----- going back to an earlier version ----- */
+
+  /** What going back to a version would change, and what of that needs approval. */
+  app.get("/branches/:branchId/rollback/:publicationId", async (c) => {
+    const p = merchant(c);
+    const t = (await branchTarget(db, p, c.req.param("branchId"))) as BranchTarget;
+    demand(p, "catalog.view", t);
+    const plan = await rollbackPlan(t, c.req.param("publicationId"));
+    const [request] = await db
+      .select()
+      .from(approvalRequests)
+      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "rollback"), eq(approvalRequests.changeHash, plan.hash), inArray(approvalRequests.status, ["pending", "approved"])))
+      .orderBy(desc(approvalRequests.createdAt))
+      .limit(1);
+    return c.json({ publicationId: plan.target.id, livePublicationId: plan.live?.id ?? null, changes: plan.changes, categories: plan.categories, needsApproval: plan.needsApproval, approvalRequest: request ?? null });
+  });
+
+  /**
+   * Go back to an earlier version: { publicationId, restoreDraft?: true }. Goes straight through when
+   * nothing it changes needs approval, when an approval for exactly this rollback exists, or when the
+   * person may approve it themselves (Owners, or a rule that allows it). Otherwise answers 409.
+   */
+  app.post("/branches/:branchId/rollback", async (c) => {
+    const p = merchant(c);
+    const t = (await branchTarget(db, p, c.req.param("branchId"))) as BranchTarget;
+    demand(p, "menu.rollback", t);
+    const body = await c.req.json<{ publicationId?: string; restoreDraft?: boolean }>().catch(() => ({}) as { publicationId?: string; restoreDraft?: boolean });
+    if (!body.publicationId) throw new HTTPException(400, { message: "publicationId is required" });
+    const plan = await rollbackPlan(t, body.publicationId);
+    const go = async (opts: { approvalRequestId?: string; selfApproved?: boolean }) =>
+      rollbackBranch(db, store, t.branchId, plan.target, actorOf(p), { restoreDraft: body.restoreDraft ?? true, ...opts });
+    if (!plan.needsApproval.length) return c.json(await go({}));
+    const [match] = await db
+      .select()
+      .from(approvalRequests)
+      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "rollback"), eq(approvalRequests.changeHash, plan.hash), eq(approvalRequests.status, "approved")));
+    if (match && plan.needsApproval.every((cat) => (match.categories as string[]).includes(cat))) {
+      const result = await go({ approvalRequestId: match.id });
+      await db.update(approvalRequests).set({ status: "published" }).where(eq(approvalRequests.id, match.id));
+      return c.json({ ...result, approvalRequestId: match.id });
+    }
+    if (mayApprove(p, t, plan.needsApproval, plan.rules, new Set([p.user.id])).ok) return c.json({ ...(await go({ selfApproved: true })), selfApproved: true });
+    return c.json({ error: "Going back to this version needs approval", needsApproval: plan.needsApproval, changes: plan.changes.filter((x) => plan.needsApproval.includes(x.category)) }, 409);
+  });
+
+  /** Ask for approval to go back to a version: { publicationId, note? }. */
+  app.post("/branches/:branchId/rollback-requests", async (c) => {
+    const p = merchant(c);
+    const t = (await branchTarget(db, p, c.req.param("branchId"))) as BranchTarget;
+    demand(p, "menu.rollback", t);
+    const body = await c.req.json<{ publicationId?: string; note?: string }>().catch(() => ({}) as { publicationId?: string; note?: string });
+    if (!body.publicationId) throw new HTTPException(400, { message: "publicationId is required" });
+    const plan = await rollbackPlan(t, body.publicationId);
+    if (!plan.needsApproval.length) throw new HTTPException(400, { message: "Nothing here needs approval. Go back to it directly." });
+    await db
+      .update(approvalRequests)
+      .set({ status: "stale" })
+      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "rollback"), ne(approvalRequests.changeHash, plan.hash), inArray(approvalRequests.status, ["pending", "approved"])));
+    const [existing] = await db
+      .select()
+      .from(approvalRequests)
+      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "rollback"), eq(approvalRequests.changeHash, plan.hash), inArray(approvalRequests.status, ["pending", "approved"])));
+    if (existing) return c.json(existing);
+
+    const when = plan.target.createdAt.toISOString().slice(0, 16).replace("T", " ");
+    const row = {
+      id: newId("apr"),
+      organizationId: t.orgId,
+      branchId: t.branchId,
+      kind: "rollback" as const,
+      targetPublicationId: plan.target.id,
+      changeHash: plan.hash,
+      categories: plan.needsApproval,
+      changes: [
+        { category: plan.needsApproval[0]!, text: `Go back to the menu published ${when} UTC` },
+        ...plan.changes.filter((x) => plan.needsApproval.includes(x.category)),
+      ],
+      note: (body.note ?? "").slice(0, 1000),
+      requestedBy: p.user.id,
+    };
+    await db.insert(approvalRequests).values(row);
+    await audit(db, { ...actorOf(p), action: "approval.request", entity: "branch", entityId: t.branchId, after: { approvalRequestId: row.id, kind: "rollback", targetPublicationId: plan.target.id, categories: plan.needsApproval } });
+    const approvers = await approversFor(t, plan.needsApproval, new Set([p.user.id]), plan.rules);
+    const [requester, branch] = [p.user.name || p.user.email, await branchName(t.branchId)];
+    for (const a of approvers) {
+      await deps.mailer.send(approvalRequestedEmail({ to: a.email, requesterName: requester, branchName: branch, changes: row.changes.map((x) => x.text), note: row.note, link: requestLink(row.id) }));
     }
     return c.json({ ...row, status: "pending", notified: approvers.length }, 201);
   });
@@ -190,12 +299,26 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (!req) throw new HTTPException(404, { message: "Approval request not found" });
     if (req.status !== "pending") throw new HTTPException(409, { message: `This request is already ${req.status}` });
     const t = (await branchTarget(db, p, req.branchId)) as BranchTarget;
-    const { hash, rules, live } = await pendingFor(t);
-    if (hash !== req.changeHash) {
-      await db.update(approvalRequests).set({ status: "stale" }).where(eq(approvalRequests.id, req.id));
-      throw new HTTPException(409, { message: "The changes were edited after this request was made. Ask for approval again." });
+    let rules: Awaited<ReturnType<typeof rulesFor>>;
+    let authors: Set<string>;
+    if (req.kind === "rollback") {
+      // The person asking to go back is the author; the version itself was approved when it was published.
+      const plan = await rollbackPlan(t, req.targetPublicationId!);
+      if (plan.hash !== req.changeHash) {
+        await db.update(approvalRequests).set({ status: "stale" }).where(eq(approvalRequests.id, req.id));
+        throw new HTTPException(409, { message: "The branch was published after this request was made. Ask for approval again." });
+      }
+      rules = plan.rules;
+      authors = new Set([req.requestedBy]);
+    } else {
+      const pending = await pendingFor(t);
+      if (pending.hash !== req.changeHash) {
+        await db.update(approvalRequests).set({ status: "stale" }).where(eq(approvalRequests.id, req.id));
+        throw new HTTPException(409, { message: "The changes were edited after this request was made. Ask for approval again." });
+      }
+      rules = pending.rules;
+      authors = await authorsOf(t, pending.live, [req.requestedBy]);
     }
-    const authors = await authorsOf(t, live, [req.requestedBy]);
     const check = mayApprove(p, t, req.categories as ChangeCategory[], rules, authors);
     if (!check.ok) throw new HTTPException(403, { message: check.reason });
 
