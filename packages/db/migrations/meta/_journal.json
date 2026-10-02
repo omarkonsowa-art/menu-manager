@@ -29,6 +29,13 @@
       "when": 1790909386294,
       "tag": "0003_audit_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1790910663271,
+      "tag": "0004_schedules_and_promotions",
+      "breakpoints": true
     }
   ]
 }

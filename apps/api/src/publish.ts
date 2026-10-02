@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { buildSnapshot, keys, type MenuSnapshot } from "@menu/core";
 import { schema, type Db } from "@menu/db";
-import { getBranchWithBrand, loadBranchStates, loadCatalog, toBranchInfo, toBrandInfo } from "./catalog";
+import { loadBranchStates } from "./catalog";
 import { buildSource, type MenuSource } from "./approvals/changes";
 import { newId, sha256 } from "./ids";
 import { audit, type AuditActor } from "./audit";
@@ -9,18 +9,8 @@ import type { MenuStore } from "./store";
 
 /** Build the branch menu from current draft data without publishing it (for previews). */
 export async function draftSnapshot(db: Db, branchId: string): Promise<MenuSnapshot | null> {
-  const row = await getBranchWithBrand(db, branchId);
-  if (!row) return null;
-  const catalog = await loadCatalog(db, row.brand.id);
-  return buildSnapshot({
-    publicationId: "draft",
-    publishedAt: new Date().toISOString(),
-    brand: toBrandInfo(row.brand),
-    branch: toBranchInfo(row.branch),
-    categories: catalog.categories,
-    products: catalog.products,
-    branchStates: await loadBranchStates(db, branchId),
-  });
+  const source = await buildSource(db, branchId);
+  return source ? buildSnapshot({ ...source, publicationId: "draft", publishedAt: new Date().toISOString() }) : null;
 }
 
 export interface PublishResult {
