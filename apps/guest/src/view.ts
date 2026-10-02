@@ -155,6 +155,8 @@ const icon = (d: string, w = 24) =>
 export const PAD = (w = 24) => icon('<path d="M6 4h12v15.5l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.3-2 1.3V4Z"/><path d="M9 2v3M15 2v3M9 9h6M9 12.5h6M9 16h3"/>', w);
 /** The order pad torn in two: removing a dish from the Order. */
 export const TORN = icon('<path d="M9 2v3M15 2v3M5 4h12v6.4l-2.3 1.4-2.2-1.6-2.4 1.6-2.3-1.5L5 11.5Z"/><path d="M8.5 7.5h5"/><g transform="rotate(9 14 18)"><path d="M7.3 14.6l2.3-1.5 2.4 1.6 2.3-1.6 2.3 1.5 2.4-1.4V22l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.3-1.7 1.1Z"/><path d="M10 17.5h5"/></g>', 15);
+export const MINUS =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>';
 export const PLUS =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 export const SEARCH = icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', 18);
@@ -187,7 +189,7 @@ export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData,
   return `<div role="button" tabindex="0" class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${c.id}:${p.id}`)}"${promo}>` +
     `<div class="dish-text"><h3>${esc(pick(p.name, lang))}</h3>${desc ? `<p>${esc(desc)}</p>` : ""}` +
     `<div class="price-row"><div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div>` +
-    (sold ? "" : `<button type="button" class="qadd" aria-label="${ui.quickAdd}">${PLUS}<span>${ui.addShort}</span></button>`) +
+    (sold ? "" : `<span class="acts"><button type="button" class="qrm" aria-label="${ui.remove}" hidden>${MINUS}</button><button type="button" class="qadd" aria-label="${ui.quickAdd}">${PLUS}<span>${ui.addShort}</span></button></span>`) +
     `</div></div>` +
     dishTile(p, kindOf(c)) +
     `</div>`;

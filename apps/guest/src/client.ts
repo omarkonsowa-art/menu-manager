@@ -119,25 +119,51 @@ function renderOrderButton() {
   b.innerHTML = PAD() + (count ? `<span class="badge">${count}</span>` : "");
 }
 
-/** How many of each dish are in the Order, shown on the dish photo. */
-function markSaved(pop?: string) {
-  const counts = new Map<string, number>();
-  for (const l of order) counts.set(l.pid, (counts.get(l.pid) ?? 0) + l.qty);
+const countOf = (pid: string) => order.reduce((a, l) => a + (l.pid === pid ? l.qty : 0), 0);
+
+/** How many of each dish are in the Order, on the dish photo, and the − beside Add. */
+function markSaved() {
   for (const d of $$(".dish")) {
+    const n = countOf(d.dataset.productId!);
     const tile = $(".tile", d);
-    let mark = $(".saved-mark", tile);
-    const n = counts.get(d.dataset.productId!) ?? 0;
-    if (!n) {
-      mark?.remove();
-      continue;
-    }
-    if (!mark) {
-      tile.insertAdjacentHTML("beforeend", `<span class="saved-mark"></span>`);
-      mark = $(".saved-mark", tile);
-    }
-    if (mark.textContent !== String(n)) mark.textContent = String(n);
-    if (pop === d.dataset.productId && !calm()) mark.animate([{ transform: "scale(.6)" }, { transform: "scale(1.15)", offset: 0.6 }, { transform: "none" }], { duration: 360, easing: "ease-out" });
+    const mark = $(".saved-mark", tile);
+    const rm = $<HTMLButtonElement>(".qrm", d);
+    if (rm) rm.hidden = !n;
+    if (!n) mark?.remove();
+    else if (!mark) tile.insertAdjacentHTML("beforeend", `<span class="saved-mark"><b>${n}</b></span>`);
+    else if (mark.textContent !== String(n)) mark.innerHTML = `<b>${n}</b>`;
   }
+}
+
+/** One dish's count after a quick add or remove: the old number flips away like a rolodex card. */
+function rollCount(dish: HTMLElement, up: boolean) {
+  const n = countOf(dish.dataset.productId!);
+  const tile = $(".tile", dish);
+  const mark = $(".saved-mark", tile);
+  const rm = $<HTMLButtonElement>(".qrm", dish);
+  if (rm && rm.hidden !== !n) {
+    rm.hidden = !n;
+    if (n && !calm()) rm.animate([{ opacity: 0, transform: `translateX(${lang === "ar" ? -8 : 8}px)` }, { opacity: 1, transform: "none" }], { duration: 260, easing: "ease-out" });
+  }
+  if (!n) return mark?.remove();
+  if (!mark) return tile.insertAdjacentHTML("beforeend", `<span class="saved-mark"><b>${n}</b></span>`);
+  const old = $$("b", mark);
+  mark.style.minWidth = `${mark.offsetWidth}px`;
+  mark.insertAdjacentHTML("beforeend", `<b>${n}</b>`);
+  const nu = mark.lastElementChild as HTMLElement;
+  if (calm()) {
+    old.forEach((b) => b.remove());
+    mark.style.minWidth = "";
+    return;
+  }
+  const d = up ? 1 : -1;
+  const o: KeyframeAnimationOptions = { duration: 300, easing: "cubic-bezier(.3,.7,.3,1)", fill: "forwards" };
+  old.forEach((b) => b.animate([{ transform: "none", opacity: 1 }, { transform: `translateY(${-d * 100}%) rotateX(${d * 60}deg)`, opacity: 0 }], o));
+  nu.animate([{ transform: `translateY(${d * 100}%) rotateX(${-d * 60}deg)`, opacity: 0 }, { transform: "none", opacity: 1 }], o).onfinish = () => {
+    $$("b", mark).slice(0, -1).forEach((b) => b.remove());
+    nu.getAnimations().forEach((x) => x.cancel());
+    mark.style.minWidth = "";
+  };
 }
 
 function renderFoot() {
@@ -412,10 +438,10 @@ function quickAdd(btn: HTMLButtonElement, pid: string) {
   const same = order.find((l) => sameLine(l, line));
   if (same) same.qty = Math.min(99, same.qty + 1);
   else order.push(line);
-  saveOrder();
-  markSaved(pid);
-  btn.style.minWidth = `${btn.offsetWidth}px`;
-  btn.innerHTML = `${TICK}<span>${t().addedShort}</span>`;
+  store.set(ORDER_KEY, order);
+  renderOrderButton();
+  rollCount(btn.closest<HTMLElement>(".dish")!, true);
+  btn.innerHTML = `${TICK}<span>${t().addShort}</span>`;
   btn.classList.remove("done");
   void btn.offsetWidth;
   btn.classList.add("done");
@@ -428,6 +454,15 @@ function quickAdd(btn: HTMLButtonElement, pid: string) {
   );
   bump();
 }
+/** The − beside Add takes one off the dish's most recently added line. */
+function quickRemove(btn: HTMLButtonElement, pid: string) {
+  const k = order.map((l) => l.pid).lastIndexOf(pid);
+  if (k < 0) return;
+  if (--order[k]!.qty < 1) order.splice(k, 1);
+  store.set(ORDER_KEY, order);
+  renderOrderButton();
+  rollCount(btn.closest<HTMLElement>(".dish")!, false);
+}
 const bump = () => {
   const ob = $("#orderbtn");
   ob.classList.remove("bump");
@@ -438,7 +473,8 @@ $("#main").addEventListener("click", (e) => {
   const d = (e.target as Element).closest<HTMLElement>(".dish");
   if (!d) return;
   const q = (e.target as Element).closest<HTMLButtonElement>(".qadd");
-  withData(() => (q ? quickAdd(q, d.dataset.productId!) : openDish(d.dataset.productId!)));
+  const r = (e.target as Element).closest<HTMLButtonElement>(".qrm");
+  withData(() => (q ? quickAdd(q, d.dataset.productId!) : r ? quickRemove(r, d.dataset.productId!) : openDish(d.dataset.productId!)));
 });
 $("#main").addEventListener("keydown", (e) => {
   const d = e.target as HTMLElement;
@@ -587,9 +623,9 @@ function toEmpty() {
   const em = head.nextElementSibling as HTMLElement;
   const h = em.offsetHeight;
   em.style.overflow = "hidden";
-  em.animate([{ height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px" }, { height: `${h}px`, opacity: 0, offset: 0.5 }, { height: `${h}px`, opacity: 1 }], {
-    duration: 620,
-    easing: "cubic-bezier(.45,0,.2,1)",
+  em.animate([{ height: "0px", opacity: 0, paddingTop: "0px", paddingBottom: "0px", transform: "translateY(6px)" }, { opacity: 0.35, offset: 0.45 }, { height: `${h}px`, opacity: 1, transform: "none" }], {
+    duration: 700,
+    easing: "cubic-bezier(.25,.8,.3,1)",
   }).onfinish = () => (em.style.overflow = "");
 }
 function removeAt(i: number) {

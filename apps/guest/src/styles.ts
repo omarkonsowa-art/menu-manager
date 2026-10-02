@@ -87,10 +87,14 @@ main{padding:4px 16px 0}
 .rolling main{clip-path:inset(0 -24px -40px -24px)}
 .dish h3{margin:0;font-size:15.5px;font-weight:600;line-height:1.35}
 .dish p{margin:4px 0 0;font-size:13px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.price-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px}
+.price-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 8px;margin-top:4px}
 .price-row .price{min-width:0;margin-top:0}
+.price-row .price>span:not(.tag),.price-row .price>s{white-space:nowrap}
+.acts{display:inline-flex;align-items:center;gap:12px;flex:none;margin-inline-start:auto}
 .qadd{flex:none;display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;height:30px;padding:0;border:0;background:none;color:var(--add-ink);font-size:14.5px;font-weight:700;transition:transform .18s ease}
-.qadd svg{width:15px;height:15px;transform:translateY(-1px)}
+.qadd svg,.qrm svg{width:15px;height:15px;transform:translateY(-1px)}
+.qrm{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;margin-inline-end:-6px;padding:0;border:0;background:none;color:var(--muted);transition:transform .18s ease}
+.qrm:active{transform:scale(.88)}
 .qadd:active{transform:scale(.88)}
 .qadd.done{animation:qpop .5s cubic-bezier(.2,.85,.25,1)}
 @keyframes qpop{40%{transform:scale(1.08)}}
@@ -107,7 +111,10 @@ main{padding:4px 16px 0}
 .tile svg{width:40px;height:40px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
 .tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .saved-mark{position:absolute;top:6px;inset-inline-end:6px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1;box-shadow:0 2px 5px rgba(0,0,0,.35);background:var(--ember);color:var(--on-ember);display:grid;place-items:center}
-.saved-mark svg{width:12px;height:12px;filter:none}
+/* the count flips like a rolodex card */
+.saved-mark{overflow:hidden;perspective:80px}
+.saved-mark b{display:block;font-weight:inherit}
+.saved-mark b+b{position:absolute;inset:0;display:grid;place-items:center}
 .empty{text-align:center;padding:40px 12px;color:var(--muted)}
 .empty strong{display:block;color:var(--ink);font-size:16px;margin-bottom:4px}
 .foot{padding:28px 16px 8px;font-size:12px;color:var(--muted);display:grid;gap:4px;text-align:center}
