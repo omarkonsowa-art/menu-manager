@@ -19,6 +19,7 @@ const errors = [];
   const step = async (name, fn) => { try { await fn(); console.log('ok  ', name); } catch (e) { failed++; console.log('FAIL', name, e.message.split('\n')[0]); } };
   const dialog = page.locator('.dialog');
   const versions = page.locator('.versions > li');
+  let before = 0;
 
   await step('owner signs in', async () => {
     await page.goto(`${BASE}/sign-in`);
@@ -41,10 +42,12 @@ const errors = [];
     await page.waitForSelector('.notice-success');
   });
 
-  await step('history lists both versions, the newest live with its price change', async () => {
+  await step('history lists the versions, the newest live with its price change', async () => {
     await page.click('text=All versions and going back');
     await page.waitForSelector('.versions');
-    if ((await versions.count()) !== 2) throw new Error(`${await versions.count()} versions`);
+    // The local seed publishes once or twice before this (banners republish), so count from here.
+    before = await versions.count();
+    if (before < 2) throw new Error(`${before} versions`);
     await versions.first().locator('.pill:has-text("Live now")').waitFor();
     await versions.first().locator('li:has-text("Pickles")').waitFor();
     await page.screenshot({ path: `${shots}/01-history.png`, fullPage: true });
@@ -65,7 +68,7 @@ const errors = [];
     await page.waitForSelector('.notice-success >> text=Guests now see the menu from');
     await versions.first().locator('.pill:has-text("Went back to")').waitFor();
     await versions.first().locator('.pill:has-text("Live now")').waitFor();
-    if ((await versions.count()) !== 3) throw new Error(`${await versions.count()} versions`);
+    if ((await versions.count()) !== before + 1) throw new Error(`${await versions.count()} versions, expected ${before + 1}`);
     await page.screenshot({ path: `${shots}/04-went-back.png`, fullPage: true });
   });
 
