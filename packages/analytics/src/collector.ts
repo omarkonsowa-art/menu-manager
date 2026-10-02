@@ -207,7 +207,33 @@ export function startCollector(opts: CollectorOptions): CollectorApi {
     },
     { threshold: [0, 0.25, 0.5, 0.75, 1] },
   );
-  document.querySelectorAll("[data-product-id], [data-promotion-id]:not([data-product-id])").forEach((el) => io.observe(el));
+  // Cards and banners in the page, not the copies inside an open dish or Order sheet.
+  const EXPOSABLE = "[data-product-id], [data-promotion-id]:not([data-product-id])";
+  const exposable = (root: Element | Document) =>
+    [...(root instanceof Element && root.matches(EXPOSABLE) ? [root] : []), ...root.querySelectorAll(EXPOSABLE)].filter((el) => !el.closest('[role="dialog"]'));
+  exposable(document).forEach((el) => io.observe(el));
+  // The page redraws its sections (switching language, reloading data), so follow cards as they come and go.
+  new MutationObserver((records) => {
+    for (const r of records) {
+      r.addedNodes.forEach((n) => n instanceof Element && exposable(n).forEach((el) => io.observe(el)));
+      r.removedNodes.forEach(
+        (n) =>
+          n instanceof Element &&
+          exposable(n).forEach((el) => {
+            io.unobserve(el);
+            stopTimer(el);
+            qualifying.delete(el);
+          }),
+      );
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+  // The footer's Privacy link follows the language the guest switches to in place.
+  const privacyLink = () => {
+    const a = document.getElementById("privacy");
+    const label = a?.dataset[document.documentElement.lang === "ar" ? "ar" : "en"];
+    if (a && label && a.textContent !== label) a.textContent = label;
+  };
+  new MutationObserver(privacyLink).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
   const pauseExposure = () => {
     for (const el of [...timers.keys()]) stopTimer(el);
     category = null;

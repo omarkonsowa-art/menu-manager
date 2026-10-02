@@ -20,8 +20,7 @@ import { seedAccounts, seedSeekhMashwy } from "../scripts/seed";
  * through the reporting rules and compared with the expected ledger from the analytics spec.
  * Pass = exact counts, engaged time within 2%, nothing quarantined.
  *
- * The guest menu has no dish detail view yet, so a minimal detail dialog is injected that calls
- * the collector's detailOpened/detailClosed hooks the way the real detail view will.
+ * Dishes are opened and closed through the menu's own dish sheet, which reports to the collector.
  */
 const xlsx = fileURLToPath(new URL("./seekh-mashwy-test-prices.xlsx", import.meta.url));
 
@@ -39,24 +38,6 @@ const VISIBILITY_SHIM = `(() => {
   Object.defineProperty(Document.prototype, "visibilityState", { configurable: true, get: () => window.__vis ?? "visible" });
   Object.defineProperty(Document.prototype, "hidden", { configurable: true, get: () => (window.__vis ?? "visible") !== "visible" });
 })();`;
-
-const DETAIL_FIXTURE = `addEventListener("DOMContentLoaded", () => {
-  const d = document.createElement("dialog");
-  d.id = "detail";
-  d.innerHTML = '<button id="close">Close</button>';
-  document.body.append(d);
-  document.addEventListener("click", (e) => {
-    const card = e.target.closest?.(".dish");
-    if (card && !d.open) {
-      d.showModal();
-      window.__menuAnalytics?.detailOpened(card.dataset.productId, card.dataset.placementId);
-    }
-  });
-  d.querySelector("#close").addEventListener("click", () => {
-    d.close();
-    window.__menuAnalytics?.detailClosed();
-  });
-});`;
 
 function chromiumPath(): string | undefined {
   if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
@@ -125,7 +106,6 @@ async function newGuest(opts: { failFirst?: number; resendEachBatch?: boolean; s
     }, opts.storage);
   }
   await context.addInitScript(VISIBILITY_SHIM);
-  await context.addInitScript(DETAIL_FIXTURE);
   g.visit = async () => {
     const page = await context.newPage();
     await page.goto(menuUrl);
@@ -141,10 +121,13 @@ const setVisible = (page: Page, visible: boolean) =>
     (window as unknown as { __vis: string }).__vis = v ? "visible" : "hidden";
     document.dispatchEvent(new Event("visibilitychange"));
   }, visible);
+/** Opens a dish from one placement in the menu's own dish sheet, keeps it open, then closes it. */
 const openDish = async (page: Page, placementId: string, holdMs: number) => {
-  await page.locator(`.dish[data-placement-id="${placementId}"]`).click();
+  await page.locator(`.dish[data-placement-id="${placementId}"] h3`).click();
+  await page.locator("#scrim .sheet").waitFor();
   await page.waitForTimeout(holdMs);
-  await page.click("#close");
+  await page.locator("#scrim [data-close]").click();
+  await page.locator("#scrim").waitFor({ state: "hidden" });
 };
 const engagedMs = (events: AnalyticsEvent[]) => Object.values(computeMetrics(events).engagedMsBySession).reduce((a, b) => a + b, 0);
 
@@ -239,6 +222,26 @@ describe("analytics accuracy (scripted guests)", () => {
     const m = computeMetrics(await stored());
     expect(m.quickCloses).toBe(1);
     expect(m.dishViews).toBe(0);
+    await g.context.close();
+  });
+
+  it("after switching language in place, the redrawn dishes are still measured and the Privacy link follows", async () => {
+    const g = await newGuest();
+    const page = await g.visit();
+    const before = await page.locator("#privacy").textContent();
+    await page.locator("#lang").click();
+    await page.waitForFunction((was) => document.documentElement.lang !== was, await page.evaluate(() => document.documentElement.lang));
+    await page.waitForFunction(() => !document.body.classList.contains("rolling"));
+    const lang = await page.evaluate(() => document.documentElement.lang);
+    expect(await page.locator("#privacy").textContent()).toBe(lang === "ar" ? "الخصوصية" : "Privacy");
+    expect(await page.locator("#privacy").textContent()).not.toBe(before);
+    // Read a few redrawn cards: each must count as seen, exactly once.
+    await page.mouse.wheel(0, 600);
+    await page.waitForTimeout(2500);
+    await flush(page);
+    const seenIds = (await stored()).filter((e) => e.name === "item_impression").map((e) => (e as { product_id?: string }).product_id);
+    expect(seenIds.length).toBeGreaterThan(0);
+    expect(new Set(seenIds).size).toBe(seenIds.length);
     await g.context.close();
   });
 
