@@ -24,7 +24,18 @@ export function Team() {
         <div>
           <h1>Team</h1>
           <p className="muted">Who can do what. Nobody can give more access than they have themselves.</p>
+          {can("data.export") && (
+            <p className="muted">
+              Export all data: one JSON file with every brand's catalog, menus, prices, promotions, design, branches, QR codes, publish history, approvals, team and activity log. Guest analytics and passwords are not included.
+            </p>
+          )}
         </div>
+        {/* A plain link: the session cookie goes with it and the browser saves the attachment. Owners only (data.export). */}
+        {can("data.export") && (
+          <a className="button ghost" href="/api/organization/export" download>
+            Export all data
+          </a>
+        )}
       </div>
       <div className="tabs" role="tablist">
         {visible.map((t) => (
