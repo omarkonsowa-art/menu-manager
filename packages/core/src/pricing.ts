@@ -51,6 +51,7 @@ export function resolveBranchProduct(
     priceIsFrom,
     availability: state.availability,
     imageUrl: product.imageUrl,
+    ...(product.photo ? { photo: product.photo } : {}),
     optionGroups,
   };
 }

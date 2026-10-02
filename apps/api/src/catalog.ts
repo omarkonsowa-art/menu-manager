@@ -9,6 +9,7 @@ import type {
   BrandInfo,
   CatalogCategory,
   CatalogProduct,
+  DishPhoto,
   Localized,
   Locale,
   Theme,
@@ -59,6 +60,7 @@ export async function loadCatalog(db: Db, brandId: string): Promise<{ products: 
       description: { en: p.descriptionEn, ar: p.descriptionAr },
       price: p.price,
       imageUrl: p.imageUrl,
+      ...(p.photo ? { photo: p.photo as DishPhoto } : {}),
       optionGroups: (groupsByProduct.get(p.id) ?? []).map((g) => ({
         id: g.id,
         kind: g.kind,

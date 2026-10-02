@@ -1,4 +1,5 @@
 import type { BrandDesign } from "./design";
+import type { DishPhoto } from "./media";
 import type { Schedule } from "./schedule";
 
 /** Text in both supported languages. Arabic may be missing on imported data. */
@@ -41,6 +42,8 @@ export interface CatalogProduct {
   description: Localized;
   price: Minor | null;
   imageUrl: string | null;
+  /** An uploaded photo (with its resized versions). Missing on products without one, and on data from before uploads. */
+  photo?: DishPhoto;
   optionGroups: CatalogOptionGroup[];
 }
 
@@ -130,6 +133,8 @@ export interface SnapshotProduct {
   priceIsFrom: boolean;
   availability: Exclude<Availability, "hidden">;
   imageUrl: string | null;
+  /** The exact uploaded photo this publication shows; files are immutable, so rollback brings back the same one. */
+  photo?: DishPhoto;
   optionGroups: SnapshotOptionGroup[];
   /**
    * Offers worked out at publish time, highest priority first. The guest page picks, for each price,

@@ -26,6 +26,7 @@ import { registerOpsRoutes } from "./routes/ops";
 import { registerScheduleRoutes } from "./routes/schedules";
 import { registerDesignRoutes } from "./routes/design";
 import { registerExportRoutes } from "./routes/export";
+import { registerMediaRoutes } from "./routes/media";
 import { menuAt, priceAt } from "@menu/core";
 
 export { DEFAULT_THEME } from "./brands";
@@ -77,6 +78,7 @@ export function createApi(deps: ApiDeps) {
   registerBulkRoutes(app, deps);
   registerHistoryRoutes(app, deps);
   registerExportRoutes(app, deps);
+  registerMediaRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 
@@ -183,7 +185,8 @@ export function createApi(deps: ApiDeps) {
     demand(p, [...("price" in set ? (["price.edit"] as const) : []), ...(Object.keys(set).some((k) => k !== "price") ? (["catalog.edit"] as const) : [])], t);
     const [before] = await db.select().from(products).where(eq(products.id, id));
     if (!before) throw notFound("Product");
-    await db.update(products).set({ ...set, updatedAt: new Date() }).where(eq(products.id, id));
+    // A typed-in image link replaces an uploaded photo.
+    await db.update(products).set({ ...set, ...("imageUrl" in set ? { photo: null } : {}), updatedAt: new Date() }).where(eq(products.id, id));
     await audit(db, { ...actorOf(p), action: "update", entity: "product", entityId: id, before, after: set });
     return c.json({ ok: true });
   });

@@ -90,6 +90,8 @@ export const products = pgTable("products", {
   /** Master price in minor units. Null = no price yet (import flags it). */
   price: integer("price"),
   imageUrl: text("image_url"),
+  /** Uploaded photo (DishPhoto from @menu/core): its files in R2 and focal point. imageUrl then holds its medium size. */
+  photo: jsonb("photo"),
   /** Stable key from the import source, so re-imports update rather than duplicate. */
   importKey: text("import_key"),
   createdAt: createdAt(),

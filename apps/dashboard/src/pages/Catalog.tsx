@@ -3,6 +3,7 @@ import { useParams } from "react-router";
 import { api, get, type Catalog as CatalogData, type Product } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
+import { DishPhoto } from "./DishPhoto";
 import { Bilingual, Loading, Notice, money, parsePounds, toPounds, useAction, useLoad } from "../ui";
 
 /** Brand master catalog: one row per product, shared by every branch. */
@@ -105,6 +106,7 @@ export function Catalog() {
         <EditProduct
           product={editing}
           onClose={() => setEditing(null)}
+          onPhoto={reload}
           onSaved={async (msg) => {
             setEditing(null);
             setSaved(msg);
@@ -124,7 +126,7 @@ function priceLabel(p: Product) {
   return money(p.price);
 }
 
-function EditProduct({ product, onClose, onSaved }: { product: Product; onClose: () => void; onSaved: (msg: string) => void }) {
+function EditProduct({ product, onClose, onSaved, onPhoto }: { product: Product; onClose: () => void; onSaved: (msg: string) => void; onPhoto?: () => void }) {
   const { can } = useSession();
   const [form, setForm] = useState({
     nameEn: product.name.en,
@@ -183,6 +185,7 @@ function EditProduct({ product, onClose, onSaved }: { product: Product; onClose:
             <textarea dir="rtl" lang="ar" rows={3} value={form.descriptionAr} onChange={set("descriptionAr")} disabled={!can("catalog.edit")} />
           </label>
         </div>
+        {can("catalog.edit") && <DishPhoto productId={product.id} name={form.nameEn || product.name.en} photo={product.photo ?? null} onChanged={onPhoto} />}
         {sizeGroup ? (
           <div>
             <p className="label">Size prices</p>

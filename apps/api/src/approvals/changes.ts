@@ -65,6 +65,7 @@ const content = (p: CatalogProduct) => ({
   name: p.name,
   description: p.description,
   imageUrl: p.imageUrl,
+  photo: p.photo ?? null,
   groups: p.optionGroups.map((g) => ({ id: g.id, kind: g.kind, name: g.name, options: g.options.map((o) => ({ id: o.id, name: o.name })) })),
 });
 

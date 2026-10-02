@@ -10,8 +10,10 @@ export interface KvLike {
 }
 
 export interface R2Like {
-  put(key: string, value: string, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
-  get(key: string): Promise<{ text(): Promise<string> } | null>;
+  /** Snapshots are JSON text; dish photos are bytes. */
+  put(key: string, value: string | Uint8Array, options?: { httpMetadata?: { contentType?: string; cacheControl?: string } }): Promise<unknown>;
+  get(key: string): Promise<{ text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer>; httpMetadata?: { contentType?: string } } | null>;
+  head(key: string): Promise<unknown | null>;
 }
 
 export interface MenuStore {

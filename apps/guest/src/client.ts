@@ -10,6 +10,7 @@ import {
   chipsHTML,
   defaultSelection,
   dishTile,
+  TILE_SIZES,
   esc,
   kindOf,
   menusLine,
@@ -462,7 +463,7 @@ function openDish(pid: string, placementId?: string) {
     const sheet = openSheet(
       `<div class="grab"></div>
 <div class="sheet-head"><h2>${esc(pick(p.name, lang))}</h2><button type="button" class="x" data-close aria-label="${ui.close}">✕</button></div>
-${dishTile(p, cat ? kindOf(cat) : "glass", " hero-tile")}
+${dishTile(p, cat ? kindOf(cat) : "glass", " hero-tile", { eager: true, sizes: TILE_SIZES.hero })}
 <div class="price" style="font-size:17px">${now.displayPrice === null ? "" : `<span>${esc(money(unitPrice(p, draft.sel, now)))}</span>`}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div>
 ${desc ? `<p class="desc">${esc(desc)}</p>` : ""}
 ${groups}
