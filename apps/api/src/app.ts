@@ -21,6 +21,7 @@ import { registerAuditRoutes } from "./routes/audit";
 import { registerQrRoutes } from "./routes/qr";
 import { registerBulkRoutes } from "./routes/bulk";
 import { registerHistoryRoutes } from "./routes/history";
+import { registerNotificationRoutes } from "./routes/notifications";
 import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerOpsRoutes } from "./routes/ops";
 import { registerScheduleRoutes } from "./routes/schedules";
@@ -56,6 +57,22 @@ export function createApi(deps: ApiDeps) {
     await next();
   });
 
+  /**
+   * After any change a restaurant person makes, look for approvals it made stale and tell the
+   * author and approver (permissions plan, section 8). A failure here never fails the change itself.
+   */
+  let sweepStale: ((orgId: string, actor: string | null) => Promise<void>) | null = null;
+  app.use(async (c, next) => {
+    await next();
+    const p = c.get("principal");
+    if (c.req.method === "GET" || c.req.path.startsWith("/api/notifications") || c.res.status >= 400 || !sweepStale || p?.user.kind !== "merchant" || !p.user.organizationId) return;
+    try {
+      await sweepStale(p.user.organizationId, p.user.id);
+    } catch (e) {
+      console.error(`Checking approvals after a change failed: ${(e as Error).message}`);
+    }
+  });
+
   app.onError((err, c) => {
     if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
     return c.json({ error: err.message }, 400);
@@ -66,7 +83,7 @@ export function createApi(deps: ApiDeps) {
   registerAuthRoutes(app, deps);
   registerPlatformRoutes(app, deps);
   registerTeamRoutes(app, deps);
-  registerApprovalRoutes(app, deps);
+  sweepStale = registerApprovalRoutes(app, deps).sweepStale;
   registerAuditRoutes(app, deps);
   registerQrRoutes(app, deps);
   registerAnalyticsRoutes(app, deps);
@@ -75,6 +92,7 @@ export function createApi(deps: ApiDeps) {
   registerDesignRoutes(app, deps);
   registerBulkRoutes(app, deps);
   registerHistoryRoutes(app, deps);
+  registerNotificationRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 

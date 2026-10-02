@@ -411,3 +411,30 @@ export interface DesignLibrary {
 }
 
 export type BannerRecord = Banner;
+
+/* ----- notifications ----- */
+
+export interface AppNotification {
+  id: string;
+  event: string;
+  title: string;
+  body: string;
+  /** Dashboard path to open, e.g. /approvals/apr_… */
+  link: string | null;
+  branchId: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationInbox {
+  items: AppNotification[];
+  unread: number;
+}
+
+export interface NotificationPreference {
+  event: string;
+  label: string;
+  description: string;
+  inApp: true;
+  email: boolean;
+}

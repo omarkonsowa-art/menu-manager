@@ -8,6 +8,7 @@ import { createBrand, type BrandInput } from "../brands";
 import { audit } from "../audit";
 import { actorOf, platform, type ApiDeps, type AppEnv } from "../env";
 import { newId } from "../ids";
+import { notifyOwnerChange } from "../notify";
 
 const { organizations, brands, branches, users, grants } = schema;
 
@@ -116,8 +117,10 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const { user, created } = await findOrCreateMember(db, org.id, normalizeEmail(email), name ?? "");
     const by = { ...actorOf(p), organizationId: org.id };
     if (created) await audit(db, { ...by, action: "create", entity: "user", entityId: user.id, after: publicUser(user) });
+    const wasOwner = (await ownersOf(org.id)).owners.some((o) => o.user.id === user.id);
     await setOwnerScope(org.id, user.id, brandIds, by);
     const invited = await sendInvite(db, deps, user, p.user.name || "The platform admin");
+    if (!wasOwner) await notifyOwnerChange(db, deps, { orgId: org.id, userId: user.id, added: true, actor: p.user.id, actorName: p.user.name || p.user.email });
     return c.json({ user: publicUser(user), invited }, created ? 201 : 200);
   });
 
@@ -141,6 +144,7 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const removed = await db.delete(grants).where(and(eq(grants.userId, c.req.param("userId")), eq(grants.roleId, ownerRoleId))).returning();
     if (!removed.length) throw new HTTPException(404, { message: "Owner not found" });
     for (const r of removed) await audit(db, { ...actorOf(p), organizationId: org.id, action: "grant.remove", entity: "user", entityId: r.userId, before: r });
+    await notifyOwnerChange(db, deps, { orgId: org.id, userId: removed[0]!.userId, added: false, actor: p.user.id, actorName: p.user.name || p.user.email });
     return c.json({ ok: true });
   });
 

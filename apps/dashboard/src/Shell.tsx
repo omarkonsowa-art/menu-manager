@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate, useParams } from "react-rout
 import { get, type Branch, type Brand } from "./api";
 import { useSession } from "./session";
 import { Loading, Notice, useLoad } from "./ui";
+import { InboxLink } from "./pages/Notifications";
 
 interface Org {
   brands: Brand[];
@@ -84,6 +85,7 @@ export function RestaurantShell() {
           </button>
           <span className="brand-mark">Menu Manager</span>
           <span className="spacer" />
+          <InboxLink />
           <span className="muted who">{me?.user.name || me?.user.email}</span>
         </header>
         <nav id="sidebar" className={`sidebar${menuOpen ? " open" : ""}`} aria-label="Main">
@@ -165,6 +167,7 @@ export function ConsoleShell() {
       <header className="topbar">
         <span className="brand-mark">Menu Manager · Platform console</span>
         <span className="spacer" />
+        <InboxLink />
         <span className="muted who">{me?.user.name || me?.user.email}</span>
       </header>
       <nav id="sidebar" className="sidebar" aria-label="Console">
