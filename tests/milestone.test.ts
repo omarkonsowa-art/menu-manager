@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { startGuest } from "../scripts/local-env";
@@ -21,6 +22,12 @@ const page = async (token: string, init: { headers?: Record<string, string> } = 
   const res = await guest.mf.dispatchFetch(`http://menu.local/m/${token}`, init);
   return { res, html: await res.text() };
 };
+
+/** Dish rows with this exact English name. */
+const dishes_ = (html: string, name: string) => html.split('<div role="button" tabindex="0" class="dish').filter((row) => row.includes(`<h3>${name}</h3>`));
+const dish_ = (html: string, name: string) => dishes_(html, name)[0] ?? "";
+/** The single price on the first row of this name that has one (not a "from" price). */
+const singlePrice = (html: string, name: string) => dishes_(html, name).map((row) => row.match(/<div class="price"><span>([^<]+)</)?.[1]).find(Boolean);
 
 type BranchProduct = { id: string; name: { en: string }; price: number | null; effectivePrice: number | null; optionGroups: { kind: string }[] };
 
@@ -121,7 +128,7 @@ describe("branch price override", () => {
 
     const a = await page(seed.branchA.qrToken, { headers: { "accept-language": "en" } });
     const b = await page(seed.branchB.qrToken, { headers: { "accept-language": "en" } });
-    const priceOf = (html: string) => html.match(/<h3>Spicy Potatoes<\/h3><span class="price">([^<]+)</)?.[1];
+    const priceOf = (html: string) => singlePrice(html, "Spicy Potatoes");
     expect(priceOf(a.html)).toBe("EGP 299");
     expect(priceOf(b.html)).toBe("EGP 310");
   });
@@ -150,7 +157,9 @@ describe("availability", () => {
     await seed.call("PUT", `/branches/${seed.branchA.id}/products/${pickles.id}`, { availability: "hidden" });
     await seed.call("POST", `/branches/${seed.branchA.id}/publish`);
     const a = (await page(seed.branchA.qrToken, { headers: { "accept-language": "en" } })).html;
-    expect(a).toMatch(/<h3>Lamb Chops<\/h3><span class="badge">Sold out/);
+    expect(dish_(a, "Lamb Chops")).toContain('<span class="tag sold">Sold out</span>');
+    expect(dish_(a, "Lamb Chops")).toMatch(/^ is-sold"/);
+    expect(dish_(a, "Lamb Chops")).not.toContain('class="qadd"');
     expect(a).not.toContain("<h3>Pickles</h3>");
     const b = (await page(seed.branchB.qrToken, { headers: { "accept-language": "en" } })).html;
     expect(b).toContain("<h3>Pickles</h3>");
@@ -230,7 +239,7 @@ describe("re-import", () => {
 
     await seed.call("POST", `/branches/${seed.branchA.id}/publish`);
     await seed.call("POST", `/branches/${seed.branchB.id}/publish`);
-    const priceOf = (html: string) => html.match(/<h3>Spicy Potatoes<\/h3><span class="price">([^<]+)</)?.[1];
+    const priceOf = (html: string) => singlePrice(html, "Spicy Potatoes");
     expect(priceOf((await page(seed.branchA.qrToken, { headers: { "accept-language": "en" } })).html)).toBe("EGP 299");
     expect(priceOf((await page(seed.branchB.qrToken, { headers: { "accept-language": "en" } })).html)).toBe("EGP 270");
   });
@@ -243,5 +252,38 @@ describe("dashboard outage", () => {
     const b = await page(seed.branchB.qrToken);
     expect(a.res.status).toBe(200);
     expect(b.res.status).toBe(200);
+  });
+});
+
+describe("guest page", () => {
+  it("loads both languages of the exact publication it shows, cached for good", async () => {
+    const { res, html } = await page(seed.branchA.qrToken, { headers: { "accept-language": "en" } });
+    const src = html.match(/<main id="main" data-menu="([^"]+)"/)![1]!;
+    expect(src).toBe(`/m/${seed.branchA.qrToken}/menu.json?pub=${res.headers.get("x-menu-publication")}`);
+    const json = await guest.mf.dispatchFetch(`http://menu.local${src}`);
+    expect(json.headers.get("cache-control")).toContain("immutable");
+    const data = (await json.json()) as { branch: { id: string }; products: Record<string, { name: { ar: string } }> };
+    expect(data.branch.id).toBe(seed.branchA.id);
+    expect(Object.values(data.products).some((p) => p.name.ar === "ريش ضاني")).toBe(true);
+    // Another branch's QR link can't read this branch's publications.
+    const other = await guest.mf.dispatchFetch(`http://menu.local${src.replace(seed.branchA.qrToken, seed.branchB.qrToken)}`);
+    expect(other.status).toBe(404);
+  });
+
+  it("has the Order button and the offline service worker", async () => {
+    const { html } = await page(seed.branchA.qrToken, { headers: { "accept-language": "en" } });
+    expect(html).toMatch(/<button type="button" class="orderbtn" id="orderbtn"/);
+    expect(html).toContain("menu-order:");
+    const sw = await guest.mf.dispatchFetch("http://menu.local/m/sw.js");
+    expect(sw.status).toBe(200);
+    expect(sw.headers.get("content-type")).toContain("javascript");
+    expect(await sw.text()).toContain("menu-pages-v1");
+  });
+
+  it("stays within the page weight budget for a 3G phone", async () => {
+    const { html } = await page(seed.branchA.qrToken, { headers: { "accept-language": "ar" } });
+    const gz = gzipSync(html).length;
+    // Markup, styles and script in one response; the second language and fonts load after it.
+    expect(gz).toBeLessThan(45_000);
   });
 });

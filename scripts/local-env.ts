@@ -1,22 +1,9 @@
 import { Miniflare } from "miniflare";
-import { build } from "esbuild";
-import { fileURLToPath } from "node:url";
+import { bundleWorker } from "../apps/guest/build";
 import type { MenuStore } from "../apps/api/src/store";
 
-const root = fileURLToPath(new URL("..", import.meta.url));
-
 /** Bundle the guest worker exactly as it ships to Cloudflare. */
-export async function bundleGuest(): Promise<string> {
-  const out = await build({
-    entryPoints: [`${root}apps/guest/src/index.ts`],
-    bundle: true,
-    format: "esm",
-    platform: "neutral",
-    mainFields: ["module", "main"],
-    write: false,
-  });
-  return out.outputFiles[0]!.text;
-}
+export const bundleGuest = () => bundleWorker();
 
 /**
  * Run the guest worker in workerd (the real Workers runtime) with local KV and R2.

@@ -4,6 +4,8 @@ import { keys, menuAt, type Locale, type MenuSnapshot } from "@menu/core";
 import { renderMenu, renderNotFound, renderPrivacy } from "./render";
 import { COLLECTOR_JS } from "./collector.generated";
 import { acceptEvents, forwardToIngest, type IngestMessage } from "./analytics";
+import { SERVICE_WORKER } from "./sw";
+import { menuData } from "./view";
 
 export interface Env {
   MENU_KV: KVNamespace;
@@ -56,6 +58,10 @@ async function loadMenu(env: Env, token: string): Promise<MenuSnapshot | null> {
   if (!branchId) return null;
   const snapshotKey = await env.MENU_KV.get(keys.live(branchId));
   if (!snapshotKey) return null;
+  return loadSnapshot(env, snapshotKey);
+}
+
+async function loadSnapshot(env: Env, snapshotKey: string): Promise<MenuSnapshot | null> {
   const cached = snapshotCache.get(snapshotKey);
   if (cached) return cached;
   const obj = await env.SNAPSHOTS.get(snapshotKey);
@@ -71,6 +77,13 @@ function cacheSeconds(snap: MenuSnapshot, now: Date) {
 }
 
 app.get("/healthz", (c) => c.text("ok"));
+
+// Registered before /m/:token so it isn't read as a QR token.
+app.get("/m/sw.js", (c) => {
+  c.header("Content-Type", "text/javascript; charset=utf-8");
+  c.header("Cache-Control", "public, max-age=0, s-maxage=3600");
+  return c.body(SERVICE_WORKER);
+});
 
 app.get("/m/:token", async (c) => {
   const token = c.req.param("token");
@@ -113,6 +126,15 @@ app.post("/a/events", async (c) => {
 });
 
 app.get("/m/:token/menu.json", async (c) => {
+  const pub = c.req.query("pub");
+  // ?pub= names one immutable publication (the page asks for the one it was drawn from).
+  if (pub !== undefined) {
+    const branchId = /^[A-Za-z0-9_-]{1,64}$/.test(pub) ? await c.env.MENU_KV.get(keys.qr(c.req.param("token"))) : null;
+    const snap = branchId ? await loadSnapshot(c.env, keys.snapshot(branchId, pub)) : null;
+    if (!snap) return c.json({ error: "not found" }, 404);
+    c.header("Cache-Control", "public, max-age=31536000, immutable");
+    return c.json(menuData(snap));
+  }
   const snap = await loadMenu(c.env, c.req.param("token"));
   if (!snap) return c.json({ error: "not found" }, 404);
   c.header("Cache-Control", "public, max-age=0, s-maxage=60");

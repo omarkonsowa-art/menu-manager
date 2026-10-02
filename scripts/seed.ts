@@ -103,6 +103,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   } else {
     const accounts = await seedAccounts(env.api, env.db, env.mailer);
     const s = await seedSeekhMashwy(accounts.owner, "tests/seekh-mashwy-test-prices.xlsx");
+    const { brandId, call } = s;
+    // The mockup's three banners: a section, a family dish and a new price.
+    const catalog = await call<{ categories: { id: string; name: { en: string } }[] }>("GET", `/brands/${brandId}/catalog`);
+    const section = (re: RegExp) => catalog.categories.find((c) => re.test(c.name.en))?.id ?? null;
+    const banners = [
+      { kicker: { en: "Happy hour · 4 to 7 pm", ar: "ساعة السعادة · ٤ إلى ٧ مساءً" }, headline: { en: "Fresh juices 20% off", ar: "العصائر الفريش بخصم ٢٠٪" }, meta: { en: "Every day at Test Branch A", ar: "كل يوم في الفرع التجريبي أ" }, badge: "20%", style: "highlight", categoryId: section(/juice/i) },
+      { kicker: { en: "For families", ar: "للعائلات" }, headline: { en: "Seekh Mashwy's Walima for 8", ar: "وليمة سيخ مشوي لـ ٨ أفراد" }, meta: { en: "Until 31 October", ar: "حتى ٣١ أكتوبر" }, style: "deep", categoryId: section(/walima|famil|offer/i) },
+      { kicker: { en: "New price", ar: "سعر جديد" }, headline: { en: "Mixed Grill", ar: "المشويات المشكلة" }, meta: { en: "From the grill", ar: "من الشواية" }, style: "warm", categoryId: section(/grill/i) },
+    ];
+    for (const [sort, b] of banners.entries()) await call("POST", `/brands/${brandId}/banners`, { ...b, sort });
+    for (const b of [s.branchA, s.branchB]) await call("POST", `/branches/${b.id}/publish`);
     console.log(`\nImported ${s.accepted.created} products.`);
     console.log(`Branch A menu: ${env.guestUrl}/m/${s.branchA.qrToken}`);
     console.log(`Branch B menu: ${env.guestUrl}/m/${s.branchB.qrToken}`);
