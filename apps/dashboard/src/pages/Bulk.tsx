@@ -1,0 +1,442 @@
+import { useMemo, useState } from "react";
+import { Link, useParams } from "react-router";
+import type { Localized } from "@menu/core";
+import { api, get, type Catalog } from "../api";
+import { useOrg } from "../Shell";
+import { useSession } from "../session";
+import { Loading, Notice, toPounds, useAction, useLoad } from "../ui";
+
+/* ----- shapes returned by the bulk endpoints ----- */
+
+export type PriceChange = { set: number; round?: number } | { percent: number; round?: number } | { amount: number; round?: number };
+type PriceLine = { productId: string; name: Localized; before: number | null; after: number | null; sizes: { optionId: string; name: Localized; before: number; after: number }[] };
+type PricesResult = { applied: boolean; changes: PriceLine[]; unchanged: number };
+type DishState = { active: boolean; availability: string | null; price: number | null };
+type BranchLine = { branchId: string; productId: string; name: Localized; before: DishState; after: DishState };
+type BranchResult = { applied: boolean; branches: { branchId: string; name: string; changes: number; publishedAvailability?: string | null }[]; changes: BranchLine[] };
+
+const egp = (minor: number | null) => (minor == null ? "no price" : toPounds(minor));
+const AVAILABILITY: Record<string, string> = { available: "available", sold_out: "sold out", hidden: "hidden" };
+
+/** Pick dishes by section or one by one. Sections pick every dish in them. */
+function DishPicker({ catalog, productIds, categoryIds, onChange }: { catalog: Catalog; productIds: string[]; categoryIds: string[]; onChange: (p: string[], c: string[]) => void }) {
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const inSections = new Set(catalog.categories.filter((c) => categoryIds.includes(c.id)).flatMap((c) => c.productIds));
+  const matches = q ? catalog.products.filter((p) => `${p.name.en} ${p.name.ar}`.toLowerCase().includes(q)).slice(0, 40) : [];
+  const total = new Set([...inSections, ...productIds]).size;
+  const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  return (
+    <div className="stack">
+      <div>
+        <p className="label">Whole sections</p>
+        <div className="chips">
+          {catalog.categories.map((c) => (
+            <button key={c.id} type="button" className={`chip${categoryIds.includes(c.id) ? " on" : ""}`} aria-pressed={categoryIds.includes(c.id)} onClick={() => onChange(productIds, toggle(categoryIds, c.id))}>
+              {c.name.en}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label>
+        Or single dishes
+        <input type="search" placeholder="Search dishes in English or Arabic" value={query} onChange={(e) => setQuery(e.target.value)} />
+      </label>
+      {matches.length > 0 && (
+        <div className="check-list">
+          {matches.map((p) => (
+            <label key={p.id} className="check">
+              <input type="checkbox" checked={productIds.includes(p.id) || inSections.has(p.id)} disabled={inSections.has(p.id)} onChange={() => onChange(toggle(productIds, p.id), categoryIds)} />
+              <span>{p.name.en}</span>
+              <small className="muted">{egp(p.price)}</small>
+            </label>
+          ))}
+        </div>
+      )}
+      <p className="muted small">{total ? `${total} dish${total === 1 ? "" : "es"} chosen.` : "No dishes chosen yet."}</p>
+    </div>
+  );
+}
+
+/** A price change in pounds as staff type it, turned into the API's piastres. */
+function usePriceChange() {
+  const [kind, setKind] = useState<"percent" | "amount" | "set">("percent");
+  const [value, setValue] = useState("");
+  const [round, setRound] = useState("");
+  const n = Number(value.trim());
+  const valid = value.trim() !== "" && Number.isFinite(n) && (kind !== "set" || n >= 0);
+  const r = round ? { round: Math.round(Number(round) * 100) } : {};
+  const change: PriceChange | null = !valid ? null : kind === "percent" ? { percent: n, ...r } : kind === "amount" ? { amount: Math.round(n * 100), ...r } : { set: Math.round(n * 100), ...r };
+  const ui = (
+    <div className="grid-3">
+      <label>
+        Change
+        <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+          <option value="percent">Up or down by a percent</option>
+          <option value="amount">Up or down by an amount</option>
+          <option value="set">Set every price to</option>
+        </select>
+      </label>
+      <label>
+        {kind === "percent" ? "Percent (use − to lower)" : kind === "amount" ? "EGP (use − to lower)" : "EGP"}
+        <input inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder={kind === "percent" ? "10" : kind === "amount" ? "5" : "100"} />
+      </label>
+      <label>
+        Round to
+        <select value={round} onChange={(e) => setRound(e.target.value)}>
+          <option value="">Don't round</option>
+          <option value="0.5">0.50 EGP</option>
+          <option value="1">1 EGP</option>
+          <option value="5">5 EGP</option>
+          <option value="10">10 EGP</option>
+        </select>
+      </label>
+    </div>
+  );
+  return { change, ui };
+}
+
+/**
+ * Many changes in one step: master prices, dishes across branches, and sections from another brand.
+ * Each one is previewed first. Guests see the result after the branches publish.
+ */
+export function Bulk() {
+  const { brandId } = useParams();
+  const { brands } = useOrg();
+  const brand = brands.find((b) => b.id === brandId);
+  const { can } = useSession();
+  const catalog = useLoad(() => get<Catalog>(`/brands/${brandId}/catalog`), [brandId]);
+  const tabs = [
+    can("price.edit") && ["prices", "Master prices"],
+    (can("branch.assign") || can("branch.price.edit") || can("availability.submit") || can("availability.publish")) && ["branches", "Dishes at branches"],
+    can("catalog.edit") && can("price.edit") && can("menu.edit") && brands.length > 1 && ["reuse", "Sections from another brand"],
+  ].filter(Boolean) as [string, string][];
+  const [tab, setTab] = useState(tabs[0]?.[0] ?? "prices");
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Change many at once</h1>
+          <p className="muted">{brand?.nameEn}: preview first, then save to the draft. Guests see it after the branches publish.</p>
+        </div>
+        {tabs.length > 1 && (
+          <div className="segmented" role="group" aria-label="What to change">
+            {tabs.map(([k, label]) => (
+              <button key={k} className={tab === k ? "on" : ""} aria-pressed={tab === k} onClick={() => setTab(k)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {catalog.error && <Notice kind="error">{catalog.error}</Notice>}
+      {!catalog.data ? (
+        <Loading what="the catalog" />
+      ) : tabs.length === 0 ? (
+        <Notice>You can't change prices or branch dishes for this brand.</Notice>
+      ) : tab === "prices" ? (
+        <MasterPrices brandId={brandId!} catalog={catalog.data} onSaved={() => void catalog.reload()} />
+      ) : tab === "branches" ? (
+        <BranchDishes brandId={brandId!} catalog={catalog.data} />
+      ) : (
+        <ReuseSections brandId={brandId!} onSaved={() => void catalog.reload()} />
+      )}
+    </>
+  );
+}
+
+function MasterPrices({ brandId, catalog, onSaved }: { brandId: string; catalog: Catalog; onSaved: () => void }) {
+  const [productIds, setProductIds] = useState<string[]>([]);
+  const [categoryIds, setCategoryIds] = useState<string[]>([]);
+  const { change, ui } = usePriceChange();
+  const [previewed, setPreviewed] = useState<{ key: string; result: PricesResult } | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
+  const body = { productIds, categoryIds, change };
+  const chosen = productIds.length + categoryIds.length > 0;
+  // A preview only counts for the exact change it was made for: editing anything hides it, and a late answer for an older change never shows.
+  const key = JSON.stringify(body);
+  const preview = previewed?.key === key ? previewed.result : null;
+
+  const check = async () => {
+    setDone(null);
+    const r = await run(() => api<PricesResult>("POST", `/brands/${brandId}/bulk/prices`, { ...body, dryRun: true }));
+    setPreviewed(r ? { key, result: r } : null);
+  };
+  const apply = async () => {
+    const r = await run(() => api<PricesResult>("POST", `/brands/${brandId}/bulk/prices`, body));
+    if (r) {
+      setPreviewed(null);
+      setDone(`${r.changes.length} master price${r.changes.length === 1 ? "" : "s"} changed in the draft.`);
+      onSaved();
+    }
+  };
+
+  return (
+    <div className="stack">
+      <section className="card stack">
+        <h2>Which dishes</h2>
+        <DishPicker catalog={catalog} productIds={productIds} categoryIds={categoryIds} onChange={(p, c) => (setProductIds(p), setCategoryIds(c))} />
+      </section>
+      <section className="card stack">
+        <h2>How the price changes</h2>
+        {ui}
+        <p className="muted small">Size prices move with the dish. Add-on and choice prices stay as they are.</p>
+        <div className="row-end">
+          <button disabled={busy || !chosen || !change} onClick={() => void check()}>
+            Preview the new prices
+          </button>
+        </div>
+      </section>
+      <Notice kind="error">{error}</Notice>
+      {done && (
+        <Notice kind="success">
+          {done} <Link to={`/brands/${brandId}/publish`}>Publish the branches</Link> when you're ready.
+        </Notice>
+      )}
+      {preview && (
+        <section className="card stack">
+          <h2>
+            {preview.changes.length} price{preview.changes.length === 1 ? "" : "s"} will change{preview.unchanged ? `, ${preview.unchanged} stay the same` : ""}
+          </h2>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Dish</th>
+                <th>Now</th>
+                <th>New</th>
+              </tr>
+            </thead>
+            <tbody>
+              {preview.changes.slice(0, 100).map((x) => (
+                <tr key={x.productId}>
+                  <td>{x.name.en || x.name.ar}</td>
+                  <td>
+                    {egp(x.before)}
+                    {x.sizes.map((s) => (
+                      <div key={s.optionId} className="muted small">
+                        {s.name.en}: {egp(s.before)}
+                      </div>
+                    ))}
+                  </td>
+                  <td>
+                    <strong>{egp(x.after)}</strong>
+                    {x.sizes.map((s) => (
+                      <div key={s.optionId} className="small">
+                        {s.name.en}: {egp(s.after)}
+                      </div>
+                    ))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {preview.changes.length > 100 && <p className="muted small">and {preview.changes.length - 100} more</p>}
+          <div className="row-end">
+            <button className="primary" disabled={busy || !preview.changes.length} onClick={() => void apply()}>
+              Save {preview.changes.length} new price{preview.changes.length === 1 ? "" : "s"} to the draft
+            </button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+type BranchAction = "add" | "remove" | "available" | "sold_out" | "hidden" | "price" | "master";
+
+/** What a dish looks like at a branch, in a few words. */
+const describe = (s: DishState) => (!s.active ? "not on the menu" : `${AVAILABILITY[s.availability ?? "available"]}${s.price != null ? `, branch price ${egp(s.price)}` : ""}`);
+
+function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog }) {
+  const { branches } = useOrg();
+  const { can } = useSession();
+  const brandBranches = branches.filter((b) => b.brandId === brandId);
+  const [branchIds, setBranchIds] = useState<string[]>(brandBranches.map((b) => b.id));
+  const [productIds, setProductIds] = useState<string[]>([]);
+  const [categoryIds, setCategoryIds] = useState<string[]>([]);
+  const [action, setAction] = useState<BranchAction>(can("availability.publish") || can("availability.submit") ? "sold_out" : "add");
+  const { change, ui } = usePriceChange();
+  const [previewed, setPreviewed] = useState<{ key: string; result: BranchResult } | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
+
+  const actions: [BranchAction, string, boolean][] = [
+    ["available", "Mark available", can("availability.publish") || can("availability.submit")],
+    ["sold_out", "Mark sold out", can("availability.publish") || can("availability.submit")],
+    ["hidden", "Hide from guests", can("availability.publish") || can("availability.submit")],
+    ["add", "Put on these branches' menus", can("branch.assign")],
+    ["remove", "Take off these branches' menus", can("branch.assign")],
+    ["price", "Change the branch price", can("branch.price.edit")],
+    ["master", "Go back to the master price", can("branch.price.edit")],
+  ];
+  const what =
+    action === "add" ? { active: true } :
+    action === "remove" ? { active: false } :
+    action === "price" ? (change ? { priceOverride: change } : null) :
+    action === "master" ? { priceOverride: null } :
+    { availability: action };
+  const body = what && { branchIds, productIds, categoryIds, ...what };
+  const ready = !!body && branchIds.length > 0 && productIds.length + categoryIds.length > 0;
+  const key = JSON.stringify(body);
+  const preview = previewed?.key === key ? previewed.result : null;
+  const branchName = (id: string) => brandBranches.find((b) => b.id === id)?.nameEn ?? "A branch";
+
+  const check = async () => {
+    setDone(null);
+    const r = await run(() => api<BranchResult>("POST", `/brands/${brandId}/bulk/branch-products`, { ...body, dryRun: true }));
+    setPreviewed(r ? { key, result: r } : null);
+  };
+  const apply = async () => {
+    const r = await run(() => api<BranchResult>("POST", `/brands/${brandId}/bulk/branch-products`, body));
+    if (r) {
+      setPreviewed(null);
+      const live = r.branches.filter((b) => b.publishedAvailability).map((b) => b.name);
+      setDone(`${r.changes.length} change${r.changes.length === 1 ? "" : "s"} saved.${live.length ? ` Sold-out changes are already live at ${live.join(", ")}.` : ""}`);
+    }
+  };
+
+  return (
+    <div className="stack">
+      <section className="card stack">
+        <h2>Which branches</h2>
+        <div className="check-list">
+          {brandBranches.map((b) => (
+            <label key={b.id} className="check">
+              <input type="checkbox" checked={branchIds.includes(b.id)} onChange={() => (setBranchIds((ids) => (ids.includes(b.id) ? ids.filter((x) => x !== b.id) : [...ids, b.id])))} />
+              <span>{b.nameEn}</span>
+            </label>
+          ))}
+        </div>
+      </section>
+      <section className="card stack">
+        <h2>Which dishes</h2>
+        <DishPicker catalog={catalog} productIds={productIds} categoryIds={categoryIds} onChange={(p, c) => (setProductIds(p), setCategoryIds(c))} />
+      </section>
+      <section className="card stack">
+        <h2>What to do</h2>
+        <div className="chips">
+          {actions
+            .filter(([, , ok]) => ok)
+            .map(([k, label]) => (
+              <button key={k} type="button" className={`chip${action === k ? " on" : ""}`} aria-pressed={action === k} onClick={() => setAction(k)}>
+                {label}
+              </button>
+            ))}
+        </div>
+        {action === "price" && (
+          <>
+            {ui}
+            <p className="muted small">Works from each branch's current price (its own, or the master price).</p>
+          </>
+        )}
+        <div className="row-end">
+          <button disabled={busy || !ready} onClick={() => void check()}>
+            Preview
+          </button>
+        </div>
+      </section>
+      <Notice kind="error">{error}</Notice>
+      {done && (
+        <Notice kind="success">
+          {done} <Link to={`/brands/${brandId}/publish`}>Publish the branches</Link> for the rest to reach guests.
+        </Notice>
+      )}
+      {preview && (
+        <section className="card stack">
+          <h2>{preview.branches.map((b) => `${b.name}: ${b.changes} change${b.changes === 1 ? "" : "s"}`).join(" · ")}</h2>
+          {preview.changes.length === 0 ? (
+            <p className="muted">Nothing would change. Dishes a branch doesn't sell are only touched by "Put on these branches' menus".</p>
+          ) : (
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Branch</th>
+                  <th>Dish</th>
+                  <th>Now</th>
+                  <th>After</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.changes.slice(0, 100).map((x) => (
+                  <tr key={`${x.branchId}:${x.productId}`}>
+                    <td>{branchName(x.branchId)}</td>
+                    <td>{x.name.en || x.name.ar}</td>
+                    <td className="muted">{describe(x.before)}</td>
+                    <td>{describe(x.after)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {preview.changes.length > 100 && <p className="muted small">and {preview.changes.length - 100} more</p>}
+          <div className="row-end">
+            <button className="primary" disabled={busy || !preview.changes.length} onClick={() => void apply()}>
+              Save {preview.changes.length} change{preview.changes.length === 1 ? "" : "s"}
+            </button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** Copy sections, with their dishes, from another brand of the organization. */
+function ReuseSections({ brandId, onSaved }: { brandId: string; onSaved: () => void }) {
+  const { brands } = useOrg();
+  const others = brands.filter((b) => b.id !== brandId);
+  const [fromBrandId, setFromBrandId] = useState(others[0]?.id ?? "");
+  const source = useLoad(async () => (fromBrandId ? get<Catalog>(`/brands/${fromBrandId}/catalog`) : null), [fromBrandId]);
+  const [categoryIds, setCategoryIds] = useState<string[]>([]);
+  const [done, setDone] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
+  const dishes = useMemo(() => new Set(source.data?.categories.filter((c) => categoryIds.includes(c.id)).flatMap((c) => c.productIds)).size, [source.data, categoryIds]);
+
+  const copy = async () => {
+    const r = await run(() => api<{ sections: { dishes: number; newDishes: number }[] }>("POST", `/brands/${brandId}/categories/copy`, { fromBrandId, categoryIds }));
+    if (r) {
+      const added = r.sections.reduce((a, s) => a + s.newDishes, 0);
+      setDone(`Copied ${r.sections.length} section${r.sections.length === 1 ? "" : "s"} with ${added} new dish${added === 1 ? "" : "es"}${added < dishes ? " (dishes copied before were reused)" : ""}. They're in the catalog draft now.`);
+      setCategoryIds([]);
+      onSaved();
+    }
+  };
+
+  return (
+    <section className="card stack">
+      <label>
+        Copy from
+        <select value={fromBrandId} onChange={(e) => (setFromBrandId(e.target.value), setCategoryIds([]))}>
+          {others.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.nameEn}
+            </option>
+          ))}
+        </select>
+      </label>
+      {source.error && <Notice kind="error">{source.error}</Notice>}
+      {!source.data ? (
+        <Loading />
+      ) : (
+        <div className="check-list">
+          {source.data.categories.map((c) => (
+            <label key={c.id} className="check">
+              <input type="checkbox" checked={categoryIds.includes(c.id)} onChange={() => setCategoryIds((ids) => (ids.includes(c.id) ? ids.filter((x) => x !== c.id) : [...ids, c.id]))} />
+              <span>{c.name.en}</span>
+              <small className="muted">{c.productIds.length} dishes</small>
+            </label>
+          ))}
+        </div>
+      )}
+      <p className="muted small">Each section is copied with its dishes: names, descriptions, photos, prices and options. Later changes in one brand don't affect the other.</p>
+      <Notice kind="error">{error}</Notice>
+      <Notice kind="success">{done}</Notice>
+      <div className="row-end">
+        <button className="primary" disabled={busy || !categoryIds.length} onClick={() => void copy()}>
+          Copy {categoryIds.length || ""} section{categoryIds.length === 1 ? "" : "s"}
+        </button>
+      </div>
+    </section>
+  );
+}
