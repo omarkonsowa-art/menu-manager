@@ -119,6 +119,8 @@ export function RestaurantShell() {
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/catalog`}>Catalog and master prices</NavLink>}
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/menus`}>Menus</NavLink>}
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/offers`}>Offers</NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/design`}>Design</NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/banners`}>Banners</NavLink>}
               {can("import.run") && <NavLink to={`/brands/${brand.id}/import`}>Import a menu</NavLink>}
             </>
           )}
