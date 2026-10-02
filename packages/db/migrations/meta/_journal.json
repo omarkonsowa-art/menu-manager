@@ -43,6 +43,13 @@
       "when": 1790911805026,
       "tag": "0005_brand_design",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1790914057067,
+      "tag": "0006_ai_import",
+      "breakpoints": true
     }
   ]
 }

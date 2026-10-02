@@ -10,7 +10,8 @@ export interface SourceRow {
   descriptionEn: string;
   descriptionAr: string;
   price: number | null;
-  additions: { en: string; ar: string; price: number | null }[];
+  /** kind is set when the source says it (AI extraction); otherwise it is guessed from the name. */
+  additions: { en: string; ar: string; price: number | null; kind?: OptionGroupKind }[];
 }
 
 export interface PreviewOption {
@@ -53,7 +54,10 @@ export interface ImportIssue {
     | "language_swapped"
     | "same_name_different_details"
     | "repeated_placement"
-    | "whitespace_cleaned";
+    | "whitespace_cleaned"
+    | "low_confidence"
+    | "uncertain_field"
+    | "ai_extracted";
   message: string;
   rows: number[];
   importKey?: string;
@@ -64,6 +68,8 @@ export interface ImportPreview {
   products: PreviewProduct[];
   issues: ImportIssue[];
   stats: { rows: number; products: number; categories: number; placements: number; options: number };
+  /** Set for PDF and photo imports: rows were proposed by AI and need a careful review. */
+  source?: { kind: "ai"; model: string; currency: string | null; pages: Record<number, number> };
 }
 
 const GROUP_NAMES: Record<OptionGroupKind, Localized> = {
@@ -130,7 +136,7 @@ export function buildPreview(rows: SourceRow[]): ImportPreview {
         [en, ar] = [ar, en];
         rowSwapped = true;
       }
-      const kind = classify(en);
+      const kind = a.kind ?? classify(en);
       const last = groups[groups.length - 1];
       const group = last && last.kind === kind ? last : { kind, name: GROUP_NAMES[kind], options: [] };
       if (group !== last) groups.push(group);
