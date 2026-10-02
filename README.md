@@ -187,8 +187,8 @@ menu imported into one shared catalog and live on two test branches.
   `npx tsx scripts/demo-analytics.ts` plus `npm run dashboard` shows them with 30 days of made-up visits.
 
 
-Not built yet: dashboard screens for version history, bulk editing and multi-branch releases, schedules on single dishes,
-scheduled releases, images, the analytics dashboard screens.
+Not built yet: dashboard screens for bulk editing and multi-branch releases, schedules on single
+dishes, scheduled releases, images.
 
 ## Layout
 
@@ -227,8 +227,9 @@ npm run build:collector    # after changing packages/analytics, regenerate the g
 `scripts/dashboard-e2e.cjs` walks through the dashboard in a real browser (Owner edits and publishes,
 invites a branch manager, who marks a dish sold out and asks for a price approval, a second Owner
 approves, the guest menu shows the result). `scripts/dashboard-offers-e2e.cjs` covers menus, hours,
-offers, previewing at a time and PDF import (that last step needs AI import switched on), and
-`scripts/dashboard-design-e2e.cjs` covers design, banners and release. All need
+offers, previewing at a time and PDF import (that last step needs AI import switched on),
+`scripts/dashboard-design-e2e.cjs` covers design, banners and release, and
+`scripts/dashboard-history-e2e.cjs` covers version history, going back and catalog restore. All need
 Playwright installed separately.
 
 `node scripts/guest-e2e.cjs <qr token>` walks the guest menu on a phone in a real browser (needs
