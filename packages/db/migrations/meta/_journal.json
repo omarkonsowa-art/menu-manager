@@ -33,8 +33,22 @@
     {
       "idx": 4,
       "version": "7",
-      "when": 1790911360525,
-      "tag": "0004_ai_import",
+      "when": 1790910663271,
+      "tag": "0004_schedules_and_promotions",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1790911805026,
+      "tag": "0005_brand_design",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1790914057067,
+      "tag": "0006_ai_import",
       "breakpoints": true
     }
   ]

@@ -43,6 +43,16 @@ async function scopeOf(db: Db, e: AuditEntry): Promise<{ brandId: string | null;
       return branchScope(e.entityId.split("/")[0]!);
     case "brand":
       return { brandId: e.entityId, branchId: null };
+    case "branch_menu":
+      return branchScope(e.entityId.split("/")[0]!);
+    case "brand_design":
+      return { brandId: e.entityId, branchId: null };
+    case "menu":
+    case "banner":
+    case "promotion": {
+      const row = (e.after ?? e.before) as { brandId?: string } | null;
+      return { brandId: row?.brandId ?? null, branchId: null };
+    }
     case "product": {
       const [p] = await db.select({ brandId: schema.products.brandId }).from(schema.products).where(eq(schema.products.id, e.entityId));
       return { brandId: p?.brandId ?? null, branchId: null };
