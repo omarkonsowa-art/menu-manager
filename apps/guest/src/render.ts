@@ -1,5 +1,6 @@
 import { fontsUrl, type BrandDesign, type Locale, type MenuSnapshot } from "@menu/core";
 import { cssFor } from "./styles";
+import { menuExpiry } from "./freshness";
 import { GLYPH_DEFS, PAD, SEARCH, UI, bannersHTML, chipsHTML, esc, layoutClass, menuData, menusLine, pick, scheduleMeta, sectionsHTML, updatedText, viewAt } from "./view";
 
 /** The browser script, bundled from src/client.ts at build time (see apps/guest/build.ts). */
@@ -85,7 +86,7 @@ ${bannersHTML(data, lang, at, view.timezone)}
 <nav class="tabbar" id="tabbar" dir="ltr" hidden><div class="bar"><div class="side"></div>${HUMP}<div class="side"></div></div><div class="safe"></div><button type="button" class="orderbtn" id="orderbtn" aria-label="${ui.order}">${PAD()}</button></nav>
 <div class="scrim" id="scrim" hidden></div>
 <script type="application/json" id="menu-meta">${scriptJson({ publicationId: snap.publicationId, branchId: snap.branch.id, brandId: snap.brand.id, qrId: token })}</script>
-<script type="application/json" id="menu-schedule">${scriptJson(scheduleMeta(view))}</script>
+<script type="application/json" id="menu-schedule">${scriptJson({ ...scheduleMeta(view), expires: menuExpiry(snap, at).toISOString() })}</script>
 <script type="application/json" id="menu-unavailable">${scriptJson(view.unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase()))}</script>
 <script>${CLIENT_JS}</script>
 ${opts.analytics ? `<script src="/a/c.js" defer></script>` : ""}

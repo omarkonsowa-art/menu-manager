@@ -1,11 +1,12 @@
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
-import { keys, menuAt, type Locale, type MenuSnapshot } from "@menu/core";
+import { keys, type Locale, type MenuSnapshot } from "@menu/core";
 import { renderMenu, renderNotFound, renderPrivacy } from "./render";
 import { COLLECTOR_JS } from "./collector.generated";
 import { acceptEvents, forwardToIngest, type IngestMessage } from "./analytics";
 import { SERVICE_WORKER } from "./sw";
 import { menuData } from "./view";
+import { menuExpiry } from "./freshness";
 
 export interface Env {
   MENU_KV: KVNamespace;
@@ -71,9 +72,18 @@ async function loadSnapshot(env: Env, snapshotKey: string): Promise<MenuSnapshot
   return snap;
 }
 
-function cacheSeconds(snap: MenuSnapshot, now: Date) {
-  const next = menuAt(snap, now).nextChange;
-  return next ? Math.max(0, Math.min(60, Math.floor((next.getTime() - now.getTime()) / 1000))) : 60;
+function cacheSeconds(expires: Date, now: Date) {
+  return Math.max(0, Math.min(60, Math.floor((expires.getTime() - now.getTime()) / 1000)));
+}
+
+/** The publication live for a QR link, read from KV alone (the live pointer names the snapshot). */
+async function livePublication(env: Env, token: string): Promise<string | null> {
+  const branchId = await env.MENU_KV.get(keys.qr(token));
+  const snapshotKey = branchId ? await env.MENU_KV.get(keys.live(branchId)) : null;
+  if (!branchId || !snapshotKey) return null;
+  const prefix = keys.snapshot(branchId, "").slice(0, -".json".length);
+  const pub = snapshotKey.startsWith(prefix) ? snapshotKey.slice(prefix.length, -".json".length) : "";
+  return pub && keys.snapshot(branchId, pub) === snapshotKey ? pub : null;
 }
 
 app.get("/healthz", (c) => c.text("ok"));
@@ -94,11 +104,14 @@ app.get("/m/:token", async (c) => {
   c.header("Content-Language", lang);
   c.header("Vary", "Accept-Language, Cookie");
   const now = new Date();
+  const expires = snap ? menuExpiry(snap, now) : null;
   // Short shared caching keeps the menu fast while price changes still show within a minute, and
-  // never past the next moment a scheduled menu or offer switches.
-  c.header("Cache-Control", `public, max-age=0, s-maxage=${snap ? cacheSeconds(snap, now) : 60}`);
+  // never past the next moment a scheduled menu or offer switches, or the branch's day ends.
+  c.header("Cache-Control", `public, max-age=0, s-maxage=${expires ? cacheSeconds(expires, now) : 60}`);
   if (!snap) return c.html(renderNotFound(lang), 404);
   c.header("X-Menu-Publication", snap.publicationId);
+  // The service worker keeps this with its saved copy and won't show that copy offline after it.
+  c.header("X-Menu-Expires", expires!.toISOString());
   try {
     c.env.MENUS_SERVED?.writeDataPoint({ indexes: [snap.branch.id], blobs: [snap.brand.id, snap.publicationId, token, lang], doubles: [1] });
   } catch {
@@ -123,6 +136,13 @@ app.get("/a/c.js", (c) => {
 app.post("/a/events", async (c) => {
   if (!analyticsOn(c.env)) return c.notFound();
   return acceptEvents(c.req.raw, c.env.ANALYTICS_QUEUE);
+});
+
+// Polled by open menus every 30 seconds to notice a new publication. KV only, never cached.
+app.get("/m/:token/live", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const publicationId = await livePublication(c.env, c.req.param("token"));
+  return publicationId ? c.json({ publicationId }) : c.json({ error: "not found" }, 404);
 });
 
 app.get("/m/:token/menu.json", async (c) => {

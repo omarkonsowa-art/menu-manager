@@ -29,6 +29,7 @@ import {
   type MenuData,
   type OrderLine,
 } from "./view";
+import { menuExpiry } from "./freshness";
 
 /*
  * Guest menu in the browser. The server already drew the menu; this adds the Order (طلبي),
@@ -41,8 +42,8 @@ const $$ = <T extends Element = HTMLElement>(s: string, root: ParentNode = docum
 const root = document.documentElement;
 root.classList.add("js");
 
-const meta: { branchId: string } = JSON.parse($("#menu-meta").textContent!);
-const unavailable: string[] = JSON.parse($("#menu-unavailable").textContent!);
+const meta: { branchId: string; publicationId: string; qrId: string } = JSON.parse($("#menu-meta").textContent!);
+let unavailable: string[] = JSON.parse($("#menu-unavailable").textContent!);
 /**
  * Both languages of the menu, fetched right after the page shows so the first paint stays
  * small. It is the exact publication this page was drawn from, cached as immutable.
@@ -180,10 +181,18 @@ function rollCount(dish: HTMLElement, up: boolean) {
   };
 }
 
+/**
+ * When this copy of the menu was last known to be current. The service worker marks a saved copy it
+ * serves offline with when it was saved (see /m/sw.js); a live check clears the mark.
+ */
+let checkedAt = Number(root.dataset.savedAt) || Date.now();
+let fromSaved = !!root.dataset.savedAt;
 function renderFoot() {
   const foot = $("#foot");
   foot.querySelector(".offline")?.remove();
-  if (navigator.onLine === false) foot.insertAdjacentHTML("afterbegin", `<span class="offline">${t().offline}</span>`);
+  if (navigator.onLine !== false && !fromSaved) return;
+  const time = new Date(checkedAt).toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+  foot.insertAdjacentHTML("afterbegin", `<span class="offline">${esc(t().offline(time))}</span>`);
 }
 
 function renderChrome() {
@@ -967,35 +976,112 @@ markSaved();
 spy();
 ready.catch(() => {});
 
-// When a scheduled menu or offer switches, reload at that moment and keep the guest's place.
-// The Order is on the phone, so it carries over.
-(() => {
-  const { nextChange } = JSON.parse($("#menu-schedule").textContent!) as { nextChange: string | null };
-  const key = `menu-scroll:${location.pathname}`;
+// When a scheduled menu or offer switches, or the branch's day ends, reload at that moment and keep
+// the guest's place. Offline, the service worker then asks to reconnect instead of showing a stale
+// menu. The Order is on the phone, so it carries over.
+const SCROLL_KEY = `menu-scroll:${location.pathname}`;
+function reloadKeepingPlace() {
   try {
-    const y = sessionStorage.getItem(key);
+    sessionStorage.setItem(SCROLL_KEY, String(scrollY));
+  } catch {
+    /* no session storage */
+  }
+  location.reload();
+}
+let expiresAt = 0;
+let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+function checkExpiry() {
+  if (!expiresAt || Date.now() < expiresAt || document.visibilityState !== "visible") return;
+  // Never pull the page out from under an open sheet; try again shortly.
+  if (!scrim.hidden) return void setTimeout(checkExpiry, 5000);
+  reloadKeepingPlace();
+}
+function armExpiry(at: number) {
+  clearTimeout(expiryTimer);
+  // A copy that is already past its expiry by this phone's clock was just served (a phone clock that
+  // is off, or a saved copy the service worker vouched for): reloading would only loop.
+  expiresAt = at > Date.now() ? at : 0;
+  if (expiresAt) expiryTimer = setTimeout(checkExpiry, Math.min(expiresAt - Date.now() + 1000, 2147483647));
+}
+(() => {
+  const { nextChange, expires } = JSON.parse($("#menu-schedule").textContent!) as { nextChange: string | null; expires?: string };
+  try {
+    const y = sessionStorage.getItem(SCROLL_KEY);
     if (y !== null) {
-      sessionStorage.removeItem(key);
+      sessionStorage.removeItem(SCROLL_KEY);
       scrollTo(0, Number(y));
     }
   } catch {
     /* no session storage */
   }
-  if (!nextChange) return;
-  const at = Date.parse(nextChange);
-  const check = () => {
-    if (Date.now() < at || document.visibilityState !== "visible") return;
-    // Never pull the page out from under an open sheet; try again shortly.
-    if (!scrim.hidden) return void setTimeout(check, 5000);
-    try {
-      sessionStorage.setItem(key, String(scrollY));
-    } catch {
-      /* no session storage */
-    }
-    location.reload();
-  };
-  setTimeout(check, Math.min(Math.max(at - Date.now() + 1000, 0), 2147483647));
-  document.addEventListener("visibilitychange", check);
+  armExpiry(Date.parse(expires ?? nextChange ?? "") || 0);
+  document.addEventListener("visibilitychange", checkExpiry);
 })();
+
+/* ---------- live updates: a newer publication replaces the menu in place ---------- */
+
+/** A publication that changes the brand's look, notice or banners is simpler to show by reloading. */
+function sameFrame(a: MenuData, b: MenuData) {
+  const ids = (d: MenuData) => bannersNow(d, new Date(), viewAt(d, new Date()).timezone).map((x) => x.id).join();
+  const frame = (d: MenuData) => JSON.stringify([d.brand.design, d.brand.name, !!d.brand.notice, d.branch.name]);
+  return frame(a) === frame(b) && (!track() || ids(a) === ids(b));
+}
+
+/** Swaps in another publication, keeping the guest's place and their Order. False to try again later. */
+async function applyPublication(publicationId: string): Promise<boolean> {
+  if (!scrim.hidden || switching) return false;
+  const url = `/m/${encodeURIComponent(meta.qrId)}/menu.json?pub=${encodeURIComponent(publicationId)}`;
+  const next = await ready.then(
+    () => fetch(url).then((r) => (r.ok ? (r.json() as Promise<MenuData>) : null)),
+    () => null,
+  );
+  if (!scrim.hidden || switching) return false;
+  if (!next || !sameFrame(data, next)) {
+    reloadKeepingPlace();
+    return true;
+  }
+  const navH = $(".nav").getBoundingClientRect().bottom;
+  const anchor = (activeCat && document.getElementById(activeCat)) || $$("#main .cat:not([hidden])").find((el) => el.getBoundingClientRect().bottom > navH);
+  const offset = anchor ? anchor.getBoundingClientRect().top : 0;
+  const wasScrolled = scrollY > 0;
+  data = next;
+  meta.publicationId = publicationId;
+  $("#menu-meta").textContent = JSON.stringify({ ...JSON.parse($("#menu-meta").textContent!), publicationId });
+  $("#main").dataset.menu = url;
+  unavailable = viewAt(data, new Date()).unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase());
+  order = loadOrder();
+  renderChrome();
+  renderMain();
+  renderPromos();
+  const el = anchor && wasScrolled && document.getElementById(anchor.id);
+  if (el) scrollTo(0, scrollY + el.getBoundingClientRect().top - offset);
+  spy();
+  armExpiry(menuExpiry(data, new Date()).getTime());
+  return true;
+}
+
+/** Asks the worker which publication is live (a KV read, never cached). */
+let liveChecking = false;
+async function checkLive() {
+  if (liveChecking || document.visibilityState !== "visible" || navigator.onLine === false) return;
+  liveChecking = true;
+  try {
+    const r = await fetch(`/m/${encodeURIComponent(meta.qrId)}/live`, { cache: "no-store" });
+    if (!r.ok) return;
+    const { publicationId } = (await r.json()) as { publicationId: string };
+    if (publicationId !== meta.publicationId && !(await applyPublication(publicationId))) return;
+    checkedAt = Date.now();
+    fromSaved = false;
+    renderFoot();
+  } catch {
+    /* offline or the worker is unreachable: the footer note covers it */
+  } finally {
+    liveChecking = false;
+  }
+}
+setInterval(checkLive, 30_000);
+document.addEventListener("visibilitychange", checkLive);
+addEventListener("online", checkLive);
+if (fromSaved) void checkLive();
 // Keep the menu readable offline once it has loaded (see /m/sw.js).
 if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("/m/sw.js", { scope: "/m/" }).catch(() => {});
