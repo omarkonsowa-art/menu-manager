@@ -82,6 +82,9 @@ export async function seedSeekhMashwy(call: ApiCall, xlsxPath: string) {
   const job = await call<{ id: string; preview: { stats: Record<string, number>; issues: unknown[] } }>("POST", `/brands/${brand.id}/imports`, form);
   const accepted = await call<{ created: number }>("POST", `/imports/${job.id}/accept`);
 
+  // The guest menu mockup's look (charcoal and gold, Reem Kufi with IBM Plex Sans Arabic) as the brand's design.
+  await call("POST", `/brands/${brand.id}/design/template`, { revision: 0, template: "charcoal-gold" });
+
   for (const b of [branchA, branchB]) {
     await call("POST", `/branches/${b.id}/activate-all`);
     await call("POST", `/branches/${b.id}/publish`);
