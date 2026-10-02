@@ -122,7 +122,9 @@ describe("branch price override", () => {
     await seed.call("PATCH", `/products/${shared.id}`, { nameEn: `${shared.name.en} (renamed)` });
     await seed.call("POST", `/branches/${seed.branchB.id}/publish`);
     const { html } = await page(seed.branchB.qrToken, { headers: { "accept-language": "en" } });
-    expect(html.split(`${shared.name.en} (renamed)`).length - 1).toBeGreaterThan(1);
+    // Names like "Meat & Onion Tagine" appear HTML-escaped in the page.
+    const escaped = `${shared.name.en} (renamed)`.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+    expect(html.split(escaped).length - 1).toBeGreaterThan(1);
     await seed.call("PATCH", `/products/${shared.id}`, { nameEn: shared.name.en });
   });
 });
