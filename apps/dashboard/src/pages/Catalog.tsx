@@ -1,9 +1,10 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useParams } from "react-router";
-import { api, get, type Catalog as CatalogData, type Product } from "../api";
+import { api, get, type EditorCatalog, type EditorProduct, type Product } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Bilingual, Loading, Notice, money, parsePounds, toPounds, useAction, useLoad } from "../ui";
+import { CatalogToolbar, DishActions, InternalRefsFields, OtherDishes, SectionActions, liveCatalog } from "./CatalogEditor";
 
 /** Brand master catalog: one row per product, shared by every branch. */
 export function Catalog() {
@@ -11,11 +12,17 @@ export function Catalog() {
   const { brands } = useOrg();
   const brand = brands.find((b) => b.id === brandId);
   const { can } = useSession();
-  const { data, error, reload } = useLoad(() => get<CatalogData>(`/brands/${brandId}/catalog`), [brandId]);
+  const { data: all, error, reload } = useLoad(() => get<EditorCatalog>(`/brands/${brandId}/catalog/editor`), [brandId]);
+  // Archived dishes and sections are listed apart (see CatalogEditor.tsx); everything else works on the live catalog.
+  const data = useMemo(() => all && liveCatalog(all), [all]);
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState("");
-  const [editing, setEditing] = useState<Product | null>(null);
+  const [editing, setEditing] = useState<EditorProduct | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const changed = async (msg: string) => {
+    setSaved(msg);
+    await reload();
+  };
 
   const placements = useMemo(() => {
     const m = new Map<string, string[]>();
@@ -35,7 +42,7 @@ export function Catalog() {
   }, [data, query, categoryId]);
 
   if (error) return <Notice kind="error">{error}</Notice>;
-  if (!data) return <Loading what="the catalog" />;
+  if (!data || !all) return <Loading what="the catalog" />;
 
   return (
     <>
@@ -46,6 +53,7 @@ export function Catalog() {
             {brand?.nameEn}: {data.products.length} dishes in {data.categories.length} categories. Every branch uses these names and prices unless it sets its own price.
           </p>
         </div>
+        <CatalogToolbar brandId={brandId!} data={all} onChanged={changed} />
       </div>
       <Notice kind="success">{saved}</Notice>
       <div className="toolbar">
@@ -62,9 +70,12 @@ export function Catalog() {
       {sections.length === 0 && <p className="muted">No dishes match.</p>}
       {sections.map((c) => (
         <section key={c.id} className="card">
-          <h2>
-            <Bilingual en={c.name.en} ar={c.name.ar} />
-          </h2>
+          <div className="section-head">
+            <h2>
+              <Bilingual en={c.name.en} ar={c.name.ar} />
+            </h2>
+            <SectionActions brandId={brandId!} section={c} onChanged={changed} />
+          </div>
           <table className="table">
             <thead>
               <tr>
@@ -93,6 +104,7 @@ export function Catalog() {
                           Edit
                         </button>
                       )}
+                      <DishActions data={all} product={p} section={c} onChanged={changed} />
                     </td>
                   </tr>
                 );
@@ -101,6 +113,7 @@ export function Catalog() {
           </table>
         </section>
       ))}
+      <OtherDishes data={all} onChanged={changed} />
       {editing && (
         <EditProduct
           product={editing}
@@ -124,7 +137,7 @@ function priceLabel(p: Product) {
   return money(p.price);
 }
 
-function EditProduct({ product, onClose, onSaved }: { product: Product; onClose: () => void; onSaved: (msg: string) => void }) {
+function EditProduct({ product, onClose, onSaved }: { product: EditorProduct; onClose: () => void; onSaved: (msg: string) => void }) {
   const { can } = useSession();
   const [form, setForm] = useState({
     nameEn: product.name.en,
@@ -132,6 +145,8 @@ function EditProduct({ product, onClose, onSaved }: { product: Product; onClose:
     descriptionEn: product.description.en,
     descriptionAr: product.description.ar,
     price: toPounds(product.price),
+    sku: product.sku ?? "",
+    posRef: product.posRef ?? "",
   });
   const { busy, error, setError, run } = useAction();
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -145,6 +160,8 @@ function EditProduct({ product, onClose, onSaved }: { product: Product; onClose:
       if (form.nameAr !== product.name.ar) body.nameAr = form.nameAr.trim();
       if (form.descriptionEn !== product.description.en) body.descriptionEn = form.descriptionEn.trim();
       if (form.descriptionAr !== product.description.ar) body.descriptionAr = form.descriptionAr.trim();
+      if (form.sku.trim() !== (product.sku ?? "")) body.sku = form.sku.trim() || null;
+      if (form.posRef.trim() !== (product.posRef ?? "")) body.posRef = form.posRef.trim() || null;
     }
     if (can("price.edit")) {
       const price = parsePounds(form.price);
@@ -183,6 +200,7 @@ function EditProduct({ product, onClose, onSaved }: { product: Product; onClose:
             <textarea dir="rtl" lang="ar" rows={3} value={form.descriptionAr} onChange={set("descriptionAr")} disabled={!can("catalog.edit")} />
           </label>
         </div>
+        <InternalRefsFields sku={form.sku} posRef={form.posRef} onChange={(k, v) => setForm((f) => ({ ...f, [k]: v }))} disabled={!can("catalog.edit")} />
         {sizeGroup ? (
           <div>
             <p className="label">Size prices</p>

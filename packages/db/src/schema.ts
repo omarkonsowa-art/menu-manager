@@ -92,6 +92,11 @@ export const products = pgTable("products", {
   imageUrl: text("image_url"),
   /** Stable key from the import source, so re-imports update rather than duplicate. */
   importKey: text("import_key"),
+  /** Internal stock code and POS item reference. Never shown to guests. */
+  sku: text("sku"),
+  posRef: text("pos_ref"),
+  /** Archived dishes keep their id (history, analytics) but leave every branch menu on its next publish. */
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -120,6 +125,8 @@ export const categories = pgTable("categories", {
   nameEn: text("name_en").notNull(),
   nameAr: text("name_ar").notNull(),
   sort: integer("sort").notNull().default(0),
+  /** Archived sections keep their placements, so restoring one brings its dishes back. */
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
 });
 
 /** A product shown in a category. The same product can have several placements. */
