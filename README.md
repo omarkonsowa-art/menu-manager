@@ -114,6 +114,18 @@ menu imported into one shared catalog and live on two test branches.
   put its master catalog back to any published version (`GET /api/brands/:id/catalog/history`,
   `POST /api/brands/:id/catalog/restore`); that edits the draft, so each branch's next publish
   asks for approval as usual.
+- **Bulk editing**: change many master prices at once by dish or section (`POST
+  /api/brands/:id/bulk/prices`: set, percent or amount, optional rounding; size prices move with
+  the base price), or many dishes on many branches (`POST /api/brands/:id/bulk/branch-products`:
+  add or remove, sold out, branch prices up or down or cleared). Both take `dryRun: true` to show
+  what would change, and check every branch before writing anything. Open a branch set up like
+  another (`POST /api/brands/:id/branches/clone`), copy one branch's setup onto another (`POST
+  /api/branches/:id/copy-setup`), and reuse sections with their dishes from another brand (`POST
+  /api/brands/:id/categories/copy`).
+- **Several branches at once**: `POST /api/brands/:id/publish` publishes all (or chosen) branches
+  and publishes none if any still needs an approval the publisher can't give;
+  `POST /api/brands/:id/approval-requests` asks for each branch that needs it, and
+  `POST /api/approval-requests/decide` approves or rejects many requests in one go.
 
 - **Staff dashboard** (`apps/dashboard`, React + Vite): sign-in, invitations and password resets;
   brand catalog and master prices; each branch's dishes, branch prices (including size prices) and
@@ -168,8 +180,8 @@ menu imported into one shared catalog and live on two test branches.
   `npx tsx scripts/demo-analytics.ts` plus `npm run dashboard` shows them with 30 days of made-up visits.
 
 
-Not built yet: approvals for multi-branch releases, schedules on single dishes, scheduled
-releases, images.
+Not built yet: dashboard screens for bulk editing and multi-branch releases, schedules on single
+dishes, scheduled releases, images.
 
 ## Layout
 

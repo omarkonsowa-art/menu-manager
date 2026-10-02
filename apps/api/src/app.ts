@@ -9,7 +9,7 @@ import { aiBudget, createAiImportJob, estimateAiImport, mediaTypeOf } from "./ai
 import { draftSnapshot, publishAvailability } from "./publish";
 import { audit } from "./audit";
 import { newQrToken, newId } from "./ids";
-import { assertOptionInBrand, assertProductInBrand, branchTarget, brandTarget, can, demand, importTarget, loadGrants, productTarget, scopeCovers, type Principal } from "./auth/access";
+import { assertOptionInBrand, assertProductInBrand, branchTarget, brandTarget, can, demand, importTarget, loadGrants, productTarget, reaches, scopeCovers, type Principal } from "./auth/access";
 import { resolveSession, SESSION_COOKIE } from "./auth/sessions";
 import { createBrand, type BrandInput } from "./brands";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "./env";
@@ -18,6 +18,7 @@ import { registerPlatformRoutes } from "./routes/platform";
 import { registerTeamRoutes } from "./routes/team";
 import { registerApprovalRoutes } from "./routes/approvals";
 import { registerAuditRoutes } from "./routes/audit";
+import { registerBulkRoutes } from "./routes/bulk";
 import { registerHistoryRoutes } from "./routes/history";
 import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerOpsRoutes } from "./routes/ops";
@@ -32,9 +33,6 @@ const { brands, branches, products, branchProducts, branchOptionPrices, qrCodes,
 
 const isPrice = (v: unknown): v is number | null => v === null || (typeof v === "number" && Number.isInteger(v) && v >= 0);
 
-/** Whether any of the person's grants reaches this brand or branch at all (used to filter lists). */
-const reaches = (p: Principal, t: { orgId: string; brandId: string; branchId?: string }) =>
-  p.grants.some((g) => scopeCovers(g, t) || (!t.branchId && g.scopeType === "branch" && g.brandOfBranch === t.brandId));
 
 /**
  * Management API. The same app runs on Node locally and on Cloudflare Workers in production;
@@ -73,6 +71,7 @@ export function createApi(deps: ApiDeps) {
   registerOpsRoutes(app, deps);
   registerScheduleRoutes(app, deps);
   registerDesignRoutes(app, deps);
+  registerBulkRoutes(app, deps);
   registerHistoryRoutes(app, deps);
 
   /* ----- brands and branches ----- */
