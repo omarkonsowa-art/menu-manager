@@ -1,4 +1,4 @@
-import { formatMoney, type Locale, type MenuSnapshot, type SnapshotProduct } from "@menu/core";
+import { formatMoney, menuAt, priceAt, type Locale, type MenuNow, type MenuSnapshot, type SnapshotProduct } from "@menu/core";
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
@@ -11,17 +11,22 @@ const UI = {
 /** Arabic text falls back to English when a translation is missing, and vice versa. */
 const pick = (t: { en: string; ar: string }, lang: Locale) => (lang === "ar" ? t.ar || t.en : t.en || t.ar);
 
-function productCard(p: SnapshotProduct, snap: MenuSnapshot, lang: Locale, categoryId: string): string {
+function productCard(p: SnapshotProduct, snap: MenuSnapshot, lang: Locale, categoryId: string, view: MenuNow, at: Date): string {
   const ui = UI[lang];
   const money = (m: number) => formatMoney(m, snap.brand.currency, lang);
+  // One winning offer per price at this moment; the current branch price is shown struck through beside it.
+  const now = priceAt(p, at, view.timezone);
+  const was = now.wasPrice !== null ? `<s class="was">${esc(money(now.wasPrice))}</s> ` : "";
   const price =
-    p.displayPrice === null ? "" : `<span class="price">${p.priceIsFrom ? `${ui.from} ` : ""}${esc(money(p.displayPrice))}</span>`;
+    now.displayPrice === null ? "" : `<span class="price${now.wasPrice !== null ? " offer" : ""}">${was}${now.priceIsFrom ? `${ui.from} ` : ""}${esc(money(now.displayPrice))}</span>`;
   const groups = p.optionGroups
     .map((g) => {
       const opts = g.options
         .map((o) => {
-          const showPrice = g.kind === "size" ? money(o.price) : o.price > 0 ? `+${money(o.price)}` : "";
-          return `<li>${esc(pick(o.name, lang))}${showPrice ? ` <span class="opt-price">${esc(showPrice)}</span>` : ""}</li>`;
+          const current = now.optionPrices[o.id] ?? o.price;
+          const struck = o.id in now.optionPrices ? `<s class="was">${esc(g.kind === "size" ? money(o.price) : `+${money(o.price)}`)}</s> ` : "";
+          const showPrice = g.kind === "size" ? money(current) : current > 0 || struck ? `+${money(current)}` : "";
+          return `<li>${esc(pick(o.name, lang))}${showPrice ? ` <span class="opt-price">${struck}${esc(showPrice)}</span>` : ""}</li>`;
         })
         .join("");
       return `<div class="group"><span class="group-name">${esc(pick(g.name, lang))}</span><ul>${opts}</ul></div>`;
@@ -29,7 +34,8 @@ function productCard(p: SnapshotProduct, snap: MenuSnapshot, lang: Locale, categ
     .join("");
   const soldOut = p.availability === "sold_out";
   const search = esc(`${p.name.en} ${p.name.ar} ${p.description.en} ${p.description.ar}`.toLowerCase());
-  return `<article class="dish${soldOut ? " sold-out" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${categoryId}:${p.id}`)}" data-search="${search}">
+  const promo = now.promotionIds.length ? ` data-promotion-id="${esc(now.promotionIds.join(" "))}"` : "";
+  return `<article class="dish${soldOut ? " sold-out" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${categoryId}:${p.id}`)}"${promo} data-search="${search}">
 ${p.imageUrl ? `<img src="${esc(p.imageUrl)}" alt="" loading="lazy" width="96" height="96">` : ""}
 <div class="body"><div class="head"><h3>${esc(pick(p.name, lang))}</h3>${soldOut ? `<span class="badge">${ui.soldOut}</span>` : price}</div>
 ${pick(p.description, lang) ? `<p>${esc(pick(p.description, lang))}</p>` : ""}${groups}</div></article>`;
@@ -38,18 +44,21 @@ ${pick(p.description, lang) ? `<p>${esc(pick(p.description, lang))}</p>` : ""}${
 /** JSON safe to embed in a <script> element. */
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
 
-export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string): string {
+/** The guest page as it is at `at`: only the menus on now, and the offers on now. */
+export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: Date = new Date()): string {
   const ui = UI[lang];
+  const view = menuAt(snap, at);
   const t = snap.brand.theme;
   const dir = lang === "ar" ? "rtl" : "ltr";
   const other: Locale = lang === "ar" ? "en" : "ar";
-  const nav = snap.categories.map((c) => `<a href="#${c.id}">${esc(pick(c.name, lang))}</a>`).join("");
-  const sections = snap.categories
+  const nav = view.categories.map((c) => `<a href="#${c.id}">${esc(pick(c.name, lang))}</a>`).join("");
+  const sections = view.categories
     .map(
       (c) => `<section id="${c.id}" class="cat" data-category-id="${esc(c.id)}"><h2>${esc(pick(c.name, lang))}</h2>
-${c.productIds.map((id) => productCard(snap.products[id]!, snap, lang, c.id)).join("\n")}</section>`,
+${c.productIds.map((id) => productCard(snap.products[id]!, snap, lang, c.id, view, at)).join("\n")}</section>`,
     )
     .join("\n");
+  const menuNames = view.menus.length ? `<div class="menus" aria-live="polite">${view.menus.map((m) => esc(pick(m.name, lang))).join(" · ")}</div>` : "";
   const title = `${pick(snap.brand.name, lang)} · ${pick(snap.branch.name, lang)}`;
   const published = new Date(snap.publishedAt).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
 
@@ -81,6 +90,8 @@ main{padding:0 16px 48px}
 .head{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
 .head h3{margin:0;font-size:1rem}
 .price{font-weight:700;white-space:nowrap;color:var(--p)}
+.was{font-weight:400;color:var(--m);margin-inline-end:4px}
+.menus{margin:0 16px 4px;color:var(--m);font-size:.85rem}
 .dish p{margin:4px 0 0;color:var(--m);font-size:.9rem}
 .group{margin-top:6px;font-size:.85rem}
 .group-name{font-weight:600;margin-inline-end:6px}
@@ -98,10 +109,12 @@ footer{color:var(--m);font-size:.75rem;text-align:center;padding:0 16px 24px}
 <header><div><h1>${esc(pick(snap.brand.name, lang))}</h1><div class="branch">${esc(pick(snap.branch.name, lang))}</div></div>
 <a class="lang" href="/m/${esc(token)}?lang=${other}" hreflang="${other}" lang="${other}">${UI[lang].other}</a></header>
 ${snap.brand.notice ? `<div class="notice" role="note">${esc(pick(snap.brand.notice, lang))}</div>` : ""}
+${menuNames}
 <div class="bar"><input type="search" id="q" placeholder="${ui.search}" aria-label="${ui.search}" autocomplete="off"><nav>${nav}</nav></div>
 <main>${sections}<p class="empty" id="empty" data-none="${ui.noResults}" data-unavailable="${ui.unavailable}">${ui.noResults}</p></main>
 <script type="application/json" id="menu-meta">${scriptJson({ publicationId: snap.publicationId, branchId: snap.branch.id, brandId: snap.brand.id, qrId: token })}</script>
-<script type="application/json" id="menu-unavailable">${scriptJson(snap.unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase()))}</script>
+<script type="application/json" id="menu-schedule">${scriptJson({ menuIds: view.menus.map((m) => m.id), nextChange: view.nextChange?.toISOString() ?? null })}</script>
+<script type="application/json" id="menu-unavailable">${scriptJson(view.unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase()))}</script>
 <footer>${ui.published} ${esc(published)}</footer>
 <script>
 (()=>{const q=document.getElementById('q'),e=document.getElementById('empty');
@@ -110,6 +123,12 @@ document.querySelectorAll('.cat').forEach(s=>{let n=0;s.querySelectorAll('.dish'
 const un=JSON.parse(document.getElementById('menu-unavailable').textContent);
 e.textContent=!any&&v&&un.some(n=>n.includes(v))?e.dataset.unavailable:e.dataset.none;
 e.style.display=any?'none':'block'})})();
+(()=>{const meta=JSON.parse(document.getElementById('menu-schedule').textContent);if(!meta.nextChange)return;
+const at=Date.parse(meta.nextChange),k='menu-scroll:'+location.pathname;
+try{const y=sessionStorage.getItem(k);if(y!==null){sessionStorage.removeItem(k);scrollTo(0,+y)}}catch{}
+const go=()=>{try{sessionStorage.setItem(k,String(scrollY))}catch{}location.reload()};
+const check=()=>{if(Date.now()>=at&&document.visibilityState==='visible')go()};
+setTimeout(check,Math.min(Math.max(at-Date.now()+1000,0),2147483647));document.addEventListener('visibilitychange',check)})();
 </script>
 </body>
 </html>`;

@@ -9,6 +9,18 @@ menu imported into one shared catalog and live on two test branches.
   problems (missing prices, same name with different details, English/Arabic swapped, stray
   whitespace) before anyone accepts it. Repeated dishes become one product placed in several
   categories. Re-importing updates products in place.
+- **PDF and photo import with Claude**: upload a PDF (up to 15 pages, 20 MB) or a photo of a menu
+  to the same import endpoint. Claude reads it into the same preview as a spreadsheet, keeping
+  names in the language printed and never inventing prices or translations. Every dish read with
+  less than full confidence, or with fields Claude wasn't sure of, is flagged with its page for a
+  person to check before accepting. `estimate=1` prices the job first (token counting is free);
+  a job is refused before it could pass the per-job limit ($1), the organization's monthly limit
+  ($20) or 3 paid imports per branch per month. Up to 2 retries; the same file is never paid for
+  twice in an organization. Each job records its model, attempts, tokens and cost
+  (`GET /api/imports/:id`), and `GET /api/brands/:id/imports/ai-budget` shows the month's spend.
+  Set `ANTHROPIC_API_KEY` to turn it on (`IMPORT_AI_MODEL`, `IMPORT_AI_*_USD*` and
+  `IMPORT_AI_MAX_PAGES` tune it; the default prices of $3/$15 per million tokens should be checked
+  against Anthropic's current price list).
 - **Master catalog per brand**; branches activate products instead of copying them.
 - **Branch price overrides** (base price and per option) that survive master price changes and re-imports.
 - **Availability per branch**: available, sold out (label shown) or hidden.
@@ -45,13 +57,46 @@ menu imported into one shared catalog and live on two test branches.
   decided. `GET /api/branches/:id/changes` lists what is waiting.
 - **Sold-out changes go live at once** as an availability-only release built from the live menu, so
   a price change waiting for approval never slips out with them.
+- **Scheduled menus**: a brand defines menus (Breakfast, Lunch, Ramadan…) as ordered sets of
+  sections, and each branch runs them on its own schedule and priority, with one fallback menu shown
+  whenever no other menu is on (publishing is blocked without it). Schedules are optional date
+  ranges plus weekly hours, read in the branch's timezone (`Africa/Cairo` by default, daylight
+  saving included) as `[start, end)`. Routes: `/api/brands/:id/menus`, `/api/menus/:id`,
+  `/api/branches/:id/menus/:menuId`, `PATCH /api/branches/:id` for the timezone.
+- **Promotions**: fixed price, percentage off or amount off, aimed at dishes, whole sections
+  (each dish counted once) or single sizes/extras, for chosen branches or all of them, with a
+  schedule from the same engine (happy hour is just weekly hours). One offer wins per price, by
+  priority; offers never stack, and two offers with the same priority that could overlap on the
+  same price block publishing. Offers that don't lower a price are skipped with a warning; offers
+  that can make a dish free need `promotion.zero_price` and an Owner's approval. Promotions are part
+  of each branch's draft and need a second person's approval (`approve.promotion`), and an offer
+  price that moves because the price under it changed is listed for approval too. Branch managers
+  can't create them. Routes: `/api/brands/:id/promotions`, `/api/promotions/:id` (+ `/archive`).
+- **Offer prices in the published menu**: offer prices are worked out once at publish and stored
+  per dish with their promotion id and schedule; the guest page picks the offer that is on, shows
+  the branch price struck through beside it, and marks the card with `data-promotion-id`. Pages
+  are cached no longer than the next menu or offer switch and reload themselves at it (keeping the
+  scroll position). `GET /api/branches/:id/preview?at=…` shows the menu and every price at any time.
 - **Analytics hooks** (no tracking yet): dish cards carry `data-product-id` and `data-placement-id`
   (`categoryId:productId`), sections carry `data-category-id`, the page embeds `#menu-meta` with
   `publicationId`, `branchId`, `brandId` and `qrId`, hidden dishes are listed for search only so a
   failed search can say "not available now", and each served menu writes one Analytics Engine data
-  point per branch. Still to honour when those features land: snapshots store the resolved
-  `promotionId` per product and time window, and dish detail opens come from click/keyboard
-  handlers, never touchstart.
+  point per branch. Snapshots store each offer's `promotionId` and schedule per product, and cards
+  showing an offer carry `data-promotion-id`. Still to honour when that feature lands: dish detail
+  opens come from click/keyboard handlers, never touchstart.
+- **Brand design** (API only; the guest page doesn't apply it yet): each brand has a draft design
+  (template, layout, colors for light and dark, fonts, type size, corners, button shape, shadow,
+  background, logo, section covers, social links) saved with a revision number so two editors
+  can't overwrite each other. Two templates: `charcoal-gold` (the guest menu mockup, seeded on
+  Seekh Mashwy) and `classic-cards`; switching template changes the layout and keeps the brand's
+  colors and fonts unless `adoptBranding` is set. Low-contrast colors are warned about, not
+  blocked. Banners (static or carousel) can be brand-wide or per branch, scheduled, and linked to
+  a section or promotion. The published snapshot carries the design as `brand.design`;
+  `designCss()` turns it into CSS custom properties and `fontsUrl()` into a Google Fonts link.
+  Guests see changes at the branch's next publish or through a design release, both under the
+  branding approval rule (Marketing needs a brand manager or Owner; they don't). Routes:
+  `/api/design/templates`, `/api/brands/:id/design` (+ `/template`, `/preview`, `/release`),
+  `/api/brands/:id/banners`, `/api/banners/:id` (+ `/archive`).
 - **Printable QR codes**: codes for a whole branch or one per table (`POST /api/branches/:id/qr`
   with `{ table }` or `{ tables: [...] }`), switched off when a card is lost and back on (`PATCH
   /api/qr/:token`), effective at once. Each code holds only `/m/<token>`, which points at the
@@ -68,8 +113,9 @@ menu imported into one shared catalog and live on two test branches.
   and the platform console for organizations, Owners and admins. Screens and buttons follow what the
   signed-in person can do; the API still checks every request.
 
-Not built yet: approvals for rollbacks and multi-branch releases, schedules, promotions, My list,
-images, analytics.
+Not built yet: dashboard screens for schedules, promotions and brand designs, the guest page
+applying brand designs and banners, approvals for rollbacks, schedules on single dishes, scheduled
+releases, My list, images, analytics.
 
 ## Layout
 
@@ -113,4 +159,4 @@ printed to the console; set `RESEND_API_KEY` and `EMAIL_FROM` to send real ones 
 
 ## Not yet set up
 
-Cloudflare (Workers, KV, R2), Neon and Resend accounts (Resend needs a verified sending domain). `apps/guest/wrangler.toml` has placeholder ids.
+Cloudflare (Workers, KV, R2), Neon, an Anthropic API key (for PDF and photo imports) and Resend accounts (Resend needs a verified sending domain). `apps/guest/wrangler.toml` has placeholder ids.

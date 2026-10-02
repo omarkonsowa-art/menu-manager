@@ -1,0 +1,235 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { localToInstant, TEMPLATES, type BrandDesign, type MenuSnapshot } from "@menu/core";
+import { createLocalDb } from "@menu/db/local";
+import { createApi } from "../apps/api/src/app";
+import { MemoryMailer } from "../apps/api/src/email/mailer";
+import { acceptInvite, client, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail, type ApiCall } from "../scripts/seed";
+import { memoryStore } from "./helpers";
+
+/**
+ * Brand visual design (PRD section 8, permissions plan D8): a draft theme kept apart from what
+ * guests see, templates that keep the brand's branding, banners per branch on a schedule, and the
+ * branding approval rule (Marketing needs a brand manager or Owner; they don't need anyone).
+ */
+const xlsx = fileURLToPath(new URL("./seekh-mashwy-test-prices.xlsx", import.meta.url));
+const at = (local: string) => localToInstant(local, "Africa/Cairo");
+
+let dbHandle: Awaited<ReturnType<typeof createLocalDb>>;
+let api: ReturnType<typeof createApi>;
+let mailer: MemoryMailer;
+let store: ReturnType<typeof memoryStore>;
+let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+let roleIds: Record<string, string>;
+const tokens: Record<string, string> = {};
+let owner: ApiCall;
+let brandMgr: ApiCall;
+let marketing: ApiCall;
+let branchMarketing: ApiCall;
+
+type Res = { status: number; body: Record<string, any> };
+const raw = async (who: string, method: string, path: string, body?: unknown): Promise<Res> => {
+  const res = await api.request(`/api${path}`, { method, headers: { "content-type": "application/json", authorization: `Bearer ${tokens[who]}` }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: res.status, body: (await res.json()) as Record<string, any> };
+};
+
+const invite = async (email: string, roleKey: string, scopeType: string, scopeId: string) => {
+  await owner("POST", "/team/members", { email, name: email.split("@")[0], grants: [{ roleId: roleIds[roleKey], scopeType, scopeId }] });
+  tokens[email] = await acceptInvite(api, tokenFromEmail(mailer, email, "invite"), LOCAL_PASSWORD);
+  return client(api, tokens[email]!);
+};
+
+const live = (branchId: string): MenuSnapshot => store.liveSnapshot(branchId)!;
+const liveDesign = (branchId: string): BrandDesign => live(branchId).brand.design!;
+type DesignState = { revision: number; saved: boolean; design: { template: string; layout: Record<string, string>; branding: any }; warnings: string[]; css: string; fontsUrl: string; branches: { branchId: string; upToDate: boolean }[] };
+const design = () => owner<DesignState>("GET", `/brands/${seed.brandId}/design`);
+
+beforeAll(async () => {
+  dbHandle = await createLocalDb();
+  mailer = new MemoryMailer();
+  store = memoryStore();
+  api = createApi({ db: dbHandle.db, store, guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
+  const accounts = await seedAccounts(api, dbHandle.db, mailer);
+  owner = accounts.owner;
+  tokens.owner = accounts.owners[0]!.token;
+  seed = await seedSeekhMashwy(owner, xlsx);
+  const roles = await owner<{ id: string; starterKey: string | null }[]>("GET", "/team/roles");
+  roleIds = Object.fromEntries(roles.filter((r) => r.starterKey).map((r) => [r.starterKey!, r.id]));
+  brandMgr = await invite("brand@local.test", "brand_manager", "brand", seed.brandId);
+  marketing = await invite("marketing@local.test", "marketing", "brand", seed.brandId);
+  branchMarketing = await invite("marketing-a@local.test", "marketing", "branch", seed.branchA.id);
+  await invite("branch@local.test", "branch_manager", "branch", seed.branchA.id);
+});
+
+afterAll(async () => {
+  await dbHandle?.close().catch(() => {});
+});
+
+describe("templates", () => {
+  it("lists the mockup look first, with the fonts to choose from", async () => {
+    const lib = await owner<{ templates: { key: string }[]; fonts: { id: string }[] }>("GET", "/design/templates");
+    expect(lib.templates.map((t) => t.key)).toEqual(["charcoal-gold", "classic-cards"]);
+    expect(lib.fonts.map((f) => f.id)).toEqual(expect.arrayContaining(["reem-kufi", "ibm-plex-sans-arabic"]));
+  });
+
+  it("are seeded on Seekh Mashwy and carried to guests as design tokens", async () => {
+    const d = await design();
+    expect(d).toMatchObject({ revision: 1, saved: true, design: { template: "charcoal-gold" } });
+    expect(d.branches.every((b) => b.upToDate)).toBe(true);
+    const shipped = liveDesign(seed.branchA.id);
+    expect(shipped).toMatchObject({ version: 1, template: "charcoal-gold", branding: { fonts: { display: "reem-kufi", body: "ibm-plex-sans-arabic" } }, banners: [] });
+    expect(d.css).toContain("--ember:#9A7419");
+    expect(d.css).toContain("@media (prefers-color-scheme: dark)");
+    expect(d.fontsUrl).toBe("https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap");
+  });
+});
+
+describe("the draft design", () => {
+  it("refuses stale saves, bad values, and people without branding.edit", async () => {
+    const d = await design();
+    expect((await raw("owner", "PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision - 1, layout: { card: "grid" } })).status).toBe(409);
+    expect((await raw("owner", "PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { light: { accent: "red" } } })).status).toBe(400);
+    expect((await raw("owner", "PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { logoUrl: "javascript:alert(1)" } })).status).toBe(400);
+    expect((await raw("owner", "PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { colour: "x" } })).status).toBe(400);
+    expect((await raw("branch@local.test", "PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, layout: { card: "grid" } })).status).toBe(403);
+    // Branding is brand-level only (D8): Marketing on one branch can't change it.
+    expect((await raw("marketing-a@local.test", "PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, layout: { card: "grid" } })).status).toBe(403);
+    expect((await design()).revision).toBe(d.revision);
+  });
+
+  it("saves one color at a time and warns about hard-to-read text", async () => {
+    const d = await design();
+    const saved = await brandMgr<{ revision: number; warnings: string[]; design: DesignState["design"] }>("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { light: { ink: "#BBBBBB" } } });
+    expect(saved.revision).toBe(d.revision + 1);
+    expect(saved.design.branding.light.accent).toBe("#9A7419");
+    expect(saved.warnings.join(" ")).toMatch(/light: main text on the background is hard to read/);
+    // Nothing reaches guests yet.
+    expect(liveDesign(seed.branchA.id).branding.light.ink).toBe("#1F1B18");
+    expect((await design()).branches.every((b) => !b.upToDate)).toBe(true);
+  });
+
+  it("keeps the brand's branding when switching templates, unless asked to take the template's", async () => {
+    let d = await design();
+    await brandMgr("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { light: { ink: "#1F1B18", accent: "#7A1F1F" } } });
+    d = await design();
+    const switched = await brandMgr<{ revision: number; design: DesignState["design"] }>("POST", `/brands/${seed.brandId}/design/template`, { revision: d.revision, template: "classic-cards" });
+    expect(switched.design.template).toBe("classic-cards");
+    expect(switched.design.layout).toEqual(TEMPLATES[1]!.layout);
+    expect(switched.design.branding.light.accent).toBe("#7A1F1F");
+    expect(switched.design.branding.fonts.display).toBe("reem-kufi");
+    const adopted = await brandMgr<{ design: DesignState["design"] }>("POST", `/brands/${seed.brandId}/design/template`, { revision: switched.revision, template: "classic-cards", adoptBranding: true });
+    expect(adopted.design.branding.fonts.display).toBe("el-messiri");
+    expect((await raw("owner", "POST", `/brands/${seed.brandId}/design/template`, { revision: switched.revision + 1, template: "nope" })).status).toBe(404);
+  });
+
+  it("can be previewed against a branch's live menu before release", async () => {
+    const p = await owner<{ draft: { design: BrandDesign; css: string }; live: { css: string } }>("GET", `/brands/${seed.brandId}/design/preview?branchId=${seed.branchA.id}`);
+    expect(p.draft.design.template).toBe("classic-cards");
+    expect(p.draft.css).not.toBe(p.live.css);
+    expect(p.live.css).toContain("--ember:#9A7419");
+  });
+});
+
+describe("releasing the design", () => {
+  it("shows as a branding change on each branch's pending changes", async () => {
+    const changes = await owner<{ changes: { category: string; text: string }[]; needsApproval: string[] }>("GET", `/branches/${seed.branchA.id}/changes`);
+    expect(changes.changes).toEqual(expect.arrayContaining([expect.objectContaining({ category: "branding", text: "Layout changed: template charcoal-gold → classic-cards" })]));
+  });
+
+  it("lets a brand manager release their own changes (no one else needed)", async () => {
+    const res = await brandMgr<{ results: { branchId: string; status: string }[] }>("POST", `/brands/${seed.brandId}/design/release`, {});
+    expect(res.results.map((r) => r.status)).toEqual(["published", "published"]);
+    expect(liveDesign(seed.branchB.id).template).toBe("classic-cards");
+    expect((await design()).branches.every((b) => b.upToDate)).toBe(true);
+    const again = await brandMgr<{ results: { status: string }[] }>("POST", `/brands/${seed.brandId}/design/release`, {});
+    expect(again.results.map((r) => r.status)).toEqual(["unchanged", "unchanged"]);
+  });
+
+  it("needs a brand manager or Owner to approve Marketing's changes", async () => {
+    const d = await design();
+    await marketing("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { radius: 4 } });
+    const changes = await owner<{ needsApproval: string[] }>("GET", `/branches/${seed.branchA.id}/changes`);
+    expect(changes.needsApproval).toContain("branding");
+    // Marketing can't publish; a branch manager can publish but can't approve branding.
+    expect((await raw("marketing@local.test", "POST", `/brands/${seed.brandId}/design/release`, {})).status).toBe(403);
+    expect((await raw("branch@local.test", "POST", `/branches/${seed.branchA.id}/publish`)).status).toBe(409);
+    const request = await marketing<{ id: string }>("POST", `/branches/${seed.branchA.id}/approval-requests`, {});
+    expect((await raw("marketing@local.test", "POST", `/approval-requests/${request.id}/approve`)).status).toBe(403);
+    await brandMgr("POST", `/approval-requests/${request.id}/approve`);
+    expect((await raw("branch@local.test", "POST", `/branches/${seed.branchA.id}/publish`)).status).toBe(200);
+    expect(liveDesign(seed.branchA.id).branding.radius).toBe(4);
+    expect(liveDesign(seed.branchB.id).branding.radius).not.toBe(4);
+  });
+
+  it("goes to every chosen branch or none", async () => {
+    const d = await design();
+    await marketing("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { radius: 6 } });
+    const res = await raw("branch@local.test", "POST", `/brands/${seed.brandId}/design/release`, { branchIds: [seed.branchA.id, seed.branchB.id] });
+    expect(res.status).toBe(403);
+    expect(liveDesign(seed.branchA.id).branding.radius).toBe(4);
+    await owner("POST", `/brands/${seed.brandId}/design/release`, { branchIds: [seed.branchA.id] });
+    expect(liveDesign(seed.branchA.id).branding.radius).toBe(6);
+    expect((await raw("owner", "POST", `/brands/${seed.brandId}/design/release`, { branchIds: ["brn_missing"] })).status).toBe(404);
+  });
+});
+
+describe("banners", () => {
+  let lunchId: string;
+
+  it("need banner.edit on every branch they show on", async () => {
+    const body = { headline: { en: "Lunch deal", ar: "عرض الغداء" }, badge: "-20%", style: "highlight", branchIds: [seed.branchA.id] };
+    expect((await raw("marketing-a@local.test", "POST", `/brands/${seed.brandId}/banners`, { ...body, branchIds: [] })).status).toBe(403);
+    expect((await raw("marketing-a@local.test", "POST", `/brands/${seed.brandId}/banners`, { ...body, branchIds: [seed.branchB.id] })).status).toBe(403);
+    expect((await raw("marketing-a@local.test", "POST", `/brands/${seed.brandId}/banners`, { ...body, headline: { en: "" } })).status).toBe(400);
+    expect((await raw("marketing-a@local.test", "POST", `/brands/${seed.brandId}/banners`, { ...body, imageUrl: "http://x.test/a.jpg" })).status).toBe(400);
+    expect((await raw("marketing-a@local.test", "POST", `/brands/${seed.brandId}/banners`, { ...body, schedule: { weekly: [{ days: [9], start: "12:00", end: "16:00" }] } })).status).toBe(400);
+    const res = await raw("marketing-a@local.test", "POST", `/brands/${seed.brandId}/banners`, { ...body, schedule: { weekly: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "12:00", end: "16:00" }] } });
+    expect(res.status).toBe(201);
+    lunchId = res.body.id;
+    expect((await raw("marketing-a@local.test", "PATCH", `/banners/${lunchId}`, { branchIds: [seed.branchA.id, seed.branchB.id] })).status).toBe(403);
+    await owner("POST", `/brands/${seed.brandId}/banners`, { headline: { en: "Welcome", ar: "أهلاً" }, style: "deep", sort: 1 });
+    expect((await branchMarketing<unknown[]>("GET", `/brands/${seed.brandId}/banners?branchId=${seed.branchA.id}`)).length).toBe(2);
+    expect((await owner<unknown[]>("GET", `/brands/${seed.brandId}/banners?branchId=${seed.branchB.id}`)).length).toBe(1);
+  });
+
+  it("show on their branches and schedule once released", async () => {
+    // The classic template shows one banner at a time; the carousel shows every banner on now.
+    const one = await owner<{ draft: { banners: { id: string }[] } }>("GET", `/brands/${seed.brandId}/design/preview?branchId=${seed.branchA.id}&at=${at("2026-10-05T13:00").toISOString()}`);
+    expect(one.draft.banners.map((b) => b.id)).toEqual([lunchId]);
+    await owner("PATCH", `/brands/${seed.brandId}/design`, { revision: (await design()).revision, layout: { banner: "carousel" } });
+    const lunch = await owner<{ draft: { banners: { id: string }[] } }>("GET", `/brands/${seed.brandId}/design/preview?branchId=${seed.branchA.id}&at=${at("2026-10-05T13:00").toISOString()}`);
+    expect(lunch.draft.banners.map((b) => b.id)).toEqual([lunchId, expect.any(String)]);
+    const evening = await owner<{ draft: { banners: { id: string }[] } }>("GET", `/brands/${seed.brandId}/design/preview?branchId=${seed.branchA.id}&at=${at("2026-10-05T19:00").toISOString()}`);
+    expect(evening.draft.banners.map((b) => b.id)).not.toContain(lunchId);
+
+    const changes = await owner<{ changes: { category: string; text: string }[]; needsApproval: string[] }>("GET", `/branches/${seed.branchA.id}/changes`);
+    expect(changes.changes.map((c) => c.text)).toEqual(expect.arrayContaining(["Banner added: Lunch deal", "Banner added: Welcome"]));
+    expect(changes.needsApproval).toContain("branding");
+    await owner("POST", `/brands/${seed.brandId}/design/release`, {});
+    expect(liveDesign(seed.branchA.id).banners.map((b) => b.headline.en)).toEqual(["Lunch deal", "Welcome"]);
+    expect(liveDesign(seed.branchB.id).banners.map((b) => b.headline.en)).toEqual(["Welcome"]);
+    expect(liveDesign(seed.branchA.id).banners[0]).not.toHaveProperty("branchIds");
+  });
+
+  it("leave the menu at the next release once removed", async () => {
+    await branchMarketing("POST", `/banners/${lunchId}/archive`);
+    expect(liveDesign(seed.branchA.id).banners).toHaveLength(2);
+    await owner("POST", `/brands/${seed.brandId}/design/release`, {});
+    expect(liveDesign(seed.branchA.id).banners.map((b) => b.headline.en)).toEqual(["Welcome"]);
+    expect((await raw("owner", "PATCH", `/banners/${lunchId}`, { badge: "-30%" })).status).toBe(400);
+  });
+});
+
+describe("audit", () => {
+  it("records design and banner changes against the brand", async () => {
+    const rows = await owner<{ entity: string; action: string; brandId: string | null }[]>("GET", "/audit?entity=brand_design");
+    expect(rows.length).toBeGreaterThan(5);
+    expect(rows.every((r) => r.brandId === seed.brandId)).toBe(true);
+    expect(rows.map((r) => r.action)).toEqual(expect.arrayContaining(["update", "design.release"]));
+    const banners = await owner<{ action: string; brandId: string | null }[]>("GET", "/audit?entity=banner");
+    expect(banners.map((r) => r.action).sort()).toEqual(["archive", "create", "create"]);
+    expect(banners.every((r) => r.brandId === seed.brandId)).toBe(true);
+    const publishes = await owner<{ action: string }[]>("GET", "/audit?entity=branch");
+    expect(publishes.map((r) => r.action)).toContain("publish.design");
+  });
+});
