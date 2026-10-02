@@ -33,6 +33,8 @@ let branchId: string;
 const INGEST_TOKEN = "test-ingest";
 /** A dish hidden in the branch, and a query that matches only it. */
 let hiddenQuery: string;
+/** An offer on one dish, with a banner at the top of the menu that shows it. */
+let promotionId: string;
 
 const VISIBILITY_SHIM = `(() => {
   Object.defineProperty(Document.prototype, "visibilityState", { configurable: true, get: () => window.__vis ?? "visible" });
@@ -154,6 +156,17 @@ beforeAll(async () => {
   })!;
   hiddenQuery = target.name.en.trim().toLowerCase();
   await seed.call("PUT", `/branches/${seed.branchA.id}/products/${target.id}`, { availability: "hidden" });
+  const offered = products.find((p) => p.id !== target.id)!;
+  const promo = await seed.call<{ id: string }>("POST", `/brands/${seed.brandId}/promotions`, {
+    nameEn: "Lunch deal",
+    nameAr: "عرض الغداء",
+    kind: "percent_off",
+    value: 10,
+    branchIds: [seed.branchA.id],
+    productIds: [offered.id],
+  });
+  promotionId = promo.id;
+  await seed.call("POST", `/brands/${seed.brandId}/banners`, { headline: { en: "Lunch deal", ar: "عرض الغداء" }, style: "highlight", promotionId, branchIds: [seed.branchA.id] });
   await seed.call("POST", `/branches/${seed.branchA.id}/publish`);
 
   menuUrl = `${guest.url}/m/${seed.branchA.qrToken}?lang=en`;
@@ -255,6 +268,27 @@ describe("analytics accuracy (scripted guests)", () => {
     expect(accepted).toBe(false);
     await flush(page);
     expect(computeMetrics(await stored()).dishViews).toBe(0);
+    await g.context.close();
+  });
+
+  it("opening the Order list and tapping an offer banner each count once; a scripted banner tap does not", async () => {
+    const g = await newGuest();
+    const page = await g.visit();
+    await page.locator("#orderbtn").click();
+    await page.locator("#scrim .sheet").waitFor();
+    await page.locator("#orderbtn").click();
+    await page.locator("#scrim").waitFor({ state: "hidden" });
+    await page.locator(`.promo[data-go-promo="${promotionId}"]`).click();
+    // Past the deliberate-tap window, a script "taps" the banner: not the guest, so not counted.
+    await page.waitForTimeout(800);
+    await page.evaluate(() => document.querySelector<HTMLElement>(".promo[data-go-promo]")!.click());
+    const accepted = await page.evaluate((id) => window.__menuAnalytics!.promotionClicked(id), promotionId);
+    expect(accepted).toBe(false);
+    await flush(page);
+    const events = await stored();
+    expect(events.filter((e) => e.name === "list_open")).toHaveLength(1);
+    const clicks = events.filter((e) => e.name === "promotion_click");
+    expect(clicks.map((e) => e.promotion_id)).toEqual([promotionId]);
     await g.context.close();
   });
 

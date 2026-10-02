@@ -357,6 +357,7 @@ if (track()) {
     if (!b) return;
     if (b.dataset.goCat) return $<HTMLElement>(`.chip[data-cat="${CSS.escape(b.dataset.goCat)}"]`)?.click();
     if (!b.dataset.goPromo) return;
+    measure()?.promotionClicked(b.dataset.goPromo);
     // An offer: bring its first dish into view and light up every dish it covers.
     const dishes = $$(`#main .dish[data-promotion-id~="${CSS.escape(b.dataset.goPromo)}"]`).filter((d) => !d.closest("[hidden]"));
     if (!dishes.length) return;
@@ -379,7 +380,13 @@ if (track()) {
 /* ---------- sheets ---------- */
 
 /** The analytics collector, when the menu loaded it (only while analytics is switched on). */
-type Measure = { detailOpened(productId: string, placementId?: string): boolean; detailClosed(): void; listChanged(productId: string, quantityDelta: number): void };
+type Measure = {
+  detailOpened(productId: string, placementId?: string): boolean;
+  detailClosed(): void;
+  listChanged(productId: string, quantityDelta: number): void;
+  listOpened(): void;
+  promotionClicked(promotionId: string): boolean;
+};
 const measure = () => (window as unknown as { __menuAnalytics?: Measure }).__menuAnalytics;
 
 const scrim = $("#scrim");
@@ -762,7 +769,10 @@ function clearAll() {
 
 $("#orderbtn").addEventListener("click", () => {
   if (!scrim.hidden && scrim.dataset.kind === "order" && !closing) closeSheet();
-  else withData(() => openOrder());
+  else {
+    measure()?.listOpened();
+    withData(() => openOrder());
+  }
 });
 
 /* ---------- language switch ---------- */
