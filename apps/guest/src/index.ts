@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
-import { keys, type Locale, type MenuSnapshot } from "@menu/core";
+import { keys, menuAt, type Locale, type MenuSnapshot } from "@menu/core";
 import { renderMenu, renderNotFound, renderPrivacy } from "./render";
 import { COLLECTOR_JS } from "./collector.generated";
 import { acceptEvents, forwardToIngest, type IngestMessage } from "./analytics";
@@ -65,6 +65,11 @@ async function loadMenu(env: Env, token: string): Promise<MenuSnapshot | null> {
   return snap;
 }
 
+function cacheSeconds(snap: MenuSnapshot, now: Date) {
+  const next = menuAt(snap, now).nextChange;
+  return next ? Math.max(0, Math.min(60, Math.floor((next.getTime() - now.getTime()) / 1000))) : 60;
+}
+
 app.get("/healthz", (c) => c.text("ok"));
 
 app.get("/m/:token", async (c) => {
@@ -75,8 +80,10 @@ app.get("/m/:token", async (c) => {
   if (fromQuery) setCookie(c, LANG_COOKIE, lang, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "Lax" });
   c.header("Content-Language", lang);
   c.header("Vary", "Accept-Language, Cookie");
-  // Short shared caching keeps the menu fast while price changes still show within a minute.
-  c.header("Cache-Control", "public, max-age=0, s-maxage=60");
+  const now = new Date();
+  // Short shared caching keeps the menu fast while price changes still show within a minute, and
+  // never past the next moment a scheduled menu or offer switches.
+  c.header("Cache-Control", `public, max-age=0, s-maxage=${snap ? cacheSeconds(snap, now) : 60}`);
   if (!snap) return c.html(renderNotFound(lang), 404);
   c.header("X-Menu-Publication", snap.publicationId);
   try {
@@ -84,7 +91,7 @@ app.get("/m/:token", async (c) => {
   } catch {
     // Counting must never break the menu.
   }
-  return c.html(renderMenu(snap, lang, token, { analytics: analyticsOn(c.env) }));
+  return c.html(renderMenu(snap, lang, token, now, { analytics: analyticsOn(c.env) }));
 });
 
 app.get("/m/:token/privacy", (c) => {

@@ -45,13 +45,33 @@ menu imported into one shared catalog and live on two test branches.
   decided. `GET /api/branches/:id/changes` lists what is waiting.
 - **Sold-out changes go live at once** as an availability-only release built from the live menu, so
   a price change waiting for approval never slips out with them.
+- **Scheduled menus**: a brand defines menus (Breakfast, Lunch, Ramadan…) as ordered sets of
+  sections, and each branch runs them on its own schedule and priority, with one fallback menu shown
+  whenever no other menu is on (publishing is blocked without it). Schedules are optional date
+  ranges plus weekly hours, read in the branch's timezone (`Africa/Cairo` by default, daylight
+  saving included) as `[start, end)`. Routes: `/api/brands/:id/menus`, `/api/menus/:id`,
+  `/api/branches/:id/menus/:menuId`, `PATCH /api/branches/:id` for the timezone.
+- **Promotions**: fixed price, percentage off or amount off, aimed at dishes, whole sections
+  (each dish counted once) or single sizes/extras, for chosen branches or all of them, with a
+  schedule from the same engine (happy hour is just weekly hours). One offer wins per price, by
+  priority; offers never stack, and two offers with the same priority that could overlap on the
+  same price block publishing. Offers that don't lower a price are skipped with a warning; offers
+  that can make a dish free need `promotion.zero_price` and an Owner's approval. Promotions are part
+  of each branch's draft and need a second person's approval (`approve.promotion`), and an offer
+  price that moves because the price under it changed is listed for approval too. Branch managers
+  can't create them. Routes: `/api/brands/:id/promotions`, `/api/promotions/:id` (+ `/archive`).
+- **Offer prices in the published menu**: offer prices are worked out once at publish and stored
+  per dish with their promotion id and schedule; the guest page picks the offer that is on, shows
+  the branch price struck through beside it, and marks the card with `data-promotion-id`. Pages
+  are cached no longer than the next menu or offer switch and reload themselves at it (keeping the
+  scroll position). `GET /api/branches/:id/preview?at=…` shows the menu and every price at any time.
 - **Analytics hooks** (no tracking yet): dish cards carry `data-product-id` and `data-placement-id`
   (`categoryId:productId`), sections carry `data-category-id`, the page embeds `#menu-meta` with
   `publicationId`, `branchId`, `brandId` and `qrId`, hidden dishes are listed for search only so a
   failed search can say "not available now", and each served menu writes one Analytics Engine data
-  point per branch. Still to honour when those features land: snapshots store the resolved
-  `promotionId` per product and time window, and dish detail opens come from click/keyboard
-  handlers, never touchstart.
+  point per branch. Snapshots store each offer's `promotionId` and schedule per product, and cards
+  showing an offer carry `data-promotion-id`. Still to honour when that feature lands: dish detail
+  opens come from click/keyboard handlers, never touchstart.
 
 - **Staff dashboard** (`apps/dashboard`, React + Vite): sign-in, invitations and password resets;
   brand catalog and master prices; each branch's dishes, branch prices (including size prices) and
@@ -83,8 +103,10 @@ menu imported into one shared catalog and live on two test branches.
   staff phones and opted-out browsers stay out, and the dashboard figures after the rollup match.
   There is no dish detail view yet, so the tests inject a stand-in dialog.
 
-Not built yet: approvals for rollbacks and multi-branch releases, schedules, promotions, My list,
-images, the analytics dashboard screens.
+
+Not built yet: dashboard screens for schedules and promotions, approvals for rollbacks and
+multi-branch releases, schedules on single dishes, scheduled releases, promotion banners and badges,
+My list, images.
 
 ## Layout
 
