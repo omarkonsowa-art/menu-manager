@@ -28,8 +28,15 @@ menu imported into one shared catalog and live on two test branches.
   live pointer in KV. Unchanged menus don't create new versions. Rollback to any earlier version.
 - **QR links** point at a branch token, never at a version, so printed codes keep working.
 - **Guest menu** (Cloudflare Worker): Arabic (full RTL) and English, defaults to the browser
-  language, remembers the guest's choice, category chips, search. It reads only KV and R2, so it
-  stays up when the API, dashboard or database is down.
+  language, remembers the guest's choice, search. It reads only KV and R2, so it stays up when the
+  API, dashboard or database is down. Styled after the approved mockup: a swipeable category bar
+  that follows the section on screen, an animated in-place language switch (the header never
+  mirrors), and the guest **Order / طلبي**: a guest check kept on the phone (localStorage, per
+  branch) that rises from the gold bottom bar. It shows an estimated total only and sends nothing.
+  A service worker keeps the last menu so a refresh works with the connection down. The server
+  draws the page in one language (about 33 KB compressed); both languages of that exact
+  publication load right after from `menu.json?pub=…`, cached as immutable. Colors and timings
+  are tokens at the top of `apps/guest/src/styles.ts`.
 - **Audit log** of every change, sign-in, failed sign-in, approval, publication, access change and
   export, with the person, their organization, the brand and branch concerned, and before/after
   values (passwords and tokens are never stored). A database trigger refuses any update, delete or
@@ -97,6 +104,28 @@ menu imported into one shared catalog and live on two test branches.
   branding approval rule (Marketing needs a brand manager or Owner; they don't). Routes:
   `/api/design/templates`, `/api/brands/:id/design` (+ `/template`, `/preview`, `/release`),
   `/api/brands/:id/banners`, `/api/banners/:id` (+ `/archive`).
+- **Version history and going back**: every publish is kept as a version. `GET
+  /api/branches/:id/history` lists them with what each changed; `/history/:publicationId` returns
+  the snapshot guests saw. Going back (`POST /api/branches/:id/rollback`) publishes the old version
+  again as a new "rollback" version, keeps today's sold-out states, and by default puts the
+  branch's own dishes and prices back in its draft. It follows the approval rules like a publish:
+  `GET /api/branches/:id/rollback/:publicationId` shows what it would change, and
+  `POST /api/branches/:id/rollback-requests` asks a second person when prices change. A brand can
+  put its master catalog back to any published version (`GET /api/brands/:id/catalog/history`,
+  `POST /api/brands/:id/catalog/restore`); that edits the draft, so each branch's next publish
+  asks for approval as usual.
+- **Bulk editing**: change many master prices at once by dish or section (`POST
+  /api/brands/:id/bulk/prices`: set, percent or amount, optional rounding; size prices move with
+  the base price), or many dishes on many branches (`POST /api/brands/:id/bulk/branch-products`:
+  add or remove, sold out, branch prices up or down or cleared). Both take `dryRun: true` to show
+  what would change, and check every branch before writing anything. Open a branch set up like
+  another (`POST /api/brands/:id/branches/clone`), copy one branch's setup onto another (`POST
+  /api/branches/:id/copy-setup`), and reuse sections with their dishes from another brand (`POST
+  /api/brands/:id/categories/copy`).
+- **Several branches at once**: `POST /api/brands/:id/publish` publishes all (or chosen) branches
+  and publishes none if any still needs an approval the publisher can't give;
+  `POST /api/brands/:id/approval-requests` asks for each branch that needs it, and
+  `POST /api/approval-requests/decide` approves or rejects many requests in one go.
 - **Printable QR codes**: codes for a whole branch or one per table (`POST /api/branches/:id/qr`
   with `{ table }` or `{ tables: [...] }`), switched off when a card is lost and back on (`PATCH
   /api/qr/:token`), effective at once. Each code holds only `/m/<token>`, which points at the
@@ -107,15 +136,59 @@ menu imported into one shared catalog and live on two test branches.
 
 - **Staff dashboard** (`apps/dashboard`, React + Vite): sign-in, invitations and password resets;
   brand catalog and master prices; each branch's dishes, branch prices (including size prices) and
-  sold out / hidden, usable on a phone; menu import with review; preview and publish with a live
-  phone preview of the draft in Arabic or English, approval requests, QR links, published versions
-  and restore; approvals inbox; Team (people, roles, approval rules); activity log with CSV export;
+  sold out / hidden, usable on a phone; brand menus (such as Breakfast) and each branch's menus,
+  hours and time zone; offers with branches, targets, priority and schedule; menu import from Excel,
+  or from PDFs and photos read by Claude with the cost shown before reading; preview and publish
+  with a live phone preview of the draft in Arabic or English at any date and time, problems that
+  block publishing and offer warnings, approval requests, QR links, published versions and restore;
+  brand design (template, layout, colors, fonts, shapes, logo and links) with a live sample preview,
+  banners, and releasing a design to branches; approvals inbox; Team (people, roles, approval rules); activity log with CSV export;
   and the platform console for organizations, Owners and admins. Screens and buttons follow what the
   signed-in person can do; the API still checks every request.
 
-Not built yet: dashboard screens for schedules, promotions and brand designs, the guest page
-applying brand designs and banners, approvals for rollbacks, schedules on single dishes, scheduled
-releases, My list, images, analytics.
+- **Guest analytics** (built, **switched off** until going live is approved): with
+  `ANALYTICS = "on"` the menu loads the collector (`/a/c.js`), shows a Privacy link with a
+  "Stop measuring this browser" switch (`/m/:token/privacy`), and posts event batches to
+  `/a/events`. The guest worker only checks size and drops known bots, then puts the batch on a
+  Cloudflare Queue; the consumer forwards it to the analytics service (`apps/analytics`), which
+  validates each event (bad ones go to a quarantine table with the reason), corrects phone clocks,
+  stores each event once in a month-partitioned Postgres table, keeps IP addresses only in a
+  separate table for 30 days, and rebuilds daily rollups (Africa/Cairo days) with the same
+  counting rules the tests use. The read API for the dashboards:
+  `GET /analytics/branches/:id/{summary,dishes,categories,searches,promotions}`,
+  `GET /analytics/brands/:id/{summary,branches,dishes,categories,searches,promotions}` and
+  `GET /analytics/platform/{summary,branches}` (super admin), all with `?from=&to=` (YYYY-MM-DD).
+  Rates are hidden below 30 observations, and failed-search text below 2 sessions.
+- **Analytics accuracy tests** (`tests/analytics-accuracy.test.ts`): scripted guests browse the
+  real test menu in Chromium with analytics on, and what reaches Postgres through the whole
+  pipeline is checked against the expected results from the
+  [analytics measurement spec](https://claude.ai/code/artifact/4cb3ea0c-abbb-409b-8c31-41a4b24dbe03):
+  a fast fling counts no views, a quick close is not a view, locked-phone and idle time add nothing,
+  resent batches are stored once, searches settle on the last query and say why they failed,
+  staff phones and opted-out browsers stay out, and the dashboard figures after the rollup match.
+  Dishes are opened through the menu's own dish sheet, which reports opens, closes and Order
+  changes to the collector; cards redrawn after a language switch are still measured.
+- **Running costs and reliability** (platform console, super admin; `packages/ops`,
+  `apps/api/src/routes/ops.ts`): estimated cost per branch, per 1,000 menu visits and per AI
+  import job, with menu delivery, photos, analytics, publishing and fixed plans kept apart, from
+  recorded usage and an editable price list (list-price assumptions until real invoices exist);
+  public-menu availability per branch against the 99.9% monthly target and publish health, from a
+  synthetic checker (`scripts/uptime-check.ts`, `.github/workflows/uptime.yml`, schedule off until
+  approved, needs `OPS_TOKEN`); and the 1.5 million visits a year capacity plan.
+  `tests/menu-load-time.perf.test.ts` (run alone with `npm run test:perf`, and `scripts/perf-menu.ts <url>`) times the first dish names and
+  prices on a throttled phone against the 2 s typical / 3 s p95 target, and `scripts/load-test.ts
+  <url> --profile peak|surge|stress` replays mealtime peaks and the PRD stress targets.
+- **Analytics screens** (dashboard, **Analytics**): brand and branch pages with headline figures,
+  a day-by-day chart, branches side by side, most viewed dishes, sections read, searches and
+  promotions; the super admin gets **Analytics, all restaurants** in the platform console with
+  brand and branch rankings and drill-down into any branch. Rates on fewer than 30 observations
+  say "Not enough data", every page says the figures are browsing, never sales, and CSV downloads
+  need `analytics.export`. Served from `/api/analytics` (`apps/api/src/routes/analytics.ts`).
+  `npx tsx scripts/demo-analytics.ts` plus `npm run dashboard` shows them with 30 days of made-up visits.
+
+
+Not built yet: dashboard screens for version history, bulk editing and multi-branch releases, schedules on single dishes,
+scheduled releases, images, the analytics dashboard screens.
 
 ## Layout
 
@@ -124,12 +197,16 @@ releases, My list, images, analytics.
 | `packages/core` | Shared types, pricing engine, snapshot builder |
 | `packages/db` | Drizzle schema and migrations (Postgres; PGlite locally, Neon later) |
 | `packages/importer` | Spreadsheet reader and import preview |
+| `packages/analytics` | Measurement rules v1, guest-side collector, reporting rules (`computeMetrics`) |
+| `packages/ops` | Cost model, availability maths, uptime checker, capacity plan |
+| `packages/analytics-server` | Event ingest, partitioned storage, daily rollups, dashboard queries and routes |
 | `apps/api` | Hono management API (runs on Node locally, Workers later) |
 | `apps/api/src/auth` | Capabilities and starter roles, passwords, sessions, permission checks |
 | `apps/api/src/email` | Email sender (Resend in production, printed locally) and bilingual templates |
 | `apps/api/src/routes` | Sign-in, platform console and Team routes |
 | `apps/guest` | Guest menu Worker |
 | `apps/dashboard` | Staff dashboard and platform console (React + Vite) |
+| `apps/analytics` | Analytics service: ingest, rollups, read API |
 | `scripts` | Local stack, seed, guest-only server |
 | `tests` | Milestone acceptance tests (real Workers runtime via Miniflare) |
 
@@ -137,17 +214,25 @@ releases, My list, images, analytics.
 
 ```sh
 npm install
-npm test            # unit, milestone acceptance, and accounts and permissions tests
+npm test            # unit, milestone acceptance, accounts and permissions, and analytics accuracy (needs Chromium)
 npm run seed        # creates local accounts, imports the test sheet into .data/, prints both branch menu URLs
 npm run admin:create -- you@example.com "Your Name"   # one-time: first super admin, prints the set-password link
 npm run dev         # guest menu on :8787, API on :8788
 npm run dashboard   # staff dashboard on http://localhost:5173 (forwards /api to :8788)
 npm run guest       # guest menu only, no API or database (outage check)
+ANALYTICS=on npm run dev   # also measure the local menu; read API on :8789/analytics
+npm run build:collector    # after changing packages/analytics, regenerate the guest bundle
 ```
 
 `scripts/dashboard-e2e.cjs` walks through the dashboard in a real browser (Owner edits and publishes,
 invites a branch manager, who marks a dish sold out and asks for a price approval, a second Owner
-approves, the guest menu shows the result). It needs Playwright installed separately.
+approves, the guest menu shows the result). `scripts/dashboard-offers-e2e.cjs` covers menus, hours,
+offers, previewing at a time and PDF import (that last step needs AI import switched on), and
+`scripts/dashboard-design-e2e.cjs` covers design, banners and release. All need
+Playwright installed separately.
+
+`node scripts/guest-e2e.cjs <qr token>` walks the guest menu on a phone in a real browser (needs
+Playwright, which is not a project dependency, and `npm run guest` running).
 
 Prices in `tests/seekh-mashwy-test-prices.xlsx` are random test values, and every menu built from
 it shows a "test prices" notice.

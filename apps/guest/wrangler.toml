@@ -1,7 +1,12 @@
 # Guest menu worker. Bindings are placeholders until the Cloudflare account exists.
 name = "menu-guest"
-main = "src/index.ts"
+# The worker inlines a browser script bundled by build.ts, so deploy the built file.
+main = "dist/worker.js"
 compatibility_date = "2026-09-01"
+no_bundle = true
+
+[build]
+command = "npm run build"
 
 [[kv_namespaces]]
 binding = "MENU_KV"
@@ -14,3 +19,21 @@ bucket_name = "menu-snapshots"
 [[analytics_engine_datasets]]
 binding = "MENUS_SERVED"
 dataset = "menus_served"
+
+# Guest analytics. Off until Omar approves going live: set ANALYTICS = "on" to serve the collector.
+[vars]
+ANALYTICS = "off"
+
+[[queues.producers]]
+binding = "ANALYTICS_QUEUE"
+queue = "menu-analytics"
+
+[[queues.consumers]]
+queue = "menu-analytics"
+max_batch_size = 100
+max_batch_timeout = 5
+
+# The analytics service (apps/analytics). INGEST_TOKEN is a secret: wrangler secret put INGEST_TOKEN
+[[services]]
+binding = "INGEST"
+service = "menu-analytics"

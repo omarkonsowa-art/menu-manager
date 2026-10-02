@@ -143,3 +143,7 @@ export async function assertProductInBrand(db: Db, productId: string, brandId: s
   const [row] = await db.select({ brandId: schema.products.brandId }).from(schema.products).where(eq(schema.products.id, productId));
   if (!row || row.brandId !== brandId) throw notFound("Product");
 }
+
+/** Whether any of the person's grants reaches this brand or branch at all (used to filter lists). */
+export const reaches = (p: Principal, t: { orgId: string; brandId: string; branchId?: string }) =>
+  p.grants.some((g) => scopeCovers(g, t) || (!t.branchId && g.scopeType === "branch" && g.brandOfBranch === t.brandId));

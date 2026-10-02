@@ -117,6 +117,10 @@ export function RestaurantShell() {
             <>
               <p className="nav-heading">{brand.nameEn}</p>
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/catalog`}>Catalog and master prices</NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/menus`}>Menus</NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/offers`}>Offers</NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/design`}>Design</NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/banners`}>Banners</NavLink>}
               {can("import.run") && <NavLink to={`/brands/${brand.id}/import`}>Import a menu</NavLink>}
             </>
           )}
@@ -124,12 +128,14 @@ export function RestaurantShell() {
             <>
               <p className="nav-heading">{branches.find((b) => b.id === branchId)?.nameEn}</p>
               <NavLink to={`/branches/${branchId}/menu`}>Dishes, prices and sold out</NavLink>
+              <NavLink to={`/branches/${branchId}/schedule`}>Menus and hours</NavLink>
               <NavLink to={`/branches/${branchId}/publish`}>Preview and publish</NavLink>
             </>
           )}
           <p className="nav-heading">Organization</p>
           <NavLink to="/approvals">Approvals</NavLink>
           {(can("access.grant") || can("roles.manage")) && <NavLink to="/team">Team</NavLink>}
+          {can("analytics.view") && <NavLink to="/analytics">Analytics</NavLink>}
           {can("audit.view") && <NavLink to="/audit">Activity log</NavLink>}
           <NavLink to="/account">Your account</NavLink>
           <button className="ghost signout" onClick={() => void signOut().then(() => navigate("/sign-in"))}>
@@ -160,6 +166,8 @@ export function ConsoleShell() {
           Organizations and Owners
         </NavLink>
         <NavLink to="/console/admins">Platform admins</NavLink>
+        {me?.user.platformRole === "super_admin" && <NavLink to="/console/analytics">Analytics, all restaurants</NavLink>}
+        {me?.user.platformRole === "super_admin" && <NavLink to="/console/operations">Running costs and reliability</NavLink>}
         <NavLink to="/account">Your account</NavLink>
         <button className="ghost signout" onClick={() => void signOut().then(() => navigate("/sign-in"))}>
           Sign out
