@@ -17,6 +17,7 @@ import { ApprovalDetail, Approvals } from "./pages/Approvals";
 import { Bulk } from "./pages/Bulk";
 import { Branches } from "./pages/Branches";
 import { PublishAll } from "./pages/PublishAll";
+import { BranchHistory, CatalogHistory } from "./pages/History";
 import { Team } from "./pages/Team";
 import { Audit } from "./pages/Audit";
 import { Account } from "./pages/Account";
@@ -97,9 +98,11 @@ function App() {
         <Route path="/brands/:brandId/bulk" element={<Bulk />} />
         <Route path="/brands/:brandId/branches" element={<Branches />} />
         <Route path="/brands/:brandId/publish" element={<PublishAll />} />
+        <Route path="/brands/:brandId/history" element={<CatalogHistory />} />
         <Route path="/branches/:branchId/menu" element={<BranchMenu />} />
         <Route path="/branches/:branchId/schedule" element={<MenuHours />} />
         <Route path="/branches/:branchId/publish" element={<Publish />} />
+        <Route path="/branches/:branchId/history" element={<BranchHistory />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/approvals/:id" element={<ApprovalDetail />} />
         <Route path="/team" element={<Team />} />

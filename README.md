@@ -126,6 +126,13 @@ menu imported into one shared catalog and live on two test branches.
   and publishes none if any still needs an approval the publisher can't give;
   `POST /api/brands/:id/approval-requests` asks for each branch that needs it, and
   `POST /api/approval-requests/decide` approves or rejects many requests in one go.
+- **Printable QR codes**: codes for a whole branch or one per table (`POST /api/branches/:id/qr`
+  with `{ table }` or `{ tables: [...] }`), switched off when a card is lost and back on (`PATCH
+  /api/qr/:token`), effective at once. Each code holds only `/m/<token>`, which points at the
+  branch rather than a menu version, so menu, price, name and address changes never need a reprint
+  (keep the guest domain stable for the same reason). Exports: `GET /api/qr/:token/code.svg|png|pdf`
+  and `GET /api/branches/:id/qr/sheet.pdf`, an A4 sheet of six cut-out table cards per page.
+  PDF text is Latin only (built-in Helvetica); the SVG caption can be Arabic.
 
 - **Staff dashboard** (`apps/dashboard`, React + Vite): sign-in, invitations and password resets;
   brand catalog and master prices; each branch's dishes, branch prices (including size prices) and
@@ -180,8 +187,7 @@ menu imported into one shared catalog and live on two test branches.
   `npx tsx scripts/demo-analytics.ts` plus `npm run dashboard` shows them with 30 days of made-up visits.
 
 
-Not built yet: dashboard screens for version history, schedules on single dishes, scheduled
-releases, images.
+Not built yet: schedules on single dishes, scheduled releases, images.
 
 ## Layout
 
@@ -220,8 +226,9 @@ npm run build:collector    # after changing packages/analytics, regenerate the g
 `scripts/dashboard-e2e.cjs` walks through the dashboard in a real browser (Owner edits and publishes,
 invites a branch manager, who marks a dish sold out and asks for a price approval, a second Owner
 approves, the guest menu shows the result). `scripts/dashboard-offers-e2e.cjs` covers menus, hours,
-offers, previewing at a time and PDF import (that last step needs AI import switched on), and
-`scripts/dashboard-design-e2e.cjs` covers design, banners and release, and
+offers, previewing at a time and PDF import (that last step needs AI import switched on),
+`scripts/dashboard-design-e2e.cjs` covers design, banners and release,
+`scripts/dashboard-history-e2e.cjs` covers version history, going back and catalog restore, and
 `scripts/dashboard-bulk-e2e.cjs` covers bulk prices, dishes across branches, branch cloning, publishing
 branches together and approving several requests at once. All need
 Playwright installed separately.
