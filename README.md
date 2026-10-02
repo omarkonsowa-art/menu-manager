@@ -136,7 +136,7 @@ menu imported into one shared catalog and live on two test branches.
   public-menu availability per branch against the 99.9% monthly target and publish health, from a
   synthetic checker (`scripts/uptime-check.ts`, `.github/workflows/uptime.yml`, schedule off until
   approved, needs `OPS_TOKEN`); and the 1.5 million visits a year capacity plan.
-  `tests/menu-load-time.test.ts` (and `scripts/perf-menu.ts <url>`) times the first dish names and
+  `tests/menu-load-time.perf.test.ts` (run alone with `npm run test:perf`, and `scripts/perf-menu.ts <url>`) times the first dish names and
   prices on a throttled phone against the 2 s typical / 3 s p95 target, and `scripts/load-test.ts
   <url> --profile peak|surge|stress` replays mealtime peaks and the PRD stress targets.
 - **Analytics screens** (dashboard, **Analytics**): brand and branch pages with headline figures,
