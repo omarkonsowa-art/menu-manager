@@ -72,9 +72,22 @@ menu imported into one shared catalog and live on two test branches.
   point per branch. Snapshots store each offer's `promotionId` and schedule per product, and cards
   showing an offer carry `data-promotion-id`. Still to honour when that feature lands: dish detail
   opens come from click/keyboard handlers, never touchstart.
+- **Brand design** (API only; the guest page doesn't apply it yet): each brand has a draft design
+  (template, layout, colors for light and dark, fonts, type size, corners, button shape, shadow,
+  background, logo, section covers, social links) saved with a revision number so two editors
+  can't overwrite each other. Two templates: `charcoal-gold` (the guest menu mockup, seeded on
+  Seekh Mashwy) and `classic-cards`; switching template changes the layout and keeps the brand's
+  colors and fonts unless `adoptBranding` is set. Low-contrast colors are warned about, not
+  blocked. Banners (static or carousel) can be brand-wide or per branch, scheduled, and linked to
+  a section or promotion. The published snapshot carries the design as `brand.design`;
+  `designCss()` turns it into CSS custom properties and `fontsUrl()` into a Google Fonts link.
+  Guests see changes at the branch's next publish or through a design release, both under the
+  branding approval rule (Marketing needs a brand manager or Owner; they don't). Routes:
+  `/api/design/templates`, `/api/brands/:id/design` (+ `/template`, `/preview`, `/release`),
+  `/api/brands/:id/banners`, `/api/banners/:id` (+ `/archive`).
 
-Not built yet: the dashboard screens, approvals for rollbacks and multi-branch releases,
-schedules on single dishes, scheduled releases, promotion banners and badges, My list, images, analytics.
+Not built yet: the dashboard screens, the guest page applying brand designs and banners,
+approvals for rollbacks, schedules on single dishes, scheduled releases, My list, images, analytics.
 
 ## Layout
 
