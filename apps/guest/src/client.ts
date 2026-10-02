@@ -618,7 +618,9 @@ function openOrder(confirming = false, again = false) {
       const i = Number(b.dataset.i);
       const l = order[i]!;
       if (l.qty + Number(b.dataset.d) < 1) return removeAt(i);
-      l.qty = Math.min(99, l.qty + Number(b.dataset.d));
+      const qty = Math.min(99, l.qty + Number(b.dataset.d));
+      if (qty !== l.qty) measure()?.listChanged(l.pid, qty - l.qty);
+      l.qty = qty;
       saveOrder();
       openOrder(false, true);
     }
@@ -712,6 +714,8 @@ function toEmpty() {
   }).onfinish = () => (em.style.overflow = "");
 }
 function removeAt(i: number) {
+  const gone = order[i];
+  if (gone) measure()?.listChanged(gone.pid, -gone.qty);
   const ln = $$(".check .line", scrim)[i];
   if (!ln || calm()) {
     order.splice(i, 1);
@@ -736,6 +740,7 @@ function removeAt(i: number) {
   };
 }
 function clearAll() {
+  order.forEach((l) => measure()?.listChanged(l.pid, -l.qty));
   if (calm()) {
     order = [];
     saveOrder();
