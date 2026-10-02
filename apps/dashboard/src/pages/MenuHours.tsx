@@ -57,7 +57,7 @@ export function MenuHours() {
         )}
       </Notice>
       <Notice kind="error">{error}</Notice>
-      <Timezone branchId={branchId!} timezone={running.data.timezone} onSaved={() => void running.reload()} />
+      <Timezone key={`${branchId}:${running.data.timezone}`} branchId={branchId!} timezone={running.data.timezone} onSaved={() => void running.reload()} />
 
       <section className="card">
         <h2>Running at this branch</h2>
