@@ -111,7 +111,7 @@ menu imported into one shared catalog and live on two test branches.
   signed-in person can do; the API still checks every request.
 
 Not built yet: the guest page applying brand designs and banners, approvals for rollbacks and
-multi-branch releases, schedules on single dishes, scheduled releases, images, analytics.
+multi-branch releases, schedules on single dishes, scheduled releases, My list, images, analytics.
 
 ## Layout
 
