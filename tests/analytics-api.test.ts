@@ -137,5 +137,10 @@ describe("analytics read access", () => {
     expect(labels.body.products.length).toBeGreaterThan(100);
     expect(labels.body.categories.length).toBe(32);
     expect((await get(tokens.staff!, `/labels?brandId=${seed.brandId}`)).status).toBe(404);
+    // Promotions are named too, so their rows read "Lunch deal", not an id.
+    const dish = labels.body.products[0] as { id: string };
+    const promo = await seed.call<{ id: string }>("POST", `/brands/${seed.brandId}/promotions`, { nameEn: "Lunch deal", nameAr: "عرض الغداء", kind: "percent_off", value: 10, branchIds: [seed.branchA.id], productIds: [dish.id] });
+    const after = await get(tokens.branchManager!, `/labels?brandId=${seed.brandId}`);
+    expect(after.body.promotions).toEqual([{ id: promo.id, nameEn: "Lunch deal", nameAr: "عرض الغداء" }]);
   });
 });

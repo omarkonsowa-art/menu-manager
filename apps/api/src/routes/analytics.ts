@@ -6,7 +6,7 @@ import { analyticsReadRoutes, ensureAnalyticsSchema, type Scope } from "@menu/an
 import { brandTarget, branchTarget, can, type Principal } from "../auth/access";
 import type { ApiDeps, AppEnv, Ctx } from "../env";
 
-const { organizations, brands, branches, products, categories } = schema;
+const { organizations, brands, branches, products, categories, promotions } = schema;
 
 const isSuperAdmin = (p: Principal | null) => p?.user.kind === "platform" && p.user.platformRole === "super_admin";
 
@@ -34,7 +34,7 @@ export async function authorizeAnalytics(db: Db, p: Principal, scope: Scope): Pr
 /**
  * Analytics for the dashboard, mounted at /api/analytics:
  *   GET /places                 brands and branches the person can see analytics for, with names
- *   GET /labels?brandId=        dish and section names of one brand, to label the figures
+ *   GET /labels?brandId=        dish, section and promotion names of one brand, to label the figures
  *   GET /branches/:id/…, /brands/:id/…, /platform/…   the read API from @menu/analytics-server
  */
 export function registerAnalyticsRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
@@ -97,7 +97,8 @@ export function registerAnalyticsRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     }
     const dishRows = await db.select({ id: products.id, nameEn: products.nameEn, nameAr: products.nameAr }).from(products).where(eq(products.brandId, brandId));
     const sectionRows = await db.select({ id: categories.id, nameEn: categories.nameEn, nameAr: categories.nameAr }).from(categories).where(eq(categories.brandId, brandId));
-    return c.json({ products: dishRows, categories: sectionRows });
+    const promotionRows = await db.select({ id: promotions.id, nameEn: promotions.nameEn, nameAr: promotions.nameAr }).from(promotions).where(eq(promotions.brandId, brandId));
+    return c.json({ products: dishRows, categories: sectionRows, promotions: promotionRows });
   });
 
   app.route(
