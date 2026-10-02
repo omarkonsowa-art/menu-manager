@@ -170,49 +170,53 @@ export function registerHistoryRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const target = catalogOf(source);
     const now = await loadCatalog(db, t.brandId!);
 
-    const nowProducts = new Map(now.products.map((x) => [x.id, x]));
-    const changed: string[] = [];
-    for (const old of target.products) {
-      const cur = nowProducts.get(old.id);
-      if (!cur || same(cur, old)) continue;
-      const set = { nameEn: old.name.en, nameAr: old.name.ar, descriptionEn: old.description.en, descriptionAr: old.description.ar, price: old.price, imageUrl: old.imageUrl };
-      await db.update(products).set({ ...set, updatedAt: new Date() }).where(eq(products.id, old.id));
-      const groupIds = new Set(cur.optionGroups.map((g) => g.id));
-      const optionIds = new Set(cur.optionGroups.flatMap((g) => g.options.map((o) => o.id)));
-      for (const g of old.optionGroups) {
-        if (groupIds.has(g.id)) await db.update(optionGroups).set({ nameEn: g.name.en, nameAr: g.name.ar }).where(eq(optionGroups.id, g.id));
-        for (const o of g.options) if (optionIds.has(o.id)) await db.update(options).set({ nameEn: o.name.en, nameAr: o.name.ar, price: o.price }).where(eq(options.id, o.id));
-      }
-      // Logged as a product update, so whoever restores counts as an author of the price changes.
-      await audit(db, { ...actorOf(p), action: "update", entity: "product", entityId: old.id, before: cur, after: { ...old, restoredFrom: pub.pub.id } });
-      changed.push(old.id);
-    }
-
-    const nowCats = new Map(now.categories.map((x) => [x.id, x]));
-    const restoredCats: string[] = [];
-    for (const [i, old] of target.categories.entries()) {
-      const cur = nowCats.get(old.id);
-      if (!cur) continue;
-      await db.update(categories).set({ nameEn: old.name.en, nameAr: old.name.ar, sort: i }).where(eq(categories.id, old.id));
-      if (!same(cur.productIds, old.productIds)) {
-        await db.delete(placements).where(eq(placements.categoryId, old.id));
-        const ids = old.productIds.filter((id) => nowProducts.has(id));
-        if (ids.length) await db.insert(placements).values(ids.map((productId, sort) => ({ categoryId: old.id, productId, sort })));
-      }
-      if (!same(cur, old) || now.categories.indexOf(cur) !== i) restoredCats.push(old.id);
-    }
     const oldIds = new Set(target.products.map((x) => x.id));
     const oldCatIds = new Set(target.categories.map((x) => x.id));
-    // Sections added since keep their order, after the restored ones.
-    for (const [j, cat] of now.categories.filter((x) => !oldCatIds.has(x.id)).entries()) await db.update(categories).set({ sort: target.categories.length + j }).where(eq(categories.id, cat.id));
-    const result = {
+    const nowProducts = new Map(now.products.map((x) => [x.id, x]));
+    const changed: string[] = [];
+    const restoredCats: string[] = [];
+    const result = () => ({
       restoredFrom: pub.pub.id,
       dishesChanged: changed,
       sectionsChanged: restoredCats,
       dishesAddedSince: now.products.filter((x) => !oldIds.has(x.id)).map((x) => x.id),
       sectionsAddedSince: now.categories.filter((x) => !oldCatIds.has(x.id)).map((x) => x.id),
-    };
-    await audit(db, { ...actorOf(p), action: "restore", entity: "brand", entityId: t.brandId!, after: result });
-    return c.json(result);
+    });
+    // All in one transaction, so a failure part way never leaves the catalog half restored.
+    await db.transaction(async (tx) => {
+      for (const old of target.products) {
+        const cur = nowProducts.get(old.id);
+        if (!cur || same(cur, old)) continue;
+        const set = { nameEn: old.name.en, nameAr: old.name.ar, descriptionEn: old.description.en, descriptionAr: old.description.ar, price: old.price, imageUrl: old.imageUrl };
+        await tx.update(products).set({ ...set, updatedAt: new Date() }).where(eq(products.id, old.id));
+        const groupIds = new Set(cur.optionGroups.map((g) => g.id));
+        const optionIds = new Set(cur.optionGroups.flatMap((g) => g.options.map((o) => o.id)));
+        for (const g of old.optionGroups) {
+          if (groupIds.has(g.id)) await tx.update(optionGroups).set({ nameEn: g.name.en, nameAr: g.name.ar }).where(eq(optionGroups.id, g.id));
+          for (const o of g.options) if (optionIds.has(o.id)) await tx.update(options).set({ nameEn: o.name.en, nameAr: o.name.ar, price: o.price }).where(eq(options.id, o.id));
+        }
+        // Logged as a product update, so whoever restores counts as an author of the price changes.
+        await audit(tx, { ...actorOf(p), action: "update", entity: "product", entityId: old.id, before: cur, after: { ...old, restoredFrom: pub.pub.id } });
+        changed.push(old.id);
+      }
+
+      const nowCats = new Map(now.categories.map((x) => [x.id, x]));
+      for (const [i, old] of target.categories.entries()) {
+        const cur = nowCats.get(old.id);
+        if (!cur) continue;
+        await tx.update(categories).set({ nameEn: old.name.en, nameAr: old.name.ar, sort: i }).where(eq(categories.id, old.id));
+        if (!same(cur.productIds, old.productIds)) {
+          await tx.delete(placements).where(eq(placements.categoryId, old.id));
+          // Dishes added since the version stay in the sections they were put in, after the restored ones.
+          const ids = [...old.productIds.filter((id) => nowProducts.has(id)), ...cur.productIds.filter((id) => !oldIds.has(id))];
+          if (ids.length) await tx.insert(placements).values(ids.map((productId, sort) => ({ categoryId: old.id, productId, sort })));
+        }
+        if (!same(cur, old) || now.categories.indexOf(cur) !== i) restoredCats.push(old.id);
+      }
+      // Sections added since keep their order, after the restored ones.
+      for (const [j, cat] of now.categories.filter((x) => !oldCatIds.has(x.id)).entries()) await tx.update(categories).set({ sort: target.categories.length + j }).where(eq(categories.id, cat.id));
+      await audit(tx, { ...actorOf(p), action: "restore", entity: "brand", entityId: t.brandId!, after: result() });
+    });
+    return c.json(result());
   });
 }

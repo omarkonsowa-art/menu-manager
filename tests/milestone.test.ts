@@ -82,6 +82,16 @@ describe("two live test branches", () => {
   });
 });
 
+describe("guest analytics", () => {
+  it("is off unless switched on: no collector, no event endpoint, no tracking script on the menu", async () => {
+    const { html } = await page(seed.branchA.qrToken, { headers: { "accept-language": "en" } });
+    expect(html).not.toContain("/a/c.js");
+    expect((await guest.mf.dispatchFetch("http://menu.local/a/c.js")).status).toBe(404);
+    const post = await guest.mf.dispatchFetch("http://menu.local/a/events", { method: "POST", body: "{}" });
+    expect(post.status).toBe(404);
+  });
+});
+
 describe("languages", () => {
   it("defaults to the browser language", async () => {
     const ar = await page(seed.branchA.qrToken, { headers: { "accept-language": "ar-EG,ar;q=0.9" } });
@@ -268,6 +278,14 @@ describe("guest page", () => {
     expect(sw.status).toBe(200);
     expect(sw.headers.get("content-type")).toContain("javascript");
     expect(await sw.text()).toContain("menu-pages-v1");
+  });
+
+  it("follows the phone's light or dark setting", async () => {
+    const { html } = await page(seed.branchA.qrToken, { headers: { "accept-language": "en" } });
+    expect(html).toContain('<meta name="color-scheme" content="light dark">');
+    expect(html).toContain('<meta name="theme-color" content="#231F1C" media="(prefers-color-scheme: light)">');
+    expect(html).toContain('<meta name="theme-color" content="#0D0C0B" media="(prefers-color-scheme: dark)">');
+    expect(html).toContain("@media (prefers-color-scheme: dark)");
   });
 
   it("stays within the page weight budget for a 3G phone", async () => {

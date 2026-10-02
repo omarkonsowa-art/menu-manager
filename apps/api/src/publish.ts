@@ -166,24 +166,27 @@ export async function rollbackBranch(
 }
 
 /** Put a branch's dishes, branch prices and option prices back to a source's, for dishes and options that still exist. */
-async function restoreBranchDraft(db: Db, branchId: string, source: MenuSource, by: AuditActor, from: string) {
-  const { branchProducts, branchOptionPrices, products, options, optionGroups } = schema;
-  const [branch] = await db.select({ brandId: schema.branches.brandId }).from(schema.branches).where(eq(schema.branches.id, branchId));
-  const existing = new Set((await db.select({ id: products.id }).from(products).where(eq(products.brandId, branch!.brandId))).map((r) => r.id));
-  const states = source.branchStates.filter((s) => existing.has(s.productId));
-  const before = await loadBranchStates(db, branchId);
-  await db.delete(branchProducts).where(eq(branchProducts.branchId, branchId));
-  await db.delete(branchOptionPrices).where(eq(branchOptionPrices.branchId, branchId));
-  if (states.length) {
-    await db.insert(branchProducts).values(states.map((s) => ({ branchId, productId: s.productId, availability: s.availability, priceOverride: s.priceOverride })));
-  }
-  const optionPrices = states.flatMap((s) => Object.entries(s.optionPriceOverrides).map(([optionId, price]) => ({ optionId, price })));
-  if (optionPrices.length) {
-    const live = new Set(
-      (await db.select({ id: options.id }).from(options).innerJoin(optionGroups, eq(options.groupId, optionGroups.id)).where(inArray(options.id, optionPrices.map((o) => o.optionId)))).map((r) => r.id),
-    );
-    const rows = optionPrices.filter((o) => live.has(o.optionId)).map((o) => ({ branchId, ...o }));
-    if (rows.length) await db.insert(branchOptionPrices).values(rows);
-  }
-  await audit(db, { ...by, action: "restore", entity: "branch", entityId: branchId, before: { branchStates: before }, after: { restoredFrom: from, branchStates: states } });
+async function restoreBranchDraft(outer: Db, branchId: string, source: MenuSource, by: AuditActor, from: string) {
+  // One transaction, so a failure part way never leaves the branch with no dishes.
+  await outer.transaction(async (db) => {
+    const { branchProducts, branchOptionPrices, products, options, optionGroups } = schema;
+    const [branch] = await db.select({ brandId: schema.branches.brandId }).from(schema.branches).where(eq(schema.branches.id, branchId));
+    const existing = new Set((await db.select({ id: products.id }).from(products).where(eq(products.brandId, branch!.brandId))).map((r) => r.id));
+    const states = source.branchStates.filter((s) => existing.has(s.productId));
+    const before = await loadBranchStates(db, branchId);
+    await db.delete(branchProducts).where(eq(branchProducts.branchId, branchId));
+    await db.delete(branchOptionPrices).where(eq(branchOptionPrices.branchId, branchId));
+    if (states.length) {
+      await db.insert(branchProducts).values(states.map((s) => ({ branchId, productId: s.productId, availability: s.availability, priceOverride: s.priceOverride })));
+    }
+    const optionPrices = states.flatMap((s) => Object.entries(s.optionPriceOverrides).map(([optionId, price]) => ({ optionId, price })));
+    if (optionPrices.length) {
+      const live = new Set(
+        (await db.select({ id: options.id }).from(options).innerJoin(optionGroups, eq(options.groupId, optionGroups.id)).where(inArray(options.id, optionPrices.map((o) => o.optionId)))).map((r) => r.id),
+      );
+      const rows = optionPrices.filter((o) => live.has(o.optionId)).map((o) => ({ branchId, ...o }));
+      if (rows.length) await db.insert(branchOptionPrices).values(rows);
+    }
+    await audit(db, { ...by, action: "restore", entity: "branch", entityId: branchId, before: { branchStates: before }, after: { restoredFrom: from, branchStates: states } });
+  });
 }
