@@ -13,6 +13,11 @@ export class ApiError extends Error {
 
 /** Calls the management API on the same origin; the session cookie identifies the person. */
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  // Ids from the address bar go into these paths as they are; a crafted link with "../" in an id
+  // must not be able to point a request at a different endpoint.
+  if (path.split(/[?#]/)[0]!.split("/").some((seg) => /^(\.|%2e){1,2}$/i.test(seg) || seg.includes("\\"))) {
+    throw new ApiError("That link isn't valid.", 400, {});
+  }
   const isForm = body instanceof FormData;
   const res = await fetch(`/api${path}`, {
     method,
@@ -97,7 +102,7 @@ export interface BranchProduct extends Product {
   effectivePrice: number | null;
 }
 
-export type ChangeCategory = "price.master" | "price.branch" | "availability" | "catalog" | "menu";
+export type ChangeCategory = "price.master" | "price.branch" | "availability" | "catalog" | "menu" | "promotion" | "promotion.zero_price" | "branding";
 
 export interface Change {
   category: ChangeCategory;
@@ -128,6 +133,10 @@ export interface PendingChanges {
   needsApproval: ChangeCategory[];
   changeHash: string;
   approvalRequest: ApprovalRequest | null;
+  /** Block publishing and approval requests until fixed. */
+  problems?: string[];
+  /** Shown before publishing, but don't block it. */
+  warnings?: PromotionWarning[];
 }
 
 export interface Publication {
@@ -194,6 +203,109 @@ export interface ImportJob {
     stats: { rows: number; products: number; categories: number; placements: number; options: number };
     issues: ImportIssue[];
     products: { importKey: string; name: Localized; price: number | null }[];
+    /** Set when Claude read a PDF or photo: which page each row came from. */
+    source?: { kind: "ai"; model: string; currency: string | null; pages: Record<number, number> };
+  };
+  /** What reading a PDF or photo cost. */
+  cost?: { usd: number; inputTokens: number; outputTokens: number; attempts: number; cached: boolean };
+}
+
+export type AiBudget =
+  | { enabled: false }
+  | {
+      enabled: true;
+      month: string;
+      spentUsd: number;
+      monthCeilingUsd: number;
+      remainingUsd: number;
+      jobCeilingUsd: number;
+      jobsThisMonth: number;
+      jobsAllowed: number;
+      maxPages: number;
+      maxMegabytes: number;
+      model: string;
+    };
+
+export interface AiEstimate {
+  cached: boolean;
+  pages: number;
+  inputTokens: number | null;
+  likelyMaxCostUsd: number;
+  maxCostUsd: number;
+  allowed: boolean;
+  reason: string | null;
+}
+
+/* ----- scheduled menus and promotions ----- */
+
+/** Branch-local times: "YYYY-MM-DDTHH:MM" and "HH:MM". Days are 0 (Sunday) to 6. */
+export interface WeeklyWindow {
+  days: number[];
+  start: string;
+  end: string;
+}
+
+export interface Schedule {
+  from?: string | null;
+  until?: string | null;
+  weekly?: WeeklyWindow[] | null;
+}
+
+/** A brand menu: a named set of sections each branch can run on its own schedule. */
+export interface MenuRecord {
+  id: string;
+  brandId: string;
+  nameEn: string;
+  nameAr: string;
+  categoryIds: string[];
+  archivedAt: string | null;
+}
+
+export interface BranchMenu {
+  id: string;
+  name: Localized;
+  priority: number;
+  fallback: boolean;
+  schedule: Schedule | null;
+  categoryIds: string[];
+}
+
+export type PromotionKind = "fixed_price" | "percent_off" | "amount_off";
+
+export interface Promotion {
+  id: string;
+  brandId: string;
+  nameEn: string;
+  nameAr: string;
+  kind: PromotionKind;
+  /** Piastres for fixed_price and amount_off, a percentage for percent_off. */
+  value: number;
+  priority: number;
+  schedule: Schedule | null;
+  allowZeroPrice: boolean;
+  allBranches: boolean;
+  branchIds: string[];
+  productIds: string[];
+  categoryIds: string[];
+  optionIds: string[];
+  archivedAt: string | null;
+  createdAt: string;
+}
+
+export interface PromotionWarning {
+  promotionId: string;
+  productId?: string;
+  text: string;
+}
+
+/** The draft as guests would see it at a moment: which menus are on and prices with offers applied. */
+export interface DraftPreview extends MenuSnapshot {
+  view?: {
+    at: string;
+    timezone: string;
+    nextChange: string | null;
+    menus: { id: string; name: Localized }[];
+    prices: Record<string, { displayPrice: number | null; priceIsFrom: boolean; wasPrice: number | null; promotionIds: string[] }>;
   };
 }
 
@@ -221,3 +333,27 @@ export interface Owner {
 }
 
 export type { MenuSnapshot };
+
+/* ----- brand design ----- */
+
+export type { Banner, Branding, DesignDraft, FontInfo, Layout, Palette, Template } from "@menu/core";
+import type { Banner, DesignDraft, FontInfo, Template } from "@menu/core";
+
+export interface DesignState {
+  revision: number;
+  /** False until someone saves a design; the template's defaults show until then. */
+  saved: boolean;
+  design: DesignDraft;
+  problems: string[];
+  warnings: string[];
+  css: string;
+  fontsUrl: string;
+  branches: { branchId: string; name: Localized; published: boolean; upToDate: boolean }[];
+}
+
+export interface DesignLibrary {
+  templates: Template[];
+  fonts: FontInfo[];
+}
+
+export type BannerRecord = Banner;
