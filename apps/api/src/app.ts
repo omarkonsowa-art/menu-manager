@@ -18,6 +18,7 @@ import { registerTeamRoutes } from "./routes/team";
 import { registerApprovalRoutes } from "./routes/approvals";
 import { registerAuditRoutes } from "./routes/audit";
 import { registerScheduleRoutes } from "./routes/schedules";
+import { registerDesignRoutes } from "./routes/design";
 import { menuAt, priceAt } from "@menu/core";
 
 export { DEFAULT_THEME } from "./brands";
@@ -65,6 +66,7 @@ export function createApi(deps: ApiDeps) {
   registerApprovalRoutes(app, deps);
   registerAuditRoutes(app, deps);
   registerScheduleRoutes(app, deps);
+  registerDesignRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 
