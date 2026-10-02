@@ -104,6 +104,16 @@ menu imported into one shared catalog and live on two test branches.
   branding approval rule (Marketing needs a brand manager or Owner; they don't). Routes:
   `/api/design/templates`, `/api/brands/:id/design` (+ `/template`, `/preview`, `/release`),
   `/api/brands/:id/banners`, `/api/banners/:id` (+ `/archive`).
+- **Version history and going back**: every publish is kept as a version. `GET
+  /api/branches/:id/history` lists them with what each changed; `/history/:publicationId` returns
+  the snapshot guests saw. Going back (`POST /api/branches/:id/rollback`) publishes the old version
+  again as a new "rollback" version, keeps today's sold-out states, and by default puts the
+  branch's own dishes and prices back in its draft. It follows the approval rules like a publish:
+  `GET /api/branches/:id/rollback/:publicationId` shows what it would change, and
+  `POST /api/branches/:id/rollback-requests` asks a second person when prices change. A brand can
+  put its master catalog back to any published version (`GET /api/brands/:id/catalog/history`,
+  `POST /api/brands/:id/catalog/restore`); that edits the draft, so each branch's next publish
+  asks for approval as usual.
 
 - **Staff dashboard** (`apps/dashboard`, React + Vite): sign-in, invitations and password resets;
   brand catalog and master prices; each branch's dishes, branch prices (including size prices) and
@@ -148,7 +158,7 @@ menu imported into one shared catalog and live on two test branches.
   `npx tsx scripts/demo-analytics.ts` plus `npm run dashboard` shows them with 30 days of made-up visits.
 
 
-Not built yet: approvals for rollbacks and multi-branch releases, schedules on single dishes,
+Not built yet: dashboard screens for version history, approvals for multi-branch releases, schedules on single dishes,
 scheduled releases, images, the analytics dashboard screens.
 
 ## Layout
