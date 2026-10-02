@@ -4,8 +4,8 @@ const esc = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 const UI = {
-  en: { search: "Search the menu", soldOut: "Sold out", from: "from", noResults: "No dishes match your search.", unavailable: "This dish isn't available right now.", other: "العربية", notFound: "This menu is not available.", published: "Updated" },
-  ar: { search: "ابحث في القائمة", soldOut: "نفدت الكمية", from: "يبدأ من", noResults: "لا توجد أطباق مطابقة لبحثك.", unavailable: "هذا الطبق غير متاح حالياً.", other: "English", notFound: "هذه القائمة غير متاحة.", published: "آخر تحديث" },
+  en: { privacy: "Privacy", search: "Search the menu", soldOut: "Sold out", from: "from", noResults: "No dishes match your search.", unavailable: "This dish isn't available right now.", other: "العربية", notFound: "This menu is not available.", published: "Updated" },
+  ar: { privacy: "الخصوصية", search: "ابحث في القائمة", soldOut: "نفدت الكمية", from: "يبدأ من", noResults: "لا توجد أطباق مطابقة لبحثك.", unavailable: "هذا الطبق غير متاح حالياً.", other: "English", notFound: "هذه القائمة غير متاحة.", published: "آخر تحديث" },
 } as const;
 
 /** Arabic text falls back to English when a translation is missing, and vice versa. */
@@ -38,7 +38,12 @@ ${pick(p.description, lang) ? `<p>${esc(pick(p.description, lang))}</p>` : ""}${
 /** JSON safe to embed in a <script> element. */
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
 
-export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string): string {
+export interface RenderOptions {
+  /** Load the analytics collector and show the privacy link. Off until the privacy notice is approved. */
+  analytics?: boolean;
+}
+
+export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, opts: RenderOptions = {}): string {
   const ui = UI[lang];
   const t = snap.brand.theme;
   const dir = lang === "ar" ? "rtl" : "ltr";
@@ -102,7 +107,8 @@ ${snap.brand.notice ? `<div class="notice" role="note">${esc(pick(snap.brand.not
 <main>${sections}<p class="empty" id="empty" data-none="${ui.noResults}" data-unavailable="${ui.unavailable}">${ui.noResults}</p></main>
 <script type="application/json" id="menu-meta">${scriptJson({ publicationId: snap.publicationId, branchId: snap.branch.id, brandId: snap.brand.id, qrId: token })}</script>
 <script type="application/json" id="menu-unavailable">${scriptJson(snap.unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase()))}</script>
-<footer>${ui.published} ${esc(published)}</footer>
+<footer>${ui.published} ${esc(published)}${opts.analytics ? ` · <a href="/m/${esc(token)}/privacy?lang=${lang}" style="color:inherit">${ui.privacy}</a>` : ""}</footer>
+${opts.analytics ? `<script src="/a/c.js" defer></script>` : ""}
 <script>
 (()=>{const q=document.getElementById('q'),e=document.getElementById('empty');
 q.addEventListener('input',()=>{const v=q.value.trim().toLowerCase();let any=false;
@@ -118,4 +124,56 @@ e.style.display=any?'none':'block'})})();
 export function renderNotFound(lang: Locale): string {
   return `<!doctype html><html lang="${lang}" dir="${lang === "ar" ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Menu</title></head>
 <body style="font-family:system-ui,sans-serif;text-align:center;padding:48px 16px"><p>${UI[lang].notFound}</p><p lang="${lang === "ar" ? "en" : "ar"}">${UI[lang === "ar" ? "en" : "ar"].notFound}</p></body></html>`;
+}
+
+const PRIVACY = {
+  en: {
+    title: "Privacy on this menu",
+    intro: "You can browse this menu without an account, and we never ask for your name, phone number or email. To keep the menu working well and learn which dishes guests are interested in, we measure how the menu is used.",
+    collect: ["A random browser id kept on your phone for up to 180 days. It is not linked to your name, number or any account.", "Which categories and dishes you open, what you search for, which offers you tap, what you add to your Order list (the dish only), your language, and how long the menu is actively open.", "Whether you use a phone, tablet or computer.", "Your IP address, used for approximate city and to protect the service. It is kept apart from menu activity and deleted after 30 days."],
+    notCollect: "Your notes in your Order list stay on your phone and are never sent to us or the kitchen. We do not use your precise location, and we do not sell your information or use it for advertising. These figures describe browsing only; they never record an order or a purchase.",
+    keep: "Menu activity is kept for 24 months, then only totals that cannot identify a browser.",
+    switchLabel: "Measure this browser",
+    on: "Measurement is on for this browser.",
+    off: "Measurement is off for this browser. The menu works exactly the same.",
+    back: "Back to the menu",
+  },
+  ar: {
+    title: "الخصوصية في هذا المنيو",
+    intro: "يمكنك تصفح هذا المنيو دون إنشاء حساب، ولا نطلب منك أبدًا اسمك أو رقم هاتفك أو بريدك الإلكتروني. لكي يعمل المنيو بشكل جيد ولنعرف الأطباق التي تهم ضيوفنا، نقيس طريقة استخدام المنيو.",
+    collect: ["معرّف عشوائي للمتصفح يُحفظ على هاتفك لمدة أقصاها 180 يومًا، ولا يرتبط باسمك أو رقمك أو أي حساب.", "الأقسام والأطباق التي تفتحها، وما تبحث عنه، والعروض التي تضغط عليها، وما تضيفه إلى «طلبي» (اسم الطبق فقط)، واللغة، والمدة التي يكون فيها المنيو مفتوحًا وقيد الاستخدام.", "هل تستخدم هاتفًا أم جهازًا لوحيًا أم كمبيوتر.", "عنوان IP لتقدير مدينتك التقريبية ولحماية الخدمة، ويُحفظ منفصلًا عن نشاط التصفح ويُحذف بعد 30 يومًا."],
+    notCollect: "ملاحظاتك في «طلبي» تبقى على هاتفك ولا تُرسل إلينا أو إلى المطبخ أبدًا. لا نستخدم موقعك الدقيق، ولا نبيع معلوماتك ولا نستخدمها للإعلانات. هذه الأرقام تصف التصفح فقط، ولا تسجّل أي طلب أو عملية شراء.",
+    keep: "نحتفظ بنشاط التصفح لمدة 24 شهرًا، ثم نحتفظ بالإجماليات فقط بشكل لا يمكن من خلاله تحديد أي متصفح.",
+    switchLabel: "قياس هذا المتصفح",
+    on: "القياس مفعّل لهذا المتصفح.",
+    off: "القياس متوقف لهذا المتصفح، وسيعمل المنيو كما هو تمامًا.",
+    back: "العودة إلى المنيو",
+  },
+} as const;
+
+/** Privacy notice with the "stop measuring this browser" switch (stored only on the guest's phone). */
+export function renderPrivacy(lang: Locale, token: string): string {
+  const t = PRIVACY[lang];
+  return `<!doctype html>
+<html lang="${lang}" dir="${lang === "ar" ? "rtl" : "ltr"}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${t.title}</title>
+<style>body{margin:0 auto;max-width:640px;padding:24px 16px;font:16px/1.6 system-ui,sans-serif;color:#1c1917;background:#fafaf9}h1{font-size:1.4rem}label{display:flex;gap:10px;align-items:center;font-weight:600;padding:12px;border:1px solid #d6d3d1;border-radius:10px;background:#fff}input{width:20px;height:20px}#state{color:#57534e}</style>
+</head>
+<body>
+<h1>${t.title}</h1>
+<p>${t.intro}</p>
+<ul>${t.collect.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
+<p>${esc(t.notCollect)}</p>
+<p>${esc(t.keep)}</p>
+<label><input type="checkbox" id="measure"> ${t.switchLabel}</label>
+<p id="state" role="status"></p>
+<p><a href="/m/${esc(token)}?lang=${lang}">${t.back}</a></p>
+<script>
+(()=>{const box=document.getElementById('measure'),st=document.getElementById('state');
+const get=()=>{try{return localStorage.getItem('menu_measure')!=='off'}catch{return false}};
+const show=()=>{box.checked=get();st.textContent=box.checked?${JSON.stringify(t.on)}:${JSON.stringify(t.off)}};
+box.addEventListener('change',()=>{try{if(box.checked)localStorage.removeItem('menu_measure');else{localStorage.setItem('menu_measure','off');localStorage.removeItem('menu_vid')}}catch{}show()});show()})();
+</script>
+</body>
+</html>`;
 }

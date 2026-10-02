@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { keys, type Locale, type MenuSnapshot } from "@menu/core";
-import { renderMenu, renderNotFound } from "./render";
+import { renderMenu, renderNotFound, renderPrivacy } from "./render";
+import { COLLECTOR_JS } from "./collector.generated";
+import { acceptEvents, forwardToIngest, type IngestMessage } from "./analytics";
 
 export interface Env {
   MENU_KV: KVNamespace;
@@ -11,7 +13,20 @@ export interface Env {
    * denominator for analytics tracking coverage. Optional so the menu never depends on it.
    */
   MENUS_SERVED?: AnalyticsEngineDataset;
+  /**
+   * Guest analytics. "on" loads the collector and accepts events; anything else (the default)
+   * leaves the menu exactly as before. Stays off until Omar approves the privacy notice.
+   */
+  ANALYTICS?: string;
+  /** Received batches wait here, so the menu never waits on the database. */
+  ANALYTICS_QUEUE?: Queue<IngestMessage>;
+  /** Where the queue consumer delivers batches: a service binding, or a URL plus token. */
+  INGEST?: Fetcher;
+  INGEST_URL?: string;
+  INGEST_TOKEN?: string;
 }
+
+const analyticsOn = (env: Env) => env.ANALYTICS === "on";
 
 /**
  * Guest menu worker. It reads only published data (KV pointers + R2 snapshots) and never
@@ -69,7 +84,25 @@ app.get("/m/:token", async (c) => {
   } catch {
     // Counting must never break the menu.
   }
-  return c.html(renderMenu(snap, lang, token));
+  return c.html(renderMenu(snap, lang, token, { analytics: analyticsOn(c.env) }));
+});
+
+app.get("/m/:token/privacy", (c) => {
+  const q = c.req.query("lang");
+  const lang: Locale = q === "en" || q === "ar" ? q : (getCookie(c, LANG_COOKIE) as Locale | undefined) ?? "ar";
+  return c.html(renderPrivacy(lang === "en" ? "en" : "ar", c.req.param("token")));
+});
+
+app.get("/a/c.js", (c) => {
+  if (!analyticsOn(c.env)) return c.notFound();
+  c.header("Content-Type", "text/javascript; charset=utf-8");
+  c.header("Cache-Control", "public, max-age=300");
+  return c.body(COLLECTOR_JS);
+});
+
+app.post("/a/events", async (c) => {
+  if (!analyticsOn(c.env)) return c.notFound();
+  return acceptEvents(c.req.raw, c.env.ANALYTICS_QUEUE);
 });
 
 app.get("/m/:token/menu.json", async (c) => {
@@ -79,4 +112,15 @@ app.get("/m/:token/menu.json", async (c) => {
   return c.json(snap);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  /** Queue consumer: hand stored batches to the analytics ingest service; retried if it is down. */
+  async queue(batch: MessageBatch<IngestMessage>, env: Env) {
+    try {
+      await forwardToIngest(batch.messages.map((m) => m.body), env);
+      batch.ackAll();
+    } catch {
+      batch.retryAll({ delaySeconds: 10 });
+    }
+  },
+} satisfies ExportedHandler<Env, IngestMessage>;
