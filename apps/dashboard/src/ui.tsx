@@ -90,5 +90,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   "price.branch": "Branch prices",
   availability: "Sold out / hidden",
   catalog: "Names, descriptions and options",
-  menu: "Which dishes the branch sells",
+  menu: "Which dishes and menus the branch runs",
+  promotion: "Offers",
+  "promotion.zero_price": "Free offers (Owner only)",
 };

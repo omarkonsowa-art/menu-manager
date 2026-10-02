@@ -117,6 +117,8 @@ export function RestaurantShell() {
             <>
               <p className="nav-heading">{brand.nameEn}</p>
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/catalog`}>Catalog and master prices</NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/menus`}>Menus</NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/offers`}>Offers</NavLink>}
               {can("import.run") && <NavLink to={`/brands/${brand.id}/import`}>Import a menu</NavLink>}
             </>
           )}
@@ -124,6 +126,7 @@ export function RestaurantShell() {
             <>
               <p className="nav-heading">{branches.find((b) => b.id === branchId)?.nameEn}</p>
               <NavLink to={`/branches/${branchId}/menu`}>Dishes, prices and sold out</NavLink>
+              <NavLink to={`/branches/${branchId}/schedule`}>Menus and hours</NavLink>
               <NavLink to={`/branches/${branchId}/publish`}>Preview and publish</NavLink>
             </>
           )}
