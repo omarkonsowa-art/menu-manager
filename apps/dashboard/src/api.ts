@@ -97,7 +97,7 @@ export interface BranchProduct extends Product {
   effectivePrice: number | null;
 }
 
-export type ChangeCategory = "price.master" | "price.branch" | "availability" | "catalog" | "menu";
+export type ChangeCategory = "price.master" | "price.branch" | "availability" | "catalog" | "menu" | "promotion" | "promotion.zero_price";
 
 export interface Change {
   category: ChangeCategory;
@@ -128,6 +128,10 @@ export interface PendingChanges {
   needsApproval: ChangeCategory[];
   changeHash: string;
   approvalRequest: ApprovalRequest | null;
+  /** Block publishing and approval requests until fixed. */
+  problems?: string[];
+  /** Shown before publishing, but don't block it. */
+  warnings?: PromotionWarning[];
 }
 
 export interface Publication {
@@ -194,6 +198,109 @@ export interface ImportJob {
     stats: { rows: number; products: number; categories: number; placements: number; options: number };
     issues: ImportIssue[];
     products: { importKey: string; name: Localized; price: number | null }[];
+    /** Set when Claude read a PDF or photo: which page each row came from. */
+    source?: { kind: "ai"; model: string; currency: string | null; pages: Record<number, number> };
+  };
+  /** What reading a PDF or photo cost. */
+  cost?: { usd: number; inputTokens: number; outputTokens: number; attempts: number; cached: boolean };
+}
+
+export type AiBudget =
+  | { enabled: false }
+  | {
+      enabled: true;
+      month: string;
+      spentUsd: number;
+      monthCeilingUsd: number;
+      remainingUsd: number;
+      jobCeilingUsd: number;
+      jobsThisMonth: number;
+      jobsAllowed: number;
+      maxPages: number;
+      maxMegabytes: number;
+      model: string;
+    };
+
+export interface AiEstimate {
+  cached: boolean;
+  pages: number;
+  inputTokens: number | null;
+  likelyMaxCostUsd: number;
+  maxCostUsd: number;
+  allowed: boolean;
+  reason: string | null;
+}
+
+/* ----- scheduled menus and promotions ----- */
+
+/** Branch-local times: "YYYY-MM-DDTHH:MM" and "HH:MM". Days are 0 (Sunday) to 6. */
+export interface WeeklyWindow {
+  days: number[];
+  start: string;
+  end: string;
+}
+
+export interface Schedule {
+  from?: string | null;
+  until?: string | null;
+  weekly?: WeeklyWindow[] | null;
+}
+
+/** A brand menu: a named set of sections each branch can run on its own schedule. */
+export interface MenuRecord {
+  id: string;
+  brandId: string;
+  nameEn: string;
+  nameAr: string;
+  categoryIds: string[];
+  archivedAt: string | null;
+}
+
+export interface BranchMenu {
+  id: string;
+  name: Localized;
+  priority: number;
+  fallback: boolean;
+  schedule: Schedule | null;
+  categoryIds: string[];
+}
+
+export type PromotionKind = "fixed_price" | "percent_off" | "amount_off";
+
+export interface Promotion {
+  id: string;
+  brandId: string;
+  nameEn: string;
+  nameAr: string;
+  kind: PromotionKind;
+  /** Piastres for fixed_price and amount_off, a percentage for percent_off. */
+  value: number;
+  priority: number;
+  schedule: Schedule | null;
+  allowZeroPrice: boolean;
+  allBranches: boolean;
+  branchIds: string[];
+  productIds: string[];
+  categoryIds: string[];
+  optionIds: string[];
+  archivedAt: string | null;
+  createdAt: string;
+}
+
+export interface PromotionWarning {
+  promotionId: string;
+  productId?: string;
+  text: string;
+}
+
+/** The draft as guests would see it at a moment: which menus are on and prices with offers applied. */
+export interface DraftPreview extends MenuSnapshot {
+  view?: {
+    at: string;
+    timezone: string;
+    nextChange: string | null;
+    menus: { id: string; name: Localized }[];
+    prices: Record<string, { displayPrice: number | null; priceIsFrom: boolean; wasPrice: number | null; promotionIds: string[] }>;
   };
 }
 
