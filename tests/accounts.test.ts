@@ -5,7 +5,7 @@ import { schema } from "@menu/db";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
-import type { MenuStore } from "../apps/api/src/store";
+import { memoryStore } from "./helpers";
 import { acceptInvite, client, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, sessionFrom, tokenFromEmail, type ApiCall } from "../scripts/seed";
 
 /**
@@ -13,15 +13,6 @@ import { acceptInvite, client, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, se
  * permissions/roles-and-approvals.md). The guest menu is not under test here, so KV and R2 are in memory.
  */
 const xlsx = fileURLToPath(new URL("./seekh-mashwy-test-prices.xlsx", import.meta.url));
-
-const memoryStore = (): MenuStore => {
-  const kv = new Map<string, string>();
-  const r2 = new Map<string, string>();
-  return {
-    kv: { get: async (k) => kv.get(k) ?? null, put: async (k, v) => kv.set(k, v), delete: async (k) => kv.delete(k) },
-    r2: { put: async (k, v) => r2.set(k, v), get: async (k) => (r2.has(k) ? { text: async () => r2.get(k)! } : null) },
-  };
-};
 
 let dbHandle: Awaited<ReturnType<typeof createLocalDb>>;
 let api: ReturnType<typeof createApi>;
@@ -213,7 +204,8 @@ describe("roles and permissions", () => {
   it("lets a branch manager set branch prices and read the catalog, but not edit master content or see other branches", async () => {
     const bm = await invite(accounts.owner, "branch-manager@local.test", [{ roleId: roleIds.branch_manager, scopeType: "branch", scopeId: seed.branchA.id }]);
     expect(await status(bm.call("PUT", `/branches/${seed.branchA.id}/products/${dishId}`, { priceOverride: 12300 }))).toBe(200);
-    expect(await status(bm.call("POST", `/branches/${seed.branchA.id}/publish`))).toBe(200);
+    // Branch prices need a brand manager's approval before publishing (tests/approvals.test.ts).
+    expect(await status(bm.call("POST", `/branches/${seed.branchA.id}/publish`))).toBe(409);
     expect(await status(bm.call("GET", `/brands/${seed.brandId}/catalog`))).toBe(200);
     expect(await status(bm.call("PATCH", `/products/${dishId}`, { nameEn: "Renamed" }))).toBe(403);
     expect(await status(bm.call("GET", `/branches/${seed.branchB.id}/products`))).toBe(403);

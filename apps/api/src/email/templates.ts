@@ -52,3 +52,34 @@ export function resetEmail(opts: { to: string; link: string; expiresInMinutes: n
     html: layout(en, ar, opts.link, "Choose a new password", "اختر كلمة مرور جديدة"),
   };
 }
+
+export function approvalRequestedEmail(opts: { to: string; requesterName: string; branchName: string; changes: string[]; note: string; link: string }): EmailMessage {
+  const shown = opts.changes.slice(0, 15);
+  const more = opts.changes.length - shown.length;
+  const list = [...shown, ...(more > 0 ? [`… and ${more} more`] : [])];
+  const en = [`${opts.requesterName} asked you to approve changes to ${opts.branchName} before they go live:`, ...list, ...(opts.note ? [`Note: ${opts.note}`] : [])];
+  const ar = [`طلب ${opts.requesterName} موافقتك على تعديلات ${opts.branchName} قبل نشرها:`, ...list, ...(opts.note ? [`ملاحظة: ${opts.note}`] : [])];
+  return {
+    to: opts.to,
+    tag: "approval_requested",
+    subject: `Approval needed: ${opts.branchName} · مطلوب موافقة`,
+    text: `${en.join("\n")}\n${opts.link}\n\n${ar.join("\n")}\n${opts.link}`,
+    html: layout(en, ar, opts.link, "Review changes", "مراجعة التعديلات"),
+  };
+}
+
+export function approvalDecidedEmail(opts: { to: string; deciderName: string; branchName: string; approved: boolean; reason: string; link: string }): EmailMessage {
+  const en = opts.approved
+    ? [`${opts.deciderName} approved your changes to ${opts.branchName}. They can be published now.`]
+    : [`${opts.deciderName} did not approve your changes to ${opts.branchName}.`, ...(opts.reason ? [`Reason: ${opts.reason}`] : [])];
+  const ar = opts.approved
+    ? [`وافق ${opts.deciderName} على تعديلاتك في ${opts.branchName}. يمكن نشرها الآن.`]
+    : [`لم يوافق ${opts.deciderName} على تعديلاتك في ${opts.branchName}.`, ...(opts.reason ? [`السبب: ${opts.reason}`] : [])];
+  return {
+    to: opts.to,
+    tag: opts.approved ? "approval_approved" : "approval_rejected",
+    subject: `${opts.approved ? "Approved" : "Not approved"}: ${opts.branchName} · ${opts.approved ? "تمت الموافقة" : "لم تتم الموافقة"}`,
+    text: `${en.join("\n")}\n${opts.link}\n\n${ar.join("\n")}\n${opts.link}`,
+    html: layout(en, ar, opts.link, "Open", "فتح"),
+  };
+}

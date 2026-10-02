@@ -22,6 +22,8 @@ export interface LoadedGrant {
   /** For branch grants, the branch's brand (lets branch people read their brand's catalog). */
   brandOfBranch: string | null;
   capabilities: string[];
+  /** The Owner role, which only the platform console gives. */
+  locked: boolean;
   expiresAt: Date | null;
 }
 
@@ -52,6 +54,7 @@ export async function loadGrants(db: Db, userId: string): Promise<LoadedGrant[]>
     scopeId: grant.scopeId,
     brandOfBranch: branchBrand ?? null,
     capabilities: role.capabilities,
+    locked: role.locked,
     expiresAt: grant.expiresAt,
   }));
 }

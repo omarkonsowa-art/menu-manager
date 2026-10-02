@@ -31,6 +31,14 @@ menu imported into one shared catalog and live on two test branches.
 - **Permission checks** on every restaurant route, scoped to the brand or branch touched. Other
   organizations' ids answer "not found". The permissions plan is in the project files
   (`permissions/roles-and-approvals.md`).
+- **Approvals before publishing**: each publish compares the draft with what guests see and sorts
+  the differences into master prices, branch prices, availability, catalog and menu. Master and
+  branch prices need someone other than the person who changed them (Owners may approve their own;
+  an Owner can switch branch-price approval off per branch). Approval is tied to the exact draft, so
+  any later edit means asking again. Approvers get an email, and so does the requester when it's
+  decided. `GET /api/branches/:id/changes` lists what is waiting.
+- **Sold-out changes go live at once** as an availability-only release built from the live menu, so
+  a price change waiting for approval never slips out with them.
 - **Analytics hooks** (no tracking yet): dish cards carry `data-product-id` and `data-placement-id`
   (`categoryId:productId`), sections carry `data-category-id`, the page embeds `#menu-meta` with
   `publicationId`, `branchId`, `brandId` and `qrId`, hidden dishes are listed for search only so a
@@ -39,7 +47,7 @@ menu imported into one shared catalog and live on two test branches.
   `promotionId` per product and time window, and dish detail opens come from click/keyboard
   handlers, never touchstart.
 
-Not built yet: the dashboard screens, approval before publishing, schedules, promotions, My list,
+Not built yet: the dashboard screens, approvals for rollbacks and multi-branch releases, schedules, promotions, My list,
 images, analytics.
 
 ## Layout

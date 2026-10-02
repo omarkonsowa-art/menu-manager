@@ -42,6 +42,8 @@ export const branches = pgTable(
     slug: text("slug").notNull(),
     nameEn: text("name_en").notNull(),
     nameAr: text("name_ar").notNull(),
+    /** The publication guests see now (moves on publish and rollback). Changes are measured against it. */
+    livePublicationId: text("live_publication_id"),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("branches_brand_slug").on(t.brandId, t.slug)],
@@ -141,6 +143,13 @@ export const publications = pgTable("publications", {
   snapshotKey: text("snapshot_key").notNull(),
   contentHash: text("content_hash").notNull(),
   publishedBy: text("published_by").notNull(),
+  /** "full" publishes everything in the draft; "availability" only applies sold-out/hidden changes to the live menu. */
+  kind: text("kind", { enum: ["full", "availability"] }).notNull().default("full"),
+  /** The catalog and branch data the snapshot was built from, so later changes can be compared against it. */
+  source: jsonb("source"),
+  /** Approval request this publication carried, or null when none was needed or the publisher self-approved. */
+  approvalRequestId: text("approval_request_id"),
+  selfApproved: boolean("self_approved").notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -238,5 +247,44 @@ export const emailTokens = pgTable("email_tokens", {
   purpose: text("purpose", { enum: ["invite", "reset"] }).notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+/**
+ * Per-category approval rules. The most specific row wins (branch, then brand, then organization);
+ * with no row, the defaults in the API apply.
+ */
+export const approvalPolicies = pgTable(
+  "approval_policies",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    category: text("category").notNull(),
+    scopeType: text("scope_type", { enum: ["organization", "brand", "branch"] }).notNull(),
+    scopeId: text("scope_id").notNull(),
+    required: boolean("required").notNull(),
+    /** Lets the person who made the change approve it. Owners may always approve their own changes. */
+    allowSelfApproval: boolean("allow_self_approval").notNull().default(false),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("approval_policies_scope").on(t.organizationId, t.category, t.scopeType, t.scopeId)],
+);
+
+/** A request to approve one branch's pending changes, tied to the exact content it was made for. */
+export const approvalRequests = pgTable("approval_requests", {
+  id: id(),
+  organizationId: text("organization_id").notNull().references(() => organizations.id),
+  branchId: text("branch_id").notNull().references(() => branches.id),
+  /** Hash of the draft (without availability) when requested. Any later edit changes it and the approval no longer applies. */
+  changeHash: text("change_hash").notNull(),
+  categories: jsonb("categories").$type<string[]>().notNull(),
+  changes: jsonb("changes").notNull(),
+  status: text("status", { enum: ["pending", "approved", "rejected", "stale", "published"] }).notNull().default("pending"),
+  note: text("note").notNull().default(""),
+  requestedBy: text("requested_by").notNull(),
+  decidedBy: text("decided_by"),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  reason: text("reason").notNull().default(""),
   createdAt: createdAt(),
 });

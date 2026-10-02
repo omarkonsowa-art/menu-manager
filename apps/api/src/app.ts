@@ -5,16 +5,17 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { loadBranchStates, loadCatalog, getBranchProduct } from "./catalog";
 import { acceptImport, createImportJob } from "./imports";
-import { draftSnapshot, publishBranch, rollbackBranch } from "./publish";
+import { draftSnapshot, publishAvailability, rollbackBranch } from "./publish";
 import { audit } from "./audit";
 import { newQrToken, newId } from "./ids";
-import { assertOptionInBrand, assertProductInBrand, branchTarget, brandTarget, demand, importTarget, loadGrants, productTarget, scopeCovers, type Principal } from "./auth/access";
+import { assertOptionInBrand, assertProductInBrand, branchTarget, brandTarget, can, demand, importTarget, loadGrants, productTarget, scopeCovers, type Principal } from "./auth/access";
 import { resolveSession, SESSION_COOKIE } from "./auth/sessions";
 import { createBrand, type BrandInput } from "./brands";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "./env";
 import { registerAuthRoutes } from "./routes/auth";
 import { registerPlatformRoutes } from "./routes/platform";
 import { registerTeamRoutes } from "./routes/team";
+import { registerApprovalRoutes } from "./routes/approvals";
 
 export { DEFAULT_THEME } from "./brands";
 export type { ApiDeps } from "./env";
@@ -58,6 +59,7 @@ export function createApi(deps: ApiDeps) {
   registerAuthRoutes(app, deps);
   registerPlatformRoutes(app, deps);
   registerTeamRoutes(app, deps);
+  registerApprovalRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 
@@ -187,6 +189,9 @@ export function createApi(deps: ApiDeps) {
   /**
    * Activate/deactivate a product in a branch, set availability, or set/clear its price override.
    * Each part needs its own capability, so staff can mark sold out without touching prices.
+   * A sold-out change by someone with availability.publish goes live at once as an availability-only
+   * release; nothing else waiting in the draft goes with it. With only availability.submit, it waits
+   * for the next publish.
    */
   app.put("/branches/:branchId/products/:productId", async (c) => {
     const p = merchant(c);
@@ -198,7 +203,8 @@ export function createApi(deps: ApiDeps) {
     if ("priceOverride" in body && !isPrice(body.priceOverride)) throw new HTTPException(400, { message: "priceOverride must be a whole number of piastres, or null" });
     const before = await getBranchProduct(db, branchId, productId);
     const changesAssignment = body.active === false || !before;
-    demand(p, [...(changesAssignment ? (["branch.assign"] as const) : []), ...(body.availability ? (["availability.publish"] as const) : []), ...("priceOverride" in body ? (["branch.price.edit"] as const) : [])], t);
+    const availabilityLive = !!body.availability && can(p, "availability.publish", t);
+    demand(p, [...(changesAssignment ? (["branch.assign"] as const) : []), ...(body.availability && !availabilityLive ? (["availability.submit"] as const) : []), ...("priceOverride" in body ? (["branch.price.edit"] as const) : [])], t);
     const where = and(eq(branchProducts.branchId, branchId), eq(branchProducts.productId, productId));
     if (body.active === false) {
       await db.delete(branchProducts).where(where);
@@ -212,7 +218,8 @@ export function createApi(deps: ApiDeps) {
     }
     const after = await getBranchProduct(db, branchId, productId);
     await audit(db, { ...actorOf(p), action: "update", entity: "branch_product", entityId: `${branchId}/${productId}`, before, after });
-    return c.json(after ?? { active: false });
+    const released = availabilityLive ? await publishAvailability(db, store, branchId, actorOf(p)) : null;
+    return c.json({ ...(after ?? { active: false }), publishedAvailability: released?.publicationId ?? null });
   });
 
   app.put("/branches/:branchId/options/:optionId/price", async (c) => {
@@ -240,13 +247,6 @@ export function createApi(deps: ApiDeps) {
     const snap = await draftSnapshot(db, t.branchId);
     if (!snap) throw notFound("Branch");
     return c.json(snap);
-  });
-
-  app.post("/branches/:branchId/publish", async (c) => {
-    const p = merchant(c);
-    const t = await branchTarget(db, p, c.req.param("branchId"));
-    demand(p, "publish", t);
-    return c.json(await publishBranch(db, store, t.branchId, actorOf(p)));
   });
 
   app.get("/branches/:branchId/publications", async (c) => {
