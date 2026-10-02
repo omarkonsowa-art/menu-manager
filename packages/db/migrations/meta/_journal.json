@@ -36,6 +36,13 @@
       "when": 1790910663271,
       "tag": "0004_schedules_and_promotions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1790912460140,
+      "tag": "0005_ai_import",
+      "breakpoints": true
     }
   ]
 }

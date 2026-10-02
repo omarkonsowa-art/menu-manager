@@ -9,6 +9,18 @@ menu imported into one shared catalog and live on two test branches.
   problems (missing prices, same name with different details, English/Arabic swapped, stray
   whitespace) before anyone accepts it. Repeated dishes become one product placed in several
   categories. Re-importing updates products in place.
+- **PDF and photo import with Claude**: upload a PDF (up to 15 pages, 20 MB) or a photo of a menu
+  to the same import endpoint. Claude reads it into the same preview as a spreadsheet, keeping
+  names in the language printed and never inventing prices or translations. Every dish read with
+  less than full confidence, or with fields Claude wasn't sure of, is flagged with its page for a
+  person to check before accepting. `estimate=1` prices the job first (token counting is free);
+  a job is refused before it could pass the per-job limit ($1), the organization's monthly limit
+  ($20) or 3 paid imports per branch per month. Up to 2 retries; the same file is never paid for
+  twice in an organization. Each job records its model, attempts, tokens and cost
+  (`GET /api/imports/:id`), and `GET /api/brands/:id/imports/ai-budget` shows the month's spend.
+  Set `ANTHROPIC_API_KEY` to turn it on (`IMPORT_AI_MODEL`, `IMPORT_AI_*_USD*` and
+  `IMPORT_AI_MAX_PAGES` tune it; the default prices of $3/$15 per million tokens should be checked
+  against Anthropic's current price list).
 - **Master catalog per brand**; branches activate products instead of copying them.
 - **Branch price overrides** (base price and per option) that survive master price changes and re-imports.
 - **Availability per branch**: available, sold out (label shown) or hidden.
@@ -126,4 +138,4 @@ printed to the console; set `RESEND_API_KEY` and `EMAIL_FROM` to send real ones 
 
 ## Not yet set up
 
-Cloudflare (Workers, KV, R2), Neon and Resend accounts (Resend needs a verified sending domain). `apps/guest/wrangler.toml` has placeholder ids.
+Cloudflare (Workers, KV, R2), Neon, an Anthropic API key (for PDF and photo imports) and Resend accounts (Resend needs a verified sending domain). `apps/guest/wrangler.toml` has placeholder ids.
