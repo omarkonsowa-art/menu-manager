@@ -1,3 +1,5 @@
+import type { Schedule } from "./schedule";
+
 /** Text in both supported languages. Arabic may be missing on imported data. */
 export interface Localized {
   en: string;
@@ -71,6 +73,23 @@ export interface BranchInfo {
   id: string;
   slug: string;
   name: Localized;
+  /** IANA timezone schedules are read in. Missing on menus published before schedules existed (Africa/Cairo). */
+  timezone?: string;
+}
+
+/**
+ * A brand menu (breakfast, lunch, Ramadan…) as one branch runs it: its sections, schedule and
+ * priority there. Several can be on at once; the fallback shows only when no other menu is on.
+ */
+export interface BranchMenu {
+  id: string;
+  name: Localized;
+  /** Higher priority menus are listed first when several are on. */
+  priority: number;
+  fallback: boolean;
+  schedule: Schedule | null;
+  /** Section ids in display order. */
+  categoryIds: string[];
 }
 
 export interface Theme {
@@ -108,6 +127,29 @@ export interface SnapshotProduct {
   availability: Exclude<Availability, "hidden">;
   imageUrl: string | null;
   optionGroups: SnapshotOptionGroup[];
+  /**
+   * Offers worked out at publish time, highest priority first. The guest page picks, for each price,
+   * the first offer that is on at that moment. Prices here are final; nothing stacks.
+   */
+  offers?: SnapshotOffer[];
+}
+
+export interface SnapshotOffer {
+  promotionId: string;
+  name: Localized;
+  priority: number;
+  schedule: Schedule | null;
+  /** Offer price for products priced without sizes, or null when this offer doesn't change it. */
+  base: Minor | null;
+  /** optionId -> offer price. */
+  options: Record<string, Minor>;
+}
+
+/** A promotion listed in the snapshot, so analytics can attribute what a guest saw. */
+export interface SnapshotPromotion {
+  id: string;
+  name: Localized;
+  schedule: Schedule | null;
 }
 
 export interface SnapshotCategory {
@@ -129,4 +171,8 @@ export interface MenuSnapshot {
    * Never rendered as dishes: search uses it to tell "not available now" from "not on the menu".
    */
   unavailable: { id: string; name: Localized }[];
+  /** The branch's scheduled menus. Missing or empty: every section is always shown. */
+  menus?: BranchMenu[];
+  /** Promotions with at least one offer on this branch. */
+  promotions?: SnapshotPromotion[];
 }
