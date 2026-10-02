@@ -120,9 +120,10 @@ function EditMenu({ brandId, menu, sections, onClose, onSaved }: { brandId: stri
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!chosen.length) return setError("Choose at least one section.");
-    // Keep the catalog's section order so guests see sections in the usual order.
+    // Keep the catalog's section order so guests see sections in the usual order. Sections removed
+    // from the catalog since the menu was saved drop out here.
     const categoryIds = sections.map((s) => s.id).filter((id) => chosen.includes(id));
+    if (!categoryIds.length) return setError("Choose at least one section.");
     const body = { nameEn: nameEn.trim(), nameAr: nameAr.trim(), categoryIds };
     const ok = await run(() => (menu ? api("PATCH", `/menus/${menu.id}`, body) : api("POST", `/brands/${brandId}/menus`, body)));
     if (ok) onSaved(`Saved "${body.nameEn || body.nameAr}". Branches running it show the change after they publish.`);
