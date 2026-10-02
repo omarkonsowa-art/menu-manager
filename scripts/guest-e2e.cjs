@@ -65,7 +65,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.click('#add');
   await wait(900);
   check((await page.locator('#orderbtn .badge').textContent()) === '2', 'Order badge counts 2 after adding');
-  check(await page.locator('.saved-mark').count() >= 1, 'dish shows the added tick');
+  check(await page.locator('.saved-mark').count() >= 1, 'dish photo shows how many are in the Order');
 
   // A plain dish.
   const plain = page.locator('.dish:not(.is-sold):not(:has(.from))').nth(2);
@@ -84,12 +84,19 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   check(await page.locator('.sheet').count() === 0, 'quick add does not open the dish');
   check((await page.locator('#orderbtn .badge').textContent()) === '4', 'quick add raises the count to 4');
   check(await page.locator('.dish.is-sold .qadd').count() === 0, 'sold-out dishes have no quick add');
+  await qa.click();
+  await wait(300);
+  const qaMark = page.locator('.dish:not(.is-sold):not(:has(.from))').nth(4).locator('.saved-mark');
+  check((await qaMark.textContent()) === '2', 'dish photo counts 2 after two quick adds');
+  const qaRight = await qa.evaluate((b) => { const r = b.getBoundingClientRect(), p = b.closest('.dish-text').querySelector('p').getBoundingClientRect(); return document.dir === 'rtl' ? Math.abs(r.left - p.left) : Math.abs(r.right - p.right); });
+  check(qaRight < 1.5, `+ Add lines up with the description edge (${qaRight.toFixed(1)}px)`);
   await page.screenshot({ path: `${shots}/03b-quick-add.png` });
 
   // Order sheet rises under the bar.
   await page.click('#orderbtn');
   await wait(1600);
   check(await page.locator('.scrim.under .check .line').count() === 3, 'Order shows three lines');
+  check((await page.locator('#orderbtn .badge').textContent()) === '5', 'Order holds five dishes');
   check(await page.locator('.scrim.under .sheet').evaluate((el) => getComputedStyle(el).scrollbarWidth) === 'none', 'Order sheet hides its scrollbar');
   check(await page.locator('.line .rm svg').count() === 3, 'Remove is a button with an icon');
   check(await page.locator('#orderbtn.small').count() === 1, 'Order button shrinks while open');

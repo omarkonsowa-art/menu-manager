@@ -119,15 +119,24 @@ function renderOrderButton() {
   b.innerHTML = PAD() + (count ? `<span class="badge">${count}</span>` : "");
 }
 
-/** The small tick on dishes already in the Order. */
-function markSaved() {
-  const saved = new Set(order.map((l) => l.pid));
+/** How many of each dish are in the Order, shown on the dish photo. */
+function markSaved(pop?: string) {
+  const counts = new Map<string, number>();
+  for (const l of order) counts.set(l.pid, (counts.get(l.pid) ?? 0) + l.qty);
   for (const d of $$(".dish")) {
     const tile = $(".tile", d);
-    const mark = $(".saved-mark", tile);
-    const want = saved.has(d.dataset.productId!);
-    if (want && !mark) tile.insertAdjacentHTML("beforeend", `<span class="saved-mark">${TICK}</span>`);
-    if (!want && mark) mark.remove();
+    let mark = $(".saved-mark", tile);
+    const n = counts.get(d.dataset.productId!) ?? 0;
+    if (!n) {
+      mark?.remove();
+      continue;
+    }
+    if (!mark) {
+      tile.insertAdjacentHTML("beforeend", `<span class="saved-mark"></span>`);
+      mark = $(".saved-mark", tile);
+    }
+    if (mark.textContent !== String(n)) mark.textContent = String(n);
+    if (pop === d.dataset.productId && !calm()) mark.animate([{ transform: "scale(.6)" }, { transform: "scale(1.15)", offset: 0.6 }, { transform: "none" }], { duration: 360, easing: "ease-out" });
   }
 }
 
@@ -404,6 +413,7 @@ function quickAdd(btn: HTMLButtonElement, pid: string) {
   if (same) same.qty = Math.min(99, same.qty + 1);
   else order.push(line);
   saveOrder();
+  markSaved(pid);
   btn.style.minWidth = `${btn.offsetWidth}px`;
   btn.innerHTML = `${TICK}<span>${t().addedShort}</span>`;
   btn.classList.remove("done");

@@ -89,8 +89,8 @@ main{padding:4px 16px 0}
 .dish p{margin:4px 0 0;font-size:13px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .price-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px}
 .price-row .price{min-width:0;margin-top:0}
-.qadd{flex:none;display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 2px;margin-inline-end:-2px;border:0;background:none;color:var(--add-ink);font-size:14.5px;font-weight:700;transition:transform .18s ease}
-.qadd svg{width:15px;height:15px}
+.qadd{flex:none;display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;height:30px;padding:0;border:0;background:none;color:var(--add-ink);font-size:14.5px;font-weight:700;transition:transform .18s ease}
+.qadd svg{width:15px;height:15px;transform:translateY(-1px)}
 .qadd:active{transform:scale(.88)}
 .qadd.done{animation:qpop .5s cubic-bezier(.2,.85,.25,1)}
 @keyframes qpop{40%{transform:scale(1.08)}}
@@ -106,7 +106,7 @@ main{padding:4px 16px 0}
 .tile{width:92px;height:92px;border-radius:12px;background:radial-gradient(120% 90% at 30% 20%,var(--tile-b),var(--tile-a));display:grid;place-items:center;color:var(--tile-glyph);position:relative;max-width:100%;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -14px 22px rgba(0,0,0,.28),0 2px 3px rgba(0,0,0,.12),0 10px 18px -8px rgba(0,0,0,.45)}
 .tile svg{width:40px;height:40px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
 .tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.saved-mark{position:absolute;top:6px;inset-inline-end:6px;width:22px;height:22px;border-radius:50%;background:var(--ember);color:var(--on-ember);display:grid;place-items:center}
+.saved-mark{position:absolute;top:6px;inset-inline-end:6px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1;box-shadow:0 2px 5px rgba(0,0,0,.35);background:var(--ember);color:var(--on-ember);display:grid;place-items:center}
 .saved-mark svg{width:12px;height:12px;filter:none}
 .empty{text-align:center;padding:40px 12px;color:var(--muted)}
 .empty strong{display:block;color:var(--ink);font-size:16px;margin-bottom:4px}
