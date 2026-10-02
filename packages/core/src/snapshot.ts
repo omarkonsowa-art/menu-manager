@@ -1,6 +1,9 @@
 import { resolveBranchProduct } from "./pricing";
+import { promotionConflicts, promotionProblems, resolveOffers, type PromotionInput, type PromotionWarning } from "./promotions";
+import { DEFAULT_TIMEZONE, isActive, isValidTimezone, nextChangeOf, scheduleProblems } from "./schedule";
 import type {
   BranchInfo,
+  BranchMenu,
   BranchProductState,
   BrandInfo,
   CatalogCategory,
@@ -17,6 +20,10 @@ export interface SnapshotInput {
   categories: CatalogCategory[];
   products: CatalogProduct[];
   branchStates: BranchProductState[];
+  /** Scheduled menus assigned to the branch. Missing on sources stored before schedules existed. */
+  menus?: BranchMenu[];
+  /** Promotions targeting the branch. */
+  promotions?: PromotionInput[];
 }
 
 /**
@@ -39,6 +46,14 @@ export function buildSnapshot(input: SnapshotInput): MenuSnapshot {
     .map((c) => ({ id: c.id, name: c.name, productIds: c.productIds.filter((id) => id in products) }))
     .filter((c) => c.productIds.length > 0);
 
+  const { offers } = resolveOffers(products, input.promotions ?? [], input.products, input.categories);
+  for (const [id, list] of Object.entries(offers)) products[id] = { ...products[id]!, offers: list };
+  const shown = new Set(categories.map((c) => c.id));
+  const menus = (input.menus ?? []).map((m) => ({ ...m, categoryIds: m.categoryIds.filter((id) => shown.has(id)) }));
+  const promotions = (input.promotions ?? [])
+    .filter((p) => Object.values(offers).some((list) => list.some((o) => o.promotionId === p.id)))
+    .map((p) => ({ id: p.id, name: p.name, schedule: p.schedule }));
+
   return {
     schema: 1,
     publicationId: input.publicationId,
@@ -48,7 +63,72 @@ export function buildSnapshot(input: SnapshotInput): MenuSnapshot {
     categories,
     products,
     unavailable,
+    ...(menus.length ? { menus } : {}),
+    ...(promotions.length ? { promotions } : {}),
   };
+}
+
+/**
+ * Checks before publishing. Problems block the publish (overlapping equal-priority offers, no
+ * fallback menu, bad schedules); warnings are shown but don't block (an offer that lowers nothing).
+ */
+export function checkSource(input: Omit<SnapshotInput, "publicationId" | "publishedAt">): { problems: string[]; warnings: PromotionWarning[] } {
+  const problems: string[] = [];
+  const tz = input.branch.timezone ?? DEFAULT_TIMEZONE;
+  if (!isValidTimezone(tz)) problems.push(`The branch timezone "${tz}" isn't a known timezone`);
+  const menus = input.menus ?? [];
+  if (menus.length && !menus.some((m) => m.fallback)) problems.push("This branch has scheduled menus but no fallback menu. Mark one menu as the fallback so guests always see something.");
+  for (const m of menus) for (const x of scheduleProblems(m.schedule)) problems.push(`Menu "${m.name.en || m.name.ar}": ${x}`);
+  const promotions = input.promotions ?? [];
+  for (const p of promotions) for (const x of [...promotionProblems(p), ...scheduleProblems(p.schedule)]) problems.push(`Promotion "${p.name.en || p.name.ar}": ${x}`);
+  for (const c of promotionConflicts(promotions, input.products, input.categories)) problems.push(c.text);
+  const draft = buildSnapshot({ ...input, publicationId: "check", publishedAt: new Date(0).toISOString() });
+  const { warnings } = resolveOffers(
+    Object.fromEntries(Object.entries(draft.products).map(([k, v]) => [k, { ...v, offers: undefined }])),
+    promotions,
+    input.products,
+    input.categories,
+  );
+  return { problems, warnings };
+}
+
+/** What the guest sees at one moment: the sections of the menus that are on, and what is offered but not shown now. */
+export interface MenuNow {
+  categories: MenuSnapshot["categories"];
+  /** Active menus, highest priority first (empty when the branch has no scheduled menus). */
+  menus: BranchMenu[];
+  /** Hidden products plus products whose sections aren't on now (search says "not available now"). */
+  unavailable: MenuSnapshot["unavailable"];
+  /** When this view next changes (a menu or an offer switching on or off), or null. */
+  nextChange: Date | null;
+  timezone: string;
+}
+
+export function menuAt(snap: MenuSnapshot, at: Date): MenuNow {
+  const tz = snap.branch.timezone ?? DEFAULT_TIMEZONE;
+  const offerSchedules = Object.values(snap.products).flatMap((p) => (p.offers ?? []).map((o) => o.schedule));
+  const all = snap.menus ?? [];
+  const next = nextChangeOf([...all.map((m) => m.schedule), ...offerSchedules], at, tz);
+  if (!all.length) return { categories: snap.categories, menus: [], unavailable: snap.unavailable, nextChange: next, timezone: tz };
+
+  let on = all.filter((m) => !m.fallback && isActive(m.schedule, at, tz));
+  if (!on.length) on = all.filter((m) => m.fallback && isActive(m.schedule, at, tz));
+  if (!on.length) on = all.filter((m) => m.fallback);
+  on = [...on].sort((a, b) => b.priority - a.priority);
+
+  const byId = new Map(snap.categories.map((c) => [c.id, c]));
+  const seen = new Set<string>();
+  const categories: MenuSnapshot["categories"] = [];
+  for (const m of on) for (const id of m.categoryIds) {
+    const c = byId.get(id);
+    if (c && !seen.has(id)) {
+      seen.add(id);
+      categories.push(c);
+    }
+  }
+  const visible = new Set(categories.flatMap((c) => c.productIds));
+  const unavailable = [...snap.unavailable, ...Object.values(snap.products).filter((p) => !visible.has(p.id)).map((p) => ({ id: p.id, name: p.name }))];
+  return { categories, menus: on, unavailable, nextChange: next, timezone: tz };
 }
 
 /** Storage keys shared by the publisher (API) and the reader (guest worker). */
