@@ -159,9 +159,12 @@ export function Publish() {
           </section>
 
           <section className="card">
-            <h2>QR links</h2>
+            <div className="preview-head">
+              <h2>QR links</h2>
+              <Link to={`/branches/${branchId}/qr`}>Table codes and printing</Link>
+            </div>
             <p className="muted">Printed codes always open the latest published menu, so they never need reprinting.</p>
-            {qr.data?.map((q) => (
+            {qr.data?.filter((q) => q.active && !q.table).map((q) => (
               <div key={q.token} className="qr-row">
                 <span>{q.label || "QR link"}</span>
                 <a href={q.url} target="_blank" rel="noreferrer">

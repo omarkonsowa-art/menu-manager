@@ -228,9 +228,10 @@ invites a branch manager, who marks a dish sold out and asks for a price approva
 approves, the guest menu shows the result). `scripts/dashboard-offers-e2e.cjs` covers menus, hours,
 offers, previewing at a time and PDF import (that last step needs AI import switched on),
 `scripts/dashboard-design-e2e.cjs` covers design, banners and release,
-`scripts/dashboard-history-e2e.cjs` covers version history, going back and catalog restore, and
+`scripts/dashboard-history-e2e.cjs` covers version history, going back and catalog restore,
 `scripts/dashboard-bulk-e2e.cjs` covers bulk prices, dishes across branches, branch cloning, publishing
-branches together and approving several requests at once. All need
+branches together and approving several requests at once, and
+`scripts/dashboard-qr-e2e.cjs` covers table QR codes, printing and switching a lost card off. All need
 Playwright installed separately.
 
 `node scripts/guest-e2e.cjs <qr token>` walks the guest menu on a phone in a real browser (needs

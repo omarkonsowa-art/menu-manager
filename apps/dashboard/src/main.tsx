@@ -14,6 +14,7 @@ import { Promotions } from "./pages/Promotions";
 import { Design } from "./pages/Design";
 import { Banners } from "./pages/Banners";
 import { ApprovalDetail, Approvals } from "./pages/Approvals";
+import { QrCodes } from "./pages/QrCodes";
 import { Bulk } from "./pages/Bulk";
 import { Branches } from "./pages/Branches";
 import { PublishAll } from "./pages/PublishAll";
@@ -102,6 +103,7 @@ function App() {
         <Route path="/branches/:branchId/menu" element={<BranchMenu />} />
         <Route path="/branches/:branchId/schedule" element={<MenuHours />} />
         <Route path="/branches/:branchId/publish" element={<Publish />} />
+        <Route path="/branches/:branchId/qr" element={<QrCodes />} />
         <Route path="/branches/:branchId/history" element={<BranchHistory />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/approvals/:id" element={<ApprovalDetail />} />

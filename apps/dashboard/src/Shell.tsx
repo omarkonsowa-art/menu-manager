@@ -134,6 +134,7 @@ export function RestaurantShell() {
               <NavLink to={`/branches/${branchId}/menu`}>Dishes, prices and sold out</NavLink>
               <NavLink to={`/branches/${branchId}/schedule`}>Menus and hours</NavLink>
               <NavLink to={`/branches/${branchId}/publish`}>Preview and publish</NavLink>
+              <NavLink to={`/branches/${branchId}/qr`}>QR codes</NavLink>
               <NavLink to={`/branches/${branchId}/history`}>Version history</NavLink>
             </>
           )}
