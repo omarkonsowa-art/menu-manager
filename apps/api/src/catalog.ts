@@ -1,6 +1,10 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { defaultDesign, resolveDesign, type Banner, type BrandDesign, type DesignDraft } from "@menu/core";
 import type {
   BranchInfo,
+  BranchMenu,
+  PromotionInput,
+  Schedule,
   BranchProductState,
   BrandInfo,
   CatalogCategory,
@@ -11,7 +15,7 @@ import type {
 } from "@menu/core";
 import { schema, type Db } from "@menu/db";
 
-const { brands, branches, products, optionGroups, options, categories, placements, branchProducts, branchOptionPrices } = schema;
+const { brands, branches, products, optionGroups, options, categories, placements, branchProducts, branchOptionPrices, menus, branchMenus, promotions, banners } = schema;
 
 export function toBrandInfo(row: typeof brands.$inferSelect): BrandInfo {
   return {
@@ -26,7 +30,7 @@ export function toBrandInfo(row: typeof brands.$inferSelect): BrandInfo {
 }
 
 export function toBranchInfo(row: typeof branches.$inferSelect): BranchInfo {
-  return { id: row.id, slug: row.slug, name: { en: row.nameEn, ar: row.nameAr } };
+  return { id: row.id, slug: row.slug, name: { en: row.nameEn, ar: row.nameAr }, timezone: row.timezone };
 }
 
 /** The brand's master catalog: every product with its options, and every category with its placements. */
@@ -108,4 +112,63 @@ export async function getBranchProduct(db: Db, branchId: string, productId: stri
     .from(branchProducts)
     .where(and(eq(branchProducts.branchId, branchId), eq(branchProducts.productId, productId)));
   return row ?? null;
+}
+
+/** The brand menus this branch runs, with its schedule for each, highest priority first. */
+export async function loadBranchMenus(db: Db, branchId: string): Promise<BranchMenu[]> {
+  const rows = await db
+    .select({ bm: branchMenus, menu: menus })
+    .from(branchMenus)
+    .innerJoin(menus, eq(menus.id, branchMenus.menuId))
+    .where(and(eq(branchMenus.branchId, branchId), isNull(menus.archivedAt)))
+    .orderBy(desc(branchMenus.priority), asc(menus.id));
+  return rows.map(({ bm, menu }) => ({
+    id: menu.id,
+    name: { en: menu.nameEn, ar: menu.nameAr },
+    priority: bm.priority,
+    fallback: bm.fallback,
+    schedule: (bm.schedule as Schedule | null) ?? null,
+    categoryIds: menu.categoryIds,
+  }));
+}
+
+export const toPromotionInput = (r: typeof promotions.$inferSelect): PromotionInput => ({
+  id: r.id,
+  name: { en: r.nameEn, ar: r.nameAr },
+  kind: r.kind,
+  value: r.value,
+  priority: r.priority,
+  schedule: (r.schedule as Schedule | null) ?? null,
+  allowZeroPrice: r.allowZeroPrice,
+  productIds: r.productIds,
+  categoryIds: r.categoryIds,
+  optionIds: r.optionIds,
+});
+
+/** Live (not archived) promotions of the brand that target this branch. */
+export async function loadBranchPromotions(db: Db, brandId: string, branchId: string): Promise<PromotionInput[]> {
+  const rows = await db.select().from(promotions).where(and(eq(promotions.brandId, brandId), isNull(promotions.archivedAt))).orderBy(asc(promotions.createdAt), asc(promotions.id));
+  return rows.filter((r) => r.allBranches || r.branchIds.includes(branchId)).map(toPromotionInput);
+}
+
+export const toBanner = (r: typeof banners.$inferSelect): Banner => ({
+  id: r.id,
+  kicker: r.kicker as Localized,
+  headline: r.headline as Localized,
+  meta: r.meta as Localized,
+  badge: r.badge,
+  imageUrl: r.imageUrl,
+  style: r.style,
+  categoryId: r.categoryId,
+  promotionId: r.promotionId,
+  schedule: (r.schedule as Schedule | null) ?? null,
+  branchIds: r.branchIds,
+  sort: r.sort,
+});
+
+/** The brand's draft design for one branch. Nothing until the brand saves a design or adds a banner, so older menus don't change. */
+export async function loadBranchDesign(db: Db, brand: typeof brands.$inferSelect, branchId: string): Promise<{ design?: BrandDesign }> {
+  const rows = await db.select().from(banners).where(and(eq(banners.brandId, brand.id), isNull(banners.archivedAt)));
+  if (!brand.design && !rows.length) return {};
+  return { design: resolveDesign((brand.design as DesignDraft | null) ?? defaultDesign(), rows.map(toBanner), branchId) };
 }

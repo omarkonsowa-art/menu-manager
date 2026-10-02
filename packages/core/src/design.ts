@@ -1,0 +1,380 @@
+import { isActive, type Schedule } from "./schedule";
+import type { Localized } from "./types";
+
+/**
+ * Brand visual design (PRD section 8, permissions plan D8: branding is set per brand).
+ *
+ * Branding (colors, fonts, type size, shapes, background, logo, banners, social links) is kept
+ * apart from the template (layout choices), so switching templates keeps a brand's look and
+ * content. The published menu carries the resolved design; `designCss` turns it into the CSS
+ * custom properties the guest page reads.
+ */
+
+/** Colors of one scheme. Keys are semantic; designCss maps them to the guest page's variable names. */
+export interface Palette {
+  /** Page background. */
+  bg: string;
+  /** Cards, search box, chips. */
+  surface: string;
+  /** Main text. */
+  ink: string;
+  /** Secondary text. */
+  muted: string;
+  /** Dividers and borders. */
+  line: string;
+  /** Accent for links, section notes, focus rings, offer tags. */
+  accent: string;
+  accentSoft: string;
+  onAccent: string;
+  /** Strong fill: the main banner, the order button, the bottom bar. */
+  highlight: string;
+  onHighlight: string;
+  /** Deep fill: header band, second banner. */
+  deep: string;
+  onDeep: string;
+  deepMuted: string;
+  /** Sold-out text. */
+  sold: string;
+  /** Placeholder tile when a dish has no photo. */
+  tileA: string;
+  tileB: string;
+  tileGlyph: string;
+  /** The order sheet ("guest check") paper and its rules. */
+  paper: string;
+  rule: string;
+}
+
+export const PALETTE_KEYS = ["bg", "surface", "ink", "muted", "line", "accent", "accentSoft", "onAccent", "highlight", "onHighlight", "deep", "onDeep", "deepMuted", "sold", "tileA", "tileB", "tileGlyph", "paper", "rule"] as const satisfies readonly (keyof Palette)[];
+
+/** Guest page CSS variable for each palette key (the names the mockup uses). */
+export const CSS_VARS: Record<keyof Palette, string> = {
+  bg: "--bg",
+  surface: "--surface",
+  ink: "--ink",
+  muted: "--muted",
+  line: "--line",
+  accent: "--ember",
+  accentSoft: "--ember-soft",
+  onAccent: "--on-ember",
+  highlight: "--gold-fill",
+  onHighlight: "--on-gold-fill",
+  deep: "--char",
+  onDeep: "--on-char",
+  deepMuted: "--char-muted",
+  sold: "--sold",
+  tileA: "--tile-a",
+  tileB: "--tile-b",
+  tileGlyph: "--tile-glyph",
+  paper: "--paper",
+  rule: "--rule",
+};
+
+export interface FontInfo {
+  id: string;
+  family: string;
+  /** Full font-family value with fallbacks. */
+  stack: string;
+  /** Google Fonts css2 family parameter. */
+  google: string;
+  arabic: boolean;
+  latin: boolean;
+  role: "display" | "body" | "both";
+}
+
+/** Curated fonts (PRD 8: curated library with Arabic coverage). Every one covers Arabic and Latin. */
+export const FONTS: FontInfo[] = [
+  { id: "reem-kufi", family: "Reem Kufi", stack: '"Reem Kufi", "IBM Plex Sans Arabic", system-ui, sans-serif', google: "Reem+Kufi:wght@500;600;700", arabic: true, latin: true, role: "display" },
+  { id: "el-messiri", family: "El Messiri", stack: '"El Messiri", "IBM Plex Sans Arabic", system-ui, sans-serif', google: "El+Messiri:wght@500;600;700", arabic: true, latin: true, role: "display" },
+  { id: "aref-ruqaa", family: "Aref Ruqaa", stack: '"Aref Ruqaa", "Amiri", serif', google: "Aref+Ruqaa:wght@400;700", arabic: true, latin: true, role: "display" },
+  { id: "amiri", family: "Amiri", stack: '"Amiri", serif', google: "Amiri:wght@400;700", arabic: true, latin: true, role: "both" },
+  { id: "ibm-plex-sans-arabic", family: "IBM Plex Sans Arabic", stack: '"IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif', google: "IBM+Plex+Sans+Arabic:wght@400;500;600;700", arabic: true, latin: true, role: "both" },
+  { id: "noto-kufi-arabic", family: "Noto Kufi Arabic", stack: '"Noto Kufi Arabic", system-ui, sans-serif', google: "Noto+Kufi+Arabic:wght@400;500;600;700", arabic: true, latin: true, role: "both" },
+  { id: "cairo", family: "Cairo", stack: '"Cairo", system-ui, sans-serif', google: "Cairo:wght@400;500;600;700", arabic: true, latin: true, role: "both" },
+  { id: "tajawal", family: "Tajawal", stack: '"Tajawal", system-ui, sans-serif', google: "Tajawal:wght@400;500;700", arabic: true, latin: true, role: "both" },
+  { id: "readex-pro", family: "Readex Pro", stack: '"Readex Pro", system-ui, sans-serif', google: "Readex+Pro:wght@400;500;600;700", arabic: true, latin: true, role: "both" },
+];
+
+export const fontById = (id: string) => FONTS.find((f) => f.id === id) ?? null;
+
+/** Everything about a brand's look that is not layout. Kept when switching templates. */
+export interface Branding {
+  light: Palette;
+  /** Dark colors; null means the menu is always light. */
+  dark: Palette | null;
+  /** light, dark, or follow the phone's setting (needs dark colors). */
+  colorScheme: "light" | "dark" | "auto";
+  fonts: { display: string; body: string };
+  /** Multiplies every type size, 0.9–1.2. */
+  typeScale: number;
+  /** Corner radius of cards and banners, 0–28 px. */
+  radius: number;
+  buttonShape: "pill" | "rounded" | "square";
+  shadow: "none" | "soft" | "deep";
+  background: { kind: "plain" } | { kind: "paper" } | { kind: "image"; imageUrl: string };
+  logoUrl: string | null;
+  /** Section cover images by section id. */
+  sectionCovers: Record<string, string>;
+  social: { instagram?: string; facebook?: string; tiktok?: string; whatsapp?: string; phone?: string; website?: string };
+}
+
+/** Layout choices: what a template sets. */
+export interface Layout {
+  /** How dishes look: a row with a photo tile (list), a two-column grid, or text only (compact). */
+  card: "list" | "grid" | "compact";
+  /** How sections look: plain headings, cards, or headings over a cover image. */
+  sections: "plain" | "cards" | "covers";
+  /** Header: brand name set in the display font, or the logo. */
+  header: "wordmark" | "logo";
+  /** Top banner: a carousel of all banners on now, one static banner, or none. */
+  banner: "carousel" | "static" | "none";
+}
+
+export interface Template {
+  key: string;
+  name: Localized;
+  description: string;
+  layout: Layout;
+  /** Branding a brand starts with when it first picks this template. */
+  branding: Branding;
+}
+
+/** A promotional banner (one slide). Brand-wide, or only on some branches. */
+export interface Banner {
+  id: string;
+  kicker: Localized;
+  headline: Localized;
+  meta: Localized;
+  /** Large text on the banner, e.g. "-20%". */
+  badge: string;
+  imageUrl: string | null;
+  /** Which fill it uses: highlight (gold), deep (charcoal) or warm (tile color). */
+  style: "highlight" | "deep" | "warm";
+  /** Tapping it opens this section, or shows this promotion's dishes. */
+  categoryId: string | null;
+  promotionId: string | null;
+  schedule: Schedule | null;
+  /** Empty: every branch. */
+  branchIds: string[];
+  sort: number;
+}
+
+/** What a branch publishes: template layout, branding and the banners for that branch. */
+export interface BrandDesign {
+  version: 1;
+  template: string;
+  layout: Layout;
+  branding: Branding;
+  banners: Omit<Banner, "branchIds">[];
+}
+
+/* ---------- the seeded template: the guest menu mockup ---------- */
+
+const EMBER_LIGHT: Palette = {
+  bg: "#F4F3F1", surface: "#FFFFFF", ink: "#1F1B18", muted: "#6E665F", line: "#E3DFDA",
+  accent: "#9A7419", accentSoft: "#F5ECD4", onAccent: "#FFFFFF", highlight: "#C9A042", onHighlight: "#231F1C",
+  deep: "#231F1C", onDeep: "#F5EEE6", deepMuted: "#B9AEA3", sold: "#8A837C",
+  tileA: "#3A302A", tileB: "#5B4536", tileGlyph: "#F2C9A8", paper: "#FFFDF7", rule: "#E9E2D4",
+};
+const EMBER_DARK: Palette = {
+  bg: "#151311", surface: "#1F1C19", ink: "#F2EDE7", muted: "#A79E95", line: "#322D29",
+  accent: "#D9B25A", accentSoft: "#352B19", onAccent: "#1A1408", highlight: "#D9B25A", onHighlight: "#1A1408",
+  deep: "#0D0C0B", onDeep: "#F5EEE6", deepMuted: "#A0958A", sold: "#8D857D",
+  tileA: "#2A2320", tileB: "#45352B", tileGlyph: "#F0B48A", paper: "#26221E", rule: "#3A342E",
+};
+
+export const TEMPLATES: Template[] = [
+  {
+    key: "charcoal-gold",
+    name: { en: "Charcoal & gold", ar: "فحمي وذهبي" },
+    description: "The guest menu mockup: dark header band, gold banner carousel, dish rows with photo tiles, a guest-check order sheet. Reem Kufi with IBM Plex Sans Arabic.",
+    layout: { card: "list", sections: "plain", header: "wordmark", banner: "carousel" },
+    branding: {
+      light: EMBER_LIGHT,
+      dark: EMBER_DARK,
+      colorScheme: "auto",
+      fonts: { display: "reem-kufi", body: "ibm-plex-sans-arabic" },
+      typeScale: 1,
+      radius: 14,
+      buttonShape: "pill",
+      shadow: "deep",
+      background: { kind: "plain" },
+      logoUrl: null,
+      sectionCovers: {},
+      social: {},
+    },
+  },
+  {
+    key: "classic-cards",
+    name: { en: "Classic cards", ar: "بطاقات كلاسيكية" },
+    description: "Light pages with each dish on its own card and a single static banner. Good for brands with photos of every dish.",
+    layout: { card: "grid", sections: "cards", header: "logo", banner: "static" },
+    branding: {
+      light: { ...EMBER_LIGHT, bg: "#FDF8F3", accent: "#9A3412", accentSoft: "#FCE7DA", highlight: "#9A3412", onHighlight: "#FFFFFF", deep: "#1C1917", tileA: "#E7D8CB", tileB: "#F3E9E0", tileGlyph: "#9A3412" },
+      dark: null,
+      colorScheme: "light",
+      fonts: { display: "el-messiri", body: "cairo" },
+      typeScale: 1,
+      radius: 10,
+      buttonShape: "rounded",
+      shadow: "soft",
+      background: { kind: "plain" },
+      logoUrl: null,
+      sectionCovers: {},
+      social: {},
+    },
+  },
+];
+
+export const DEFAULT_TEMPLATE = TEMPLATES[0]!;
+export const templateByKey = (key: string) => TEMPLATES.find((t) => t.key === key) ?? null;
+
+/** The design a brand edits: template key, layout (from the template, adjustable) and branding. */
+export interface DesignDraft {
+  template: string;
+  layout: Layout;
+  branding: Branding;
+}
+
+export const defaultDesign = (template: Template = DEFAULT_TEMPLATE): DesignDraft => ({ template: template.key, layout: { ...template.layout }, branding: structuredClone(template.branding) });
+
+/** Switch template: new layout, same branding (unless asked to take the template's branding too). */
+export const switchTemplate = (d: DesignDraft, t: Template, adoptBranding = false): DesignDraft => ({ template: t.key, layout: { ...t.layout }, branding: adoptBranding ? structuredClone(t.branding) : d.branding });
+
+/* ---------- validation ---------- */
+
+const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+const HTTPS = /^https:\/\/[^\s"'<>()]+$/;
+
+/** Relative luminance contrast ratio between two hex colors (WCAG). */
+export function contrast(a: string, b: string): number {
+  const lum = (hex: string) => {
+    let h = hex.slice(1);
+    if (h.length === 3) h = [...h].map((c) => c + c).join("");
+    const [r, g, bl] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!;
+  };
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x! + 0.05) / (y! + 0.05);
+}
+
+/**
+ * Problems block saving; warnings (low contrast) are shown but allowed. Image URLs must be https
+ * and can't carry quotes or brackets, so they can't break out of CSS or HTML.
+ */
+export function designProblems(d: DesignDraft): { problems: string[]; warnings: string[] } {
+  const problems: string[] = [];
+  const warnings: string[] = [];
+  if (!templateByKey(d.template)) problems.push(`Unknown template "${d.template}"`);
+  const l = d.layout;
+  if (!["list", "grid", "compact"].includes(l?.card)) problems.push("layout.card must be list, grid or compact");
+  if (!["plain", "cards", "covers"].includes(l?.sections)) problems.push("layout.sections must be plain, cards or covers");
+  if (!["wordmark", "logo"].includes(l?.header)) problems.push("layout.header must be wordmark or logo");
+  if (!["carousel", "static", "none"].includes(l?.banner)) problems.push("layout.banner must be carousel, static or none");
+  const b = d.branding;
+  const checkPalette = (p: Palette | null | undefined, name: string) => {
+    if (!p) return;
+    for (const k of PALETTE_KEYS) if (typeof p[k] !== "string" || !HEX.test(p[k])) problems.push(`${name}.${k} must be a hex color like #1F1B18`);
+    if (problems.length) return;
+    if (contrast(p.ink, p.bg) < 4.5) warnings.push(`${name}: main text on the background is hard to read (contrast ${contrast(p.ink, p.bg).toFixed(1)}, aim for 4.5)`);
+    if (contrast(p.ink, p.surface) < 4.5) warnings.push(`${name}: text on cards is hard to read (contrast ${contrast(p.ink, p.surface).toFixed(1)})`);
+    if (contrast(p.onHighlight, p.highlight) < 4.5) warnings.push(`${name}: banner text is hard to read (contrast ${contrast(p.onHighlight, p.highlight).toFixed(1)})`);
+    if (contrast(p.onDeep, p.deep) < 4.5) warnings.push(`${name}: header text is hard to read (contrast ${contrast(p.onDeep, p.deep).toFixed(1)})`);
+  };
+  if (!b) return { problems: [...problems, "branding is missing"], warnings };
+  checkPalette(b.light, "light");
+  if (!b.light) problems.push("branding.light is required");
+  checkPalette(b.dark, "dark");
+  if (!["light", "dark", "auto"].includes(b.colorScheme)) problems.push("colorScheme must be light, dark or auto");
+  if (b.colorScheme !== "light" && !b.dark) problems.push("Dark or automatic color scheme needs dark colors");
+  for (const role of ["display", "body"] as const) if (!fontById(b.fonts?.[role])) problems.push(`fonts.${role} must be one of ${FONTS.map((f) => f.id).join(", ")}`);
+  if (!(typeof b.typeScale === "number" && b.typeScale >= 0.9 && b.typeScale <= 1.2)) problems.push("typeScale must be between 0.9 and 1.2");
+  if (!(Number.isInteger(b.radius) && b.radius >= 0 && b.radius <= 28)) problems.push("radius must be a whole number from 0 to 28");
+  if (!["pill", "rounded", "square"].includes(b.buttonShape)) problems.push("buttonShape must be pill, rounded or square");
+  if (!["none", "soft", "deep"].includes(b.shadow)) problems.push("shadow must be none, soft or deep");
+  const bg = b.background;
+  if (!bg || !["plain", "paper", "image"].includes(bg.kind) || (bg.kind === "image" && !HTTPS.test(bg.imageUrl))) problems.push("background must be plain, paper, or an image with an https imageUrl");
+  if (b.logoUrl !== null && !HTTPS.test(String(b.logoUrl))) problems.push("logoUrl must be an https URL or null");
+  if (l?.header === "logo" && !b.logoUrl) warnings.push("The logo header has no logo yet; the brand name shows instead");
+  for (const [id, url] of Object.entries(b.sectionCovers ?? {})) if (!HTTPS.test(url)) problems.push(`Section cover for ${id} must be an https URL`);
+  for (const [k, v] of Object.entries(b.social ?? {})) {
+    if (!["instagram", "facebook", "tiktok", "whatsapp", "phone", "website"].includes(k)) problems.push(`Unknown social link "${k}"`);
+    else if (typeof v !== "string" || v.length > 200 || /[\s"'<>]/.test(v.trim()) || ((k === "website" || k === "instagram" || k === "facebook" || k === "tiktok") && !HTTPS.test(v))) problems.push(`social.${k} must be ${k === "phone" || k === "whatsapp" ? "a phone number" : "an https link"}`);
+  }
+  return { problems, warnings };
+}
+
+export function bannerProblems(b: Pick<Banner, "headline" | "imageUrl" | "style" | "badge">): string[] {
+  const out: string[] = [];
+  if (!b.headline?.en && !b.headline?.ar) out.push("A banner needs a headline");
+  if (b.imageUrl !== null && !HTTPS.test(String(b.imageUrl))) out.push("imageUrl must be an https URL or null");
+  if (!["highlight", "deep", "warm"].includes(b.style)) out.push("style must be highlight, deep or warm");
+  if (typeof b.badge !== "string" || b.badge.length > 12) out.push("badge must be at most 12 characters");
+  return out;
+}
+
+/* ---------- output for the guest page ---------- */
+
+const SHADOWS = { none: "none", soft: "0 4px 14px rgba(31, 27, 24, .08)", deep: "0 10px 30px rgba(31, 27, 24, .14)" };
+const DARK_SHADOWS = { none: "none", soft: "0 4px 14px rgba(0, 0, 0, .35)", deep: "0 10px 30px rgba(0, 0, 0, .5)" };
+const BUTTON_RADIUS = { pill: "999px", rounded: "10px", square: "2px" };
+
+/** CSS custom properties for one scheme, as name → value. */
+export function designTokens(design: Pick<BrandDesign, "branding">, scheme: "light" | "dark" = "light"): Record<string, string> {
+  const b = design.branding;
+  const p = scheme === "dark" && b.dark ? b.dark : b.light;
+  const out: Record<string, string> = {};
+  for (const k of PALETTE_KEYS) out[CSS_VARS[k]] = p[k];
+  out["--font-display"] = fontById(b.fonts.display)?.stack ?? FONTS[0]!.stack;
+  out["--font-body"] = fontById(b.fonts.body)?.stack ?? FONTS[4]!.stack;
+  out["--type-scale"] = String(b.typeScale);
+  out["--radius"] = `${b.radius}px`;
+  out["--button-radius"] = BUTTON_RADIUS[b.buttonShape];
+  out["--shadow"] = (scheme === "dark" ? DARK_SHADOWS : SHADOWS)[b.shadow];
+  out["--page-image"] = b.background.kind === "image" ? `url("${b.background.imageUrl}")` : "none";
+  if (scheme === "dark") out["color-scheme"] = "dark";
+  return out;
+}
+
+/** Google Fonts stylesheet URL for the design's two fonts. */
+export function fontsUrl(design: Pick<BrandDesign, "branding">): string {
+  const ids = [...new Set([design.branding.fonts.display, design.branding.fonts.body])];
+  return `https://fonts.googleapis.com/css2?${ids.map((id) => `family=${fontById(id)?.google ?? FONTS[4]!.google}`).join("&")}&display=swap`;
+}
+
+const block = (sel: string, vars: Record<string, string>) => `${sel}{${Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(";")}}`;
+
+/**
+ * The whole theme as CSS, ready to put in a <style> element. Light colors on :root; dark colors
+ * when the phone asks for dark (auto) or always (dark), and on [data-theme="dark"] either way.
+ * Values are validated hex colors, known font stacks and checked https URLs, so this is safe to inline.
+ */
+export function designCss(design: Pick<BrandDesign, "branding">): string {
+  const b = design.branding;
+  const light = designTokens(design, "light");
+  if (!b.dark) return block(":root", light);
+  const dark = designTokens(design, "dark");
+  if (b.colorScheme === "dark") return `${block(":root", dark)}${block(':root[data-theme="light"]', light)}`;
+  if (b.colorScheme === "light") return `${block(":root", light)}${block(':root[data-theme="dark"]', dark)}`;
+  return `${block(":root", light)}@media (prefers-color-scheme: dark){${block(':root:not([data-theme="light"])', dark)}}${block(':root[data-theme="dark"]', dark)}`;
+}
+
+/** Banners showing at a moment (schedule on), in order; one for a static banner, none when banners are off. */
+export function bannersAt(design: BrandDesign, at: Date, tz: string): BrandDesign["banners"] {
+  if (design.layout.banner === "none") return [];
+  const on = design.banners.filter((b) => isActive(b.schedule, at, tz)).sort((a, b) => a.sort - b.sort);
+  return design.layout.banner === "static" ? on.slice(0, 1) : on;
+}
+
+/** The design a branch publishes: the brand's draft plus the banners meant for that branch. */
+export function resolveDesign(draft: DesignDraft, banners: Banner[], branchId: string): BrandDesign {
+  return {
+    version: 1,
+    template: draft.template,
+    layout: draft.layout,
+    branding: draft.branding,
+    banners: banners
+      .filter((b) => !b.branchIds.length || b.branchIds.includes(branchId))
+      .sort((a, b) => a.sort - b.sort || a.id.localeCompare(b.id))
+      .map(({ branchIds: _, ...b }) => b),
+  };
+}

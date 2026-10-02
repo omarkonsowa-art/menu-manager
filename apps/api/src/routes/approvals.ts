@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { checkSource } from "@menu/core";
 import { schema } from "@menu/db";
 import { branchTarget, brandTarget, can, demand, loadGrants, reaches, type Principal, type Target } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
@@ -17,7 +18,7 @@ const { approvalRequests, approvalPolicies, branches, brands, users, grants } = 
 type BranchTarget = Required<Target>;
 
 /** People who work on a branch's menu may ask for approval. */
-const EDIT_CAPS: Capability[] = ["publish", "branch.price.edit", "price.edit", "catalog.edit", "branch.assign", "menu.arrange", "menu.edit", "import.run"];
+const EDIT_CAPS: Capability[] = ["publish", "branch.price.edit", "price.edit", "catalog.edit", "branch.assign", "menu.arrange", "menu.edit", "menu.schedule", "promotion.edit", "import.run"];
 
 /**
  * Approvals before publishing (permissions plan, section 5). Every publish compares the draft with
@@ -37,7 +38,9 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const categories = categoriesOf(changes);
     const rules = await rulesFor(db, t);
     const needsApproval = categories.filter((c) => rules[c].required);
-    return { source, live, changes, categories, rules, needsApproval, hash: await approvalHash(source) };
+    // Problems block publishing and approval requests; warnings are only shown.
+    const { problems, warnings } = checkSource(source);
+    return { source, live, changes, categories, rules, needsApproval, problems, warnings, hash: await approvalHash(source) };
   };
 
   const authorsOf = async (t: BranchTarget, live: { createdAt: Date } | null, also: string[] = []) => {
@@ -89,14 +92,14 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const p = merchant(c);
     const t = (await branchTarget(db, p, c.req.param("branchId"))) as BranchTarget;
     demand(p, "catalog.view", t);
-    const { changes, categories, needsApproval, hash, live } = await pendingFor(t);
+    const { changes, categories, needsApproval, problems, warnings, hash, live } = await pendingFor(t);
     const [request] = await db
       .select()
       .from(approvalRequests)
       .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.changeHash, hash), inArray(approvalRequests.status, ["pending", "approved"])))
       .orderBy(desc(approvalRequests.createdAt))
       .limit(1);
-    return c.json({ livePublicationId: live?.id ?? null, changes, categories, needsApproval, changeHash: hash, approvalRequest: request ?? null });
+    return c.json({ livePublicationId: live?.id ?? null, changes, categories, needsApproval, problems, warnings, changeHash: hash, approvalRequest: request ?? null });
   });
 
   /**
@@ -111,6 +114,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
    */
   const planPublish = async (p: Principal, t: BranchTarget) => {
     const pending = await pendingFor(t);
+    if (pending.problems.length) return { ...pending, mode: "problems" as const };
     if (!pending.needsApproval.length) return { ...pending, mode: "direct" as const };
     const approved = await db
       .select()
@@ -131,7 +135,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       return { ...result, approvalRequestId: plan.match.id };
     }
     if (plan.mode === "self") return { ...(await publishBranch(db, store, t.branchId, actorOf(p), { source: plan.source, selfApproved: true })), selfApproved: true };
-    throw new Error("A blocked publish can't go out");
+    throw new Error("A blocked publish, or one with problems, can't go out");
   };
 
   const blockedBody = (plan: Awaited<ReturnType<typeof planPublish>>) => ({
@@ -150,6 +154,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const t = (await branchTarget(db, p, c.req.param("branchId"))) as BranchTarget;
     demand(p, "publish", t);
     const plan = await planPublish(p, t);
+    if (plan.mode === "problems") return c.json({ error: "Fix these before publishing", problems: plan.problems }, 409);
     if (plan.mode === "blocked") return c.json({ error: "These changes need approval before they can be published", ...blockedBody(plan) }, 409);
     return c.json(await executePublish(p, t, plan));
   });
@@ -167,10 +172,19 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       demand(p, "publish", t);
       plans.push({ t, plan: await planPublish(p, t) });
     }
-    const blocked = plans.filter(({ plan }) => plan.mode === "blocked");
+    const blocked = plans.filter(({ plan }) => plan.mode === "blocked" || plan.mode === "problems");
     if (blocked.length) {
       return c.json(
-        { error: "Some branches need approval before they can be published. Nothing was published.", blocked: await Promise.all(blocked.map(async ({ t, plan }) => ({ branchId: t.branchId, name: await branchName(t.branchId), ...blockedBody(plan) }))) },
+        {
+          error: "Some branches can't be published yet. Nothing was published.",
+          blocked: await Promise.all(
+            blocked.map(async ({ t, plan }) => ({
+              branchId: t.branchId,
+              name: await branchName(t.branchId),
+              ...(plan.mode === "problems" ? { problems: plan.problems } : blockedBody(plan)),
+            })),
+          ),
+        },
         409,
       );
     }
@@ -184,7 +198,8 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   /** Ask for approval of this branch's draft; returns the open request for it if there already is one. */
   const requestApproval = async (p: Principal, t: BranchTarget, note: string) => {
     if (!EDIT_CAPS.some((cap) => can(p, cap, t))) demand(p, "publish", t);
-    const { live, changes, needsApproval, hash, rules } = await pendingFor(t);
+    const { live, changes, needsApproval, problems, hash, rules } = await pendingFor(t);
+    if (problems.length) throw new HTTPException(400, { message: `Fix these before asking for approval: ${problems.join(" ")}` });
     if (!needsApproval.length) return null;
 
     // Earlier requests for a different draft can never be used now.
@@ -236,8 +251,14 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const { note } = await c.req.json<{ note?: string }>().catch(() => ({ note: "" }));
     const out = [];
     for (const t of chosen) {
-      const r = await requestApproval(p, t, note ?? "");
-      out.push({ branchId: t.branchId, request: r?.request ?? null });
+      try {
+        const r = await requestApproval(p, t, note ?? "");
+        out.push({ branchId: t.branchId, request: r?.request ?? null });
+      } catch (e) {
+        // One branch that can't be asked for (problems to fix, no access) doesn't stop the others.
+        if (!(e instanceof HTTPException)) throw e;
+        out.push({ branchId: t.branchId, request: null, error: e.message });
+      }
     }
     return c.json({ results: out });
   });

@@ -29,6 +29,27 @@
       "when": 1790909386294,
       "tag": "0003_audit_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1790910663271,
+      "tag": "0004_schedules_and_promotions",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1790911805026,
+      "tag": "0005_brand_design",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1790914057067,
+      "tag": "0006_ai_import",
+      "breakpoints": true
     }
   ]
 }
