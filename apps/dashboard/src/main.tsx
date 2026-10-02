@@ -11,6 +11,8 @@ import { Import } from "./pages/Import";
 import { Menus } from "./pages/Menus";
 import { MenuHours } from "./pages/MenuHours";
 import { Promotions } from "./pages/Promotions";
+import { Design } from "./pages/Design";
+import { Banners } from "./pages/Banners";
 import { ApprovalDetail, Approvals } from "./pages/Approvals";
 import { Team } from "./pages/Team";
 import { Audit } from "./pages/Audit";
@@ -81,6 +83,8 @@ function App() {
         <Route path="/brands/:brandId/import" element={<Import />} />
         <Route path="/brands/:brandId/menus" element={<Menus />} />
         <Route path="/brands/:brandId/offers" element={<Promotions />} />
+        <Route path="/brands/:brandId/design" element={<Design />} />
+        <Route path="/brands/:brandId/banners" element={<Banners />} />
         <Route path="/branches/:branchId/menu" element={<BranchMenu />} />
         <Route path="/branches/:branchId/schedule" element={<MenuHours />} />
         <Route path="/branches/:branchId/publish" element={<Publish />} />

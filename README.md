@@ -121,12 +121,38 @@ menu imported into one shared catalog and live on two test branches.
   hours and time zone; offers with branches, targets, priority and schedule; menu import from Excel,
   or from PDFs and photos read by Claude with the cost shown before reading; preview and publish
   with a live phone preview of the draft in Arabic or English at any date and time, problems that
-  block publishing and offer warnings, approval requests, QR links, published versions and restore; approvals inbox; Team (people, roles, approval rules); activity log with CSV export;
+  block publishing and offer warnings, approval requests, QR links, published versions and restore;
+  brand design (template, layout, colors, fonts, shapes, logo and links) with a live sample preview,
+  banners, and releasing a design to branches; approvals inbox; Team (people, roles, approval rules); activity log with CSV export;
   and the platform console for organizations, Owners and admins. Screens and buttons follow what the
   signed-in person can do; the API still checks every request.
 
-Not built yet: dashboard screens for brand designs and version history, approvals for multi-branch
-releases, schedules on single dishes, scheduled releases, images, analytics.
+- **Guest analytics** (built, **switched off** until going live is approved): with
+  `ANALYTICS = "on"` the menu loads the collector (`/a/c.js`), shows a Privacy link with a
+  "Stop measuring this browser" switch (`/m/:token/privacy`), and posts event batches to
+  `/a/events`. The guest worker only checks size and drops known bots, then puts the batch on a
+  Cloudflare Queue; the consumer forwards it to the analytics service (`apps/analytics`), which
+  validates each event (bad ones go to a quarantine table with the reason), corrects phone clocks,
+  stores each event once in a month-partitioned Postgres table, keeps IP addresses only in a
+  separate table for 30 days, and rebuilds daily rollups (Africa/Cairo days) with the same
+  counting rules the tests use. The read API for the dashboards:
+  `GET /analytics/branches/:id/{summary,dishes,categories,searches,promotions}`,
+  `GET /analytics/brands/:id/{summary,branches,dishes,categories,searches,promotions}` and
+  `GET /analytics/platform/{summary,branches}` (super admin), all with `?from=&to=` (YYYY-MM-DD).
+  Rates are hidden below 30 observations, and failed-search text below 2 sessions.
+- **Analytics accuracy tests** (`tests/analytics-accuracy.test.ts`): scripted guests browse the
+  real test menu in Chromium with analytics on, and what reaches Postgres through the whole
+  pipeline is checked against the expected results from the
+  [analytics measurement spec](https://claude.ai/code/artifact/4cb3ea0c-abbb-409b-8c31-41a4b24dbe03):
+  a fast fling counts no views, a quick close is not a view, locked-phone and idle time add nothing,
+  resent batches are stored once, searches settle on the last query and say why they failed,
+  staff phones and opted-out browsers stay out, and the dashboard figures after the rollup match.
+  Dishes are opened through the menu's own dish sheet, which reports opens, closes and Order
+  changes to the collector; cards redrawn after a language switch are still measured.
+
+
+Not built yet: dashboard screens for version history, approvals for multi-branch releases, schedules on single dishes,
+scheduled releases, images, the analytics dashboard screens.
 
 ## Layout
 
@@ -135,12 +161,15 @@ releases, schedules on single dishes, scheduled releases, images, analytics.
 | `packages/core` | Shared types, pricing engine, snapshot builder |
 | `packages/db` | Drizzle schema and migrations (Postgres; PGlite locally, Neon later) |
 | `packages/importer` | Spreadsheet reader and import preview |
+| `packages/analytics` | Measurement rules v1, guest-side collector, reporting rules (`computeMetrics`) |
+| `packages/analytics-server` | Event ingest, partitioned storage, daily rollups, dashboard queries and routes |
 | `apps/api` | Hono management API (runs on Node locally, Workers later) |
 | `apps/api/src/auth` | Capabilities and starter roles, passwords, sessions, permission checks |
 | `apps/api/src/email` | Email sender (Resend in production, printed locally) and bilingual templates |
 | `apps/api/src/routes` | Sign-in, platform console and Team routes |
 | `apps/guest` | Guest menu Worker |
 | `apps/dashboard` | Staff dashboard and platform console (React + Vite) |
+| `apps/analytics` | Analytics service: ingest, rollups, read API |
 | `scripts` | Local stack, seed, guest-only server |
 | `tests` | Milestone acceptance tests (real Workers runtime via Miniflare) |
 
@@ -148,18 +177,21 @@ releases, schedules on single dishes, scheduled releases, images, analytics.
 
 ```sh
 npm install
-npm test            # unit, milestone acceptance, and accounts and permissions tests
+npm test            # unit, milestone acceptance, accounts and permissions, and analytics accuracy (needs Chromium)
 npm run seed        # creates local accounts, imports the test sheet into .data/, prints both branch menu URLs
 npm run admin:create -- you@example.com "Your Name"   # one-time: first super admin, prints the set-password link
 npm run dev         # guest menu on :8787, API on :8788
 npm run dashboard   # staff dashboard on http://localhost:5173 (forwards /api to :8788)
 npm run guest       # guest menu only, no API or database (outage check)
+ANALYTICS=on npm run dev   # also measure the local menu; read API on :8789/analytics
+npm run build:collector    # after changing packages/analytics, regenerate the guest bundle
 ```
 
 `scripts/dashboard-e2e.cjs` walks through the dashboard in a real browser (Owner edits and publishes,
 invites a branch manager, who marks a dish sold out and asks for a price approval, a second Owner
 approves, the guest menu shows the result). `scripts/dashboard-offers-e2e.cjs` covers menus, hours,
-offers, previewing at a time and PDF import (that last step needs AI import switched on). Both need
+offers, previewing at a time and PDF import (that last step needs AI import switched on), and
+`scripts/dashboard-design-e2e.cjs` covers design, banners and release. All need
 Playwright installed separately.
 
 `node scripts/guest-e2e.cjs <qr token>` walks the guest menu on a phone in a real browser (needs
