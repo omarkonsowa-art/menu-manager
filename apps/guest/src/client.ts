@@ -8,6 +8,11 @@ import {
   dishTile,
   esc,
   kindOf,
+  menusLine,
+  optionPrice,
+  priceShown,
+  viewAt,
+  type PriceShown,
   money as fmt,
   pick,
   reconcileLine,
@@ -55,6 +60,11 @@ const money = (minor: number) => fmt(minor, data, lang);
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** Timings come from CSS tokens so the design thread can tune them in one place. */
 const ms = (name: string, fallback: number) => parseFloat(getComputedStyle(root).getPropertyValue(name)) || fallback;
+/** Prices right now, so offers that start or end while the page is open show correctly. */
+const priceNow = (p: SnapshotProduct): PriceShown => {
+  const at = new Date();
+  return priceShown(p, at, viewAt(data, at).timezone);
+};
 const categoryOf = (pid: string): SnapshotCategory | undefined => data.categories.find((c) => c.productIds.includes(pid));
 
 /* ---------- the Order, kept on this phone ---------- */
@@ -145,8 +155,11 @@ function renderChrome() {
 }
 
 function renderMain() {
-  $("#main").innerHTML = sectionsHTML(data, lang);
-  $("#chips").innerHTML = chipsHTML(data, lang);
+  const at = new Date();
+  const view = viewAt(data, at);
+  $("#main").innerHTML = sectionsHTML(data, lang, view, at);
+  $("#chips").innerHTML = chipsHTML(data, lang, view);
+  $("#menus").innerHTML = menusLine(view, lang);
   markSaved();
   applySearch();
   activeCat = null;
@@ -310,15 +323,19 @@ function openDish(pid: string) {
   const sold = p.availability === "sold_out";
   const draw = (again: boolean) => {
     const ui = t();
+    const now = priceNow(p);
     const groups = p.optionGroups
       .filter((g) => g.options.length)
       .map((g) => {
         const title = pick(g.name, lang) || (g.kind === "size" ? ui.size : g.kind === "choice" ? ui.choose : ui.extras);
         const opts = g.options
           .map((o) => {
-            const price = g.kind === "size" ? money(o.price) : o.price > 0 ? `+ ${money(o.price)}` : "";
+            const cur = optionPrice(o, now);
+            const lowered = cur !== o.price;
+            const fmt = (m: number) => (g.kind === "size" ? money(m) : `+ ${money(m)}`);
+            const price = g.kind === "size" || cur > 0 || lowered ? fmt(cur) : "";
             const on = draft.sel[g.id]?.includes(o.id);
-            return `<button type="button" class="opt" data-g="${esc(g.id)}" data-o="${esc(o.id)}" aria-pressed="${!!on}">${esc(pick(o.name, lang))}${price ? ` <small>${esc(price)}</small>` : ""}</button>`;
+            return `<button type="button" class="opt" data-g="${esc(g.id)}" data-o="${esc(o.id)}" aria-pressed="${!!on}">${esc(pick(o.name, lang))}${price ? ` <small>${lowered ? `<s>${esc(fmt(o.price))}</s> ` : ""}${esc(price)}</small>` : ""}</button>`;
           })
           .join("");
         return `<div class="group"><h4>${esc(title)}</h4><div class="opts">${opts}</div></div>`;
@@ -329,7 +346,7 @@ function openDish(pid: string) {
       `<div class="grab"></div>
 <div class="sheet-head"><h2>${esc(pick(p.name, lang))}</h2><button type="button" class="x" data-close aria-label="${ui.close}">✕</button></div>
 ${dishTile(p, cat ? kindOf(cat) : "glass", " hero-tile")}
-<div class="price" style="font-size:17px">${p.displayPrice === null ? "" : `<span>${esc(money(unitPrice(p, draft.sel)))}</span>`}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div>
+<div class="price" style="font-size:17px">${now.displayPrice === null ? "" : `<span>${esc(money(unitPrice(p, draft.sel, now)))}</span>`}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div>
 ${desc ? `<p class="desc">${esc(desc)}</p>` : ""}
 ${groups}
 <div class="row">
@@ -396,14 +413,14 @@ function openOrder(confirming = false, again = false) {
       return `<div class="line${sold ? " gone" : ""}">
 <span class="q">${l.qty}×</span>
 <div style="min-width:0"><h3>${esc(pick(p.name, lang))}</h3>${det.length ? `<div class="det">${det.map(esc).join(" · ")}</div>` : ""}${sold ? `<div class="det"><span class="tag sold">${ui.notToday}</span></div>` : ""}</div>
-<span class="amt">${p.displayPrice === null ? "" : esc(money(unitPrice(p, l.sel) * l.qty))}</span>
+<span class="amt">${p.displayPrice === null ? "" : esc(money(unitPrice(p, l.sel, priceNow(p)) * l.qty))}</span>
 <div class="ctrls"><div class="stepper"><button type="button" data-i="${i}" data-d="-1" aria-label="${ui.less}">−</button><span>${l.qty}</span><button type="button" data-i="${i}" data-d="1" aria-label="${ui.more}">+</button></div><button type="button" class="rm" data-rm="${i}">${ui.remove}</button></div>
 </div>`;
     })
     .join("");
   const total = order.reduce((a, l) => {
     const p = data.products[l.pid]!;
-    return p.availability === "sold_out" ? a : a + unitPrice(p, l.sel) * l.qty;
+    return p.availability === "sold_out" ? a : a + unitPrice(p, l.sel, priceNow(p)) * l.qty;
   }, 0);
   const foot = confirming
     ? `<span class="notch-wrap"><div class="confirm notched"><span>${ui.clearQuestion}</span><span style="display:flex;gap:8px"><button type="button" class="ghost" data-no>${ui.keep}</button><button type="button" class="primary" data-yes>${ui.clearOrder}</button></span></div></span>`
@@ -677,5 +694,36 @@ renderOrderButton();
 markSaved();
 spy();
 ready.catch(() => {});
+
+// When a scheduled menu or offer switches, reload at that moment and keep the guest's place.
+// The Order is on the phone, so it carries over.
+(() => {
+  const { nextChange } = JSON.parse($("#menu-schedule").textContent!) as { nextChange: string | null };
+  const key = `menu-scroll:${location.pathname}`;
+  try {
+    const y = sessionStorage.getItem(key);
+    if (y !== null) {
+      sessionStorage.removeItem(key);
+      scrollTo(0, Number(y));
+    }
+  } catch {
+    /* no session storage */
+  }
+  if (!nextChange) return;
+  const at = Date.parse(nextChange);
+  const check = () => {
+    if (Date.now() < at || document.visibilityState !== "visible") return;
+    // Never pull the page out from under an open sheet; try again shortly.
+    if (!scrim.hidden) return void setTimeout(check, 5000);
+    try {
+      sessionStorage.setItem(key, String(scrollY));
+    } catch {
+      /* no session storage */
+    }
+    location.reload();
+  };
+  setTimeout(check, Math.min(Math.max(at - Date.now() + 1000, 0), 2147483647));
+  document.addEventListener("visibilitychange", check);
+})();
 // Keep the menu readable offline once it has loaded (see /m/sw.js).
 if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("/m/sw.js", { scope: "/m/" }).catch(() => {});

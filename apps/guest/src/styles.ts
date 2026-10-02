@@ -50,6 +50,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .wordmark .ar{font-family:var(--font-display);font-size:34px;line-height:1.1;font-weight:700}
 .wordmark .en{font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:var(--char-muted);font-weight:600}
 .skewer{margin-top:12px;width:100%;height:18px;display:block}
+.menus{font-size:11.5px;color:var(--char-muted);text-align:right;margin-top:2px}
 .branch{font-size:11.5px;color:var(--char-muted);opacity:.8;text-align:right;margin-top:6px;letter-spacing:.02em}
 
 .lang{position:relative;isolation:isolate;display:inline-flex;border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:3px;gap:2px;color:inherit;flex:none;text-decoration:none}
@@ -87,6 +88,8 @@ main{padding:4px 16px 0}
 .dish h3{margin:0;font-size:15.5px;font-weight:600;line-height:1.35}
 .dish p{margin:4px 0 0;font-size:13px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .price{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin-top:8px;font-variant-numeric:tabular-nums;font-weight:700;font-size:14.5px}
+.price .was{color:var(--muted);font-weight:400;font-size:13px}
+.price .now{color:var(--ember)}
 .price .from{color:var(--muted);font-weight:400;font-size:12.5px}
 .tag{font-size:11px;font-weight:700;padding:2px 7px;border-radius:5px;background:var(--ember-soft);color:var(--ember);letter-spacing:.02em}
 .tag.sold{background:var(--line);color:var(--sold)}

@@ -1,6 +1,6 @@
 import type { Locale, MenuSnapshot } from "@menu/core";
 import { CSS } from "./styles";
-import { GLYPH_DEFS, PAD, SEARCH, UI, chipsHTML, esc, menuData, pick, sectionsHTML, updatedText } from "./view";
+import { GLYPH_DEFS, PAD, SEARCH, UI, chipsHTML, esc, menuData, menusLine, pick, scheduleMeta, sectionsHTML, updatedText, viewAt } from "./view";
 
 /** The browser script, bundled from src/client.ts at build time (see apps/guest/build.ts). */
 declare const __CLIENT_JS__: string | undefined;
@@ -20,9 +20,10 @@ const HUMP = `<svg class="hump" viewBox="0 0 132 44" aria-hidden="true"><path d=
  * The whole menu in one language, readable before (or without) the script. The script then
  * takes over: Order, search, the category bar and switching language in place.
  */
-export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string): string {
+export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: Date = new Date()): string {
   const ui = UI[lang];
   const data = menuData(snap);
+  const view = viewAt(data, at);
   const dir = lang === "ar" ? "rtl" : "ltr";
   const other: Locale = lang === "ar" ? "en" : "ar";
   const title = `${pick(snap.brand.name, lang)} · ${pick(snap.branch.name, lang)}`;
@@ -51,19 +52,21 @@ ${snap.brand.notice ? `<div class="notice" id="notice" role="note">${esc(pick(sn
 </div>
 ${SKEWER}
 <div class="branch" id="branch">${esc(pick(snap.branch.name, lang))}</div>
+<div id="menus">${menusLine(view, lang)}</div>
 </header>
 <div class="nav">
 <label class="search">${SEARCH}<input id="q" type="search" autocomplete="off" placeholder="${ui.search}" aria-label="${ui.search}"><button type="button" class="clear" id="clear" hidden aria-label="${ui.clear}">✕</button></label>
-<div class="chips" id="chips">${chipsHTML(data, lang)}</div>
+<div class="chips" id="chips">${chipsHTML(data, lang, view)}</div>
 </div>
-<main id="main" data-menu="/m/${esc(token)}/menu.json?pub=${esc(snap.publicationId)}">${sectionsHTML(data, lang)}</main>
+<main id="main" data-menu="/m/${esc(token)}/menu.json?pub=${esc(snap.publicationId)}">${sectionsHTML(data, lang, view, at)}</main>
 <div class="empty" id="empty" hidden></div>
 <footer class="foot" id="foot"><span>${esc(updatedText(data, lang))}</span></footer>
 </div>
 <nav class="tabbar" id="tabbar" dir="ltr" hidden><div class="bar"><div class="side"></div>${HUMP}<div class="side"></div></div><div class="safe"></div><button type="button" class="orderbtn" id="orderbtn" aria-label="${ui.order}">${PAD()}</button></nav>
 <div class="scrim" id="scrim" hidden></div>
 <script type="application/json" id="menu-meta">${scriptJson({ publicationId: snap.publicationId, branchId: snap.branch.id, brandId: snap.brand.id, qrId: token })}</script>
-<script type="application/json" id="menu-unavailable">${scriptJson(snap.unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase()))}</script>
+<script type="application/json" id="menu-schedule">${scriptJson(scheduleMeta(view))}</script>
+<script type="application/json" id="menu-unavailable">${scriptJson(view.unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase()))}</script>
 <script>${CLIENT_JS}</script>
 </body>
 </html>`;

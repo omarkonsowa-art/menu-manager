@@ -1,4 +1,4 @@
-import { formatMoney, type Locale, type MenuSnapshot, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
+import { formatMoney, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
 
 /**
  * Markup shared by the server (first paint) and the browser (language switch, search, sheets),
@@ -88,24 +88,37 @@ export const esc = (s: string) =>
 /** Arabic text falls back to English when a translation is missing, and vice versa. */
 export const pick = (t: { en: string; ar: string }, lang: Locale) => (lang === "ar" ? t.ar || t.en : t.en || t.ar);
 
-/** What the page needs from a snapshot. The browser gets this as JSON to redraw in either language. */
-export type MenuData = Pick<MenuSnapshot, "publicationId" | "publishedAt" | "categories" | "products" | "unavailable"> & {
-  brand: Pick<MenuSnapshot["brand"], "id" | "name" | "currency" | "notice">;
-  branch: Pick<MenuSnapshot["branch"], "id" | "name">;
-};
+/**
+ * What the page draws from: the published snapshot. The browser gets the same JSON to redraw in
+ * either language, so whatever decides sections and prices runs the same on both sides.
+ */
+export type MenuData = MenuSnapshot;
+export const menuData = (snap: MenuSnapshot): MenuData => snap;
 
-export function menuData(snap: MenuSnapshot): MenuData {
-  const { brand, branch } = snap;
-  return {
-    publicationId: snap.publicationId,
-    publishedAt: snap.publishedAt,
-    brand: { id: brand.id, name: brand.name, currency: brand.currency, notice: brand.notice },
-    branch: { id: branch.id, name: branch.name },
-    categories: snap.categories,
-    products: snap.products,
-    unavailable: snap.unavailable,
-  };
+/**
+ * What the guest sees at one moment. Today every section is always on; scheduled menus plug in
+ * here (menuAt from @menu/core) without changing the page.
+ */
+export interface MenuView {
+  categories: SnapshotCategory[];
+  menus: { id: string; name: { en: string; ar: string } }[];
+  unavailable: MenuSnapshot["unavailable"];
+  nextChange: Date | null;
+  timezone: string;
 }
+export const viewAt = (data: MenuData, _at: Date): MenuView => ({ categories: data.categories, menus: [], unavailable: data.unavailable, nextChange: null, timezone: "Africa/Cairo" });
+
+/** A dish's prices at one moment. Offers plug in here (priceAt from @menu/core). */
+export interface PriceShown {
+  displayPrice: Minor | null;
+  priceIsFrom: boolean;
+  /** The undiscounted price, struck through, when an offer lowers it. */
+  wasPrice: Minor | null;
+  /** optionId -> price now, for options an offer lowers. */
+  optionPrices: Record<string, Minor>;
+  promotionIds: string[];
+}
+export const priceShown = (p: SnapshotProduct, _at: Date, _tz: string): PriceShown => ({ displayPrice: p.displayPrice, priceIsFrom: p.priceIsFrom, wasPrice: null, optionPrices: {}, promotionIds: [] });
 
 export const money = (minor: number, data: MenuData, lang: Locale) => formatMoney(minor, data.brand.currency, lang);
 
@@ -147,10 +160,11 @@ export const TICK =
 
 /* ---------- menu ---------- */
 
-export function priceHTML(p: SnapshotProduct, data: MenuData, lang: Locale): string {
-  if (p.displayPrice === null) return "";
-  const from = p.priceIsFrom ? `<span class="from">${UI[lang].from}</span>` : "";
-  return `${from}<span>${esc(money(p.displayPrice, data, lang))}</span>`;
+export function priceHTML(now: PriceShown, data: MenuData, lang: Locale): string {
+  if (now.displayPrice === null) return "";
+  const from = now.priceIsFrom ? `<span class="from">${UI[lang].from}</span>` : "";
+  const was = now.wasPrice !== null ? `<s class="was">${esc(money(now.wasPrice, data, lang))}</s>` : "";
+  return `${from}${was}<span${was ? ' class="now"' : ""}>${esc(money(now.displayPrice, data, lang))}</span>`;
 }
 
 export function dishTile(p: SnapshotProduct, kind: Glyph, extraClass = ""): string {
@@ -159,36 +173,44 @@ export function dishTile(p: SnapshotProduct, kind: Glyph, extraClass = ""): stri
 }
 
 /** One dish row. data-product-id / data-placement-id are analytics hooks: keep them stable. */
-export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData, lang: Locale): string {
+export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData, lang: Locale, now: PriceShown): string {
   const ui = UI[lang];
+  const promo = now.promotionIds.length ? ` data-promotion-id="${esc(now.promotionIds.join(" "))}"` : "";
   const sold = p.availability === "sold_out";
   const desc = pick(p.description, lang);
-  return `<button type="button" class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${c.id}:${p.id}`)}">` +
+  return `<button type="button" class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${c.id}:${p.id}`)}"${promo}>` +
     `<div class="dish-text"><h3>${esc(pick(p.name, lang))}</h3>${desc ? `<p>${esc(desc)}</p>` : ""}` +
-    `<div class="price">${priceHTML(p, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div></div>` +
+    `<div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div></div>` +
     dishTile(p, kindOf(c)) +
     `</button>`;
 }
 
-export function sectionsHTML(data: MenuData, lang: Locale): string {
+export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: Date): string {
   const ui = UI[lang];
-  return data.categories
+  return view.categories
     .map((c) => {
       const items = c.productIds.map((id) => data.products[id]).filter((p): p is SnapshotProduct => !!p);
       if (!items.length) return "";
       return `<section id="${esc(c.id)}" class="cat" data-category-id="${esc(c.id)}"><h2>${esc(pick(c.name, lang))} <small>${ui.dishes(items.length)}</small></h2>` +
-        items.map((p) => dishRow(p, c, data, lang)).join("") +
+        items.map((p) => dishRow(p, c, data, lang, priceShown(p, at, view.timezone))).join("") +
         `</section>`;
     })
     .join("");
 }
 
-export function chipsHTML(data: MenuData, lang: Locale): string {
-  return data.categories
+export function chipsHTML(data: MenuData, lang: Locale, view: MenuView): string {
+  return view.categories
     .filter((c) => c.productIds.some((id) => data.products[id]))
     .map((c) => `<button type="button" class="chip" data-cat="${esc(c.id)}">${esc(pick(c.name, lang))}</button>`)
     .join("");
 }
+
+/** The names of the menus on now (e.g. Breakfast), when the branch has scheduled menus. */
+export const menusLine = (view: MenuView, lang: Locale) =>
+  view.menus.length ? `<div class="menus" aria-live="polite">${view.menus.map((m) => esc(pick(m.name, lang))).join(" · ")}</div>` : "";
+
+/** What the guest page publishes about its schedule: the menus on now and when that changes. */
+export const scheduleMeta = (view: MenuView) => ({ menuIds: view.menus.map((m) => m.id), nextChange: view.nextChange?.toISOString() ?? null });
 
 export function updatedText(data: MenuData, lang: Locale): string {
   const when = new Date(data.publishedAt).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -233,13 +255,16 @@ export function reconcileLine(line: OrderLine, data: MenuData): OrderLine | null
   return { pid: p.id, qty: Math.min(99, Math.floor(line.qty)), sel };
 }
 
-/** Price of one unit: a size carries the full price; choices and extras add to it. */
-export function unitPrice(p: SnapshotProduct, sel: Record<string, string[]>): number {
+export const optionPrice = (o: { id: string; price: Minor }, now: PriceShown) => now.optionPrices[o.id] ?? o.price;
+
+/** Price of one unit now: a size carries the full price; choices and extras add to it. */
+export function unitPrice(p: SnapshotProduct, sel: Record<string, string[]>, now: PriceShown): number {
   const size = p.optionGroups.find((g) => g.kind === "size" && g.options.length);
-  let total = size ? (size.options.find((o) => sel[size.id]?.includes(o.id))?.price ?? p.displayPrice ?? 0) : (p.displayPrice ?? 0);
+  const picked = size?.options.find((o) => sel[size.id]?.includes(o.id));
+  let total = picked ? optionPrice(picked, now) : (now.displayPrice ?? 0);
   for (const g of p.optionGroups) {
     if (g === size) continue;
-    for (const o of g.options) if (sel[g.id]?.includes(o.id)) total += o.price;
+    for (const o of g.options) if (sel[g.id]?.includes(o.id)) total += optionPrice(o, now);
   }
   return total;
 }
