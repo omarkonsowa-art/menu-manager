@@ -13,6 +13,11 @@ export class ApiError extends Error {
 
 /** Calls the management API on the same origin; the session cookie identifies the person. */
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  // Ids from the address bar go into these paths as they are; a crafted link with "../" in an id
+  // must not be able to point a request at a different endpoint.
+  if (path.split(/[?#]/)[0]!.split("/").some((seg) => /^(\.|%2e){1,2}$/i.test(seg) || seg.includes("\\"))) {
+    throw new ApiError("That link isn't valid.", 400, {});
+  }
   const isForm = body instanceof FormData;
   const res = await fetch(`/api${path}`, {
     method,
@@ -97,7 +102,7 @@ export interface BranchProduct extends Product {
   effectivePrice: number | null;
 }
 
-export type ChangeCategory = "price.master" | "price.branch" | "availability" | "catalog" | "menu" | "promotion" | "promotion.zero_price";
+export type ChangeCategory = "price.master" | "price.branch" | "availability" | "catalog" | "menu" | "promotion" | "promotion.zero_price" | "branding";
 
 export interface Change {
   category: ChangeCategory;
@@ -328,3 +333,27 @@ export interface Owner {
 }
 
 export type { MenuSnapshot };
+
+/* ----- brand design ----- */
+
+export type { Banner, Branding, DesignDraft, FontInfo, Layout, Palette, Template } from "@menu/core";
+import type { Banner, DesignDraft, FontInfo, Template } from "@menu/core";
+
+export interface DesignState {
+  revision: number;
+  /** False until someone saves a design; the template's defaults show until then. */
+  saved: boolean;
+  design: DesignDraft;
+  problems: string[];
+  warnings: string[];
+  css: string;
+  fontsUrl: string;
+  branches: { branchId: string; name: Localized; published: boolean; upToDate: boolean }[];
+}
+
+export interface DesignLibrary {
+  templates: Template[];
+  fonts: FontInfo[];
+}
+
+export type BannerRecord = Banner;
