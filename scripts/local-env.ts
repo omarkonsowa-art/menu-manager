@@ -30,6 +30,7 @@ export async function startGuest(opts: { persistDir?: string; port?: number } = 
     compatibilityDate: "2026-07-01",
     kvNamespaces: ["MENU_KV"],
     r2Buckets: ["SNAPSHOTS"],
+    analyticsEngineDatasets: { MENUS_SERVED: { dataset: "menus_served" } },
     ...(opts.persistDir ? { kvPersist: `${opts.persistDir}/kv`, r2Persist: `${opts.persistDir}/r2` } : {}),
     ...(opts.port !== undefined ? { port: opts.port } : {}),
   });

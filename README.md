@@ -19,6 +19,13 @@ menu imported into one shared catalog and live on two test branches.
   language, remembers the guest's choice, category chips, search. It reads only KV and R2, so it
   stays up when the API, dashboard or database is down.
 - **Audit log** of every change.
+- **Analytics hooks** (no tracking yet): dish cards carry `data-product-id` and `data-placement-id`
+  (`categoryId:productId`), sections carry `data-category-id`, the page embeds `#menu-meta` with
+  `publicationId`, `branchId`, `brandId` and `qrId`, hidden dishes are listed for search only so a
+  failed search can say "not available now", and each served menu writes one Analytics Engine data
+  point per branch. Still to honour when those features land: snapshots store the resolved
+  `promotionId` per product and time window, and dish detail opens come from click/keyboard
+  handlers, never touchstart.
 
 Not built yet: sign-in and roles (the API trusts an `X-Actor` header, so it must not be exposed
 publicly), the dashboard UI, schedules, promotions, My list, images, analytics.

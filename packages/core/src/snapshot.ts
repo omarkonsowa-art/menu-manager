@@ -26,11 +26,13 @@ export interface SnapshotInput {
 export function buildSnapshot(input: SnapshotInput): MenuSnapshot {
   const states = new Map(input.branchStates.map((s) => [s.productId, s]));
   const products: Record<string, SnapshotProduct> = {};
+  const unavailable: MenuSnapshot["unavailable"] = [];
   for (const p of input.products) {
     const state = states.get(p.id);
     if (!state) continue;
     const resolved = resolveBranchProduct(p, state);
     if (resolved) products[p.id] = resolved;
+    else unavailable.push({ id: p.id, name: p.name });
   }
 
   const categories = input.categories
@@ -45,6 +47,7 @@ export function buildSnapshot(input: SnapshotInput): MenuSnapshot {
     branch: input.branch,
     categories,
     products,
+    unavailable,
   };
 }
 
