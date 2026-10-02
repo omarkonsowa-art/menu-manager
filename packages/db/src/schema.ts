@@ -32,7 +32,33 @@ export const brands = pgTable("brands", {
   theme: jsonb("theme").notNull(),
   /** Optional banner shown on every menu of the brand, e.g. "test prices". */
   notice: jsonb("notice"),
+  /** Draft design (template, layout, branding; see @menu/core design.ts). Null until first saved. Guests see it only once published. */
+  design: jsonb("design"),
+  /** Goes up on every design save; saves must name the revision they started from. */
+  designRevision: integer("design_revision").notNull().default(0),
   createdAt: createdAt(),
+});
+
+/** Promotional banners (one slide each). Draft until a branch publishes. */
+export const banners = pgTable("banners", {
+  id: id(),
+  brandId: text("brand_id").notNull().references(() => brands.id),
+  /** Empty: every branch of the brand. */
+  branchIds: jsonb("branch_ids").$type<string[]>().notNull(),
+  kicker: jsonb("kicker").notNull(),
+  headline: jsonb("headline").notNull(),
+  meta: jsonb("meta").notNull(),
+  badge: text("badge").notNull().default(""),
+  imageUrl: text("image_url"),
+  style: text("style", { enum: ["highlight", "deep", "warm"] }).notNull().default("highlight"),
+  categoryId: text("category_id"),
+  promotionId: text("promotion_id"),
+  schedule: jsonb("schedule"),
+  sort: integer("sort").notNull().default(0),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+  createdBy: text("created_by").notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
 });
 
 export const branches = pgTable(
@@ -207,8 +233,8 @@ export const publications = pgTable("publications", {
   snapshotKey: text("snapshot_key").notNull(),
   contentHash: text("content_hash").notNull(),
   publishedBy: text("published_by").notNull(),
-  /** "full" publishes everything in the draft; "availability" only applies sold-out/hidden changes to the live menu. */
-  kind: text("kind", { enum: ["full", "availability"] }).notNull().default("full"),
+  /** "full" publishes everything in the draft; "availability" only applies sold-out/hidden changes to the live menu; "design" only the brand's design. */
+  kind: text("kind", { enum: ["full", "availability", "design"] }).notNull().default("full"),
   /** The catalog and branch data the snapshot was built from, so later changes can be compared against it. */
   source: jsonb("source"),
   /** Approval request this publication carried, or null when none was needed or the publisher self-approved. */
