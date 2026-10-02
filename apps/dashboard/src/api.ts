@@ -145,8 +145,12 @@ export interface Publication {
 
 export interface QrCode {
   token: string;
+  branchId?: string;
   label: string;
+  /** Table name or number; null for a code for the whole branch. Missing on servers before table codes. */
+  table?: string | null;
   active: boolean;
+  createdAt?: string;
   url: string;
 }
 

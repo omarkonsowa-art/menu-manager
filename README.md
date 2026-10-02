@@ -152,7 +152,8 @@ npm run guest       # guest menu only, no API or database (outage check)
 invites a branch manager, who marks a dish sold out and asks for a price approval, a second Owner
 approves, the guest menu shows the result). `scripts/dashboard-offers-e2e.cjs` covers menus, hours,
 offers, previewing at a time and PDF import (that last step needs AI import switched on), and
-`scripts/dashboard-design-e2e.cjs` covers design, banners and release. All need
+`scripts/dashboard-design-e2e.cjs` covers design, banners and release, and
+`scripts/dashboard-qr-e2e.cjs` covers table QR codes, printing and switching a lost card off. All need
 Playwright installed separately.
 
 Prices in `tests/seekh-mashwy-test-prices.xlsx` are random test values, and every menu built from
