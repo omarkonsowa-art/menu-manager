@@ -105,6 +105,9 @@ async function newGuest(opts: { failFirst?: number; resendEachBatch?: boolean; s
       for (const [k, v] of Object.entries(kv)) localStorage.setItem(k, v);
     }, opts.storage);
   }
+  // Web fonts arrive at a different moment on every run, and the swap moves every card on the page.
+  // The scripts' expected counts assume a page that holds still, so they use the fallback fonts.
+  await context.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
   await context.addInitScript(VISIBILITY_SHIM);
   g.visit = async () => {
     const page = await context.newPage();
