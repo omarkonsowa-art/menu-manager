@@ -21,6 +21,7 @@ import { registerAuditRoutes } from "./routes/audit";
 import { registerBulkRoutes } from "./routes/bulk";
 import { registerHistoryRoutes } from "./routes/history";
 import { registerAnalyticsRoutes } from "./routes/analytics";
+import { registerOpsRoutes } from "./routes/ops";
 import { registerScheduleRoutes } from "./routes/schedules";
 import { registerDesignRoutes } from "./routes/design";
 import { menuAt, priceAt } from "@menu/core";
@@ -67,6 +68,7 @@ export function createApi(deps: ApiDeps) {
   registerApprovalRoutes(app, deps);
   registerAuditRoutes(app, deps);
   registerAnalyticsRoutes(app, deps);
+  registerOpsRoutes(app, deps);
   registerScheduleRoutes(app, deps);
   registerDesignRoutes(app, deps);
   registerBulkRoutes(app, deps);

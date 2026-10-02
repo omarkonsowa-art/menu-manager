@@ -19,4 +19,6 @@ jobs:
       # The guest worker ships a generated copy of the collector; fail if it is stale.
       - run: npx tsx scripts/build-collector.ts --check
       - run: npm test
+      # Phone load-time targets, measured with nothing else running.
+      - run: npm run test:perf
       - run: npm run build:dashboard
