@@ -1,31 +1,77 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
-import { api, type ImportJob } from "../api";
+import { ApiError, api, get, type AiBudget, type AiEstimate, type ImportIssue, type ImportJob } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
-import { Notice, useAction } from "../ui";
+import { Notice, useAction, useLoad } from "../ui";
 
 const SEVERITY = { error: "Must fix", warning: "Check", info: "Note" } as const;
+const SHEET = /\.xlsx$/i;
+const AI_TYPES = "application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp";
+const usd = (n: number) => `$${n < 0.01 && n > 0 ? n.toFixed(4) : n.toFixed(2)}`;
 
-/** Upload a menu spreadsheet, review what the importer found, then accept it into the catalog draft. */
+/** Why a PDF or photo upload was refused, in words staff can act on. */
+function aiError(e: unknown): string {
+  if (!(e instanceof ApiError)) return e instanceof Error ? e.message : String(e);
+  if (e.status === 503) return "Reading PDFs and photos isn't switched on yet. Upload the Excel sheet instead.";
+  if (e.status === 402) return `Over this month's AI import budget. ${e.message}`;
+  if (e.status === 502) return `Claude couldn't read this file. Try a clearer photo or a PDF. (${e.message})`;
+  return e.message;
+}
+
+/**
+ * Upload a menu, review what was found, then accept it into the catalog draft. Excel sheets are
+ * read directly. PDFs and photos are read by Claude, which costs money: the screen shows the price
+ * first and only reads the file when the person confirms.
+ */
 export function Import() {
   const { brandId } = useParams();
   const { brands, branches } = useOrg();
   const brand = brands.find((b) => b.id === brandId);
   const { can } = useSession();
+  const budget = useLoad(() => get<AiBudget>(`/brands/${brandId}/imports/ai-budget`), [brandId]);
   const [file, setFile] = useState<File | null>(null);
+  const [estimate, setEstimate] = useState<AiEstimate | null>(null);
   const [job, setJob] = useState<ImportJob | null>(null);
   const [accepted, setAccepted] = useState<{ created: number; updated: number; unchanged: number; priceChanges: unknown[] } | null>(null);
-  const { busy, error, run } = useAction();
+  const { busy, error, setError, run } = useAction();
+  const ai = budget.data?.enabled ? budget.data : null;
+  const isSheet = !!file && SHEET.test(file.name);
+
+  const pick = (f: File | null) => {
+    setFile(f);
+    setEstimate(null);
+    setError(null);
+  };
+
+  const send = async (estimateOnly: boolean) => {
+    const form = new FormData();
+    form.set("file", file!);
+    if (estimateOnly) form.set("estimate", "1");
+    try {
+      return await api<ImportJob | AiEstimate>("POST", `/brands/${brandId}/imports`, form);
+    } catch (e) {
+      throw new Error(isSheet ? (e instanceof Error ? e.message : String(e)) : aiError(e));
+    }
+  };
 
   const upload = async (e: FormEvent) => {
     e.preventDefault();
     if (!file) return;
-    const form = new FormData();
-    form.set("file", file);
     setAccepted(null);
-    const j = await run(() => api<ImportJob>("POST", `/brands/${brandId}/imports`, form));
-    if (j) setJob(j);
+    setJob(null);
+    // PDFs and photos: price it first (free), and read it only after the person agrees.
+    if (!isSheet && !estimate) {
+      const est = await run(() => send(true) as Promise<AiEstimate>);
+      if (est) setEstimate(est);
+      return;
+    }
+    const j = await run(() => send(false) as Promise<ImportJob>);
+    if (j) {
+      setJob(j);
+      setEstimate(null);
+      if (!isSheet) void budget.reload();
+    }
   };
 
   const accept = async () => {
@@ -34,12 +80,20 @@ export function Import() {
     if (r) {
       setAccepted(r);
       setJob(null);
+      setFile(null);
     }
   };
 
   const issues = job?.preview.issues ?? [];
   const errors = issues.filter((i) => i.severity === "error");
   const firstBranch = branches.find((b) => b.brandId === brandId);
+  const pages = job?.preview.source?.pages;
+  const where = (i: ImportIssue) => {
+    if (!i.rows.length) return null;
+    // Claude-read imports name the page in the message already; rows only mean something for sheets.
+    if (pages) return null;
+    return ` Rows ${i.rows.slice(0, 8).join(", ")}${i.rows.length > 8 ? "…" : ""}`;
+  };
 
   return (
     <>
@@ -47,20 +101,78 @@ export function Import() {
         <div>
           <h1>Import a menu</h1>
           <p className="muted">
-            Upload an Excel sheet for {brand?.nameEn}. Nothing changes until you review it and accept. Importing again updates dishes in place, and branch prices are kept.
+            Upload a menu for {brand?.nameEn}: the Excel sheet{ai ? ", or a PDF or photos of the printed menu" : ""}. Nothing changes until you review it and accept. Importing again updates dishes in place, and branch prices are kept.
           </p>
         </div>
       </div>
+
+      {ai && (
+        <section className="card">
+          <h2>Reading PDFs and photos</h2>
+          <div className="budget">
+            <div>
+              <strong>{usd(ai.spentUsd)}</strong> of {usd(ai.monthCeilingUsd)} used in {ai.month}
+            </div>
+            <div>
+              <strong>{ai.jobsThisMonth}</strong> of {ai.jobsAllowed} imports this month
+            </div>
+            <div>
+              Up to <strong>{usd(ai.jobCeilingUsd)}</strong> per import, {ai.maxPages} pages, {ai.maxMegabytes} MB
+            </div>
+          </div>
+          <small className="muted">Re-uploading a file already read this month costs nothing.</small>
+        </section>
+      )}
+
       <form className="card stack" onSubmit={upload}>
         <label>
-          Spreadsheet (.xlsx)
-          <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          {ai ? "Menu file (.xlsx, PDF, or a photo)" : "Spreadsheet (.xlsx)"}
+          <input
+            type="file"
+            accept={`.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet${ai ? `,${AI_TYPES}` : ""}`}
+            onChange={(e) => pick(e.target.files?.[0] ?? null)}
+          />
         </label>
-        <small className="muted">Expected columns: Category English/Arabic, Plate English/Arabic Name, English/Arabic Description, Price, then Addition name/Arabic/price groups.</small>
+        <small className="muted">
+          Sheet columns: Category English/Arabic, Plate English/Arabic Name, English/Arabic Description, Price, then Addition name/Arabic/price groups.
+          {ai && " Photos and PDFs are read by Claude and every dish must be checked against the original."}
+        </small>
+        {budget.data && !budget.data.enabled && <small className="muted">Reading PDFs and photos isn't switched on yet, so only Excel sheets can be imported.</small>}
+
+        {estimate && (
+          <Notice kind={estimate.allowed ? "info" : "error"}>
+            {estimate.cached ? (
+              <>This file was read before. Using that result costs nothing.</>
+            ) : estimate.allowed ? (
+              <>
+                {estimate.pages} {estimate.pages === 1 ? "page" : "pages"}. Reading it should cost about {usd(estimate.likelyMaxCostUsd)}, and at most {usd(estimate.maxCostUsd)} if Claude needs to retry.
+              </>
+            ) : (
+              estimate.reason
+            )}
+          </Notice>
+        )}
         <Notice kind="error">{error}</Notice>
-        <button className="primary" disabled={!file || busy}>
-          {busy && !job ? "Reading…" : "Check the file"}
-        </button>
+        <div className="row-end">
+          {estimate && (
+            <button type="button" className="ghost" onClick={() => pick(null)}>
+              Cancel
+            </button>
+          )}
+          <button className="primary" disabled={!file || busy || (estimate !== null && !estimate.allowed)}>
+            {busy
+              ? estimate
+                ? "Claude is reading the menu…"
+                : "Reading…"
+              : isSheet || !file
+                ? "Check the file"
+                : estimate
+                  ? estimate.cached
+                    ? "Use the earlier reading"
+                    : `Read it for up to ${usd(estimate.maxCostUsd)}`
+                  : "See what it costs"}
+          </button>
+        </div>
       </form>
 
       {accepted && (
@@ -73,7 +185,13 @@ export function Import() {
 
       {job && (
         <section className="card">
-          <h2>What the file contains</h2>
+          <h2>What the {pages ? "menu" : "file"} contains</h2>
+          {job.cost && (
+            <p className="muted small">
+              {job.cost.cached ? "Reused an earlier reading at no cost." : `Read by Claude for ${usd(job.cost.usd)}${job.cost.attempts > 1 ? ` over ${job.cost.attempts} tries` : ""}.`}
+              {job.preview.source?.currency && job.preview.source.currency !== brand?.currency && ` Prices on the menu looked like ${job.preview.source.currency}; check them.`}
+            </p>
+          )}
           <div className="stats">
             <div>
               <strong>{job.preview.stats.products}</strong> dishes
@@ -87,9 +205,11 @@ export function Import() {
             <div>
               <strong>{job.preview.stats.options}</strong> options
             </div>
-            <div>
-              <strong>{job.preview.stats.rows}</strong> rows read
-            </div>
+            {!pages && (
+              <div>
+                <strong>{job.preview.stats.rows}</strong> rows read
+              </div>
+            )}
           </div>
           <h3>Things to review ({issues.length})</h3>
           {issues.length === 0 ? (
@@ -99,12 +219,12 @@ export function Import() {
               {issues.map((i, n) => (
                 <li key={n} className={`issue ${i.severity}`}>
                   <span className="pill">{SEVERITY[i.severity]}</span> {i.message}
-                  {i.rows.length > 0 && <small className="muted"> Rows {i.rows.slice(0, 8).join(", ")}{i.rows.length > 8 ? "…" : ""}</small>}
+                  {where(i) && <small className="muted">{where(i)}</small>}
                 </li>
               ))}
             </ul>
           )}
-          {errors.length > 0 && <Notice kind="warning">{errors.length} items must be fixed in the sheet, or they'll be imported without a price.</Notice>}
+          {errors.length > 0 && <Notice kind="warning">{errors.length} items must be fixed {pages ? "after importing" : "in the sheet"}, or they'll be imported without a price.</Notice>}
           <div className="row-end">
             <button className="ghost" onClick={() => setJob(null)}>
               Discard
