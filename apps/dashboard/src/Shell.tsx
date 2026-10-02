@@ -122,6 +122,7 @@ export function RestaurantShell() {
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/design`}>Design</NavLink>}
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/banners`}>Banners</NavLink>}
               {can("import.run") && <NavLink to={`/brands/${brand.id}/import`}>Import a menu</NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/history`}>Catalog history</NavLink>}
             </>
           )}
           {branchId && (
@@ -131,11 +132,13 @@ export function RestaurantShell() {
               <NavLink to={`/branches/${branchId}/schedule`}>Menus and hours</NavLink>
               <NavLink to={`/branches/${branchId}/publish`}>Preview and publish</NavLink>
               <NavLink to={`/branches/${branchId}/qr`}>QR codes</NavLink>
+              <NavLink to={`/branches/${branchId}/history`}>Version history</NavLink>
             </>
           )}
           <p className="nav-heading">Organization</p>
           <NavLink to="/approvals">Approvals</NavLink>
           {(can("access.grant") || can("roles.manage")) && <NavLink to="/team">Team</NavLink>}
+          {can("analytics.view") && <NavLink to="/analytics">Analytics</NavLink>}
           {can("audit.view") && <NavLink to="/audit">Activity log</NavLink>}
           <NavLink to="/account">Your account</NavLink>
           <button className="ghost signout" onClick={() => void signOut().then(() => navigate("/sign-in"))}>
@@ -166,6 +169,8 @@ export function ConsoleShell() {
           Organizations and Owners
         </NavLink>
         <NavLink to="/console/admins">Platform admins</NavLink>
+        {me?.user.platformRole === "super_admin" && <NavLink to="/console/analytics">Analytics, all restaurants</NavLink>}
+        {me?.user.platformRole === "super_admin" && <NavLink to="/console/operations">Running costs and reliability</NavLink>}
         <NavLink to="/account">Your account</NavLink>
         <button className="ghost signout" onClick={() => void signOut().then(() => navigate("/sign-in"))}>
           Sign out

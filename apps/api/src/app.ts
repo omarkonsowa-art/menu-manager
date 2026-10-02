@@ -6,10 +6,10 @@ import { schema } from "@menu/db";
 import { loadBranchStates, loadCatalog, getBranchProduct } from "./catalog";
 import { acceptImport, createImportJob } from "./imports";
 import { aiBudget, createAiImportJob, estimateAiImport, mediaTypeOf } from "./ai-import";
-import { draftSnapshot, publishAvailability, rollbackBranch } from "./publish";
+import { draftSnapshot, publishAvailability } from "./publish";
 import { audit } from "./audit";
 import { newQrToken, newId } from "./ids";
-import { assertOptionInBrand, assertProductInBrand, branchTarget, brandTarget, can, demand, importTarget, loadGrants, productTarget, scopeCovers, type Principal } from "./auth/access";
+import { assertOptionInBrand, assertProductInBrand, branchTarget, brandTarget, can, demand, importTarget, loadGrants, productTarget, reaches, scopeCovers, type Principal } from "./auth/access";
 import { resolveSession, SESSION_COOKIE } from "./auth/sessions";
 import { createBrand, type BrandInput } from "./brands";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "./env";
@@ -19,6 +19,10 @@ import { registerTeamRoutes } from "./routes/team";
 import { registerApprovalRoutes } from "./routes/approvals";
 import { registerAuditRoutes } from "./routes/audit";
 import { registerQrRoutes } from "./routes/qr";
+import { registerBulkRoutes } from "./routes/bulk";
+import { registerHistoryRoutes } from "./routes/history";
+import { registerAnalyticsRoutes } from "./routes/analytics";
+import { registerOpsRoutes } from "./routes/ops";
 import { registerScheduleRoutes } from "./routes/schedules";
 import { registerDesignRoutes } from "./routes/design";
 import { menuAt, priceAt } from "@menu/core";
@@ -30,9 +34,6 @@ const { brands, branches, products, branchProducts, branchOptionPrices, qrCodes,
 
 const isPrice = (v: unknown): v is number | null => v === null || (typeof v === "number" && Number.isInteger(v) && v >= 0);
 
-/** Whether any of the person's grants reaches this brand or branch at all (used to filter lists). */
-const reaches = (p: Principal, t: { orgId: string; brandId: string; branchId?: string }) =>
-  p.grants.some((g) => scopeCovers(g, t) || (!t.branchId && g.scopeType === "branch" && g.brandOfBranch === t.brandId));
 
 /**
  * Management API. The same app runs on Node locally and on Cloudflare Workers in production;
@@ -68,8 +69,12 @@ export function createApi(deps: ApiDeps) {
   registerApprovalRoutes(app, deps);
   registerAuditRoutes(app, deps);
   registerQrRoutes(app, deps);
+  registerAnalyticsRoutes(app, deps);
+  registerOpsRoutes(app, deps);
   registerScheduleRoutes(app, deps);
   registerDesignRoutes(app, deps);
+  registerBulkRoutes(app, deps);
+  registerHistoryRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 
@@ -289,15 +294,6 @@ export function createApi(deps: ApiDeps) {
     const t = await branchTarget(db, p, c.req.param("branchId"));
     demand(p, "catalog.view", t);
     return c.json(await db.select().from(publications).where(eq(publications.branchId, t.branchId)).orderBy(desc(publications.createdAt)));
-  });
-
-  app.post("/branches/:branchId/rollback", async (c) => {
-    const p = merchant(c);
-    const t = await branchTarget(db, p, c.req.param("branchId"));
-    demand(p, "menu.rollback", t);
-    const { publicationId } = await c.req.json<{ publicationId: string }>();
-    await rollbackBranch(db, store, t.branchId, publicationId, actorOf(p));
-    return c.json({ ok: true });
   });
 
   return app;

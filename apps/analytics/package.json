@@ -1,0 +1,1 @@
+{ "name": "@menu/analytics-service", "private": true, "type": "module", "main": "src/app.ts" }

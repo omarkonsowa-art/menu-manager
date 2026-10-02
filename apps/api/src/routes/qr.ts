@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { keys } from "@menu/core";
 import { schema } from "@menu/db";
 import { audit } from "../audit";
@@ -17,6 +17,11 @@ const tableName = (v: unknown, i = "") => {
   if (v === null) return null;
   if (typeof v !== "string" || !v.trim() || v.trim().length > 20) throw bad(`table${i} must be a short name or number, up to 20 characters`);
   return v.trim();
+};
+/** Postgres unique violation (also when wrapped by the driver). */
+const isUniqueViolation = (e: unknown): boolean => {
+  const err = e as { code?: string; cause?: unknown } | null;
+  return !!err && (err.code === "23505" || (err.cause !== undefined && isUniqueViolation(err.cause)));
 };
 const labelOf = (v: unknown) => {
   if (v === undefined) return undefined;
@@ -68,7 +73,7 @@ export function registerQrRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     let wanted: (string | null)[];
     if (b.tables !== undefined) {
       if (!Array.isArray(b.tables) || !b.tables.length || b.tables.length > 300) throw bad("tables must be a list of 1 to 300 table names");
-      wanted = [...new Set(b.tables.map((x, i) => tableName(x, `s[${i}]`)))];
+      wanted = [...new Set(b.tables.map((x, i) => tableName(x === null ? undefined : x, `s[${i}]`)))];
     } else wanted = [b.table === undefined ? null : tableName(b.table)];
     const existing = await db.select().from(qrCodes).where(and(eq(qrCodes.branchId, t.branchId), eq(qrCodes.active, true)));
     const created = [];
@@ -80,7 +85,13 @@ export function registerQrRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
         continue;
       }
       const row = { token: newQrToken(), branchId: t.branchId, label: label ?? (table ? `Table ${table}` : "Branch"), table, active: true };
-      await db.insert(qrCodes).values(row);
+      // Two people adding the same table at once: the unique index lets one in, the other keeps it.
+      const [inserted] = await db.insert(qrCodes).values(row).onConflictDoNothing().returning();
+      if (!inserted) {
+        const [other] = await db.select().from(qrCodes).where(and(eq(qrCodes.branchId, t.branchId), eq(qrCodes.table, table!), eq(qrCodes.active, true)));
+        if (other) kept.push(view(other));
+        continue;
+      }
       await sync(row);
       await audit(db, { ...actorOf(p), action: "create", entity: "qr_code", entityId: row.token, brandId: t.brandId, branchId: t.branchId, after: row });
       created.push(view({ ...row, createdAt: new Date() }));
@@ -101,8 +112,21 @@ export function registerQrRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       ...(b.active !== undefined ? { active: b.active } : {}),
     };
     if (!Object.keys(set).length) throw bad("Nothing to change: send label, table or active");
-    const after = { ...q, ...set };
-    await db.update(qrCodes).set(set).where(eq(qrCodes.token, q.token));
+    const next = { ...q, ...set };
+    const clash = async () => {
+      if (!next.active || next.table === null) return;
+      const [other] = await db.select({ token: qrCodes.token }).from(qrCodes).where(and(eq(qrCodes.branchId, q.branchId), eq(qrCodes.table, next.table), eq(qrCodes.active, true), ne(qrCodes.token, q.token)));
+      if (other) throw new HTTPException(409, { message: `Table ${next.table} already has an active code. Switch that one off first.` });
+    };
+    await clash();
+    let after: typeof qrCodes.$inferSelect;
+    try {
+      [after] = (await db.update(qrCodes).set(set).where(eq(qrCodes.token, q.token)).returning()) as [typeof qrCodes.$inferSelect];
+    } catch (e) {
+      if (!isUniqueViolation(e)) throw e;
+      throw new HTTPException(409, { message: `Table ${next.table} already has an active code. Switch that one off first.` });
+    }
+    // KV follows the row as saved, not this request's view of it.
     await sync(after);
     await audit(db, { ...actorOf(p), action: "update", entity: "qr_code", entityId: q.token, brandId: t.brandId, branchId: t.branchId, before: q, after: set });
     return c.json(view(after));
