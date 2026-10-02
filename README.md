@@ -79,9 +79,31 @@ menu imported into one shared catalog and live on two test branches.
   point per branch. Snapshots store each offer's `promotionId` and schedule per product, and cards
   showing an offer carry `data-promotion-id`. Still to honour when that feature lands: dish detail
   opens come from click/keyboard handlers, never touchstart.
+- **Brand design** (API only; the guest page doesn't apply it yet): each brand has a draft design
+  (template, layout, colors for light and dark, fonts, type size, corners, button shape, shadow,
+  background, logo, section covers, social links) saved with a revision number so two editors
+  can't overwrite each other. Two templates: `charcoal-gold` (the guest menu mockup, seeded on
+  Seekh Mashwy) and `classic-cards`; switching template changes the layout and keeps the brand's
+  colors and fonts unless `adoptBranding` is set. Low-contrast colors are warned about, not
+  blocked. Banners (static or carousel) can be brand-wide or per branch, scheduled, and linked to
+  a section or promotion. The published snapshot carries the design as `brand.design`;
+  `designCss()` turns it into CSS custom properties and `fontsUrl()` into a Google Fonts link.
+  Guests see changes at the branch's next publish or through a design release, both under the
+  branding approval rule (Marketing needs a brand manager or Owner; they don't). Routes:
+  `/api/design/templates`, `/api/brands/:id/design` (+ `/template`, `/preview`, `/release`),
+  `/api/brands/:id/banners`, `/api/banners/:id` (+ `/archive`).
 
-Not built yet: the dashboard screens, approvals for rollbacks and multi-branch releases,
-schedules on single dishes, scheduled releases, promotion banners and badges, images, analytics.
+- **Staff dashboard** (`apps/dashboard`, React + Vite): sign-in, invitations and password resets;
+  brand catalog and master prices; each branch's dishes, branch prices (including size prices) and
+  sold out / hidden, usable on a phone; menu import with review; preview and publish with a live
+  phone preview of the draft in Arabic or English, approval requests, QR links, published versions
+  and restore; approvals inbox; Team (people, roles, approval rules); activity log with CSV export;
+  and the platform console for organizations, Owners and admins. Screens and buttons follow what the
+  signed-in person can do; the API still checks every request.
+
+Not built yet: dashboard screens for schedules, promotions and brand designs, the guest page
+applying brand designs and banners, approvals for rollbacks and multi-branch releases, schedules
+on single dishes, scheduled releases, images, analytics.
 
 ## Layout
 
@@ -95,6 +117,7 @@ schedules on single dishes, scheduled releases, promotion banners and badges, im
 | `apps/api/src/email` | Email sender (Resend in production, printed locally) and bilingual templates |
 | `apps/api/src/routes` | Sign-in, platform console and Team routes |
 | `apps/guest` | Guest menu Worker |
+| `apps/dashboard` | Staff dashboard and platform console (React + Vite) |
 | `scripts` | Local stack, seed, guest-only server |
 | `tests` | Milestone acceptance tests (real Workers runtime via Miniflare) |
 
@@ -106,8 +129,13 @@ npm test            # unit, milestone acceptance, and accounts and permissions t
 npm run seed        # creates local accounts, imports the test sheet into .data/, prints both branch menu URLs
 npm run admin:create -- you@example.com "Your Name"   # one-time: first super admin, prints the set-password link
 npm run dev         # guest menu on :8787, API on :8788
+npm run dashboard   # staff dashboard on http://localhost:5173 (forwards /api to :8788)
 npm run guest       # guest menu only, no API or database (outage check)
 ```
+
+`scripts/dashboard-e2e.cjs` walks through the dashboard in a real browser (Owner edits and publishes,
+invites a branch manager, who marks a dish sold out and asks for a price approval, a second Owner
+approves, the guest menu shows the result). It needs Playwright installed separately.
 
 `node scripts/guest-e2e.cjs <qr token>` walks the guest menu on a phone in a real browser (needs
 Playwright, which is not a project dependency, and `npm run guest` running).
