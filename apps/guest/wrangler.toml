@@ -1,7 +1,12 @@
 # Guest menu worker. Bindings are placeholders until the Cloudflare account exists.
 name = "menu-guest"
-main = "src/index.ts"
+# The worker inlines a browser script bundled by build.ts, so deploy the built file.
+main = "dist/worker.js"
 compatibility_date = "2026-09-01"
+no_bundle = true
+
+[build]
+command = "npm run build"
 
 [[kv_namespaces]]
 binding = "MENU_KV"
