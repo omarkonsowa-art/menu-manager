@@ -25,6 +25,7 @@ interface Places {
 interface Labels {
   products: PlaceBranch[];
   categories: PlaceBranch[];
+  promotions: PlaceBranch[];
 }
 interface Summary {
   builtAt: string | null;
@@ -324,7 +325,7 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
       branches: (extra as { branches?: BranchRow[] }).branches,
       categories: (extra as { categories?: { categoryId: string; views: number }[] }).categories,
       promotions: (extra as { promotions?: PromotionRow[] }).promotions,
-      names: new Map(labels.flatMap((l) => [...l.products, ...l.categories]).map((x) => [x.id, x])),
+      names: new Map(labels.flatMap((l) => [...l.products, ...l.categories, ...l.promotions]).map((x) => [x.id, x])),
     };
   }, [path, range.query]);
 
@@ -511,7 +512,7 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
           </Section>
 
           {data.promotions && (
-            <Section title="Promotions" hint="Engaged = tapped the banner, or opened or saved a dish while it was on offer. Not a measure of sales." onCsv={csv?.("promotions", data.promotions.map((p) => ({ promotion: p.promotionId, visitsThatSawIt: p.exposedSessions, engagedVisits: p.engagedSessions, engagedPct: rateText(p.engagementRate), bannerTaps: p.bannerClicks })))}>
+            <Section title="Promotions" hint="Engaged = tapped the banner, or opened or saved a dish while it was on offer. Not a measure of sales." onCsv={csv?.("promotions", data.promotions.map((p) => ({ promotion: nameText(p.promotionId) || p.promotionId, visitsThatSawIt: p.exposedSessions, engagedVisits: p.engagedSessions, engagedPct: rateText(p.engagementRate), bannerTaps: p.bannerClicks })))}>
               {data.promotions.length === 0 ? <Empty /> : (
                 <table className="table card">
                   <thead>
@@ -526,7 +527,7 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
                   <tbody>
                     {data.promotions.map((p) => (
                       <tr key={p.promotionId}>
-                        <td>{p.promotionId}</td>
+                        <td>{data.names.get(p.promotionId)?.nameEn ?? <span className="muted">Removed promotion</span>}</td>
                         <td className="num">{n(p.exposedSessions)}</td>
                         <td className="num">{n(p.engagedSessions)}</td>
                         <td className="num"><Rate value={p.engagementRate} /></td>
