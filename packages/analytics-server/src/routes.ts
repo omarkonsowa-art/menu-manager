@@ -1,0 +1,90 @@
+import { Hono, type Context } from "hono";
+import type { Db } from "@menu/db";
+import * as q from "./queries";
+import { ingest, purgeOldIps, type IngestMessage } from "./ingest";
+import { rollupDay } from "./rollup";
+import { localDay } from "./time";
+
+/**
+ * Decides whether the caller may read a scope's analytics (`analytics.view` on that branch or
+ * brand; super admin for `all`). Return false to answer 404.
+ */
+export type Authorize = (c: Context, scope: q.Scope) => boolean | Promise<boolean>;
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+function rangeOf(c: Context): q.Range | null {
+  const today = localDay(Date.now());
+  const to = c.req.query("to") ?? today;
+  const from = c.req.query("from") ?? new Date(Date.parse(`${to}T00:00:00Z`) - 6 * 86_400_000).toISOString().slice(0, 10);
+  if (!DAY.test(from) || !DAY.test(to) || from > to) return null;
+  return { from, to };
+}
+
+/**
+ * Read API for the analytics dashboards. Mount under the management API (e.g. at /api/analytics)
+ * with an `authorize` that checks the person's grants.
+ *
+ *   GET /branches/:branchId/{summary,dishes,categories,searches,promotions}?from=&to=
+ *   GET /brands/:brandId/{summary,branches,dishes,categories,searches,promotions}?from=&to=
+ *   GET /platform/{summary,branches}?from=&to=          (super admin, all restaurants)
+ *
+ * Dates are local days (YYYY-MM-DD, Africa/Cairo), default the last 7 days.
+ */
+export function analyticsReadRoutes(db: Db, authorize: Authorize) {
+  const app = new Hono();
+  const views = {
+    summary: q.summary,
+    branches: q.branches,
+    dishes: (d: Db, s: q.Scope, r: q.Range) => q.dishes(d, s, r),
+    categories: q.categories,
+    searches: (d: Db, s: q.Scope, r: q.Range) => q.searches(d, s, r),
+    promotions: q.promotions,
+  } as const;
+  const handle = (scopeOf: (c: Context) => q.Scope, allowed: (keyof typeof views)[]) => async (c: Context) => {
+    const view = c.req.param("view") as keyof typeof views;
+    if (!allowed.includes(view)) return c.json({ error: "not found" }, 404);
+    const range = rangeOf(c);
+    if (!range) return c.json({ error: "from and to must be YYYY-MM-DD, from <= to" }, 400);
+    const scope = scopeOf(c);
+    if (!(await authorize(c, scope))) return c.json({ error: "not found" }, 404);
+    return c.json(await views[view](db, scope, range));
+  };
+  app.get("/branches/:branchId/:view", handle((c) => ({ branchId: c.req.param("branchId")! }), ["summary", "dishes", "categories", "searches", "promotions"]));
+  app.get("/brands/:brandId/:view", handle((c) => ({ brandId: c.req.param("brandId")! }), ["summary", "branches", "dishes", "categories", "searches", "promotions"]));
+  app.get("/platform/:view", handle(() => ({ all: true }), ["summary", "branches"]));
+  return app;
+}
+
+/**
+ * Internal endpoints, called only by the guest worker's queue consumer and the scheduler,
+ * authenticated with a shared token:
+ *   POST /ingest   body: IngestMessage[]
+ *   POST /rollup   body: { day?: "YYYY-MM-DD" }  (default today and yesterday)
+ */
+export function analyticsInternalRoutes(db: Db, token: string) {
+  const app = new Hono();
+  app.use(async (c, next) => {
+    if (!token || c.req.header("authorization") !== `Bearer ${token}`) return c.json({ error: "unauthorized" }, 401);
+    await next();
+  });
+  app.post("/ingest", async (c) => {
+    const messages = await c.req.json<IngestMessage[]>();
+    let stored = 0;
+    let quarantined = 0;
+    for (const m of Array.isArray(messages) ? messages : []) {
+      const r = await ingest(db, m);
+      stored += r.stored;
+      quarantined += r.quarantined;
+    }
+    return c.json({ stored, quarantined });
+  });
+  app.post("/rollup", async (c) => {
+    const body = await c.req.json<{ day?: string }>().catch(() => ({}) as { day?: string });
+    const days = body.day && DAY.test(body.day) ? [body.day] : [localDay(Date.now() - 86_400_000), localDay(Date.now())];
+    for (const d of days) await rollupDay(db, d);
+    await purgeOldIps(db);
+    return c.json({ days });
+  });
+  return app;
+}
