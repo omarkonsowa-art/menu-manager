@@ -1,1 +1,2 @@
-ALTER TABLE "qr_codes" ADD COLUMN "table" text;
+ALTER TABLE "qr_codes" ADD COLUMN "table" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "qr_codes_active_table" ON "qr_codes" USING btree ("branch_id","table") WHERE "qr_codes"."active" and "qr_codes"."table" is not null;

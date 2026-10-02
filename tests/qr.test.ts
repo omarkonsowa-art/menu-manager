@@ -115,6 +115,7 @@ describe("branch codes", () => {
     expect((await send("branch", "POST", `/branches/${seed.branchA.id}/qr`, { table: "20" })).status).toBe(403);
     expect((await send("branch", "PATCH", `/qr/${seed.branchA.qrToken}`, { active: false })).status).toBe(403);
     expect((await send("owner", "POST", `/branches/${seed.branchA.id}/qr`, { tables: [""] })).status).toBe(400);
+    expect((await send("owner", "POST", `/branches/${seed.branchA.id}/qr`, { tables: [null] })).status).toBe(400);
     expect((await get("branch", `/qr/${seed.branchA.qrToken}/code.svg`)).status).toBe(200);
   });
 
@@ -128,8 +129,18 @@ describe("branch codes", () => {
     // A new card for table 3 gets a new code.
     const replaced = await owner<{ created: { token: string }[] }>("POST", `/branches/${seed.branchA.id}/qr`, { table: "3" });
     expect(replaced.created[0]!.token).not.toBe(q!.token);
+    // The old card can't come back while table 3 has an active code; switching the new one off lets it.
+    const clash = await send("owner", "PATCH", `/qr/${q!.token}`, { active: true });
+    expect(clash.status).toBe(409);
+    expect(await store.kv.get(keys.qr(q!.token))).toBeNull();
+    const newer = replaced.created[0]!.token;
+    await owner("PATCH", `/qr/${newer}`, { active: false });
     await owner("PATCH", `/qr/${q!.token}`, { active: true });
     expect(await store.kv.get(keys.qr(q!.token))).toBe(seed.branchA.id);
+    expect(await store.kv.get(keys.qr(newer))).toBeNull();
+    // Nor can another code be moved onto a table that has one.
+    const [table1] = (await owner<{ token: string; table: string | null }[]>("GET", `/branches/${seed.branchA.id}/qr`)).filter((x) => x.table === "1");
+    expect((await send("owner", "PATCH", `/qr/${table1!.token}`, { table: "2" })).status).toBe(409);
   });
 
   it("keep working when the branch's menu, prices and name change", async () => {
@@ -161,8 +172,8 @@ describe("exports", () => {
     const res = await get("owner", `/branches/${seed.branchA.id}/qr/sheet.pdf`);
     const pdf = new TextDecoder().decode(await res.arrayBuffer());
     const titles = [...pdf.matchAll(/\/F2 18 Tf [\d.]+ [\d.]+ Td \((.*?)\) Tj/g)].map((m) => m[1]);
-    expect(titles).toEqual(["Tables", "Table 1", "Table 2", "Table 3", "Table 3", "Table 4", "Table 5", "Table 6", "Table 7", "Table 8", "Table 9"]);
-    expect(pdf.match(/\/Type \/Page /g)).toHaveLength(2); // 11 cards, six to a page
+    expect(titles).toEqual(["Tables", "Table 1", "Table 2", "Table 3", "Table 4", "Table 5", "Table 6", "Table 7", "Table 8", "Table 9"]);
+    expect(pdf.match(/\/Type \/Page /g)).toHaveLength(2); // 10 cards, six to a page
     const one = new TextDecoder().decode(await (await get("owner", `/branches/${seed.branchA.id}/qr/sheet.pdf?tokens=${seed.branchA.qrToken}`)).arrayBuffer());
     expect(one.match(/\/F2 18 Tf/g)).toHaveLength(1);
   });
