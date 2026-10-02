@@ -1,9 +1,12 @@
+import { designCss, type BrandDesign } from "@menu/core";
+
 /**
  * Guest menu styles, ported from the approved mockup (design/guest-menu-mockup.template.html).
- * Colors, fonts and timings are tokens at the top so design tweaks stay one-line changes;
- * the script reads the --*-ms timing tokens too.
+ * Colors and fonts are tokens at the top: the mockup's own (COLORS) until a brand saves a design,
+ * then the brand's (designCss from @menu/core, same variable names). The script reads the
+ * --*-ms timing tokens too.
  */
-export const TOKENS = `
+export const COLORS = `
 :root {
   --bg: #F4F3F1; --surface: #FFFFFF; --ink: #1F1B18; --muted: #6E665F; --line: #E3DFDA;
   --ember: #9A7419; --ember-soft: #F5ECD4; --on-ember: #FFFFFF;
@@ -14,14 +17,6 @@ export const TOKENS = `
   --font-display: "Reem Kufi", "IBM Plex Sans Arabic", system-ui, sans-serif;
   --font-body: "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius: 14px;
-  /* motion */
-  --swap-ease: cubic-bezier(.65,0,.35,1);
-  --sheet-ease: cubic-bezier(.45,0,.2,1);
-  --switch-out-ms: 720;  /* language switch: old language leaves */
-  --switch-in-ms: 1080;  /* language switch: new language arrives */
-  --toggle-time: 1.8s;   /* the language toggle highlight; matches out + in */
-  --sheet-ms: 1300;      /* the Order sheet rising and falling */
-  --dish-sheet-ms: 220;  /* a dish's sheet */
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -33,7 +28,26 @@ export const TOKENS = `
   }
 }`;
 
-export const CSS = `${TOKENS}
+export const MOTION = `
+:root {
+  --swap-ease: cubic-bezier(.65,0,.35,1);
+  --sheet-ease: cubic-bezier(.45,0,.2,1);
+  --switch-out-ms: 720;  /* language switch: old language leaves */
+  --switch-in-ms: 1080;  /* language switch: new language arrives */
+  --toggle-time: 1.8s;   /* the language toggle highlight; matches out + in */
+  --sheet-ms: 1300;      /* the Order sheet rising and falling */
+  --dish-sheet-ms: 220;  /* a dish's sheet */
+}`;
+
+export const TOKENS = `${COLORS}${MOTION}`;
+
+/** A brand's colors, fonts and shapes. The Add text is a shade between its two golds. */
+const brandTokens = (design: BrandDesign) => `${designCss(design)}:root{--add-ink:color-mix(in srgb,var(--gold-fill) 60%,var(--ember))}`;
+
+/** The page's whole stylesheet: the brand's design when it has one, the mockup's otherwise. */
+export const cssFor = (design?: BrandDesign) => (design ? `${brandTokens(design)}${MOTION}${BASE}` : CSS);
+
+const BASE = `
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.5;-webkit-tap-highlight-color:transparent}
@@ -205,4 +219,52 @@ main{padding:4px 16px 0}
   .lang .thumb,.lang .thumb-in,.orderbtn,.orderbtn .badge{transition:none}
   .orderbtn.bump svg,.sheet,.scrim.under,.scrim.under .sheet{animation:none}
 }
+
+/* ---------- brand design: page background, logo, banners and layouts ---------- */
+.app{background:var(--page-image,none) center/cover no-repeat fixed,var(--bg)}
+.paper .app{background:radial-gradient(rgb(0 0 0/.035) 1px,transparent 1px) 0 0/6px 6px,var(--bg)}
+.primary,.ghost{border-radius:var(--button-radius,12px)}
+.dish-text,.cat h2{zoom:var(--type-scale,1)}
+.wordmark .logo{display:block;max-height:52px;max-width:200px;object-fit:contain}
+
+/* promo carousel */
+.promos{padding:16px 16px 4px}
+.track{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;gap:10px;scrollbar-width:none;padding:2px 0 14px;margin-bottom:-10px}
+.track::-webkit-scrollbar{display:none}
+.promo{flex:0 0 100%;scroll-snap-align:start;border:0;text-align:start;border-radius:var(--radius);padding:16px;min-height:118px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;background:var(--gold-fill) center/cover no-repeat;color:var(--on-gold-fill);position:relative;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(0,0,0,.1),0 2px 4px rgba(0,0,0,.14),0 10px 18px -8px rgba(0,0,0,.4)}
+.promo::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(155deg,rgba(255,255,255,.2),transparent 42%,rgba(0,0,0,.14))}
+.promo.s-deep{background-color:var(--char);color:var(--on-char)}
+.promo.s-warm{background-color:var(--tile-b);color:#FFF4EA}
+.promo.has-img{color:#FFF}
+.promo.has-img::after{background:linear-gradient(0deg,rgba(0,0,0,.62),rgba(0,0,0,.12) 70%)}
+.promo>span{position:relative;z-index:1}
+.promo .kicker{font-size:12px;font-weight:600;opacity:.85;letter-spacing:.04em}
+.promo .headline{font-family:var(--font-display);font-size:23px;line-height:1.2;font-weight:700;text-wrap:balance;max-width:78%}
+.promo .meta{font-size:12.5px;opacity:.9}
+.promo .big{position:absolute;inset-inline-end:14px;top:12px;font-family:var(--font-display);font-size:44px;font-weight:700;opacity:.9;line-height:1}
+.dots{position:relative;display:flex;justify-content:center;gap:12px;padding-top:10px}
+.dots span{width:6px;height:6px;border-radius:3px;background:var(--line)}
+html:not(.js) .dots span.on{background:var(--ember)}
+/* one gold pill glides between the dots (and across the bar when the language flips) */
+.dots .pill{display:none;position:absolute;top:10px;left:0;width:18px;height:6px;border-radius:3px;background:var(--ember);transition:transform .35s cubic-bezier(.3,.7,.3,1)}
+.js .dots .pill{display:block}
+.dish.glow{animation:glow 1.6s ease-out}
+@keyframes glow{0%,30%{background:var(--ember-soft)}}
+
+/* dishes as a two-column grid, or text only */
+.cards-grid .cat{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.cards-grid .cat>h2,.cards-grid .cat>.cover{grid-column:1/-1}
+.cards-grid .dish{grid-template-columns:1fr;gap:8px;padding:0 0 12px;border-bottom:0}
+.cards-grid .dish .tile{order:-1;width:100%;height:auto;aspect-ratio:4/3}
+.cards-grid .dish p{-webkit-line-clamp:3}
+.cards-compact .dish{grid-template-columns:minmax(0,1fr)}
+.cards-compact .dish .tile{display:none}
+
+/* sections as cards, or under a cover image */
+.secs-cards .cat{background:var(--surface);border-radius:var(--radius);padding:16px 14px 6px;margin-top:14px;box-shadow:var(--shadow,0 4px 14px rgba(31,27,24,.08))}
+.cover{height:120px;border-radius:var(--radius);background:var(--tile-b) center/cover no-repeat;display:flex;align-items:flex-end;padding:12px 14px;margin-bottom:6px;position:relative;overflow:hidden}
+.cover::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.6),transparent 70%)}
+.cover h2{position:relative;z-index:1;color:#FFF;margin:0}
+@media (prefers-reduced-motion:reduce){.dots .pill{transition:none}.dish.glow{animation:none}}
 `;
+export const CSS = `${TOKENS}${BASE}`;

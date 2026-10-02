@@ -1,4 +1,4 @@
-import { formatMoney, menuAt, priceAt, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
+import { bannersAt, formatMoney, menuAt, priceAt, type Banner, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
 
 /**
  * Markup shared by the server (first paint) and the browser (language switch, search, sheets),
@@ -37,6 +37,7 @@ export const UI = {
     clearQuestion: "Clear all dishes from your order?",
     keep: "Keep",
     remove: "Remove",
+    offers: "Offers",
     less: "Less",
     more: "More",
     emptyOrder: "Your order is empty",
@@ -74,6 +75,7 @@ export const UI = {
     clearQuestion: "هل تريد مسح كل الأطباق من طلبك؟",
     keep: "إبقاء",
     remove: "حذف",
+    offers: "العروض",
     less: "أقل",
     more: "أكثر",
     emptyOrder: "طلبك فارغ",
@@ -146,7 +148,7 @@ export const kindOf = (category: SnapshotCategory): Glyph => KINDS.find(([re]) =
 /** Each glyph is drawn once per page (GLYPH_DEFS) and referenced by every tile, which keeps the page light. */
 export const GLYPH_DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${Object.entries(GLYPH)
   .map(([k, d]) => `<symbol id="g-${k}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${d}</symbol>`)
-  .join("")}</defs></svg>`;
+  .join("")}<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-minus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 12h14"/></symbol></defs></svg>`;
 export const glyph = (k: Glyph) => `<svg aria-hidden="true"><use href="#g-${k}"/></svg>`;
 
 const icon = (d: string, w = 24) =>
@@ -155,10 +157,9 @@ const icon = (d: string, w = 24) =>
 export const PAD = (w = 24) => icon('<path d="M6 4h12v15.5l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.3-2 1.3V4Z"/><path d="M9 2v3M15 2v3M9 9h6M9 12.5h6M9 16h3"/>', w);
 /** The order pad torn in two: removing a dish from the Order. */
 export const TORN = icon('<path d="M9 2v3M15 2v3M5 4h12v6.4l-2.3 1.4-2.2-1.6-2.4 1.6-2.3-1.5L5 11.5Z"/><path d="M8.5 7.5h5"/><g transform="rotate(9 14 18)"><path d="M7.3 14.6l2.3-1.5 2.4 1.6 2.3-1.6 2.3 1.5 2.4-1.4V22l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.3-1.7 1.1Z"/><path d="M10 17.5h5"/></g>', 15);
-export const MINUS =
-  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>';
-export const PLUS =
-  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+/** The + beside each dish's price (and the − once it is in the Order), drawn once in GLYPH_DEFS. */
+export const MINUS = '<svg aria-hidden="true"><use href="#i-minus"/></svg>';
+export const PLUS = '<svg aria-hidden="true"><use href="#i-plus"/></svg>';
 export const SEARCH = icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', 18);
 export const TICK =
   '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
@@ -189,7 +190,7 @@ export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData,
   return `<div role="button" tabindex="0" class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${c.id}:${p.id}`)}"${promo}>` +
     `<div class="dish-text"><h3>${esc(pick(p.name, lang))}</h3>${desc ? `<p>${esc(desc)}</p>` : ""}` +
     `<div class="price-row"><div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div>` +
-    (sold ? "" : `<span class="acts"><button type="button" class="qrm" aria-label="${ui.remove}" hidden>${MINUS}</button><button type="button" class="qadd" aria-label="${ui.quickAdd}">${PLUS}<span>${ui.addShort}</span></button></span>`) +
+    (sold ? "" : `<span class="acts"><button type="button" class="qadd" aria-label="${ui.quickAdd}">${PLUS}<span>${ui.addShort}</span></button></span>`) +
     `</div></div>` +
     dishTile(p, kindOf(c)) +
     `</div>`;
@@ -200,11 +201,47 @@ export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: D
     .map((c) => {
       const items = c.productIds.map((id) => data.products[id]).filter((p): p is SnapshotProduct => !!p);
       if (!items.length) return "";
-      return `<section id="${esc(c.id)}" class="cat" data-category-id="${esc(c.id)}"><h2>${esc(pick(c.name, lang))}</h2>` +
+      const title = `<h2>${esc(pick(c.name, lang))}</h2>`;
+      const cover = data.brand.design?.layout.sections === "covers" ? cssUrl(data.brand.design.branding.sectionCovers[c.id]) : null;
+      return `<section id="${esc(c.id)}" class="cat" data-category-id="${esc(c.id)}">${cover ? `<div class="cover" style="background-image:${esc(cover)}">${title}</div>` : title}` +
         items.map((p) => dishRow(p, c, data, lang, priceShown(p, at, view.timezone))).join("") +
         `</section>`;
     })
     .join("");
+}
+
+/** A CSS url() for an https image, or null. Quotes, parentheses and spaces never reach the CSS. */
+export const cssUrl = (u: string | null | undefined) => (u && /^https:\/\/[^\s"'()\\<>]+$/.test(u) ? `url("${u}")` : null);
+
+/** Classes on <main> for the brand's dish and section layout (the mockup's list and plain headings by default). */
+export const layoutClass = (data: MenuData) => {
+  const l = data.brand.design?.layout;
+  return l ? `cards-${l.card} secs-${l.sections}` : "cards-list secs-plain";
+};
+
+/** The banners showing at a moment, for this branch, in order. */
+export const bannersNow = (data: MenuData, at: Date, tz: string) => (data.brand.design ? bannersAt(data.brand.design, at, tz) : []);
+
+/** The banner slides. A tap opens the banner's section, or shows its offer's dishes. */
+export function slidesHTML(banners: Omit<Banner, "branchIds">[], lang: Locale): string {
+  return banners
+    .map((b) => {
+      const img = cssUrl(b.imageUrl);
+      const go = b.categoryId ? ` data-go-cat="${esc(b.categoryId)}"` : b.promotionId ? ` data-go-promo="${esc(b.promotionId)}"` : "";
+      const part = (cls: string, t: { en: string; ar: string }) => (pick(t, lang) ? `<span class="${cls}">${esc(pick(t, lang))}</span>` : "");
+      return `<button type="button" class="promo s-${esc(b.style)}${img ? " has-img" : ""}" data-banner-id="${esc(b.id)}"${go}${img ? ` style="background-image:${esc(img)}"` : ""}>` +
+        part("kicker", b.kicker) + part("headline", b.headline) + part("meta", b.meta) + (b.badge ? `<span class="big">${esc(b.badge)}</span>` : "") +
+        `</button>`;
+    })
+    .join("");
+}
+
+/** The banner bar under the header: the slides and, for more than one, the dots with the gliding pill. */
+export function bannersHTML(data: MenuData, lang: Locale, at: Date, tz: string): string {
+  const banners = bannersNow(data, at, tz);
+  if (!banners.length) return "";
+  const dots = banners.length > 1 ? `<div class="dots" id="dots" aria-hidden="true">${banners.map((_, i) => `<span${i ? "" : ' class="on"'}></span>`).join("")}<i class="pill"></i></div>` : "";
+  return `<section class="promos" id="promos" aria-label="${UI[lang].offers}"><div class="track" id="track">${slidesHTML(banners, lang)}</div>${dots}</section>`;
 }
 
 export function chipsHTML(data: MenuData, lang: Locale, view: MenuView): string {

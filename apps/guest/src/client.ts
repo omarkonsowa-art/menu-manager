@@ -1,10 +1,12 @@
 import type { Locale, SnapshotCategory, SnapshotProduct } from "@menu/core";
 import {
   PAD,
+  MINUS,
   PLUS,
   TICK,
   TORN,
   UI,
+  bannersNow,
   chipsHTML,
   defaultSelection,
   dishTile,
@@ -20,6 +22,7 @@ import {
   reconcileLine,
   sameLine,
   sectionsHTML,
+  slidesHTML,
   selectionNames,
   unitPrice,
   updatedText,
@@ -121,13 +124,24 @@ function renderOrderButton() {
 
 const countOf = (pid: string) => order.reduce((a, l) => a + (l.pid === pid ? l.qty : 0), 0);
 
+/** The − beside Add, added the first time a dish goes in the Order (it repeats on every dish otherwise). */
+function qrmOf(d: HTMLElement) {
+  let rm = $<HTMLButtonElement>(".qrm", d);
+  const add = $(".qadd", d);
+  if (!rm && add) {
+    add.insertAdjacentHTML("beforebegin", `<button type="button" class="qrm" aria-label="${t().remove}" hidden>${MINUS}</button>`);
+    rm = $<HTMLButtonElement>(".qrm", d);
+  }
+  return rm;
+}
+
 /** How many of each dish are in the Order, on the dish photo, and the − beside Add. */
 function markSaved() {
   for (const d of $$(".dish")) {
     const n = countOf(d.dataset.productId!);
     const tile = $(".tile", d);
     const mark = $(".saved-mark", tile);
-    const rm = $<HTMLButtonElement>(".qrm", d);
+    const rm = n ? qrmOf(d) : $<HTMLButtonElement>(".qrm", d);
     if (rm) rm.hidden = !n;
     if (!n) mark?.remove();
     else if (!mark) tile.insertAdjacentHTML("beforeend", `<span class="saved-mark"><b>${n}</b></span>`);
@@ -140,7 +154,7 @@ function rollCount(dish: HTMLElement, up: boolean) {
   const n = countOf(dish.dataset.productId!);
   const tile = $(".tile", dish);
   const mark = $(".saved-mark", tile);
-  const rm = $<HTMLButtonElement>(".qrm", dish);
+  const rm = n ? qrmOf(dish) : $<HTMLButtonElement>(".qrm", dish);
   if (rm && rm.hidden !== !n) {
     rm.hidden = !n;
     if (n && !calm()) rm.animate([{ opacity: 0, transform: `translateX(${lang === "ar" ? -8 : 8}px)` }, { opacity: 1, transform: "none" }], { duration: 260, easing: "ease-out" });
@@ -301,6 +315,66 @@ $("#chips").addEventListener("click", (e) => {
   scrollTo({ top, behavior: reduced() ? "auto" : "smooth" });
 });
 for (const ev of ["touchstart", "pointerdown", "wheel"]) $("#chips").addEventListener(ev, () => (chipsTouchedAt = Date.now()), { passive: true });
+
+/* ---------- banners: a carousel with one gold pill gliding between the dots ---------- */
+
+const track = () => document.getElementById("track");
+const slideAt = (tr: HTMLElement) => Math.round(Math.abs(tr.scrollLeft) / (tr.clientWidth + 10));
+/** The pill is 12px wider than a dot, so it sits 6px before the dot's left edge. */
+const dotX = (i: number) => {
+  const d = document.getElementById("dots")?.children[i] as HTMLElement | undefined;
+  return d ? d.offsetLeft - 6 : 0;
+};
+function setDot(i: number, instant = false) {
+  const dots = document.getElementById("dots");
+  if (!dots) return;
+  $$("span", dots).forEach((d, j) => d.classList.toggle("on", i === j));
+  const pill = $(".pill", dots);
+  if (instant) pill.style.transition = "none";
+  pill.style.transform = `translateX(${dotX(i)}px)`;
+  if (instant) {
+    void pill.offsetWidth;
+    pill.style.transition = "";
+  }
+}
+/** The slides in the current language. The set of banners stays the one the page was drawn with. */
+function renderPromos() {
+  const tr = track();
+  if (!tr) return;
+  const ids = $$(".promo", tr).map((b) => b.dataset.bannerId);
+  const now = bannersNow(data, new Date(), viewAt(data, new Date()).timezone).filter((b) => ids.includes(b.id));
+  if (now.length === ids.length) tr.innerHTML = slidesHTML(now, lang);
+  tr.scrollLeft = 0;
+}
+if (track()) {
+  const tr = track()!;
+  setDot(0, true);
+  tr.addEventListener("scroll", () => !switching && setDot(slideAt(tr)), { passive: true });
+  addEventListener("resize", () => setDot(Math.max(0, $$("#dots span").findIndex((d) => d.classList.contains("on"))), true));
+  document.fonts?.ready.then(() => setDot(slideAt(tr), true));
+  tr.addEventListener("click", (e) => {
+    const b = (e.target as Element).closest<HTMLElement>(".promo");
+    if (!b) return;
+    if (b.dataset.goCat) return $<HTMLElement>(`.chip[data-cat="${CSS.escape(b.dataset.goCat)}"]`)?.click();
+    if (!b.dataset.goPromo) return;
+    // An offer: bring its first dish into view and light up every dish it covers.
+    const dishes = $$(`#main .dish[data-promotion-id~="${CSS.escape(b.dataset.goPromo)}"]`).filter((d) => !d.closest("[hidden]"));
+    if (!dishes.length) return;
+    dishes[0]!.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" });
+    for (const d of dishes) {
+      d.classList.remove("glow");
+      void d.offsetWidth;
+      d.classList.add("glow");
+    }
+  });
+  // Turn the slides every 5s until the guest touches them.
+  const auto = setInterval(() => {
+    if (reduced() || !scrim.hidden || switching || tr.children.length < 2) return;
+    const i = (slideAt(tr) + 1) % tr.children.length;
+    tr.scrollTo({ left: (lang === "ar" ? -1 : 1) * i * (tr.clientWidth + 10), behavior: "smooth" });
+  }, 5000);
+  tr.addEventListener("pointerdown", () => clearInterval(auto), { once: true });
+}
 
 /* ---------- sheets ---------- */
 
@@ -770,6 +844,7 @@ function switchLang(next: Locale) {
     lang = next;
     renderChrome();
     renderMain();
+    renderPromos();
     const el = anchor && wasScrolled && document.getElementById(anchor.id);
     if (el) scrollTo(0, scrollY + el.getBoundingClientRect().top - offset);
     // Land the category bar on the current category before it swipes in.
@@ -792,7 +867,7 @@ function switchLang(next: Locale) {
   const d = next === "ar" ? 1 : -1;
   const v = next === "en" ? 1 : -1;
   const lift = Math.round(innerHeight * 0.38);
-  const chips = () => [...$("#chips").children] as HTMLElement[];
+  const chips = () => [...$("#chips").children, ...(track()?.children ?? [])] as HTMLElement[];
   const width = (el: HTMLElement) => el.parentElement!.clientWidth + 24;
   const onScreen = () =>
     $$("#main .cat:not([hidden])").filter((el) => {
@@ -804,6 +879,19 @@ function switchLang(next: Locale) {
   const swipeIn = "cubic-bezier(.16,.84,.3,1)";
   document.body.classList.add("rolling");
   morphSearch(next, OUT + IN);
+  // The banner pill travels across the bar to where the first banner's dot sits in the new direction.
+  const tr = track();
+  if (tr) tr.style.scrollSnapType = "none";
+  const dots = document.getElementById("dots");
+  const pill = dots && $(".pill", dots);
+  let pillGlide: Animation | null = null;
+  if (dots && pill) {
+    const fromX = new DOMMatrix(getComputedStyle(pill).transform).m41;
+    dots.dir = next === "ar" ? "rtl" : "ltr";
+    const toX = dotX(0);
+    dots.removeAttribute("dir");
+    pillGlide = pill.animate([{ transform: `translateX(${fromX}px)` }, { transform: `translateX(${toX}px)` }], { duration: OUT + IN, easing: "cubic-bezier(.65,0,.35,1)", fill: "forwards" });
+  }
   const outs = [
     ...chips().map((el) => el.animate([{ transform: "none" }, { transform: `translateX(${d * width(el)}px)` }], { duration: OUT, easing: swipeOut, fill: "forwards" })),
     ...onScreen().map((sec, k) =>
@@ -832,6 +920,12 @@ function switchLang(next: Locale) {
     setTimeout(() => {
       switching = false;
       document.body.classList.remove("rolling");
+      if (tr) {
+        tr.scrollLeft = 0;
+        tr.style.scrollSnapType = "";
+      }
+      setDot(0, true);
+      pillGlide?.cancel();
     }, IN);
   }, OUT);
 }

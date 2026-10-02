@@ -1,6 +1,6 @@
-import type { Locale, MenuSnapshot } from "@menu/core";
-import { CSS } from "./styles";
-import { GLYPH_DEFS, PAD, SEARCH, UI, chipsHTML, esc, menuData, menusLine, pick, scheduleMeta, sectionsHTML, updatedText, viewAt } from "./view";
+import { fontsUrl, type Locale, type MenuSnapshot } from "@menu/core";
+import { cssFor } from "./styles";
+import { GLYPH_DEFS, PAD, SEARCH, UI, bannersHTML, chipsHTML, esc, layoutClass, menuData, menusLine, pick, scheduleMeta, sectionsHTML, updatedText, viewAt } from "./view";
 
 /** The browser script, bundled from src/client.ts at build time (see apps/guest/build.ts). */
 declare const __CLIENT_JS__: string | undefined;
@@ -27,19 +27,24 @@ export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: 
   const dir = lang === "ar" ? "rtl" : "ltr";
   const other: Locale = lang === "ar" ? "en" : "ar";
   const title = `${pick(snap.brand.name, lang)} · ${pick(snap.branch.name, lang)}`;
+  const design = snap.brand.design;
+  const logo = design?.layout.header === "logo" ? design.branding.logoUrl : null;
+  const wordmark = logo
+    ? `<img class="logo" src="${esc(logo)}" alt="${esc(pick(snap.brand.name, lang))}">`
+    : `<span class="ar" lang="ar">${esc(snap.brand.name.ar || snap.brand.name.en)}</span><span class="en" lang="en">${esc(snap.brand.name.en)}</span>`;
   const opt = (l: Locale, label: string) => `<span class="lopt${l === lang ? " on" : ""}" data-l="${l}">${label}</span>`;
 
   return `<!doctype html>
-<html lang="${lang}" dir="${dir}">
+<html lang="${lang}" dir="${dir}"${design?.branding.background.kind === "paper" ? ' class="paper"' : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#231F1C">
+<meta name="theme-color" content="${esc(design?.branding.light.deep ?? "#231F1C")}">
 <title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="${FONTS}" media="print" onload="this.media='all'">
-<style>${CSS}</style>
+<link rel="stylesheet" href="${esc(design ? fontsUrl(design) : FONTS)}" media="print" onload="this.media='all'">
+<style>${cssFor(design)}</style>
 </head>
 <body>
 ${GLYPH_DEFS}
@@ -47,18 +52,19 @@ ${GLYPH_DEFS}
 ${snap.brand.notice ? `<div class="notice" id="notice" role="note">${esc(pick(snap.brand.notice, lang))}</div>` : ""}
 <header class="brand" dir="ltr">
 <div class="brand-top">
-<div class="wordmark"><span class="ar" lang="ar">${esc(snap.brand.name.ar || snap.brand.name.en)}</span><span class="en" lang="en">${esc(snap.brand.name.en)}</span></div>
+<div class="wordmark">${wordmark}</div>
 <a class="lang" id="lang" href="/m/${esc(token)}?lang=${other}" role="switch" aria-checked="${lang === "ar"}" aria-label="${ui.language}"><span class="thumb" aria-hidden="true"><span class="thumb-in"><span class="lopt">EN</span><span class="lopt">عربي</span></span></span>${opt("en", "EN")}${opt("ar", "عربي")}</a>
 </div>
-${SKEWER}
+${logo ? "" : SKEWER}
 <div class="branch" id="branch">${esc(pick(snap.branch.name, lang))}</div>
 <div id="menus">${menusLine(view, lang)}</div>
 </header>
+${bannersHTML(data, lang, at, view.timezone)}
 <div class="nav">
 <label class="search">${SEARCH}<input id="q" type="search" autocomplete="off" placeholder="${ui.search}" aria-label="${ui.search}"><button type="button" class="clear" id="clear" hidden aria-label="${ui.clear}">✕</button></label>
 <div class="chips" id="chips">${chipsHTML(data, lang, view)}</div>
 </div>
-<main id="main" data-menu="/m/${esc(token)}/menu.json?pub=${esc(snap.publicationId)}">${sectionsHTML(data, lang, view, at)}</main>
+<main id="main" data-menu="/m/${esc(token)}/menu.json?pub=${esc(snap.publicationId)}" class="${layoutClass(data)}">${sectionsHTML(data, lang, view, at)}</main>
 <div class="empty" id="empty" hidden></div>
 <footer class="foot" id="foot"><span>${esc(updatedText(data, lang))}</span></footer>
 </div>

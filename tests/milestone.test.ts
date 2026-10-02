@@ -246,7 +246,7 @@ describe("dashboard outage", () => {
 describe("guest page", () => {
   it("loads both languages of the exact publication it shows, cached for good", async () => {
     const { res, html } = await page(seed.branchA.qrToken, { headers: { "accept-language": "en" } });
-    const src = html.match(/<main id="main" data-menu="([^"]+)">/)![1]!;
+    const src = html.match(/<main id="main" data-menu="([^"]+)"/)![1]!;
     expect(src).toBe(`/m/${seed.branchA.qrToken}/menu.json?pub=${res.headers.get("x-menu-publication")}`);
     const json = await guest.mf.dispatchFetch(`http://menu.local${src}`);
     expect(json.headers.get("cache-control")).toContain("immutable");

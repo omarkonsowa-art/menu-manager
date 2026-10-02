@@ -11,6 +11,11 @@ const errors = [];
 const failures = [];
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failures.push(what); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// How far the banner pill's centre sits from dot i's centre.
+const pillOff = (page, i) => page.evaluate((i) => {
+  const c = (el) => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; };
+  return Math.abs(c(document.querySelector('#dots .pill')) - c(document.querySelectorAll('#dots span')[i]));
+}, i);
 
 (async () => {
   const browser = await chromium.launch();
@@ -35,6 +40,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const thumb = await page.locator('.lang .thumb').boundingBox();
   const arOpt = await page.locator('.lang > .lopt[data-l=ar]').boundingBox();
   check(Math.abs(thumb.x - arOpt.x) < 2, 'toggle highlight sits on عربي from the first frame');
+
+  // Banners: three slides, the pill on the first dot, gliding to the dot of the slide in view.
+  check(await page.locator('#track .promo').count() === 3 && await page.locator('#dots span').count() === 3, 'three banners with three dots');
+  check(await pillOff(page, 0) < 1.5, 'banner pill starts on the first dot');
+  await page.locator('#track').evaluate((tr) => tr.scrollTo({ left: -(tr.clientWidth + 10) }));
+  await wait(700);
+  check(await pillOff(page, 1) < 1.5, 'banner pill glides to the second dot');
+  const goCat = await page.locator('#track .promo').nth(1).getAttribute('data-go-cat');
+  await page.locator('#track .promo').nth(1).click();
+  await wait(1200);
+  const goTop = await page.locator(`[id="${goCat}"]`).evaluate((el) => el.getBoundingClientRect().top);
+  check(goTop > 60 && goTop < 200, 'tapping a banner opens its section');
+  await page.evaluate(() => scrollTo(0, 0));
+  await wait(300);
 
   // Category bar follows the section nearest the top.
   const third = await page.locator('#main .cat').nth(3).getAttribute('id');
@@ -133,6 +152,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.screenshot({ path: `${shots}/05-switching.png` });
   await wait(1300);
   check(await page.locator('html[dir=ltr][lang=en]').count() === 1, 'switches to English in place');
+  check(await pillOff(page, 0) < 1.5, 'banner pill lands on the first dot after the switch');
+  check((await page.locator('#track .promo .headline').first().innerText()).startsWith('Fresh juices'), 'banners switch to English');
   check((await page.locator('#q').getAttribute('placeholder')).startsWith('Search'), 'search placeholder is English');
   const wm2 = await page.locator('.wordmark').boundingBox();
   check(Math.abs(wm2.x - wm.x) < 2, 'header stays put through the switch');
