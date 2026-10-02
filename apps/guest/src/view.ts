@@ -1,0 +1,323 @@
+import { bannersAt, formatMoney, menuAt, priceAt, type Banner, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
+
+/**
+ * Markup shared by the server (first paint) and the browser (language switch, search, sheets),
+ * so both always draw the same thing. Keep this file free of Node and DOM APIs.
+ */
+
+export const UI = {
+  en: {
+    search: "Search dishes, e.g. kofta, molokheya",
+    soldOut: "Sold out",
+    from: "from",
+    noResults: "No dishes match",
+    noResultsHint: "Try another spelling, or search in Arabic.",
+    unavailable: "This dish isn't available right now.",
+    notFound: "This menu is not available.",
+    updated: "Menu updated",
+    offline: "Offline · showing the saved menu",
+    language: "Language: English",
+    clear: "Clear search",
+    close: "Close",
+    size: "Size",
+    choose: "Choose one",
+    extras: "Extras",
+    add: "Add to order",
+    added: "Added",
+    soldOutToday: "Sold out today",
+    quickAdd: "Quick add",
+    addShort: "Add",
+    addedShort: "Added",
+    order: "Order",
+    items: (n: number) => `${n} ${n === 1 ? "item" : "items"}`,
+    table: "Table ___",
+    estimate: "Estimated total",
+    estimateNote: "An estimate to help you choose. Your waiter confirms the bill.",
+    clearOrder: "Clear order",
+    clearQuestion: "Clear all dishes from your order?",
+    keep: "Keep",
+    remove: "Remove",
+    offers: "Offers",
+    less: "Less",
+    more: "More",
+    emptyOrder: "Your order is empty",
+    emptyOrderHint: "Tap + on any dish, or open it to choose options.",
+    notToday: "Not available today",
+  },
+  ar: {
+    search: "ابحث عن طبق، مثل كفتة أو ملوخية",
+    soldOut: "نفد",
+    from: "يبدأ من",
+    noResults: "لا توجد أطباق مطابقة",
+    noResultsHint: "جرّب كتابة أخرى، أو ابحث بالإنجليزية.",
+    unavailable: "هذا الطبق غير متاح حالياً.",
+    notFound: "هذه القائمة غير متاحة.",
+    updated: "آخر تحديث للمنيو",
+    offline: "غير متصل · يعرض المنيو المحفوظ",
+    language: "اللغة: عربي",
+    clear: "مسح البحث",
+    close: "إغلاق",
+    size: "الحجم",
+    choose: "اختر واحدًا",
+    extras: "إضافات",
+    add: "أضف إلى الطلب",
+    added: "تمت الإضافة",
+    soldOutToday: "نفد اليوم",
+    quickAdd: "إضافة سريعة",
+    addShort: "أضف",
+    addedShort: "تمت",
+    order: "طلبي",
+    items: (n: number) => `${n} ${n === 1 ? "صنف" : "أصناف"}`,
+    table: "طاولة ___",
+    estimate: "الإجمالي التقريبي",
+    estimateNote: "تقدير لمساعدتك في الاختيار. النادل يؤكد الحساب.",
+    clearOrder: "مسح الطلب",
+    clearQuestion: "هل تريد مسح كل الأطباق من طلبك؟",
+    keep: "إبقاء",
+    remove: "حذف",
+    offers: "العروض",
+    less: "أقل",
+    more: "أكثر",
+    emptyOrder: "طلبك فارغ",
+    emptyOrderHint: "اضغط + على أي طبق، أو افتحه لاختيار التفاصيل.",
+    notToday: "غير متاح اليوم",
+  },
+} as const;
+
+export type Strings = (typeof UI)[Locale];
+
+export const esc = (s: string) =>
+  s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+
+/** Arabic text falls back to English when a translation is missing, and vice versa. */
+export const pick = (t: { en: string; ar: string }, lang: Locale) => (lang === "ar" ? t.ar || t.en : t.en || t.ar);
+
+/**
+ * What the page draws from: the published snapshot. The browser gets the same JSON to redraw in
+ * either language, so whatever decides sections and prices runs the same on both sides.
+ */
+export type MenuData = MenuSnapshot;
+export const menuData = (snap: MenuSnapshot): MenuData => snap;
+
+/** What the guest sees at one moment: the sections of the menus on now (menuAt from @menu/core). */
+export interface MenuView {
+  categories: SnapshotCategory[];
+  menus: { id: string; name: { en: string; ar: string } }[];
+  unavailable: MenuSnapshot["unavailable"];
+  nextChange: Date | null;
+  timezone: string;
+}
+export const viewAt = (data: MenuData, at: Date): MenuView => menuAt(data, at);
+
+/** A dish's prices at one moment, offers included (priceAt from @menu/core). */
+export interface PriceShown {
+  displayPrice: Minor | null;
+  priceIsFrom: boolean;
+  /** The undiscounted price, struck through, when an offer lowers it. */
+  wasPrice: Minor | null;
+  /** optionId -> price now, for options an offer lowers. */
+  optionPrices: Record<string, Minor>;
+  promotionIds: string[];
+}
+export const priceShown = (p: SnapshotProduct, at: Date, tz: string): PriceShown => priceAt(p, at, tz);
+
+export const money = (minor: number, data: MenuData, lang: Locale) => formatMoney(minor, data.brand.currency, lang);
+
+/* ---------- icons ---------- */
+
+const GLYPH = {
+  flame: '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2-4.6.3 1.6 1 2.6 2 3.1C10.5 8.5 11 5.5 12 3Z"/>',
+  pot: '<path d="M4 10h16v3a7 7 0 0 1-7 7h-2a7 7 0 0 1-7-7v-3Z"/><path d="M2 10h20M9 6c0-1 1-1 1-2M14 6c0-1 1-1 1-2"/>',
+  leaf: '<path d="M5 19c0-8 5-14 15-14 0 10-6 15-14 15"/><path d="M5 19 13 11"/>',
+  sweet: '<path d="M4 14h16l-1.5 6h-13L4 14Z"/><path d="M6 14c0-3.5 2.7-6 6-6s6 2.5 6 6M12 8V5"/>',
+  cup: '<path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9Z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H17M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3"/>',
+  glass: '<path d="M6 4h12l-1.5 15a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2L6 4Z"/><path d="M6.6 10h10.8M14 4l2-2"/>',
+};
+type Glyph = keyof typeof GLYPH;
+
+/** Placeholder art per kind of category, used until dishes have photos. */
+const KINDS: [RegExp, Glyph][] = [
+  [/grill|seekh|mandi|kitchen|family|delivery|signature|meat|chicken|kofta/i, "flame"],
+  [/soup|molokheya|tagine|fattah|rice|mbakbaka|live/i, "pot"],
+  [/salad|appetizer|starter/i, "leaf"],
+  [/dessert|zalabia|sweet/i, "sweet"],
+  [/coffee|hot|matcha|herb|tea/i, "cup"],
+];
+export const kindOf = (category: SnapshotCategory): Glyph => KINDS.find(([re]) => re.test(category.name.en))?.[1] ?? "glass";
+
+/** Each glyph is drawn once per page (GLYPH_DEFS) and referenced by every tile, which keeps the page light. */
+export const GLYPH_DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${Object.entries(GLYPH)
+  .map(([k, d]) => `<symbol id="g-${k}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${d}</symbol>`)
+  .join("")}<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-minus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 12h14"/></symbol></defs></svg>`;
+export const glyph = (k: Glyph) => `<svg aria-hidden="true"><use href="#g-${k}"/></svg>`;
+
+const icon = (d: string, w = 24) =>
+  `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+/** A waiter's order pad: the Order button and sheet title. */
+export const PAD = (w = 24) => icon('<path d="M6 4h12v15.5l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.3-2 1.3V4Z"/><path d="M9 2v3M15 2v3M9 9h6M9 12.5h6M9 16h3"/>', w);
+/** The order pad torn in two: removing a dish from the Order. */
+export const TORN = icon('<path d="M9 2v3M15 2v3M5 4h12v6.4l-2.3 1.4-2.2-1.6-2.4 1.6-2.3-1.5L5 11.5Z"/><path d="M8.5 7.5h5"/><g transform="rotate(9 14 18)"><path d="M7.3 14.6l2.3-1.5 2.4 1.6 2.3-1.6 2.3 1.5 2.4-1.4V22l-2-1.3-2 1.3-2-1.3-2 1.3-2-1.3-1.7 1.1Z"/><path d="M10 17.5h5"/></g>', 15);
+/** The + beside each dish's price (and the − once it is in the Order), drawn once in GLYPH_DEFS. */
+export const MINUS = '<svg aria-hidden="true"><use href="#i-minus"/></svg>';
+export const PLUS = '<svg aria-hidden="true"><use href="#i-plus"/></svg>';
+export const SEARCH = icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', 18);
+export const TICK =
+  '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+
+/* ---------- menu ---------- */
+
+export function priceHTML(now: PriceShown, data: MenuData, lang: Locale): string {
+  if (now.displayPrice === null) return "";
+  const from = now.priceIsFrom ? `<span class="from">${UI[lang].from}</span>` : "";
+  const was = now.wasPrice !== null ? `<s class="was">${esc(money(now.wasPrice, data, lang))}</s>` : "";
+  return `${from}${was}<span${was ? ' class="now"' : ""}>${esc(money(now.displayPrice, data, lang))}</span>`;
+}
+
+export function dishTile(p: SnapshotProduct, kind: Glyph, extraClass = ""): string {
+  const art = p.imageUrl ? `<img src="${esc(p.imageUrl)}" alt="" loading="lazy" decoding="async">` : glyph(kind);
+  return `<div class="tile${extraClass}">${art}</div>`;
+}
+
+/**
+ * One dish row. data-product-id / data-placement-id are analytics hooks: keep them stable.
+ * The row is a div with role=button because it holds the quick-add button (buttons can't nest).
+ */
+export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData, lang: Locale, now: PriceShown): string {
+  const ui = UI[lang];
+  const promo = now.promotionIds.length ? ` data-promotion-id="${esc(now.promotionIds.join(" "))}"` : "";
+  const sold = p.availability === "sold_out";
+  const desc = pick(p.description, lang);
+  return `<div role="button" tabindex="0" class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${c.id}:${p.id}`)}"${promo}>` +
+    `<div class="dish-text"><h3>${esc(pick(p.name, lang))}</h3>${desc ? `<p>${esc(desc)}</p>` : ""}` +
+    `<div class="price-row"><div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div>` +
+    (sold ? "" : `<span class="acts"><button type="button" class="qadd" aria-label="${ui.quickAdd}">${PLUS}<span>${ui.addShort}</span></button></span>`) +
+    `</div></div>` +
+    dishTile(p, kindOf(c)) +
+    `</div>`;
+}
+
+export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: Date): string {
+  return view.categories
+    .map((c) => {
+      const items = c.productIds.map((id) => data.products[id]).filter((p): p is SnapshotProduct => !!p);
+      if (!items.length) return "";
+      const title = `<h2>${esc(pick(c.name, lang))}</h2>`;
+      const cover = data.brand.design?.layout.sections === "covers" ? cssUrl(data.brand.design.branding.sectionCovers[c.id]) : null;
+      return `<section id="${esc(c.id)}" class="cat" data-category-id="${esc(c.id)}">${cover ? `<div class="cover" style="background-image:${esc(cover)}">${title}</div>` : title}` +
+        items.map((p) => dishRow(p, c, data, lang, priceShown(p, at, view.timezone))).join("") +
+        `</section>`;
+    })
+    .join("");
+}
+
+/** A CSS url() for an https image, or null. Quotes, parentheses and spaces never reach the CSS. */
+export const cssUrl = (u: string | null | undefined) => (u && /^https:\/\/[^\s"'()\\<>]+$/.test(u) ? `url("${u}")` : null);
+
+/** Classes on <main> for the brand's dish and section layout (the mockup's list and plain headings by default). */
+export const layoutClass = (data: MenuData) => {
+  const l = data.brand.design?.layout;
+  return l ? `cards-${l.card} secs-${l.sections}` : "cards-list secs-plain";
+};
+
+/** The banners showing at a moment, for this branch, in order. */
+export const bannersNow = (data: MenuData, at: Date, tz: string) => (data.brand.design ? bannersAt(data.brand.design, at, tz) : []);
+
+/** The banner slides. A tap opens the banner's section, or shows its offer's dishes. */
+export function slidesHTML(banners: Omit<Banner, "branchIds">[], lang: Locale): string {
+  return banners
+    .map((b) => {
+      const img = cssUrl(b.imageUrl);
+      const go = b.categoryId ? ` data-go-cat="${esc(b.categoryId)}"` : b.promotionId ? ` data-go-promo="${esc(b.promotionId)}"` : "";
+      const part = (cls: string, t: { en: string; ar: string }) => (pick(t, lang) ? `<span class="${cls}">${esc(pick(t, lang))}</span>` : "");
+      return `<button type="button" class="promo s-${esc(b.style)}${img ? " has-img" : ""}" data-banner-id="${esc(b.id)}"${go}${img ? ` style="background-image:${esc(img)}"` : ""}>` +
+        part("kicker", b.kicker) + part("headline", b.headline) + part("meta", b.meta) + (b.badge ? `<span class="big">${esc(b.badge)}</span>` : "") +
+        `</button>`;
+    })
+    .join("");
+}
+
+/** The banner bar under the header: the slides and, for more than one, the dots with the gliding pill. */
+export function bannersHTML(data: MenuData, lang: Locale, at: Date, tz: string): string {
+  const banners = bannersNow(data, at, tz);
+  if (!banners.length) return "";
+  const dots = banners.length > 1 ? `<div class="dots" id="dots" aria-hidden="true">${banners.map((_, i) => `<span${i ? "" : ' class="on"'}></span>`).join("")}<i class="pill"></i></div>` : "";
+  return `<section class="promos" id="promos" aria-label="${UI[lang].offers}"><div class="track" id="track">${slidesHTML(banners, lang)}</div>${dots}</section>`;
+}
+
+export function chipsHTML(data: MenuData, lang: Locale, view: MenuView): string {
+  return view.categories
+    .filter((c) => c.productIds.some((id) => data.products[id]))
+    .map((c) => `<button type="button" class="chip" data-cat="${esc(c.id)}">${esc(pick(c.name, lang))}</button>`)
+    .join("");
+}
+
+/** The names of the menus on now (e.g. Breakfast), when the branch has scheduled menus. */
+export const menusLine = (view: MenuView, lang: Locale) =>
+  view.menus.length ? `<div class="menus" aria-live="polite">${view.menus.map((m) => esc(pick(m.name, lang))).join(" · ")}</div>` : "";
+
+/** What the guest page publishes about its schedule: the menus on now and when that changes. */
+export const scheduleMeta = (view: MenuView) => ({ menuIds: view.menus.map((m) => m.id), nextChange: view.nextChange?.toISOString() ?? null });
+
+export function updatedText(data: MenuData, lang: Locale): string {
+  const when = new Date(data.publishedAt).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return `${UI[lang].updated} ${when}`;
+}
+
+/* ---------- order ---------- */
+
+/** One line on the guest's Order. Options are stored by id so a republished menu can't shift them. */
+export interface OrderLine {
+  pid: string;
+  qty: number;
+  /** option group id -> chosen option ids */
+  sel: Record<string, string[]>;
+}
+
+/** Default choices for a dish: the cheapest size, the first choice, no extras. */
+export function defaultSelection(p: SnapshotProduct): Record<string, string[]> {
+  const sel: Record<string, string[]> = {};
+  for (const g of p.optionGroups) {
+    if (!g.options.length) continue;
+    if (g.kind === "size") sel[g.id] = [g.options.reduce((a, b) => (b.price < a.price ? b : a)).id];
+    else if (g.kind === "choice") sel[g.id] = [g.options[0]!.id];
+    else sel[g.id] = [];
+  }
+  return sel;
+}
+
+/**
+ * Fit a saved line to the current menu: drop options that no longer exist and fill in
+ * required picks. Returns null when the dish is gone from the menu.
+ */
+export function reconcileLine(line: OrderLine, data: MenuData): OrderLine | null {
+  const p = data.products[line.pid];
+  if (!p || !(line.qty >= 1)) return null;
+  const defaults = defaultSelection(p);
+  const sel: Record<string, string[]> = {};
+  for (const g of p.optionGroups) {
+    const kept = (line.sel?.[g.id] ?? []).filter((id) => g.options.some((o) => o.id === id));
+    sel[g.id] = g.kind === "extra" ? kept : kept.length ? kept.slice(0, 1) : (defaults[g.id] ?? []);
+  }
+  return { pid: p.id, qty: Math.min(99, Math.floor(line.qty)), sel };
+}
+
+export const optionPrice = (o: { id: string; price: Minor }, now: PriceShown) => now.optionPrices[o.id] ?? o.price;
+
+/** Price of one unit now: a size carries the full price; choices and extras add to it. */
+export function unitPrice(p: SnapshotProduct, sel: Record<string, string[]>, now: PriceShown): number {
+  const size = p.optionGroups.find((g) => g.kind === "size" && g.options.length);
+  const picked = size?.options.find((o) => sel[size.id]?.includes(o.id));
+  let total = picked ? optionPrice(picked, now) : (now.displayPrice ?? 0);
+  for (const g of p.optionGroups) {
+    if (g === size) continue;
+    for (const o of g.options) if (sel[g.id]?.includes(o.id)) total += optionPrice(o, now);
+  }
+  return total;
+}
+
+export function selectionNames(p: SnapshotProduct, sel: Record<string, string[]>, lang: Locale): string[] {
+  return p.optionGroups.flatMap((g) => g.options.filter((o) => sel[g.id]?.includes(o.id)).map((o) => pick(o.name, lang)));
+}
+
+export const sameLine = (a: OrderLine, b: OrderLine) =>
+  a.pid === b.pid && JSON.stringify(a.sel) === JSON.stringify(b.sel);
