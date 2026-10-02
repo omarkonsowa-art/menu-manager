@@ -2,14 +2,14 @@ import { and, eq, inArray } from "drizzle-orm";
 import { buildPreview, readMenuWorkbook, type ImportPreview, type PreviewProduct } from "@menu/importer";
 import { schema, type Db } from "@menu/db";
 import { newId } from "./ids";
-import { audit } from "./audit";
+import { audit, type AuditActor } from "./audit";
 
 const { products, optionGroups, options, categories, placements, importJobs } = schema;
 
-export async function createImportJob(db: Db, brandId: string, fileName: string, data: ArrayBuffer, actor: string) {
+export async function createImportJob(db: Db, brandId: string, fileName: string, data: ArrayBuffer, by: AuditActor) {
   const preview = buildPreview(await readMenuWorkbook(data));
   const id = newId("imp");
-  await db.insert(importJobs).values({ id, brandId, fileName, status: "previewed", preview, createdBy: actor });
+  await db.insert(importJobs).values({ id, brandId, fileName, status: "previewed", preview, createdBy: by.actor });
   return { id, preview };
 }
 
@@ -62,7 +62,7 @@ async function syncOptions(tx: Db, productId: string, p: PreviewProduct) {
  * so re-importing an updated sheet updates products in place: their ids, branch activations
  * and branch price overrides are untouched. Products missing from the sheet are left alone.
  */
-export async function acceptImport(db: Db, jobId: string, actor: string): Promise<AcceptResult> {
+export async function acceptImport(db: Db, jobId: string, by: AuditActor): Promise<AcceptResult> {
   return db.transaction(async (tx) => {
     const [job] = await tx.select().from(importJobs).where(eq(importJobs.id, jobId));
     if (!job) throw new Error("Import not found");
@@ -126,7 +126,7 @@ export async function acceptImport(db: Db, jobId: string, actor: string): Promis
     if (rows.length) await tx.insert(placements).values(rows);
 
     await tx.update(importJobs).set({ status: "accepted" }).where(and(eq(importJobs.id, jobId)));
-    await audit(tx, { actor, action: "import.accept", entity: "brand", entityId: brandId, after: { jobId, ...result, priceChanges: result.priceChanges.length } });
+    await audit(tx, { ...by, action: "import.accept", entity: "brand", entityId: brandId, after: { jobId, ...result, priceChanges: result.priceChanges.length } });
     return result;
   });
 }

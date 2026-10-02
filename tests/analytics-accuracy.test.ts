@@ -9,7 +9,8 @@ import { ensureAnalyticsSchema, localDay } from "@menu/analytics-server";
 import { createApi } from "../apps/api/src/app";
 import { createAnalyticsService } from "../apps/analytics/src/app";
 import { startGuest } from "../scripts/local-env";
-import { seedSeekhMashwy } from "../scripts/seed";
+import { MemoryMailer } from "../apps/api/src/email/mailer";
+import { seedAccounts, seedSeekhMashwy } from "../scripts/seed";
 
 /**
  * Analytics accuracy: scripted guests whose correct result is known in advance browse the real
@@ -152,8 +153,10 @@ beforeAll(async () => {
   await ensureAnalyticsSchema(dbHandle.db);
   analytics = createAnalyticsService({ db: dbHandle.db, ingestToken: INGEST_TOKEN, authorize: () => true });
   guest = await startGuest({ analytics: { token: INGEST_TOKEN, ingest: (req) => analytics.fetch(req) } });
-  const api = createApi({ db: dbHandle.db, store: guest.store, guestBaseUrl: "http://menu.local" });
-  const seed = await seedSeekhMashwy(api, xlsx);
+  const mailer = new MemoryMailer();
+  const api = createApi({ db: dbHandle.db, store: guest.store, guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
+  const accounts = await seedAccounts(api, dbHandle.db, mailer);
+  const seed = await seedSeekhMashwy(accounts.owner, xlsx);
 
   // Hide one dish whose name appears nowhere else, so searching it can only mean "not available now".
   type P = { id: string; name: { en: string; ar: string }; description: { en: string; ar: string } };
