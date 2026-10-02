@@ -206,12 +206,12 @@ export const TEMPLATES: Template[] = [
   {
     key: "classic-cards",
     name: { en: "Classic cards", ar: "بطاقات كلاسيكية" },
-    description: "Light pages with each dish on its own card and a single static banner. Good for brands with photos of every dish.",
+    description: "Warm pages with each dish on its own card and a single static banner. Good for brands with photos of every dish.",
     layout: { card: "grid", sections: "cards", header: "logo", banner: "static" },
     branding: {
       light: { ...EMBER_LIGHT, bg: "#FDF8F3", accent: "#9A3412", accentSoft: "#FCE7DA", highlight: "#9A3412", onHighlight: "#FFFFFF", deep: "#1C1917", tileA: "#E7D8CB", tileB: "#F3E9E0", tileGlyph: "#9A3412" },
-      dark: null,
-      colorScheme: "light",
+      dark: { ...EMBER_DARK, accent: "#E8875A", accentSoft: "#3A2117", onAccent: "#1A0E08", highlight: "#B5471E", onHighlight: "#FFFFFF", tileA: "#3A2A22", tileB: "#4A362B", tileGlyph: "#F0A07A" },
+      colorScheme: "auto",
       fonts: { display: "el-messiri", body: "cairo" },
       typeScale: 1,
       radius: 10,

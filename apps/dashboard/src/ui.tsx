@@ -93,4 +93,5 @@ export const CATEGORY_LABELS: Record<string, string> = {
   menu: "Which dishes and menus the branch runs",
   promotion: "Offers",
   "promotion.zero_price": "Free offers (Owner only)",
+  branding: "Design and banners",
 };
