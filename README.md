@@ -25,7 +25,33 @@ menu imported into one shared catalog and live on two test branches.
   draws the page in one language (about 33 KB compressed); both languages of that exact
   publication load right after from `menu.json?pub=…`, cached as immutable. Colors and timings
   are tokens at the top of `apps/guest/src/styles.ts`.
-- **Audit log** of every change.
+- **Audit log** of every change, sign-in, failed sign-in, approval, publication, access change and
+  export, with the person, their organization, the brand and branch concerned, and before/after
+  values (passwords and tokens are never stored). A database trigger refuses any update, delete or
+  truncate, so entries are permanent. `GET /api/audit` shows each reader only the scopes their
+  `audit.view` covers, with filters (`brandId`, `branchId`, `actor`, `action`, `entity`, `from`,
+  `to`), paging (`before`, `limit`) and `format=csv`; exports are logged too. The platform console
+  reads `GET /api/platform/audit`. Retention is the pilot plus 24 months; removing older entries
+  will be a database-owner job, since the API can't delete them.
+- **Sign-in and accounts**: email and password (PBKDF2), HttpOnly session cookie, invitation and
+  password-reset emails in English and Arabic, sign-out everywhere on password change.
+- **Super admin console API** (`/api/platform/*`): create organizations and brand shells, create
+  Owner accounts and connect them to all brands or chosen brands, disable Owners, add or remove
+  admins (at least one super admin always remains). It cannot change menus, prices or branding.
+- **Team API for Owners** (`/api/team/*`): create and edit roles from capabilities, invite people
+  with a role per organization, brand or branch (optionally expiring), remove access. Nobody can
+  give access they don't hold themselves; only the console gives the Owner role.
+- **Permission checks** on every restaurant route, scoped to the brand or branch touched. Other
+  organizations' ids answer "not found". The permissions plan is in the project files
+  (`permissions/roles-and-approvals.md`).
+- **Approvals before publishing**: each publish compares the draft with what guests see and sorts
+  the differences into master prices, branch prices, availability, catalog and menu. Master and
+  branch prices need someone other than the person who changed them (Owners may approve their own;
+  an Owner can switch branch-price approval off per branch). Approval is tied to the exact draft, so
+  any later edit means asking again. Approvers get an email, and so does the requester when it's
+  decided. `GET /api/branches/:id/changes` lists what is waiting.
+- **Sold-out changes go live at once** as an availability-only release built from the live menu, so
+  a price change waiting for approval never slips out with them.
 - **Analytics hooks** (no tracking yet): dish cards carry `data-product-id` and `data-placement-id`
   (`categoryId:productId`), sections carry `data-category-id`, the page embeds `#menu-meta` with
   `publicationId`, `branchId`, `brandId` and `qrId`, hidden dishes are listed for search only so a
@@ -34,8 +60,8 @@ menu imported into one shared catalog and live on two test branches.
   `promotionId` per product and time window, and dish detail opens come from click/keyboard
   handlers, never touchstart.
 
-Not built yet: sign-in and roles (the API trusts an `X-Actor` header, so it must not be exposed
-publicly), the dashboard UI, schedules, promotions, images, analytics.
+Not built yet: the dashboard screens, approvals for rollbacks and multi-branch releases, schedules, promotions,
+images, analytics.
 
 ## Layout
 
@@ -45,6 +71,9 @@ publicly), the dashboard UI, schedules, promotions, images, analytics.
 | `packages/db` | Drizzle schema and migrations (Postgres; PGlite locally, Neon later) |
 | `packages/importer` | Spreadsheet reader and import preview |
 | `apps/api` | Hono management API (runs on Node locally, Workers later) |
+| `apps/api/src/auth` | Capabilities and starter roles, passwords, sessions, permission checks |
+| `apps/api/src/email` | Email sender (Resend in production, printed locally) and bilingual templates |
+| `apps/api/src/routes` | Sign-in, platform console and Team routes |
 | `apps/guest` | Guest menu Worker |
 | `scripts` | Local stack, seed, guest-only server |
 | `tests` | Milestone acceptance tests (real Workers runtime via Miniflare) |
@@ -53,8 +82,9 @@ publicly), the dashboard UI, schedules, promotions, images, analytics.
 
 ```sh
 npm install
-npm test            # unit + milestone acceptance tests
-npm run seed        # imports the test sheet into .data/ and prints both branch menu URLs
+npm test            # unit, milestone acceptance, and accounts and permissions tests
+npm run seed        # creates local accounts, imports the test sheet into .data/, prints both branch menu URLs
+npm run admin:create -- you@example.com "Your Name"   # one-time: first super admin, prints the set-password link
 npm run dev         # guest menu on :8787, API on :8788
 npm run guest       # guest menu only, no API or database (outage check)
 ```
@@ -65,6 +95,11 @@ Playwright, which is not a project dependency, and `npm run guest` running).
 Prices in `tests/seekh-mashwy-test-prices.xlsx` are random test values, and every menu built from
 it shows a "test prices" notice.
 
+The seed signs in the way production will: a super admin (`admin@local.test`) creates the
+"TFG & Mabroom" organization and two Owners (`owner1@local.test`, `owner2@local.test`, all brands),
+who accept their invitation emails. All use the password `local-test-password`. Locally, emails are
+printed to the console; set `RESEND_API_KEY` and `EMAIL_FROM` to send real ones through Resend.
+
 ## Not yet set up
 
-Cloudflare (Workers, KV, R2) and Neon accounts. `apps/guest/wrangler.toml` has placeholder ids.
+Cloudflare (Workers, KV, R2), Neon and Resend accounts (Resend needs a verified sending domain). `apps/guest/wrangler.toml` has placeholder ids.

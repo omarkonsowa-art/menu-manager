@@ -5,7 +5,8 @@ import { gzipSync } from "node:zlib";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { startGuest } from "../scripts/local-env";
-import { seedSeekhMashwy } from "../scripts/seed";
+import { MemoryMailer } from "../apps/api/src/email/mailer";
+import { seedAccounts, seedSeekhMashwy } from "../scripts/seed";
 
 /**
  * Milestone 1 acceptance: the Seekh Mashwy test menu imported once into a shared catalog and
@@ -33,8 +34,10 @@ type BranchProduct = { id: string; name: { en: string }; price: number | null; e
 beforeAll(async () => {
   guest = await startGuest();
   dbHandle = await createLocalDb();
-  const api = createApi({ db: dbHandle.db, store: guest.store, guestBaseUrl: "http://menu.local" });
-  seed = await seedSeekhMashwy(api, xlsx);
+  const mailer = new MemoryMailer();
+  const api = createApi({ db: dbHandle.db, store: guest.store, guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
+  const accounts = await seedAccounts(api, dbHandle.db, mailer);
+  seed = await seedSeekhMashwy(accounts.owner, xlsx);
 });
 
 afterAll(async () => {
@@ -126,7 +129,9 @@ describe("branch price override", () => {
     await seed.call("PATCH", `/products/${shared.id}`, { nameEn: `${shared.name.en} (renamed)` });
     await seed.call("POST", `/branches/${seed.branchB.id}/publish`);
     const { html } = await page(seed.branchB.qrToken, { headers: { "accept-language": "en" } });
-    expect(html.split(`${shared.name.en} (renamed)`).length - 1).toBeGreaterThan(1);
+    // Names like "Meat & Onion Tagine" appear HTML-escaped in the page.
+    const escaped = `${shared.name.en} (renamed)`.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+    expect(html.split(escaped).length - 1).toBeGreaterThan(1);
     await seed.call("PATCH", `/products/${shared.id}`, { nameEn: shared.name.en });
   });
 });
