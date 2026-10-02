@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, api, get, type AiBudget, type AiEstimate, type ImportIssue, type ImportJob } from "../api";
 import { useOrg } from "../Shell";
@@ -38,10 +38,16 @@ export function Import() {
   const ai = budget.data?.enabled ? budget.data : null;
   const isSheet = !!file && SHEET.test(file.name);
 
+  // The file being worked on, read after an estimate returns: a price is only for the file it priced.
+  const current = useRef<File | null>(null);
+  // Remounts the file input when the file is cleared, so it stops showing the old name and the same file can be picked again.
+  const [inputKey, setInputKey] = useState(0);
   const pick = (f: File | null) => {
+    current.current = f;
     setFile(f);
     setEstimate(null);
     setError(null);
+    if (!f) setInputKey((k) => k + 1);
   };
 
   const send = async (estimateOnly: boolean) => {
@@ -62,8 +68,9 @@ export function Import() {
     setJob(null);
     // PDFs and photos: price it first (free), and read it only after the person agrees.
     if (!isSheet && !estimate) {
+      const priced = file;
       const est = await run(() => send(true) as Promise<AiEstimate>);
-      if (est) setEstimate(est);
+      if (est && current.current === priced) setEstimate(est);
       return;
     }
     const j = await run(() => send(false) as Promise<ImportJob>);
@@ -80,7 +87,7 @@ export function Import() {
     if (r) {
       setAccepted(r);
       setJob(null);
-      setFile(null);
+      pick(null);
     }
   };
 
@@ -128,6 +135,7 @@ export function Import() {
         <label>
           {ai ? "Menu file (.xlsx, PDF, or a photo)" : "Spreadsheet (.xlsx)"}
           <input
+            key={inputKey}
             type="file"
             accept={`.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet${ai ? `,${AI_TYPES}` : ""}`}
             onChange={(e) => pick(e.target.files?.[0] ?? null)}
