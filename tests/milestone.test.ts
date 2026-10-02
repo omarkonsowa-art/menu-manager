@@ -270,6 +270,14 @@ describe("guest page", () => {
     expect(await sw.text()).toContain("menu-pages-v1");
   });
 
+  it("follows the phone's light or dark setting", async () => {
+    const { html } = await page(seed.branchA.qrToken, { headers: { "accept-language": "en" } });
+    expect(html).toContain('<meta name="color-scheme" content="light dark">');
+    expect(html).toContain('<meta name="theme-color" content="#231F1C" media="(prefers-color-scheme: light)">');
+    expect(html).toContain('<meta name="theme-color" content="#0D0C0B" media="(prefers-color-scheme: dark)">');
+    expect(html).toContain("@media (prefers-color-scheme: dark)");
+  });
+
   it("stays within the page weight budget for a 3G phone", async () => {
     const { html } = await page(seed.branchA.qrToken, { headers: { "accept-language": "ar" } });
     const gz = gzipSync(html).length;
