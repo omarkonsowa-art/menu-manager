@@ -25,6 +25,8 @@ import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerOpsRoutes } from "./routes/ops";
 import { registerScheduleRoutes } from "./routes/schedules";
 import { registerDesignRoutes } from "./routes/design";
+import { registerSupportRoutes } from "./routes/support";
+import { READ_METHODS, SUPPORT_HEADER, supportPrincipal } from "./support";
 import { menuAt, priceAt } from "@menu/core";
 
 export { DEFAULT_THEME } from "./brands";
@@ -52,8 +54,19 @@ export function createApi(deps: ApiDeps) {
     const token = bearer ?? getCookie(c, SESSION_COOKIE) ?? null;
     const user = token ? await resolveSession(db, token) : null;
     c.set("sessionToken", user ? token : null);
-    c.set("principal", user ? { user, grants: user.kind === "merchant" ? await loadGrants(db, user.id) : [] } : null);
+    const supportOrg = c.req.header(SUPPORT_HEADER);
+    if (!user || user.kind !== "platform" || !supportOrg) {
+      c.set("principal", user ? { user, grants: user.kind === "merchant" ? await loadGrants(db, user.id) : [] } : null);
+      return next();
+    }
+    // Support mode: the single choke point. Only reads get past here, whatever route they are for,
+    // so no route can let support change, approve or publish anything.
+    if (!READ_METHODS.has(c.req.method)) return c.json({ error: "Support access is read-only" }, 403);
+    const p = await supportPrincipal(db, user, supportOrg);
+    if (!p) return c.json({ error: "You don't have support access to this organization, or it has ended" }, 403);
+    c.set("principal", p);
     await next();
+    await audit(db, { ...actorOf(p), action: "support.read", entity: "organization", entityId: supportOrg, brandId: null, branchId: null, after: { method: c.req.method, path: c.req.path, status: c.res.status, grantIds: p.support!.grantIds } });
   });
 
   app.onError((err, c) => {
@@ -66,6 +79,7 @@ export function createApi(deps: ApiDeps) {
   registerAuthRoutes(app, deps);
   registerPlatformRoutes(app, deps);
   registerTeamRoutes(app, deps);
+  registerSupportRoutes(app, deps);
   registerApprovalRoutes(app, deps);
   registerAuditRoutes(app, deps);
   registerQrRoutes(app, deps);

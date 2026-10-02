@@ -58,11 +58,14 @@ export function registerAuthRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.get("/auth/me", async (c) => {
     const p = c.get("principal");
     if (!p) throw new HTTPException(401, { message: "Sign in first" });
-    const capabilities = p.user.kind === "merchant" ? (Object.keys(CAPABILITIES) as Capability[]).filter((cap) => canAnywhere(p, cap)) : [];
+    const capabilities = p.user.kind === "merchant" || p.support ? (Object.keys(CAPABILITIES) as Capability[]).filter((cap) => canAnywhere(p, cap)) : [];
+    // In support mode the dashboard shows the organization read-only, with its name in a banner.
+    const [org] = p.support ? await db.select({ name: schema.organizations.name }).from(schema.organizations).where(eq(schema.organizations.id, p.support.orgId)) : [];
     return c.json({
       user: publicUser(p.user),
       grants: p.grants.map((g) => ({ id: g.id, roleId: g.roleId, roleName: g.roleName, scopeType: g.scopeType, scopeId: g.scopeId, expiresAt: g.expiresAt })),
       capabilities,
+      support: p.support ? { orgId: p.support.orgId, organizationName: org?.name ?? "", expiresAt: new Date(Math.max(...p.grants.map((g) => g.expiresAt!.getTime()))) } : null,
     });
   });
 

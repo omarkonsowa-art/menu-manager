@@ -1,8 +1,55 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
-import { api, get, type Organization, type Owner, type User } from "../api";
+import { api, get, setSupportOrg, type Organization, type Owner, type SupportAccess, type User } from "../api";
 import { useSession } from "../session";
-import { Loading, Notice, useAction, useLoad } from "../ui";
+import { Loading, Notice, dateTime, useAction, useLoad } from "../ui";
+
+/**
+ * Organizations whose Owners gave the signed-in admin temporary support access. Viewing switches this
+ * browser tab to that organization's screens, read-only, until the admin goes back to the console.
+ */
+function SupportAccessList() {
+  const { data, error } = useLoad(() => get<SupportAccess[]>("/platform/support"), []);
+  if (error) return <Notice kind="error">{error}</Notice>;
+  if (!data?.length) return null;
+  const view = (orgId: string) => {
+    setSupportOrg(orgId);
+    window.location.assign("/");
+  };
+  return (
+    <section className="card stack">
+      <h2>Support access</h2>
+      <p className="muted">Owners gave you read-only access to these organizations. You can't change anything, and every page you open is recorded in their activity log.</p>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Organization</th>
+            <th>Covers</th>
+            <th>Until</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {data.map((s) => (
+            <tr key={s.id}>
+              <td>
+                <strong>{s.organizationName}</strong>
+                {s.note && <small className="muted block">{s.note}</small>}
+              </td>
+              <td>{s.scopeName}</td>
+              <td>{dateTime(s.expiresAt)}</td>
+              <td className="actions">
+                <button className="ghost" onClick={() => view(s.organizationId)}>
+                  View read-only
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
 
 /** Platform console: organizations and their Owners (decisions D9–D12). Owners add everyone else. */
 export function Organizations() {
@@ -26,6 +73,7 @@ export function Organizations() {
           <p className="muted">Set up restaurant groups and their Owners. Owners then add their own teams.</p>
         </div>
       </div>
+      <SupportAccessList />
       {error && <Notice kind="error">{error}</Notice>}
       {!data ? (
         <Loading />

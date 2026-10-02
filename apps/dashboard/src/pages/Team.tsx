@@ -1,10 +1,10 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { api, get, type ApprovalRule, type ChangeCategory, type Member, type Role } from "../api";
+import { api, get, type ApprovalRule, type ChangeCategory, type Member, type Role, type SupportGrant } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
 
-type Tab = "people" | "roles" | "rules";
+type Tab = "people" | "roles" | "rules" | "support";
 
 /** Team: people and their access, roles, and approval rules (permissions plan, section 4a). */
 export function Team() {
@@ -13,6 +13,7 @@ export function Team() {
     { key: "people", label: "People", show: can("access.grant") },
     { key: "roles", label: "Roles", show: can("access.grant") || can("roles.manage") },
     { key: "rules", label: "Approval rules", show: can("roles.manage") },
+    { key: "support", label: "Support access", show: can("roles.manage") },
   ];
   const visible = tabs.filter((t) => t.show);
   const [tab, setTab] = useState<Tab>(visible[0]?.key ?? "people");
@@ -35,6 +36,127 @@ export function Team() {
       {tab === "people" && <People />}
       {tab === "roles" && <Roles />}
       {tab === "rules" && <Rules />}
+      {tab === "support" && <Support />}
+    </>
+  );
+}
+
+/* ----- support access (permissions plan, section 7) ----- */
+
+/** Owners let a platform admin read (never change) the organization for a few days, and can end it any time. */
+function Support() {
+  const list = useLoad(() => get<SupportGrant[]>("/team/support"), []);
+  const [email, setEmail] = useState("");
+  const [days, setDays] = useState(3);
+  const [note, setNote] = useState("");
+  const [scopeType, setScopeType] = useState<ScopeType>("organization");
+  const [scopeId, setScopeId] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+  const action = useAction();
+
+  const open = async (e: FormEvent) => {
+    e.preventDefault();
+    const body = { email, days, note, scopeType, ...(scopeType === "organization" ? {} : { scopeId }) };
+    const g = await action.run(() => api<SupportGrant>("POST", "/team/support", body));
+    if (g) {
+      setMessage(`${g.adminEmail} can read your menus until ${dateTime(g.expiresAt)}.`);
+      setEmail("");
+      setNote("");
+      await list.reload();
+    }
+  };
+
+  const revoke = async (g: SupportGrant) => {
+    if (!confirm(`End support access for ${g.adminEmail} now?`)) return;
+    if (await action.run(() => api("POST", `/team/support/${g.id}/revoke`))) {
+      setMessage("Support access ended.");
+      await list.reload();
+    }
+  };
+
+  if (list.error) return <Notice kind="error">{list.error}</Notice>;
+  if (!list.data) return <Loading />;
+
+  return (
+    <>
+      <Notice kind="success">{message}</Notice>
+      <Notice kind="error">{action.error}</Notice>
+      <p className="muted">
+        Platform support can look at your menus, prices and activity to help you, but can never change, approve or publish anything. Nobody can sign in as you or your team. Everything support
+        opens is recorded in the activity log.
+      </p>
+      <table className="table card">
+        <thead>
+          <tr>
+            <th>Platform admin</th>
+            <th>Covers</th>
+            <th>Until</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {list.data.length === 0 && (
+            <tr>
+              <td colSpan={4} className="muted">
+                Nobody from the platform has support access.
+              </td>
+            </tr>
+          )}
+          {list.data.map((g) => (
+            <tr key={g.id}>
+              <td>
+                <strong>{g.adminName || g.adminEmail}</strong>
+                <small className="muted block">{g.adminEmail}</small>
+                {g.note && <small className="muted block">{g.note}</small>}
+              </td>
+              <td>{g.scopeName}</td>
+              <td>
+                {g.status === "active" ? <span className="pill warn">Until {dateTime(g.expiresAt)}</span> : <span className="pill">{g.status === "revoked" ? `Ended ${dateTime(g.revokedAt)}` : `Expired ${dateTime(g.expiresAt)}`}</span>}
+              </td>
+              <td className="actions">
+                {g.status === "active" && (
+                  <button className="link danger" disabled={action.busy} onClick={() => void revoke(g)}>
+                    End now
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <form className="card stack" onSubmit={open}>
+        <h2>Give support access</h2>
+        <label>
+          Platform admin's email
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="support@…" />
+        </label>
+        <ScopePicker
+          scopeType={scopeType}
+          scopeId={scopeId}
+          onChange={(t, id) => {
+            setScopeType(t);
+            setScopeId(id);
+          }}
+        />
+        <label>
+          For how long
+          <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            {[1, 2, 3, 5, 7, 10, 14].map((d) => (
+              <option key={d} value={d}>
+                {d === 1 ? "1 day" : `${d} days`}
+                {d === 3 ? " (usual)" : d === 14 ? " (longest allowed)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          What do you need help with? (optional)
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
+        </label>
+        <button className="primary" disabled={action.busy}>
+          Give read-only access
+        </button>
+      </form>
     </>
   );
 }

@@ -19,10 +19,11 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
     throw new ApiError("That link isn't valid.", 400, {});
   }
   const isForm = body instanceof FormData;
+  const support = supportOrg();
   const res = await fetch(`/api${path}`, {
     method,
     credentials: "same-origin",
-    headers: body === undefined || isForm ? {} : { "content-type": "application/json" },
+    headers: { ...(body === undefined || isForm ? {} : { "content-type": "application/json" }), ...(support ? { "x-support-org": support } : {}) },
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
   });
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -31,6 +32,29 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
 }
 
 export const get = <T,>(path: string) => api<T>("GET", path);
+
+/**
+ * The organization a platform admin is viewing under a support grant, for this browser tab only.
+ * While set, every request carries it and the server answers read-only for that organization.
+ */
+const SUPPORT_KEY = "menu-manager:support-org";
+
+export function supportOrg(): string | null {
+  try {
+    return sessionStorage.getItem(SUPPORT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setSupportOrg(orgId: string | null) {
+  try {
+    if (orgId) sessionStorage.setItem(SUPPORT_KEY, orgId);
+    else sessionStorage.removeItem(SUPPORT_KEY);
+  } catch {
+    /* storage blocked: support view can't be opened in this browser */
+  }
+}
 
 /* ----- shapes returned by the API ----- */
 
@@ -48,6 +72,35 @@ export interface Me {
   user: User;
   grants: { id: string; roleId: string; roleName: string; scopeType: "organization" | "brand" | "branch"; scopeId: string; expiresAt: string | null }[];
   capabilities: string[];
+  /** Set while a platform admin views an organization read-only under a support grant. */
+  support?: { orgId: string; organizationName: string; expiresAt: string } | null;
+}
+
+/** An Owner's view of one support grant (Team screen). */
+export interface SupportGrant {
+  id: string;
+  adminEmail: string;
+  adminName: string;
+  scopeType: "organization" | "brand" | "branch";
+  scopeId: string;
+  scopeName: string;
+  note: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  createdAt: string;
+  createdByName: string | null;
+  status: "active" | "expired" | "revoked";
+}
+
+/** A platform admin's view of their own active support access (console). */
+export interface SupportAccess {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  scopeName: string;
+  note: string;
+  expiresAt: string;
+  createdAt: string;
 }
 
 export interface Brand {
