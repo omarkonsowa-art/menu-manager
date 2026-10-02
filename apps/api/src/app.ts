@@ -19,6 +19,7 @@ import { registerTeamRoutes } from "./routes/team";
 import { registerApprovalRoutes } from "./routes/approvals";
 import { registerAuditRoutes } from "./routes/audit";
 import { registerHistoryRoutes } from "./routes/history";
+import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerScheduleRoutes } from "./routes/schedules";
 import { registerDesignRoutes } from "./routes/design";
 import { menuAt, priceAt } from "@menu/core";
@@ -67,6 +68,7 @@ export function createApi(deps: ApiDeps) {
   registerTeamRoutes(app, deps);
   registerApprovalRoutes(app, deps);
   registerAuditRoutes(app, deps);
+  registerAnalyticsRoutes(app, deps);
   registerScheduleRoutes(app, deps);
   registerDesignRoutes(app, deps);
   registerHistoryRoutes(app, deps);
