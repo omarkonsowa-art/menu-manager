@@ -37,6 +37,8 @@ export interface PublishOptions {
   restoredFrom?: string;
   approvalRequestId?: string | null;
   selfApproved?: boolean;
+  /** The scheduled release this publish carries out, recorded in the audit entry. */
+  scheduledReleaseId?: string;
 }
 
 /**
@@ -91,7 +93,7 @@ export async function publishBranch(db: Db, store: MenuStore, branchId: string, 
     action: opts.kind === "availability" ? "publish.availability" : opts.kind === "design" ? "publish.design" : opts.kind === "rollback" ? "rollback" : "publish",
     entity: "branch",
     entityId: branchId,
-    after: { publicationId, ...(opts.restoredFrom ? { restoredFrom: opts.restoredFrom } : {}), approvalRequestId: opts.approvalRequestId ?? null, selfApproved: opts.selfApproved ?? false },
+    after: { publicationId, ...(opts.restoredFrom ? { restoredFrom: opts.restoredFrom } : {}), approvalRequestId: opts.approvalRequestId ?? null, selfApproved: opts.selfApproved ?? false, ...(opts.scheduledReleaseId ? { scheduledReleaseId: opts.scheduledReleaseId } : {}) },
   });
   return { publicationId, snapshotKey, unchanged: false };
 }
