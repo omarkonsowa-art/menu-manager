@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { buildSnapshot, keys, type BrandDesign, type MenuSnapshot } from "@menu/core";
 import { schema, type Db } from "@menu/db";
 import { loadBranchStates } from "./catalog";
@@ -32,7 +32,9 @@ export async function livePublication(db: Db, branchId: string) {
 export interface PublishOptions {
   /** Build from this data instead of the current draft (used for availability-only releases). */
   source?: MenuSource;
-  kind?: "full" | "availability" | "design";
+  kind?: "full" | "availability" | "design" | "rollback";
+  /** For a rollback: the publication brought back. */
+  restoredFrom?: string;
   approvalRequestId?: string | null;
   selfApproved?: boolean;
 }
@@ -78,6 +80,7 @@ export async function publishBranch(db: Db, store: MenuStore, branchId: string, 
     contentHash,
     publishedBy: by.actor,
     kind: opts.kind ?? "full",
+    restoredFrom: opts.restoredFrom ?? null,
     source,
     approvalRequestId: opts.approvalRequestId ?? null,
     selfApproved: opts.selfApproved ?? false,
@@ -85,10 +88,10 @@ export async function publishBranch(db: Db, store: MenuStore, branchId: string, 
   await db.update(schema.branches).set({ livePublicationId: publicationId }).where(eq(schema.branches.id, branchId));
   await audit(db, {
     ...by,
-    action: opts.kind === "availability" ? "publish.availability" : opts.kind === "design" ? "publish.design" : "publish",
+    action: opts.kind === "availability" ? "publish.availability" : opts.kind === "design" ? "publish.design" : opts.kind === "rollback" ? "rollback" : "publish",
     entity: "branch",
     entityId: branchId,
-    after: { publicationId, approvalRequestId: opts.approvalRequestId ?? null, selfApproved: opts.selfApproved ?? false },
+    after: { publicationId, ...(opts.restoredFrom ? { restoredFrom: opts.restoredFrom } : {}), approvalRequestId: opts.approvalRequestId ?? null, selfApproved: opts.selfApproved ?? false },
   });
   return { publicationId, snapshotKey, unchanged: false };
 }
@@ -127,11 +130,60 @@ export async function publishDesign(db: Db, store: MenuStore, branchId: string, 
   return result.unchanged ? null : result;
 }
 
-/** Point a branch back at an earlier publication. */
-export async function rollbackBranch(db: Db, store: MenuStore, branchId: string, publicationId: string, by: AuditActor) {
-  const [pub] = await db.select().from(schema.publications).where(eq(schema.publications.id, publicationId));
-  if (!pub || pub.branchId !== branchId) throw new Error("Publication not found for this branch");
-  await store.kv.put(keys.live(branchId), pub.snapshotKey);
-  await db.update(schema.branches).set({ livePublicationId: pub.id }).where(eq(schema.branches.id, branchId));
-  await audit(db, { ...by, action: "rollback", entity: "branch", entityId: branchId, after: { publicationId } });
+/** One publication of a branch, with the data it was built from. */
+export async function publicationOf(db: Db, branchId: string, publicationId: string) {
+  const [pub] = await db.select().from(schema.publications).where(and(eq(schema.publications.id, publicationId), eq(schema.publications.branchId, branchId)));
+  return pub ? { ...pub, source: (pub.source as MenuSource | null) ?? null } : null;
+}
+
+/**
+ * What going back to an earlier publication publishes: its catalog, prices and dishes, with each
+ * dish's sold-out state as it is now (a rollback must not bring back yesterday's sold-outs).
+ */
+export async function rollbackSource(db: Db, branchId: string, target: MenuSource): Promise<MenuSource> {
+  const now = new Map((await loadBranchStates(db, branchId)).map((s) => [s.productId, s.availability]));
+  return { ...target, branchStates: target.branchStates.map((s) => ({ ...s, availability: now.get(s.productId) ?? s.availability })) };
+}
+
+/**
+ * Go back to an earlier publication. It is published again as a new version (kind "rollback"), so
+ * the history reads in order and guests' analytics name the version they actually saw. With
+ * restoreDraft, the branch's own draft (which dishes it sells, its prices) is put back too, so the
+ * next publish doesn't quietly bring the rolled-back change back. Brand-wide catalog content stays
+ * as it is in the draft; restoring that is a catalog restore. Approval checks happen before this.
+ */
+export async function rollbackBranch(
+  db: Db,
+  store: MenuStore,
+  branchId: string,
+  target: { id: string; source: MenuSource },
+  by: AuditActor,
+  opts: { restoreDraft?: boolean; approvalRequestId?: string | null; selfApproved?: boolean } = {},
+): Promise<PublishResult> {
+  const source = await rollbackSource(db, branchId, target.source);
+  if (opts.restoreDraft ?? true) await restoreBranchDraft(db, branchId, source, by, target.id);
+  return publishBranch(db, store, branchId, by, { source, kind: "rollback", restoredFrom: target.id, approvalRequestId: opts.approvalRequestId ?? null, selfApproved: opts.selfApproved ?? false });
+}
+
+/** Put a branch's dishes, branch prices and option prices back to a source's, for dishes and options that still exist. */
+async function restoreBranchDraft(db: Db, branchId: string, source: MenuSource, by: AuditActor, from: string) {
+  const { branchProducts, branchOptionPrices, products, options, optionGroups } = schema;
+  const [branch] = await db.select({ brandId: schema.branches.brandId }).from(schema.branches).where(eq(schema.branches.id, branchId));
+  const existing = new Set((await db.select({ id: products.id }).from(products).where(eq(products.brandId, branch!.brandId))).map((r) => r.id));
+  const states = source.branchStates.filter((s) => existing.has(s.productId));
+  const before = await loadBranchStates(db, branchId);
+  await db.delete(branchProducts).where(eq(branchProducts.branchId, branchId));
+  await db.delete(branchOptionPrices).where(eq(branchOptionPrices.branchId, branchId));
+  if (states.length) {
+    await db.insert(branchProducts).values(states.map((s) => ({ branchId, productId: s.productId, availability: s.availability, priceOverride: s.priceOverride })));
+  }
+  const optionPrices = states.flatMap((s) => Object.entries(s.optionPriceOverrides).map(([optionId, price]) => ({ optionId, price })));
+  if (optionPrices.length) {
+    const live = new Set(
+      (await db.select({ id: options.id }).from(options).innerJoin(optionGroups, eq(options.groupId, optionGroups.id)).where(inArray(options.id, optionPrices.map((o) => o.optionId)))).map((r) => r.id),
+    );
+    const rows = optionPrices.filter((o) => live.has(o.optionId)).map((o) => ({ branchId, ...o }));
+    if (rows.length) await db.insert(branchOptionPrices).values(rows);
+  }
+  await audit(db, { ...by, action: "restore", entity: "branch", entityId: branchId, before: { branchStates: before }, after: { restoredFrom: from, branchStates: states } });
 }
