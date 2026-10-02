@@ -1,0 +1,9 @@
+{
+  "name": "@menu/guest",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --format=esm --platform=neutral --main-fields=module,main --minify --outfile=dist/worker.js"
+  }
+}

@@ -1,0 +1,82 @@
+import { Hono } from "hono";
+import { getCookie, setCookie } from "hono/cookie";
+import { keys, type Locale, type MenuSnapshot } from "@menu/core";
+import { renderMenu, renderNotFound } from "./render";
+
+export interface Env {
+  MENU_KV: KVNamespace;
+  SNAPSHOTS: R2Bucket;
+  /**
+   * One data point per menu served (index = branch id). Summed per branch per day, this is the
+   * denominator for analytics tracking coverage. Optional so the menu never depends on it.
+   */
+  MENUS_SERVED?: AnalyticsEngineDataset;
+}
+
+/**
+ * Guest menu worker. It reads only published data (KV pointers + R2 snapshots) and never
+ * talks to the database or the management API, so menus stay up when the dashboard is down.
+ */
+const app = new Hono<{ Bindings: Env }>();
+
+/** Snapshots are immutable, so each isolate can keep the ones it has read. */
+const snapshotCache = new Map<string, MenuSnapshot>();
+
+const LANG_COOKIE = "menu_lang";
+
+function chooseLang(c: { req: { query(k: string): string | undefined; header(k: string): string | undefined } }, cookie: string | undefined, fallback: Locale): { lang: Locale; fromQuery: boolean } {
+  const q = c.req.query("lang");
+  if (q === "en" || q === "ar") return { lang: q, fromQuery: true };
+  if (cookie === "en" || cookie === "ar") return { lang: cookie, fromQuery: false };
+  const accept = (c.req.header("accept-language") ?? "").toLowerCase();
+  for (const part of accept.split(",")) {
+    const tag = part.trim().split(";")[0]!.split("-")[0];
+    if (tag === "ar" || tag === "en") return { lang: tag, fromQuery: false };
+  }
+  return { lang: fallback, fromQuery: false };
+}
+
+async function loadMenu(env: Env, token: string): Promise<MenuSnapshot | null> {
+  const branchId = await env.MENU_KV.get(keys.qr(token));
+  if (!branchId) return null;
+  const snapshotKey = await env.MENU_KV.get(keys.live(branchId));
+  if (!snapshotKey) return null;
+  const cached = snapshotCache.get(snapshotKey);
+  if (cached) return cached;
+  const obj = await env.SNAPSHOTS.get(snapshotKey);
+  if (!obj) return null;
+  const snap = await obj.json<MenuSnapshot>();
+  snapshotCache.set(snapshotKey, snap);
+  return snap;
+}
+
+app.get("/healthz", (c) => c.text("ok"));
+
+app.get("/m/:token", async (c) => {
+  const token = c.req.param("token");
+  const cookie = getCookie(c, LANG_COOKIE);
+  const snap = await loadMenu(c.env, token);
+  const { lang, fromQuery } = chooseLang(c, cookie, snap?.brand.defaultLocale ?? "ar");
+  if (fromQuery) setCookie(c, LANG_COOKIE, lang, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "Lax" });
+  c.header("Content-Language", lang);
+  c.header("Vary", "Accept-Language, Cookie");
+  // Short shared caching keeps the menu fast while price changes still show within a minute.
+  c.header("Cache-Control", "public, max-age=0, s-maxage=60");
+  if (!snap) return c.html(renderNotFound(lang), 404);
+  c.header("X-Menu-Publication", snap.publicationId);
+  try {
+    c.env.MENUS_SERVED?.writeDataPoint({ indexes: [snap.branch.id], blobs: [snap.brand.id, snap.publicationId, token, lang], doubles: [1] });
+  } catch {
+    // Counting must never break the menu.
+  }
+  return c.html(renderMenu(snap, lang, token));
+});
+
+app.get("/m/:token/menu.json", async (c) => {
+  const snap = await loadMenu(c.env, c.req.param("token"));
+  if (!snap) return c.json({ error: "not found" }, 404);
+  c.header("Cache-Control", "public, max-age=0, s-maxage=60");
+  return c.json(snap);
+});
+
+export default app;
