@@ -2,7 +2,7 @@
 
 Rough monthly figure for the pilot at **125,000 menu visits a month** (1.5 million a year), from
 list prices as remembered on 2 October 2026. Verify before quoting; prices change. Once the
-operations screen (PR #13) is live, it shows the real usage and cost per branch.
+Running costs and reliability page is in use, it shows the real usage and cost per branch.
 
 | Item | Usage at 125k visits | Cost a month |
 | --- | --- | --- |

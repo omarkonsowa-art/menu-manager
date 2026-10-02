@@ -10,7 +10,7 @@ import type { MenuStore } from "./store";
  * Cloudflare Workers entry for the management API (apps/api/wrangler.toml).
  * Postgres is Neon in Frankfurt, reached through Hyperdrive, which keeps the connections warm,
  * so each request opens a cheap client and closes it when the response is done.
- * Secrets (RESEND_API_KEY, ANTHROPIC_API_KEY) are set with `wrangler secret put`, never in the file.
+ * Secrets (RESEND_API_KEY, ANTHROPIC_API_KEY, OPS_TOKEN) are set with `wrangler secret put`, never in the file.
  */
 export interface Env {
   HYPERDRIVE: Hyperdrive;
@@ -21,6 +21,8 @@ export interface Env {
   EMAIL_FROM?: string;
   RESEND_API_KEY?: string;
   ANTHROPIC_API_KEY?: string;
+  /** The uptime checker's bearer token; unset means /api/ops/* answers 404. */
+  OPS_TOKEN?: string;
   [key: string]: unknown;
 }
 
@@ -42,6 +44,7 @@ export default {
         mailer: mailerFromEnv(env),
         ai: aiImportFromEnv(strings(env)),
         secureCookies: true,
+        opsToken: env.OPS_TOKEN,
       });
       return await api.fetch(request, env, ctx);
     } finally {

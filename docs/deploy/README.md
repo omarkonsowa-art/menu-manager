@@ -52,7 +52,6 @@ Migrations only add; a bad one is fixed with a new migration, never by editing a
   analytics service is needed yet. The analytics service (`apps/analytics`) has no Worker entry
   point or cron trigger yet; that, the `menu-analytics` queue and the guest's queue and `INGEST`
   bindings per environment get added before analytics is switched on.
-- The uptime checker's token and the operations screens arrive with PR #13.
 - Dish photos (Cloudflare Images or R2) are not built yet.
 
 See also: [go-live checklist](go-live.md) and [pilot running cost](cost.md).

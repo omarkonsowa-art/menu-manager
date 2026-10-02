@@ -104,6 +104,16 @@ menu imported into one shared catalog and live on two test branches.
   branding approval rule (Marketing needs a brand manager or Owner; they don't). Routes:
   `/api/design/templates`, `/api/brands/:id/design` (+ `/template`, `/preview`, `/release`),
   `/api/brands/:id/banners`, `/api/banners/:id` (+ `/archive`).
+- **Version history and going back**: every publish is kept as a version. `GET
+  /api/branches/:id/history` lists them with what each changed; `/history/:publicationId` returns
+  the snapshot guests saw. Going back (`POST /api/branches/:id/rollback`) publishes the old version
+  again as a new "rollback" version, keeps today's sold-out states, and by default puts the
+  branch's own dishes and prices back in its draft. It follows the approval rules like a publish:
+  `GET /api/branches/:id/rollback/:publicationId` shows what it would change, and
+  `POST /api/branches/:id/rollback-requests` asks a second person when prices change. A brand can
+  put its master catalog back to any published version (`GET /api/brands/:id/catalog/history`,
+  `POST /api/brands/:id/catalog/restore`); that edits the draft, so each branch's next publish
+  asks for approval as usual.
 
 - **Staff dashboard** (`apps/dashboard`, React + Vite): sign-in, invitations and password resets;
   brand catalog and master prices; each branch's dishes, branch prices (including size prices) and
@@ -139,6 +149,16 @@ menu imported into one shared catalog and live on two test branches.
   staff phones and opted-out browsers stay out, and the dashboard figures after the rollup match.
   Dishes are opened through the menu's own dish sheet, which reports opens, closes and Order
   changes to the collector; cards redrawn after a language switch are still measured.
+- **Running costs and reliability** (platform console, super admin; `packages/ops`,
+  `apps/api/src/routes/ops.ts`): estimated cost per branch, per 1,000 menu visits and per AI
+  import job, with menu delivery, photos, analytics, publishing and fixed plans kept apart, from
+  recorded usage and an editable price list (list-price assumptions until real invoices exist);
+  public-menu availability per branch against the 99.9% monthly target and publish health, from a
+  synthetic checker (`scripts/uptime-check.ts`, `.github/workflows/uptime.yml`, schedule off until
+  approved, needs `OPS_TOKEN`); and the 1.5 million visits a year capacity plan.
+  `tests/menu-load-time.perf.test.ts` (run alone with `npm run test:perf`, and `scripts/perf-menu.ts <url>`) times the first dish names and
+  prices on a throttled phone against the 2 s typical / 3 s p95 target, and `scripts/load-test.ts
+  <url> --profile peak|surge|stress` replays mealtime peaks and the PRD stress targets.
 - **Analytics screens** (dashboard, **Analytics**): brand and branch pages with headline figures,
   a day-by-day chart, branches side by side, most viewed dishes, sections read, searches and
   promotions; the super admin gets **Analytics, all restaurants** in the platform console with
@@ -148,7 +168,7 @@ menu imported into one shared catalog and live on two test branches.
   `npx tsx scripts/demo-analytics.ts` plus `npm run dashboard` shows them with 30 days of made-up visits.
 
 
-Not built yet: approvals for rollbacks and multi-branch releases, schedules on single dishes,
+Not built yet: dashboard screens for version history, approvals for multi-branch releases, schedules on single dishes,
 scheduled releases, images, the analytics dashboard screens.
 
 ## Layout
@@ -159,6 +179,7 @@ scheduled releases, images, the analytics dashboard screens.
 | `packages/db` | Drizzle schema and migrations (Postgres; PGlite locally, Neon in production via `npm run db:migrate`) |
 | `packages/importer` | Spreadsheet reader and import preview |
 | `packages/analytics` | Measurement rules v1, guest-side collector, reporting rules (`computeMetrics`) |
+| `packages/ops` | Cost model, availability maths, uptime checker, capacity plan |
 | `packages/analytics-server` | Event ingest, partitioned storage, daily rollups, dashboard queries and routes |
 | `apps/api` | Hono management API (runs on Node locally, Workers later) |
 | `apps/api/src/auth` | Capabilities and starter roles, passwords, sessions, permission checks |

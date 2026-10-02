@@ -49,6 +49,6 @@ out is `UPDATE sessions SET revoked_at = now()`.
 | Name | Worker | What |
 | --- | --- | --- |
 | `INGEST_TOKEN` | guest and analytics service, once analytics is switched on | Shared random string the queue consumer sends to the ingest endpoint |
-| `OPS_TOKEN` | API, and the uptime workflow's GitHub secret (PR #13) | Bearer token for the uptime checker; unset means those endpoints don't exist |
+| `OPS_TOKEN` | API, and the uptime workflow's GitHub secret | Bearer token for the uptime checker; unset means those endpoints don't exist. The checker's `OPS_API` is `https://admin.thefoodgallery.biz/api` (the dashboard forwards `/api` to the API) |
 
 Generate random values with `openssl rand -base64 32`.

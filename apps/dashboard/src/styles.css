@@ -330,3 +330,4 @@ label.color input { width: 40px; height: 32px; padding: 2px; flex: none; min-hei
   .kpi-value { font-size: 1.25rem; }
   .kpi .small { display: none; }
 }
+.table-scroll { overflow-x: auto; }
