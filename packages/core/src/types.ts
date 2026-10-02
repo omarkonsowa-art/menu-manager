@@ -124,4 +124,9 @@ export interface MenuSnapshot {
   branch: BranchInfo;
   categories: SnapshotCategory[];
   products: Record<string, SnapshotProduct>;
+  /**
+   * Products the branch offers but is not showing right now (hidden; later also out of schedule).
+   * Never rendered as dishes: search uses it to tell "not available now" from "not on the menu".
+   */
+  unavailable: { id: string; name: Localized }[];
 }

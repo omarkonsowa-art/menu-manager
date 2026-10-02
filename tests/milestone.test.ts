@@ -182,6 +182,28 @@ describe("publishing", () => {
   });
 });
 
+describe("analytics hooks", () => {
+  it("tags dishes, placements and categories with stable ids, and names the exact publication", async () => {
+    const { res, html } = await page(seed.branchB.qrToken, { headers: { "accept-language": "en" } });
+    const meta = JSON.parse(html.match(/<script type="application\/json" id="menu-meta">([^<]*)<\/script>/)![1]!);
+    expect(meta).toEqual({ publicationId: res.headers.get("x-menu-publication"), branchId: seed.branchB.id, brandId: seed.brandId, qrId: seed.branchB.qrToken });
+    expect(html).toMatch(/<section id="(cat_[a-z0-9]+)" class="cat" data-category-id="\1">/);
+    // A dish placed in two categories: one product id, two placement ids.
+    const ids = [...html.matchAll(/data-product-id="([^"]+)" data-placement-id="([^"]+)"/g)];
+    const byProduct = Map.groupBy(ids, (m) => m[1]);
+    const shared = [...byProduct.values()].find((v) => v.length > 1)!;
+    expect(new Set(shared.map((m) => m[2])).size).toBe(shared.length);
+    for (const m of shared) expect(m[2]).toMatch(new RegExp(`^cat_[a-z0-9]+:${m[1]}$`));
+  });
+
+  it("lists hidden dishes for search only, without rendering them", async () => {
+    const { html } = await page(seed.branchA.qrToken, { headers: { "accept-language": "en" } });
+    const unavailable = JSON.parse(html.match(/<script type="application\/json" id="menu-unavailable">([^<]*)<\/script>/)![1]!);
+    expect(unavailable).toContain("pickles مخلل");
+    expect(html).not.toContain("<h3>Pickles</h3>");
+  });
+});
+
 describe("re-import", () => {
   it("updates products in place: no duplicates, branch overrides kept", async () => {
     const form = new FormData();

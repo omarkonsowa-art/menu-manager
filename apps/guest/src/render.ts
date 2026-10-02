@@ -4,14 +4,14 @@ const esc = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 const UI = {
-  en: { search: "Search the menu", soldOut: "Sold out", from: "from", noResults: "No dishes match your search.", other: "العربية", notFound: "This menu is not available.", published: "Updated" },
-  ar: { search: "ابحث في القائمة", soldOut: "نفدت الكمية", from: "يبدأ من", noResults: "لا توجد أطباق مطابقة لبحثك.", other: "English", notFound: "هذه القائمة غير متاحة.", published: "آخر تحديث" },
+  en: { search: "Search the menu", soldOut: "Sold out", from: "from", noResults: "No dishes match your search.", unavailable: "This dish isn't available right now.", other: "العربية", notFound: "This menu is not available.", published: "Updated" },
+  ar: { search: "ابحث في القائمة", soldOut: "نفدت الكمية", from: "يبدأ من", noResults: "لا توجد أطباق مطابقة لبحثك.", unavailable: "هذا الطبق غير متاح حالياً.", other: "English", notFound: "هذه القائمة غير متاحة.", published: "آخر تحديث" },
 } as const;
 
 /** Arabic text falls back to English when a translation is missing, and vice versa. */
 const pick = (t: { en: string; ar: string }, lang: Locale) => (lang === "ar" ? t.ar || t.en : t.en || t.ar);
 
-function productCard(p: SnapshotProduct, snap: MenuSnapshot, lang: Locale): string {
+function productCard(p: SnapshotProduct, snap: MenuSnapshot, lang: Locale, categoryId: string): string {
   const ui = UI[lang];
   const money = (m: number) => formatMoney(m, snap.brand.currency, lang);
   const price =
@@ -29,11 +29,14 @@ function productCard(p: SnapshotProduct, snap: MenuSnapshot, lang: Locale): stri
     .join("");
   const soldOut = p.availability === "sold_out";
   const search = esc(`${p.name.en} ${p.name.ar} ${p.description.en} ${p.description.ar}`.toLowerCase());
-  return `<article class="dish${soldOut ? " sold-out" : ""}" data-search="${search}">
+  return `<article class="dish${soldOut ? " sold-out" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${categoryId}:${p.id}`)}" data-search="${search}">
 ${p.imageUrl ? `<img src="${esc(p.imageUrl)}" alt="" loading="lazy" width="96" height="96">` : ""}
 <div class="body"><div class="head"><h3>${esc(pick(p.name, lang))}</h3>${soldOut ? `<span class="badge">${ui.soldOut}</span>` : price}</div>
 ${pick(p.description, lang) ? `<p>${esc(pick(p.description, lang))}</p>` : ""}${groups}</div></article>`;
 }
+
+/** JSON safe to embed in a <script> element. */
+const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
 
 export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string): string {
   const ui = UI[lang];
@@ -43,8 +46,8 @@ export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string): str
   const nav = snap.categories.map((c) => `<a href="#${c.id}">${esc(pick(c.name, lang))}</a>`).join("");
   const sections = snap.categories
     .map(
-      (c) => `<section id="${c.id}" class="cat"><h2>${esc(pick(c.name, lang))}</h2>
-${c.productIds.map((id) => productCard(snap.products[id]!, snap, lang)).join("\n")}</section>`,
+      (c) => `<section id="${c.id}" class="cat" data-category-id="${esc(c.id)}"><h2>${esc(pick(c.name, lang))}</h2>
+${c.productIds.map((id) => productCard(snap.products[id]!, snap, lang, c.id)).join("\n")}</section>`,
     )
     .join("\n");
   const title = `${pick(snap.brand.name, lang)} · ${pick(snap.branch.name, lang)}`;
@@ -96,12 +99,16 @@ footer{color:var(--m);font-size:.75rem;text-align:center;padding:0 16px 24px}
 <a class="lang" href="/m/${esc(token)}?lang=${other}" hreflang="${other}" lang="${other}">${UI[lang].other}</a></header>
 ${snap.brand.notice ? `<div class="notice" role="note">${esc(pick(snap.brand.notice, lang))}</div>` : ""}
 <div class="bar"><input type="search" id="q" placeholder="${ui.search}" aria-label="${ui.search}" autocomplete="off"><nav>${nav}</nav></div>
-<main>${sections}<p class="empty" id="empty">${ui.noResults}</p></main>
+<main>${sections}<p class="empty" id="empty" data-none="${ui.noResults}" data-unavailable="${ui.unavailable}">${ui.noResults}</p></main>
+<script type="application/json" id="menu-meta">${scriptJson({ publicationId: snap.publicationId, branchId: snap.branch.id, brandId: snap.brand.id, qrId: token })}</script>
+<script type="application/json" id="menu-unavailable">${scriptJson(snap.unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase()))}</script>
 <footer>${ui.published} ${esc(published)}</footer>
 <script>
 (()=>{const q=document.getElementById('q'),e=document.getElementById('empty');
 q.addEventListener('input',()=>{const v=q.value.trim().toLowerCase();let any=false;
 document.querySelectorAll('.cat').forEach(s=>{let n=0;s.querySelectorAll('.dish').forEach(d=>{const m=!v||d.dataset.search.includes(v);d.hidden=!m;if(m)n++});s.hidden=n===0;if(n)any=true});
+const un=JSON.parse(document.getElementById('menu-unavailable').textContent);
+e.textContent=!any&&v&&un.some(n=>n.includes(v))?e.dataset.unavailable:e.dataset.none;
 e.style.display=any?'none':'block'})})();
 </script>
 </body>

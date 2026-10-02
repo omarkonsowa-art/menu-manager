@@ -6,6 +6,11 @@ import { renderMenu, renderNotFound } from "./render";
 export interface Env {
   MENU_KV: KVNamespace;
   SNAPSHOTS: R2Bucket;
+  /**
+   * One data point per menu served (index = branch id). Summed per branch per day, this is the
+   * denominator for analytics tracking coverage. Optional so the menu never depends on it.
+   */
+  MENUS_SERVED?: AnalyticsEngineDataset;
 }
 
 /**
@@ -59,6 +64,11 @@ app.get("/m/:token", async (c) => {
   c.header("Cache-Control", "public, max-age=0, s-maxage=60");
   if (!snap) return c.html(renderNotFound(lang), 404);
   c.header("X-Menu-Publication", snap.publicationId);
+  try {
+    c.env.MENUS_SERVED?.writeDataPoint({ indexes: [snap.branch.id], blobs: [snap.brand.id, snap.publicationId, token, lang], doubles: [1] });
+  } catch {
+    // Counting must never break the menu.
+  }
   return c.html(renderMenu(snap, lang, token));
 });
 

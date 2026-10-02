@@ -31,6 +31,13 @@ menu imported into one shared catalog and live on two test branches.
 - **Permission checks** on every restaurant route, scoped to the brand or branch touched. Other
   organizations' ids answer "not found". The permissions plan is in the project files
   (`permissions/roles-and-approvals.md`).
+- **Analytics hooks** (no tracking yet): dish cards carry `data-product-id` and `data-placement-id`
+  (`categoryId:productId`), sections carry `data-category-id`, the page embeds `#menu-meta` with
+  `publicationId`, `branchId`, `brandId` and `qrId`, hidden dishes are listed for search only so a
+  failed search can say "not available now", and each served menu writes one Analytics Engine data
+  point per branch. Still to honour when those features land: snapshots store the resolved
+  `promotionId` per product and time window, and dish detail opens come from click/keyboard
+  handlers, never touchstart.
 
 Not built yet: the dashboard screens, approval before publishing, schedules, promotions, My list,
 images, analytics.
