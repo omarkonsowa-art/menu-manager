@@ -116,7 +116,7 @@ describe("running cost", () => {
 
     const before = await call(`/platform/ops/costs?from=${today}&to=${today}`);
     expect(before.status).toBe(200);
-    expect(before.body).toMatchObject({ visits: 40, visitsMeasured: true, aiCostRecorded: false, days: 1 });
+    expect(before.body).toMatchObject({ visits: 40, visitsMeasured: true, aiCostRecorded: true, aiJobs: { count: 0, costMicroUsd: 0 }, days: 1 });
     const a = before.body.branches.find((b: { branchId: string }) => b.branchId === seed.branchA.id);
     const b = before.body.branches.find((b: { branchId: string }) => b.branchId === seed.branchB.id);
     // One day of the fixed $30 a month, shared 3:1 by visits.
@@ -125,8 +125,7 @@ describe("running cost", () => {
     expect(a.per1000Visits).toBe(25_000_000);
     expect(a).toMatchObject({ name: "Test Branch A", brandName: "Seekh Mashwy", visits: 30, publishes: 1 });
 
-    // The AI import (PR #6) adds these columns; jobs with a cost then count against their brand.
-    await dbHandle.db.execute(sql`ALTER TABLE import_jobs ADD COLUMN IF NOT EXISTS ai_model text, ADD COLUMN IF NOT EXISTS ai_cost_micro_usd integer NOT NULL DEFAULT 0`);
+    // AI import jobs with a cost count against their brand.
     await dbHandle.db.execute(sql`UPDATE import_jobs SET ai_model = 'test-model', ai_cost_micro_usd = 400000`);
     const after = await call(`/platform/ops/costs?from=${today}&to=${today}`);
     expect(after.body).toMatchObject({ aiCostRecorded: true, aiJobs: { count: 1, costMicroUsd: 400_000 } });
