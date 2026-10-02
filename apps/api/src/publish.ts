@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { buildSnapshot, keys, type MenuSnapshot } from "@menu/core";
+import { buildSnapshot, keys, type BrandDesign, type MenuSnapshot } from "@menu/core";
 import { schema, type Db } from "@menu/db";
-import { getBranchWithBrand, loadBranchStates, loadCatalog, toBranchInfo, toBrandInfo } from "./catalog";
+import { loadBranchStates } from "./catalog";
 import { buildSource, type MenuSource } from "./approvals/changes";
 import { newId, sha256 } from "./ids";
 import { audit, type AuditActor } from "./audit";
@@ -9,18 +9,8 @@ import type { MenuStore } from "./store";
 
 /** Build the branch menu from current draft data without publishing it (for previews). */
 export async function draftSnapshot(db: Db, branchId: string): Promise<MenuSnapshot | null> {
-  const row = await getBranchWithBrand(db, branchId);
-  if (!row) return null;
-  const catalog = await loadCatalog(db, row.brand.id);
-  return buildSnapshot({
-    publicationId: "draft",
-    publishedAt: new Date().toISOString(),
-    brand: toBrandInfo(row.brand),
-    branch: toBranchInfo(row.branch),
-    categories: catalog.categories,
-    products: catalog.products,
-    branchStates: await loadBranchStates(db, branchId),
-  });
+  const source = await buildSource(db, branchId);
+  return source ? buildSnapshot({ ...source, publicationId: "draft", publishedAt: new Date().toISOString() }) : null;
 }
 
 export interface PublishResult {
@@ -42,7 +32,7 @@ export async function livePublication(db: Db, branchId: string) {
 export interface PublishOptions {
   /** Build from this data instead of the current draft (used for availability-only releases). */
   source?: MenuSource;
-  kind?: "full" | "availability" | "rollback";
+  kind?: "full" | "availability" | "design" | "rollback";
   /** For a rollback: the publication brought back. */
   restoredFrom?: string;
   approvalRequestId?: string | null;
@@ -98,7 +88,7 @@ export async function publishBranch(db: Db, store: MenuStore, branchId: string, 
   await db.update(schema.branches).set({ livePublicationId: publicationId }).where(eq(schema.branches.id, branchId));
   await audit(db, {
     ...by,
-    action: opts.kind === "availability" ? "publish.availability" : opts.kind === "rollback" ? "rollback" : "publish",
+    action: opts.kind === "availability" ? "publish.availability" : opts.kind === "design" ? "publish.design" : opts.kind === "rollback" ? "rollback" : "publish",
     entity: "branch",
     entityId: branchId,
     after: { publicationId, ...(opts.restoredFrom ? { restoredFrom: opts.restoredFrom } : {}), approvalRequestId: opts.approvalRequestId ?? null, selfApproved: opts.selfApproved ?? false },
@@ -124,6 +114,20 @@ export async function publishAvailability(db: Db, store: MenuStore, branchId: st
   });
   if (!changed) return null;
   return publishBranch(db, store, branchId, by, { source: { ...live.source, branchStates }, kind: "availability" });
+}
+
+/**
+ * Design release: the live menu with only the brand's current design applied, so price or menu
+ * changes waiting in the branch draft don't go out with it. Null when the branch has never been
+ * published or its design is already live.
+ */
+export async function publishDesign(db: Db, store: MenuStore, branchId: string, by: AuditActor, design: BrandDesign | undefined, opts: { selfApproved?: boolean } = {}): Promise<PublishResult | null> {
+  const live = await livePublication(db, branchId);
+  if (!live?.source) return null;
+  const { design: _, ...brand } = live.source.brand;
+  const source = { ...live.source, brand: design ? { ...brand, design } : brand };
+  const result = await publishBranch(db, store, branchId, by, { source, kind: "design", selfApproved: opts.selfApproved });
+  return result.unchanged ? null : result;
 }
 
 /** One publication of a branch, with the data it was built from. */

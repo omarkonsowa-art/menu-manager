@@ -32,7 +32,33 @@ export const brands = pgTable("brands", {
   theme: jsonb("theme").notNull(),
   /** Optional banner shown on every menu of the brand, e.g. "test prices". */
   notice: jsonb("notice"),
+  /** Draft design (template, layout, branding; see @menu/core design.ts). Null until first saved. Guests see it only once published. */
+  design: jsonb("design"),
+  /** Goes up on every design save; saves must name the revision they started from. */
+  designRevision: integer("design_revision").notNull().default(0),
   createdAt: createdAt(),
+});
+
+/** Promotional banners (one slide each). Draft until a branch publishes. */
+export const banners = pgTable("banners", {
+  id: id(),
+  brandId: text("brand_id").notNull().references(() => brands.id),
+  /** Empty: every branch of the brand. */
+  branchIds: jsonb("branch_ids").$type<string[]>().notNull(),
+  kicker: jsonb("kicker").notNull(),
+  headline: jsonb("headline").notNull(),
+  meta: jsonb("meta").notNull(),
+  badge: text("badge").notNull().default(""),
+  imageUrl: text("image_url"),
+  style: text("style", { enum: ["highlight", "deep", "warm"] }).notNull().default("highlight"),
+  categoryId: text("category_id"),
+  promotionId: text("promotion_id"),
+  schedule: jsonb("schedule"),
+  sort: integer("sort").notNull().default(0),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+  createdBy: text("created_by").notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
 });
 
 export const branches = pgTable(
@@ -45,6 +71,8 @@ export const branches = pgTable(
     nameAr: text("name_ar").notNull(),
     /** The publication guests see now (moves on publish and rollback). Changes are measured against it. */
     livePublicationId: text("live_publication_id"),
+    /** IANA timezone menu and promotion schedules are read in. */
+    timezone: text("timezone").notNull().default("Africa/Cairo"),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("branches_brand_slug").on(t.brandId, t.slug)],
@@ -104,6 +132,67 @@ export const placements = pgTable(
   (t) => [primaryKey({ columns: [t.categoryId, t.productId] })],
 );
 
+/**
+ * A brand menu such as Breakfast, Lunch or Ramadan: a named, ordered set of sections. Branches
+ * run it on their own schedule (branch_menus). Archived menus stay for history.
+ */
+export const menus = pgTable("menus", {
+  id: id(),
+  brandId: text("brand_id").notNull().references(() => brands.id),
+  nameEn: text("name_en").notNull(),
+  nameAr: text("name_ar").notNull(),
+  /** Section ids in display order. */
+  categoryIds: jsonb("category_ids").$type<string[]>().notNull(),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** A menu as one branch runs it. */
+export const branchMenus = pgTable(
+  "branch_menus",
+  {
+    branchId: text("branch_id").notNull().references(() => branches.id, { onDelete: "cascade" }),
+    menuId: text("menu_id").notNull().references(() => menus.id, { onDelete: "cascade" }),
+    /** Higher shows first when several menus are on. */
+    priority: integer("priority").notNull().default(0),
+    /** Shown when no other menu is on. Every branch with scheduled menus needs one. */
+    fallback: boolean("fallback").notNull().default(false),
+    /** Schedule (see @menu/core schedule.ts), or null for always. */
+    schedule: jsonb("schedule"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.branchId, t.menuId] })],
+);
+
+/**
+ * A promotion on a brand's dishes for chosen branches (or all of them). It is part of each
+ * branch's draft, so it reaches guests only through a publish, with approval when the rules ask.
+ */
+export const promotions = pgTable("promotions", {
+  id: id(),
+  brandId: text("brand_id").notNull().references(() => brands.id),
+  nameEn: text("name_en").notNull(),
+  nameAr: text("name_ar").notNull(),
+  kind: text("kind", { enum: ["fixed_price", "percent_off", "amount_off"] }).notNull(),
+  /** Minor units for fixed_price and amount_off; percent for percent_off. */
+  value: integer("value").notNull(),
+  priority: integer("priority").notNull().default(0),
+  schedule: jsonb("schedule"),
+  allowZeroPrice: boolean("allow_zero_price").notNull().default(false),
+  /** Every branch of the brand, including ones opened later. Otherwise only branchIds. */
+  allBranches: boolean("all_branches").notNull().default(false),
+  branchIds: jsonb("branch_ids").$type<string[]>().notNull(),
+  productIds: jsonb("product_ids").$type<string[]>().notNull(),
+  categoryIds: jsonb("category_ids").$type<string[]>().notNull(),
+  optionIds: jsonb("option_ids").$type<string[]>().notNull(),
+  /** Archived promotions leave each branch's menu on its next publish. */
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+  createdBy: text("created_by").notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
 /** A product activated in a branch, with that branch's availability and optional price override. */
 export const branchProducts = pgTable(
   "branch_products",
@@ -146,9 +235,10 @@ export const publications = pgTable("publications", {
   publishedBy: text("published_by").notNull(),
   /**
    * "full" publishes everything in the draft; "availability" only applies sold-out/hidden changes
-   * to the live menu; "rollback" brings back an earlier publication (restoredFrom) as a new version.
+   * to the live menu; "design" only the brand's design; "rollback" brings back an earlier
+   * publication (restoredFrom) as a new version.
    */
-  kind: text("kind", { enum: ["full", "availability", "rollback"] }).notNull().default("full"),
+  kind: text("kind", { enum: ["full", "availability", "design", "rollback"] }).notNull().default("full"),
   restoredFrom: text("restored_from"),
   /** The catalog and branch data the snapshot was built from, so later changes can be compared against it. */
   source: jsonb("source"),
@@ -162,11 +252,43 @@ export const importJobs = pgTable("import_jobs", {
   id: id(),
   brandId: text("brand_id").notNull().references(() => brands.id),
   fileName: text("file_name").notNull(),
-  status: text("status", { enum: ["previewed", "accepted", "discarded"] }).notNull(),
+  /** failed: the AI extraction gave up (the attempts it made are still costed here). */
+  status: text("status", { enum: ["previewed", "accepted", "discarded", "failed"] }).notNull(),
   preview: jsonb("preview").notNull(),
+  /** xlsx, or ai for PDFs and photos read by Claude. */
+  kind: text("kind", { enum: ["xlsx", "ai"] }).notNull().default("xlsx"),
+  /** SHA-256 of the uploaded file. */
+  fileHash: text("file_hash"),
+  aiModel: text("ai_model"),
+  aiAttempts: integer("ai_attempts").notNull().default(0),
+  aiInputTokens: integer("ai_input_tokens").notNull().default(0),
+  aiOutputTokens: integer("ai_output_tokens").notNull().default(0),
+  /** What the job cost, in millionths of a US dollar. 0 for spreadsheets and reused results. */
+  aiCostMicroUsd: integer("ai_cost_micro_usd").notNull().default(0),
+  /** The result was reused from an earlier extraction of the same file, so nothing was paid. */
+  aiCached: boolean("ai_cached").notNull().default(false),
+  error: text("error"),
   createdBy: text("created_by").notNull(),
   createdAt: createdAt(),
 });
+
+/**
+ * AI extraction results, reused when the same file is imported again in the same organization
+ * with the same model and prompt, so a file is never paid for twice.
+ */
+export const aiExtractions = pgTable(
+  "ai_extractions",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    fileHash: text("file_hash").notNull(),
+    model: text("model").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    result: jsonb("result").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("ai_extractions_key").on(t.organizationId, t.fileHash, t.model, t.promptVersion)],
+);
 
 /** Append-only: a database trigger refuses UPDATE and DELETE (migration 0003). */
 export const auditLog = pgTable("audit_log", {
