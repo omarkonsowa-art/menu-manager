@@ -1,0 +1,100 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
+import { SessionProvider, useSession } from "./session";
+import { ConsoleShell, RestaurantShell, useOrg } from "./Shell";
+import { AcceptInvite, ForgotPassword, ResetPassword, SignIn } from "./pages/Auth";
+import { Catalog } from "./pages/Catalog";
+import { BranchMenu } from "./pages/BranchMenu";
+import { Publish } from "./pages/Publish";
+import { Import } from "./pages/Import";
+import { ApprovalDetail, Approvals } from "./pages/Approvals";
+import { Team } from "./pages/Team";
+import { Audit } from "./pages/Audit";
+import { Account } from "./pages/Account";
+import { Admins, OrganizationDetail, Organizations } from "./pages/Console";
+import { Loading } from "./ui";
+import "./styles.css";
+
+/** Restaurant home: the first branch's menu, where most day-to-day work happens. */
+function Home() {
+  const { brands, branches } = useOrg();
+  let remembered: { branchId?: string } = {};
+  try {
+    remembered = JSON.parse(localStorage.getItem("menu-manager:place") ?? "{}");
+  } catch {
+    /* nothing remembered */
+  }
+  const branch = branches.find((b) => b.id === remembered.branchId) ?? branches[0];
+  if (branch) return <Navigate to={`/branches/${branch.id}/menu`} replace />;
+  if (brands[0]) return <Navigate to={`/brands/${brands[0].id}/catalog`} replace />;
+  return null;
+}
+
+function App() {
+  const { me, loading } = useSession();
+  const location = useLocation();
+  if (loading) return <main className="page"><Loading /></main>;
+
+  const publicRoutes = (
+    <>
+      <Route path="/sign-in" element={me ? <Navigate to="/" replace /> : <SignIn />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/accept-invite" element={<AcceptInvite />} />
+    </>
+  );
+
+  if (!me) {
+    return (
+      <Routes>
+        {publicRoutes}
+        <Route path="*" element={<Navigate to="/sign-in" replace state={{ from: location.pathname }} />} />
+      </Routes>
+    );
+  }
+
+  if (me.user.kind === "platform") {
+    return (
+      <Routes>
+        {publicRoutes}
+        <Route element={<ConsoleShell />}>
+          <Route path="/console" element={<Organizations />} />
+          <Route path="/console/organizations/:orgId" element={<OrganizationDetail />} />
+          <Route path="/console/admins" element={<Admins />} />
+          <Route path="/account" element={<Account />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/console" replace />} />
+      </Routes>
+    );
+  }
+
+  return (
+    <Routes>
+      {publicRoutes}
+      <Route element={<RestaurantShell />}>
+        <Route path="/" element={<Home />} />
+        <Route path="/brands/:brandId/catalog" element={<Catalog />} />
+        <Route path="/brands/:brandId/import" element={<Import />} />
+        <Route path="/branches/:branchId/menu" element={<BranchMenu />} />
+        <Route path="/branches/:branchId/publish" element={<Publish />} />
+        <Route path="/approvals" element={<Approvals />} />
+        <Route path="/approvals/:id" element={<ApprovalDetail />} />
+        <Route path="/team" element={<Team />} />
+        <Route path="/audit" element={<Audit />} />
+        <Route path="/account" element={<Account />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <SessionProvider>
+        <App />
+      </SessionProvider>
+    </BrowserRouter>
+  </StrictMode>,
+);
