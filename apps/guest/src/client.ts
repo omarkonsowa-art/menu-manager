@@ -378,6 +378,10 @@ if (track()) {
 
 /* ---------- sheets ---------- */
 
+/** The analytics collector, when the menu loaded it (only while analytics is switched on). */
+type Measure = { detailOpened(productId: string, placementId?: string): boolean; detailClosed(): void; listChanged(productId: string, quantityDelta: number): void };
+const measure = () => (window as unknown as { __menuAnalytics?: Measure }).__menuAnalytics;
+
 const scrim = $("#scrim");
 let closing: ReturnType<typeof setTimeout> | null = null;
 function openSheet(html: string, kind: "dish" | "order", again = false) {
@@ -397,6 +401,7 @@ function openSheet(html: string, kind: "dish" | "order", again = false) {
 }
 function closeSheet() {
   if (scrim.hidden || closing) return;
+  if (scrim.dataset.kind === "dish") measure()?.detailClosed();
   $("#orderbtn").classList.remove("small");
   const sheet = $(".sheet", scrim);
   const done = () => {
@@ -426,9 +431,10 @@ document.addEventListener("keydown", (e) => {
 });
 
 /** A dish: pick size and options, choose how many, add it to the Order. */
-function openDish(pid: string) {
+function openDish(pid: string, placementId?: string) {
   const p = data.products[pid];
   if (!p) return;
+  measure()?.detailOpened(pid, placementId);
   const cat = categoryOf(pid);
   const draft: OrderLine = { pid, qty: 1, sel: defaultSelection(p) };
   const sold = p.availability === "sold_out";
@@ -488,6 +494,7 @@ ${groups}
         if (same) same.qty = Math.min(99, same.qty + line.qty);
         else order.push(line);
         saveOrder();
+        measure()?.listChanged(pid, line.qty);
         b.innerHTML = TICK + t().added;
         b.disabled = true;
         setTimeout(() => {
@@ -514,6 +521,7 @@ function quickAdd(btn: HTMLButtonElement, pid: string) {
   else order.push(line);
   store.set(ORDER_KEY, order);
   renderOrderButton();
+  measure()?.listChanged(pid, 1);
   rollCount(btn.closest<HTMLElement>(".dish")!, true);
   btn.innerHTML = `${TICK}<span>${t().addShort}</span>`;
   btn.classList.remove("done");
@@ -535,6 +543,7 @@ function quickRemove(btn: HTMLButtonElement, pid: string) {
   if (--order[k]!.qty < 1) order.splice(k, 1);
   store.set(ORDER_KEY, order);
   renderOrderButton();
+  measure()?.listChanged(pid, -1);
   rollCount(btn.closest<HTMLElement>(".dish")!, false);
 }
 const bump = () => {
@@ -548,13 +557,13 @@ $("#main").addEventListener("click", (e) => {
   if (!d) return;
   const q = (e.target as Element).closest<HTMLButtonElement>(".qadd");
   const r = (e.target as Element).closest<HTMLButtonElement>(".qrm");
-  withData(() => (q ? quickAdd(q, d.dataset.productId!) : r ? quickRemove(r, d.dataset.productId!) : openDish(d.dataset.productId!)));
+  withData(() => (q ? quickAdd(q, d.dataset.productId!) : r ? quickRemove(r, d.dataset.productId!) : openDish(d.dataset.productId!, d.dataset.placementId)));
 });
 $("#main").addEventListener("keydown", (e) => {
   const d = e.target as HTMLElement;
   if ((e.key === "Enter" || e.key === " ") && d.classList.contains("dish")) {
     e.preventDefault();
-    withData(() => openDish(d.dataset.productId!));
+    withData(() => openDish(d.dataset.productId!, d.dataset.placementId));
   }
 });
 
@@ -609,7 +618,9 @@ function openOrder(confirming = false, again = false) {
       const i = Number(b.dataset.i);
       const l = order[i]!;
       if (l.qty + Number(b.dataset.d) < 1) return removeAt(i);
-      l.qty = Math.min(99, l.qty + Number(b.dataset.d));
+      const qty = Math.min(99, l.qty + Number(b.dataset.d));
+      if (qty !== l.qty) measure()?.listChanged(l.pid, qty - l.qty);
+      l.qty = qty;
       saveOrder();
       openOrder(false, true);
     }
@@ -703,6 +714,8 @@ function toEmpty() {
   }).onfinish = () => (em.style.overflow = "");
 }
 function removeAt(i: number) {
+  const gone = order[i];
+  if (gone) measure()?.listChanged(gone.pid, -gone.qty);
   const ln = $$(".check .line", scrim)[i];
   if (!ln || calm()) {
     order.splice(i, 1);
@@ -727,6 +740,7 @@ function removeAt(i: number) {
   };
 }
 function clearAll() {
+  order.forEach((l) => measure()?.listChanged(l.pid, -l.qty));
   if (calm()) {
     order = [];
     saveOrder();

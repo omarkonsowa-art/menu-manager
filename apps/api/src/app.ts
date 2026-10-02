@@ -6,7 +6,7 @@ import { schema } from "@menu/db";
 import { loadBranchStates, loadCatalog, getBranchProduct } from "./catalog";
 import { acceptImport, createImportJob } from "./imports";
 import { aiBudget, createAiImportJob, estimateAiImport, mediaTypeOf } from "./ai-import";
-import { draftSnapshot, publishAvailability, rollbackBranch } from "./publish";
+import { draftSnapshot, publishAvailability } from "./publish";
 import { audit } from "./audit";
 import { newQrToken, newId } from "./ids";
 import { assertOptionInBrand, assertProductInBrand, branchTarget, brandTarget, can, demand, importTarget, loadGrants, productTarget, reaches, scopeCovers, type Principal } from "./auth/access";
@@ -19,6 +19,9 @@ import { registerTeamRoutes } from "./routes/team";
 import { registerApprovalRoutes } from "./routes/approvals";
 import { registerAuditRoutes } from "./routes/audit";
 import { registerBulkRoutes } from "./routes/bulk";
+import { registerHistoryRoutes } from "./routes/history";
+import { registerAnalyticsRoutes } from "./routes/analytics";
+import { registerOpsRoutes } from "./routes/ops";
 import { registerScheduleRoutes } from "./routes/schedules";
 import { registerDesignRoutes } from "./routes/design";
 import { menuAt, priceAt } from "@menu/core";
@@ -64,9 +67,12 @@ export function createApi(deps: ApiDeps) {
   registerTeamRoutes(app, deps);
   registerApprovalRoutes(app, deps);
   registerAuditRoutes(app, deps);
+  registerAnalyticsRoutes(app, deps);
+  registerOpsRoutes(app, deps);
   registerScheduleRoutes(app, deps);
   registerDesignRoutes(app, deps);
   registerBulkRoutes(app, deps);
+  registerHistoryRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 
@@ -286,15 +292,6 @@ export function createApi(deps: ApiDeps) {
     const t = await branchTarget(db, p, c.req.param("branchId"));
     demand(p, "catalog.view", t);
     return c.json(await db.select().from(publications).where(eq(publications.branchId, t.branchId)).orderBy(desc(publications.createdAt)));
-  });
-
-  app.post("/branches/:branchId/rollback", async (c) => {
-    const p = merchant(c);
-    const t = await branchTarget(db, p, c.req.param("branchId"));
-    demand(p, "menu.rollback", t);
-    const { publicationId } = await c.req.json<{ publicationId: string }>();
-    await rollbackBranch(db, store, t.branchId, publicationId, actorOf(p));
-    return c.json({ ok: true });
   });
 
   app.get("/branches/:branchId/qr", async (c) => {
