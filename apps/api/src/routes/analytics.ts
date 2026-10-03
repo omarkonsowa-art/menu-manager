@@ -8,13 +8,14 @@ import type { ApiDeps, AppEnv, Ctx } from "../env";
 
 const { organizations, brands, branches, products, categories, promotions } = schema;
 
-const isSuperAdmin = (p: Principal | null) => p?.user.kind === "platform" && p.user.platformRole === "super_admin";
+/** In support mode even the super admin sees only what the support grant covers. */
+const isSuperAdmin = (p: Principal | null) => p?.user.kind === "platform" && p.user.platformRole === "super_admin" && !p.support;
 
-/** The signed-in person who may read analytics at all: a restaurant person, or the super admin. */
+/** The signed-in person who may read analytics at all: a restaurant person, support under a grant, or the super admin. */
 function reader(c: Ctx): Principal {
   const p = c.get("principal");
   if (!p) throw new HTTPException(401, { message: "Sign in first" });
-  if (p.user.kind === "platform" && !isSuperAdmin(p)) throw new HTTPException(403, { message: "Only a super admin can see restaurant analytics" });
+  if (p.user.kind === "platform" && !isSuperAdmin(p) && !p.support) throw new HTTPException(403, { message: "Only a super admin can see restaurant analytics" });
   return p;
 }
 
@@ -25,7 +26,7 @@ function reader(c: Ctx): Principal {
  */
 export async function authorizeAnalytics(db: Db, p: Principal, scope: Scope): Promise<boolean> {
   if (isSuperAdmin(p)) return true;
-  if (p.user.kind !== "merchant") return false;
+  if (p.user.kind !== "merchant" && !p.support) return false;
   if ("all" in scope) return false;
   const t = "branchId" in scope ? await branchTarget(db, p, scope.branchId) : await brandTarget(db, p, scope.brandId);
   return can(p, "analytics.view", t);

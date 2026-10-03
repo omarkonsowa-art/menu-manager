@@ -1,0 +1,46 @@
+# Go-live checklist
+
+Each line needs the named person's say-so. Nothing is switched on by default.
+
+## Legal and privacy
+- [ ] **Hosting decision** (Omar, with an Egyptian lawyer): Frankfurt plus Egypt's PDPL cross-border
+      transfer licence, or the split with staff accounts, raw analytics and IP addresses in Egypt.
+- [ ] **PDPL licence** applied for, and granted if the Frankfurt route is chosen, before real staff
+      or guest data is stored.
+- [ ] **Privacy notice** final: privacy contact email filled in, lawyer has reviewed it, Arabic and
+      English both published at the guest page's Privacy link.
+- [ ] Data processing terms accepted with Cloudflare, Neon, Resend and Anthropic.
+
+## Accounts and DNS
+- [ ] Cloudflare account, Neon project and GitHub environments set up (README, "First-time setup").
+- [ ] `thefoodgallery.biz` (or the chosen domain) on Cloudflare, with `menu.` and `admin.` (and the
+      `-staging` pair) attached as Worker custom domains.
+- [ ] Resend domain verified: the 3 DNS records (DKIM, SPF, MX for bounces) added and showing
+      "Verified"; `RESEND_API_KEY` set. Send one test invitation to Omar on staging.
+- [ ] `ANTHROPIC_API_KEY` set if PDF and photo imports are wanted at launch.
+
+## Staging rehearsal
+- [ ] Deploy to staging, create a super admin, create the organization and two Owners, import the
+      real menu, publish two branches, open each QR link on an Android and an iPhone.
+- [ ] Time the menu on a phone over mobile data (target: 2 s typical, 3 s at worst).
+
+- [ ] Backups: set `BACKUP_PASSPHRASE`, run the Database backup workflow by hand, and do the restore
+      drill on staging ([backups.md](backups.md)). Omar decides whether to switch on its daily schedule.
+
+## Production
+- [ ] Deploy to production (Omar approves the run in GitHub), create Omar's super admin account.
+- [ ] Create the organization and Owners, import and publish the pilot branches' menus.
+- [ ] Print the QR codes and scan each one in the branch.
+
+## Analytics (only after the privacy notice is final)
+- [ ] Fill in the privacy notice details as guest Worker variables (`PRIVACY_CONTROLLER_EN/_AR`,
+      `PRIVACY_EMAIL`, `PRIVACY_PROVIDERS_EN/_AR`); until then the notice shows placeholders.
+- [ ] Analytics service (`apps/analytics/wrangler.toml`, Worker `menu-analytics`): set its Hyperdrive
+      id and `INGEST_TOKEN` (same value as the guest's), turn on its `*/5 * * * *` cron, deploy it.
+      Its tables are created on first use by the service, not by `db:migrate`.
+- [ ] Create the `menu-analytics` queue and add the queue and `INGEST` bindings under
+      `[env.production]` in `apps/guest/wrangler.toml`.
+- [ ] Set `ANALYTICS = "on"` in `apps/guest/wrangler.toml` for production and redeploy the guest menu.
+- [ ] Check staff phones are excluded and the first day's figures appear the next morning.
+- [ ] Uptime checks: Omar decides whether to switch on the schedule in `.github/workflows/uptime.yml`.
+      No load test against the live menu without Omar's go-ahead.

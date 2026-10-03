@@ -1,0 +1,67 @@
+# Management API Worker. It has no public route of its own: the dashboard Worker forwards
+# /api/* to it through a service binding, so the dashboard and the API share one origin
+# and the session cookie stays first-party.
+# Postgres is Neon (Frankfurt, aws-eu-central-1) through Hyperdrive. Secrets are set with
+# `wrangler secret put NAME -c apps/api/wrangler.toml --env …`; see docs/deploy/secrets.md.
+name = "menu-api"
+main = "src/worker.ts"
+compatibility_date = "2026-09-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+# Workers Logs, so emails the API would have sent (while there is no Resend key) and errors can be
+# read in the Cloudflare dashboard (Workers → menu-api → Logs). Visible to account members only.
+[observability]
+enabled = true
+
+[env.staging]
+name = "menu-api-staging"
+
+# Scheduled releases: publish what is due, every minute (repeat runs are safe).
+[env.staging.triggers]
+crons = ["* * * * *"]
+
+[env.staging.vars]
+# The staging dashboard and guest menu run on workers.dev (see their wrangler.toml).
+APP_BASE_URL = "https://menu-dashboard-staging.REPLACE_WITH_WORKERS_SUBDOMAIN.workers.dev"
+GUEST_BASE_URL = "https://menu-guest-staging.REPLACE_WITH_WORKERS_SUBDOMAIN.workers.dev"
+EMAIL_FROM = "Menu Manager (staging) <no-reply@thefoodgallery.biz>"
+
+[[env.staging.hyperdrive]]
+binding = "HYPERDRIVE"
+id = "REPLACE_WITH_STAGING_HYPERDRIVE_ID"
+
+# The same KV and R2 the staging guest Worker reads: publishing writes straight into them.
+[[env.staging.kv_namespaces]]
+binding = "MENU_KV"
+id = "REPLACE_WITH_STAGING_KV_NAMESPACE_ID"
+
+[[env.staging.r2_buckets]]
+binding = "SNAPSHOTS"
+bucket_name = "menu-snapshots-staging"
+jurisdiction = "eu"
+
+[env.production]
+name = "menu-api"
+
+# Scheduled releases: publish what is due, every minute (repeat runs are safe).
+[env.production.triggers]
+crons = ["* * * * *"]
+
+[env.production.vars]
+APP_BASE_URL = "https://admin.thefoodgallery.biz"
+GUEST_BASE_URL = "https://menu.thefoodgallery.biz"
+EMAIL_FROM = "Menu Manager <no-reply@thefoodgallery.biz>"
+
+[[env.production.hyperdrive]]
+binding = "HYPERDRIVE"
+id = "REPLACE_WITH_PRODUCTION_HYPERDRIVE_ID"
+
+[[env.production.kv_namespaces]]
+binding = "MENU_KV"
+id = "REPLACE_WITH_PRODUCTION_KV_NAMESPACE_ID"
+
+[[env.production.r2_buckets]]
+binding = "SNAPSHOTS"
+bucket_name = "menu-snapshots"
+jurisdiction = "eu"
