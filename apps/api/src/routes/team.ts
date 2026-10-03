@@ -8,6 +8,7 @@ import { findOrCreateMember, insertGrants, normalizeEmail, publicUser, resolveGr
 import { audit } from "../audit";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
 import { newId } from "../ids";
+import { notifyAccessChange } from "../notify";
 
 const { roles, grants, users, brands, branches } = schema;
 
@@ -35,6 +36,13 @@ export function registerTeamRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       return { orgId, brandId: b?.brandId, branchId: scopeId };
     }
     return { orgId };
+  };
+
+  /** Access given: the Owners covering each scope and the person (plan section 8). */
+  const announceGrants = async (p: Principal, rows: Awaited<ReturnType<typeof insertGrants>>, resolved: ResolvedGrant[]) => {
+    for (const [i, row] of rows.entries()) {
+      await notifyAccessChange(db, deps, { grant: row, roleName: resolved[i]!.role.name, added: true, actor: p.user.id, actorName: p.user.name || p.user.email });
+    }
   };
 
   const parseGrants = (list: unknown): GrantInput[] => {
@@ -159,8 +167,9 @@ export function registerTeamRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     resolved.forEach((g) => assertMayGrant(p, g));
     const { user, created } = await findOrCreateMember(db, orgId, email, body.name ?? "");
     if (created) await audit(db, { ...actorOf(p), action: "create", entity: "user", entityId: user.id, after: publicUser(user) });
-    await insertGrants(db, user.id, orgId, resolved, actorOf(p));
+    const rows = await insertGrants(db, user.id, orgId, resolved, actorOf(p));
     const invited = await sendInvite(db, deps, user, p.user.name || p.user.email);
+    await announceGrants(p, rows, resolved);
     return c.json({ user: publicUser(user), invited }, created ? 201 : 200);
   });
 
@@ -173,6 +182,7 @@ export function registerTeamRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const resolved = await Promise.all(parseGrants(list).map((g) => resolveGrantInput(db, orgId, g)));
     resolved.forEach((g) => assertMayGrant(p, g));
     const rows = await insertGrants(db, user.id, orgId, resolved, actorOf(p));
+    await announceGrants(p, rows, resolved);
     return c.json(rows, 201);
   });
 
@@ -187,6 +197,7 @@ export function registerTeamRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     assertMayGrant(p, { role: row.role, scopeType: row.grant.scopeType, scopeId: row.grant.scopeId, expiresAt: row.grant.expiresAt, target });
     await db.delete(grants).where(eq(grants.id, row.grant.id));
     await audit(db, { ...actorOf(p), action: "grant.remove", entity: "user", entityId: row.grant.userId, before: row.grant });
+    await notifyAccessChange(db, deps, { grant: row.grant, roleName: row.role.name, added: false, actor: p.user.id, actorName: p.user.name || p.user.email });
     return c.json({ ok: true });
   });
 
