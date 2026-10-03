@@ -1,5 +1,5 @@
 {
-  "id": "24b4224d-cb05-462e-8c7d-c7ec9b0f510a",
+  "id": "3e4e39c2-43b6-4bc9-a368-452c6a349cf5",
   "prevId": "4ae55d12-7ec8-4959-964a-5037dfa361d2",
   "version": "7",
   "dialect": "postgresql",
@@ -925,18 +925,6 @@
           "notNull": true,
           "default": "'Africa/Cairo'"
         },
-        "phone": {
-          "name": "phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "whatsapp": {
-          "name": "whatsapp",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1062,19 +1050,6 @@
           "notNull": true,
           "default": 0
         },
-        "branch_picker": {
-          "name": "branch_picker",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "picker_token": {
-          "name": "picker_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1106,13 +1081,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "slug"
-          ]
-        },
-        "brands_picker_token_unique": {
-          "name": "brands_picker_token_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "picker_token"
           ]
         }
       },
@@ -1154,6 +1122,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -2082,6 +2056,24 @@
         "import_key": {
           "name": "import_key",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sku": {
+          "name": "sku",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pos_ref": {
+          "name": "pos_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

@@ -40,6 +40,11 @@ jobs:
           EMAIL: ${{ inputs.email }}
           NAME: ${{ inputs.name }}
         run: |
+          # Without the variable, use the dashboard address the API Worker is configured with.
+          if [ -z "$APP_BASE_URL" ]; then
+            APP_BASE_URL=$(awk -v env="[env.${{ inputs.environment }}.vars]" '$0==env{f=1;next} /^\[/{f=0} f&&/^APP_BASE_URL/{gsub(/.*= *"|"$/,"");print;exit}' apps/api/wrangler.toml)
+            export APP_BASE_URL
+          fi
           test -n "$APP_BASE_URL" || { echo "::error::Set the APP_BASE_URL variable on the ${{ inputs.environment }} environment (the dashboard's address)"; exit 1; }
           npm run -s admin:create -- "$EMAIL" "$NAME" | tee out.txt
           { echo "### Super admin created"; echo; tail -n 1 out.txt; } >> "$GITHUB_STEP_SUMMARY"
