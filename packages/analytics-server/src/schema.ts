@@ -123,6 +123,11 @@ export async function ensurePartition(db: Db, day: string): Promise<void> {
   done.add(month);
 }
 
+/** After a partition is dropped (retention), so a later event for that month creates it again. */
+export function forgetPartition(db: Db, month: string): void {
+  ensured.get(db)?.delete(month);
+}
+
 /** Rows from db.execute, whichever driver is underneath. */
 export function rowsOf<T>(result: unknown): T[] {
   return (Array.isArray(result) ? result : (result as { rows: T[] }).rows) as T[];

@@ -20,6 +20,8 @@ export interface ApiDeps {
   secureCookies?: boolean;
   /** Bearer token for the synthetic uptime checker (/api/ops/*). Unset = those endpoints don't exist. */
   opsToken?: string;
+  /** Bearer token for the scheduler calling /api/internal/* (scheduled releases). Unset = refused. */
+  internalToken?: string;
   /** Reading PDFs and photos with Claude. Missing: those uploads are refused. */
   ai?: AiImport | null;
 }

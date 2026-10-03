@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { createLocalDb } from "@menu/db/local";
 import { uuidv7, type AnalyticsEvent } from "@menu/analytics";
-import { ensureAnalyticsSchema, ingest, purgeOldIps, rollupDay, queries, localDay, analyticsInternalRoutes, analyticsReadRoutes } from "./index";
+import { ensureAnalyticsSchema, ingest, purgeOldIps, rollupDay, queries, localDay, analyticsInternalRoutes, analyticsReadRoutes, applyRetention, retentionCutoff, runRollup } from "./index";
 import { rowsOf } from "./schema";
 
 let h: Awaited<ReturnType<typeof createLocalDb>>;
@@ -154,5 +154,60 @@ describe("routes", () => {
     expect((await read.request("/branches/b2/summary")).status).toBe(404);
     expect((await read.request("/platform/summary")).status).toBe(404);
     expect((await read.request("/branches/b1/summary?from=yesterday")).status).toBe(400);
+  });
+});
+
+describe("retention", () => {
+  const partitions = async () =>
+    rowsOf<{ name: string }>(await h.db.execute(sql`SELECT c.relname AS name FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid ORDER BY 1`)).map((r) => r.name);
+
+  it("keeps raw events 24 calendar months, counted in Cairo days", () => {
+    expect(retentionCutoff(NOW)).toBe("2024-10-05");
+    expect(retentionCutoff(Date.parse("2026-01-31T23:30:00Z"))).toBe("2024-02-01"); // already Feb 1 in Cairo
+    expect(retentionCutoff(Date.parse("2028-02-29T10:00:00Z"))).toBe("2026-02-28");
+  });
+
+  it("deletes old raw events and quarantine rows only for rolled-up days, and keeps the rollups", async () => {
+    const OLD = Date.parse("2024-09-15T10:00:00Z"); // rolled up
+    const UNROLLED = Date.parse("2024-08-10T10:00:00Z"); // never rolled up
+    const at = (t: number) => ({ sent_at: t, received_at: t });
+    const quarantineAt = (t: number) => h.db.execute(sql`UPDATE analytics_quarantine SET received_at = ${new Date(t).toISOString()} WHERE received_at > now() - interval '1 hour'`);
+    await send([ev({ occurred_at: OLD }), ev({ occurred_at: OLD, session_id: "s2", visitor_id: "v2" }), ev({ event_id: "bad" })], at(OLD));
+    await quarantineAt(OLD);
+    await send([ev({ occurred_at: UNROLLED }), ev({ event_id: "bad" })], at(UNROLLED));
+    await quarantineAt(UNROLLED);
+    await send([ev()]);
+    await rollupDay(h.db, "2024-09-15");
+    await rollupDay(h.db, DAY);
+    expect(await partitions()).toEqual(expect.arrayContaining(["analytics_event_2024_08", "analytics_event_2024_09", "analytics_event_2026_10"]));
+
+    expect(await applyRetention(h.db, NOW)).toEqual({ events: 2, quarantine: 1, partitionsDropped: 1 });
+    expect(await count("analytics_event")).toBe(2); // the unrolled old day and today
+    expect(await count("analytics_quarantine")).toBe(1);
+    expect(await partitions()).not.toContain("analytics_event_2024_09");
+    // The de-identified daily figures stay.
+    expect((await queries.summary(h.db, { branchId: "b1" }, { from: "2024-09-15", to: "2024-09-15" })).sessions).toBe(2);
+
+    // Once the late day is rolled up, the next run takes it too; a second run finds nothing.
+    await rollupDay(h.db, "2024-08-10");
+    expect(await applyRetention(h.db, NOW)).toEqual({ events: 1, quarantine: 1, partitionsDropped: 1 });
+    expect(await applyRetention(h.db, NOW)).toEqual({ events: 0, quarantine: 0, partitionsDropped: 0 });
+    expect(await count("analytics_event")).toBe(1);
+    // A dropped month is created again if an event for it ever arrives.
+    expect(await send([ev({ occurred_at: OLD })], at(OLD))).toEqual({ stored: 1, quarantined: 0 });
+  });
+
+  it("the scheduled rollup applies retention, and an old day cannot be rebuilt from what is left", async () => {
+    await send([ev({ occurred_at: Date.parse("2024-09-15T10:00:00Z") })], { sent_at: Date.parse("2024-09-15T10:00:00Z"), received_at: Date.parse("2024-09-15T10:00:00Z") });
+    await rollupDay(h.db, "2024-09-15");
+    await send([ev()]);
+    const r = await runRollup(h.db, { now: NOW });
+    expect(r.days).toEqual([localDay(NOW - 86_400_000), DAY]);
+    expect(r.retention.events).toBe(1);
+    expect(await count("analytics_event")).toBe(1);
+    const internal = analyticsInternalRoutes(h.db, "secret");
+    const post = (day: string) => internal.request("/rollup", { method: "POST", body: JSON.stringify({ day }), headers: { authorization: "Bearer secret" } });
+    expect((await post("2020-01-01")).status).toBe(400);
+    expect((await post(localDay(Date.now()))).status).toBe(200);
   });
 });

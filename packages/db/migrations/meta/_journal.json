@@ -68,8 +68,15 @@
     {
       "idx": 9,
       "version": "7",
-      "when": 1790984631251,
-      "tag": "0009_catalog_editing",
+      "when": 1790968944913,
+      "tag": "0009_scheduled_releases",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1790996568477,
+      "tag": "0010_catalog_editing",
       "breakpoints": true
     }
   ]
