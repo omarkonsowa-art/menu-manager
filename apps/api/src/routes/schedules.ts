@@ -1,13 +1,14 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { isValidTimezone, promotionProblems, scheduleProblems, type PromotionKind, type Schedule } from "@menu/core";
+import { isValidTimezone, PHONE, promotionProblems, scheduleProblems, type PromotionKind, type Schedule } from "@menu/core";
 import { schema } from "@menu/db";
 import { audit } from "../audit";
 import { branchTarget, brandTarget, can, demand, productTarget, type Principal, type Target } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
 import { loadBranchMenus, toPromotionInput } from "../catalog";
 import { newId } from "../ids";
+import { syncPicker } from "../picker";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
 
 const { branches, menus, branchMenus, promotions, products, categories, options, optionGroups } = schema;
@@ -67,13 +68,23 @@ export function registerScheduleRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const p = merchant(c);
     const t = await branchTarget(db, p, c.req.param("branchId"));
     demand(p, "branch.manage", t);
-    const body = await c.req.json<{ timezone?: string; nameEn?: string; nameAr?: string }>();
+    const body = await c.req.json<{ timezone?: string; nameEn?: string; nameAr?: string; phone?: string | null; whatsapp?: string | null }>();
     if (body.timezone !== undefined && !(typeof body.timezone === "string" && isValidTimezone(body.timezone))) throw bad("timezone must be an IANA timezone such as Africa/Cairo");
-    const set = Object.fromEntries((["timezone", "nameEn", "nameAr"] as const).filter((k) => isText(body[k])).map((k) => [k, body[k]!.trim()]));
-    if (!Object.keys(set).length) throw bad("Send timezone, nameEn or nameAr");
+    const set: Partial<typeof branches.$inferInsert> = Object.fromEntries((["timezone", "nameEn", "nameAr"] as const).filter((k) => isText(body[k])).map((k) => [k, body[k]!.trim()]));
+    // Guest contact numbers: empty or null clears one. They reach guests with the next publish.
+    for (const k of ["phone", "whatsapp"] as const) {
+      const v = body[k];
+      if (v === undefined) continue;
+      if (v !== null && typeof v !== "string") throw bad(`${k} must be a phone number`);
+      const n = v?.trim() || null;
+      if (n && !PHONE.test(n)) throw bad(`${k} must be a phone number such as +20 100 123 4567`);
+      set[k] = n;
+    }
+    if (!Object.keys(set).length) throw bad("Send timezone, nameEn, nameAr, phone or whatsapp");
     const [before] = await db.select().from(branches).where(eq(branches.id, t.branchId));
     await db.update(branches).set(set).where(eq(branches.id, t.branchId));
     await audit(db, { ...actorOf(p), action: "update", entity: "branch", entityId: t.branchId, before, after: set });
+    if (set.nameEn || set.nameAr) await syncPicker(db, deps.store, t.brandId);
     return c.json({ ...before, ...set });
   });
 

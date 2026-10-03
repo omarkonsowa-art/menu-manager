@@ -134,6 +134,13 @@
       "when": 1791040471541,
       "tag": "0018_badges_dietary",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1791065633691,
+      "tag": "0019_guest_extras",
+      "breakpoints": true
     }
   ]
 }

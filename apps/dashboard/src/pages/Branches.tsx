@@ -22,6 +22,7 @@ export function Branches() {
   const { can } = useSession();
   const [cloning, setCloning] = useState(false);
   const [copyTo, setCopyTo] = useState<Branch | null>(null);
+  const [contactOf, setContactOf] = useState<Branch | null>(null);
   const [done, setDone] = useState<{ text: string; branchId?: string } | null>(null);
 
   return (
@@ -53,6 +54,7 @@ export function Branches() {
           <tr>
             <th>Branch</th>
             <th>Address in links</th>
+            <th>Guest contact</th>
             <th />
           </tr>
         </thead>
@@ -66,7 +68,13 @@ export function Branches() {
                 </div>
               </td>
               <td className="muted">{b.slug}</td>
+              <td className="muted small">{[b.phone && `Phone ${b.phone}`, b.whatsapp && `WhatsApp ${b.whatsapp}`].filter(Boolean).join(" · ") || "None"}</td>
               <td className="actions">
+                {can("branch.manage") && (
+                  <button className="ghost" onClick={() => setContactOf(b)}>
+                    Edit contact
+                  </button>
+                )}
                 {can("branch.assign") && brandBranches.length > 1 && (
                   <button className="ghost" onClick={() => setCopyTo(b)}>
                     Copy setup from another branch
@@ -85,6 +93,17 @@ export function Branches() {
           onDone={async (text, branchId) => {
             setCloning(false);
             setDone({ text, branchId });
+            await reload();
+          }}
+        />
+      )}
+      {contactOf && (
+        <EditContact
+          branch={contactOf}
+          onClose={() => setContactOf(null)}
+          onDone={async () => {
+            setDone({ text: `${contactOf.nameEn}'s contact is saved. Guests see it after the branch's next publish.`, branchId: contactOf.id });
+            setContactOf(null);
             await reload();
           }}
         />
@@ -250,6 +269,44 @@ function CopySetup({ to, from, onClose, onDone }: { to: Branch; from: Branch[]; 
           </button>
           <button className="primary" disabled={busy || !fromBranchId}>
             {busy ? "Copying…" : "Copy setup"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** The branch's phone and WhatsApp, shown on the guest menu when nothing is available right now. */
+function EditContact({ branch, onClose, onDone }: { branch: Branch; onClose: () => void; onDone: () => void }) {
+  const [phone, setPhone] = useState(branch.phone ?? "");
+  const [whatsapp, setWhatsapp] = useState(branch.whatsapp ?? "");
+  const { busy, error, run } = useAction();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (await run(() => api("PATCH", `/branches/${branch.id}`, { phone: phone.trim() || null, whatsapp: whatsapp.trim() || null }))) onDone();
+  };
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label="Guest contact">
+        <h2>Guest contact for {branch.nameEn}</h2>
+        <p className="muted small">Shown on the menu when nothing is available right now (outside menu hours, say). Leave both empty to show the brand's phone and WhatsApp from the design instead.</p>
+        <div className="grid-2">
+          <label>
+            Phone
+            <input type="tel" dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+20 100 123 4567" />
+          </label>
+          <label>
+            WhatsApp
+            <input type="tel" dir="ltr" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="+20 100 123 4567" />
+          </label>
+        </div>
+        <Notice kind="error">{error}</Notice>
+        <div className="row-end">
+          <button type="button" className="ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="primary" disabled={busy}>
+            Save
           </button>
         </div>
       </form>
