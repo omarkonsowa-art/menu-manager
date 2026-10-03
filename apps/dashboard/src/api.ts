@@ -65,6 +65,9 @@ export interface Branch {
   slug: string;
   nameEn: string;
   nameAr: string;
+  /** Contact guests see when nothing on the menu is available. */
+  phone?: string | null;
+  whatsapp?: string | null;
 }
 
 export interface Option {

@@ -29,6 +29,7 @@ import {
   type MenuData,
   type OrderLine,
 } from "./view";
+import "./favorites";
 
 /*
  * Guest menu in the browser. The server already drew the menu; this adds the Order (طلبي),
@@ -236,7 +237,7 @@ function applySearch() {
   }
   $("#chips").hidden = !!q;
   const empty = $("#empty");
-  empty.hidden = any;
+  empty.hidden = any || !q;
   if (!any)
     empty.innerHTML = unavailable.some((n) => n.includes(q))
       ? `<strong>${t().unavailable}</strong>`

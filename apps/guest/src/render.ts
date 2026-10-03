@@ -1,4 +1,4 @@
-import { fontsUrl, type BrandDesign, type Locale, type MenuSnapshot } from "@menu/core";
+import { featureOn, fontsUrl, type BrandDesign, type Localized, type Locale, type MenuSnapshot } from "@menu/core";
 import { cssFor } from "./styles";
 import { GLYPH_DEFS, PAD, SEARCH, UI, bannersHTML, chipsHTML, esc, layoutClass, menuData, menusLine, pick, scheduleMeta, sectionsHTML, updatedText, viewAt } from "./view";
 
@@ -47,9 +47,11 @@ export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: 
     ? `<img class="logo" src="${esc(logo)}" alt="${esc(pick(snap.brand.name, lang))}">`
     : `<span class="ar" lang="ar">${esc(snap.brand.name.ar || snap.brand.name.en)}</span><span class="en" lang="en">${esc(snap.brand.name.en)}</span>`;
   const opt = (l: Locale, label: string) => `<span class="lopt${l === lang ? " on" : ""}" data-l="${l}">${label}</span>`;
+  // Search and the Order list are merchant toggles; switched off, the page keeps their markup (the script expects it) and hides them.
+  const classes = [design?.branding.background.kind === "paper" && "paper", !featureOn(design, "search") && "no-search", !featureOn(design, "order") && "no-order"].filter(Boolean).join(" ");
 
   return `<!doctype html>
-<html lang="${lang}" dir="${dir}"${design?.branding.background.kind === "paper" ? ' class="paper"' : ""}>
+<html lang="${lang}" dir="${dir}"${classes ? ` class="${classes}"` : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -89,6 +91,33 @@ ${bannersHTML(data, lang, at, view.timezone)}
 <script type="application/json" id="menu-unavailable">${scriptJson(view.unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase()))}</script>
 <script>${CLIENT_JS}</script>
 ${opts.analytics ? `<script src="/a/c.js" defer></script>` : ""}
+</body>
+</html>`;
+}
+
+/**
+ * The brand QR's branch picker: the brand's header and one link per branch with a live menu, each
+ * to that branch's own QR link. Drawn in the brand's published design (from one of its live menus).
+ */
+export function renderPicker(snap: MenuSnapshot, branches: { token: string; name: Localized }[], lang: Locale, self: string): string {
+  const ui = UI[lang];
+  const design = snap.brand.design;
+  const other: Locale = lang === "ar" ? "en" : "ar";
+  return `<!doctype html>
+<html lang="${lang}" dir="${lang === "ar" ? "rtl" : "ltr"}"${design?.branding.background.kind === "paper" ? ' class="paper"' : ""}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+${themeMeta(design)}
+<title>${esc(pick(snap.brand.name, lang))}</title>
+<link rel="stylesheet" href="${esc(design ? fontsUrl(design) : FONTS)}" media="print" onload="this.media='all'">
+<style>${cssFor(design)}.picker{display:grid;gap:12px;padding:24px 16px}.picker h1{font:700 21px/1.3 var(--font-display);margin:0 0 4px}.pick{display:block;padding:14px 18px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);font-size:17px;font-weight:600;text-decoration:none}</style>
+</head>
+<body>
+<div class="app">
+<header class="brand"><div class="brand-top"><div class="wordmark"><span class="ar">${esc(pick(snap.brand.name, lang))}</span></div><a class="lang" href="/b/${esc(self)}?lang=${other}"><span class="lopt on">${other === "ar" ? "عربي" : "EN"}</span></a></div></header>
+<main class="picker"><h1>${ui.pickBranch}</h1>${branches.map((b) => `<a class="pick" href="/m/${esc(b.token)}?lang=${lang}">${esc(pick(b.name, lang))}</a>`).join("")}</main>
+</div>
 </body>
 </html>`;
 }

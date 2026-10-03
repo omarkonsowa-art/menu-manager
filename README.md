@@ -185,6 +185,14 @@ menu imported into one shared catalog and live on two test branches.
   say "Not enough data", every page says the figures are browsing, never sales, and CSV downloads
   need `analytics.export`. Served from `/api/analytics` (`apps/api/src/routes/analytics.ts`).
   `npx tsx scripts/demo-analytics.ts` plus `npm run dashboard` shows them with 30 days of made-up visits.
+- **Guest menu extras** (PRD sections 4 and 6): search and the Order list are switches in the
+  Design page (**Guest features**, both on by default, released with the design); when nothing on
+  a menu is available the page shows a branded note with when the menu is back and the branch's
+  phone and WhatsApp (**Branches → Edit contact**, falling back to the brand's links); an optional
+  brand QR code (**QR codes → Brand QR code with a branch picker**, `/b/:token`) opens a page where
+  guests choose a branch, and never sits in front of branch or table codes; and guests can heart
+  dishes into a Favorites chip kept on their phone per brand (`apps/guest/src/favorites.ts`).
+  `scripts/guest-extras-e2e.cjs` walks through all four.
 
 
 Not built yet: schedules on single dishes, scheduled releases, images.

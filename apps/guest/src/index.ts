@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
-import { keys, menuAt, type Locale, type MenuSnapshot } from "@menu/core";
-import { PRIVACY_PLACEHOLDERS, renderMenu, renderNotFound, renderPrivacy, type PrivacyDetails } from "./render";
+import { keys, menuAt, type Locale, type MenuSnapshot, type PickerEntry } from "@menu/core";
+import { PRIVACY_PLACEHOLDERS, renderMenu, renderNotFound, renderPicker, renderPrivacy, type PrivacyDetails } from "./render";
 import { COLLECTOR_JS } from "./collector.generated";
 import { acceptEvents, forwardToIngest, type IngestMessage } from "./analytics";
 import { SERVICE_WORKER } from "./sw";
@@ -120,6 +120,22 @@ app.get("/m/:token", async (c) => {
     // Counting must never break the menu.
   }
   return c.html(renderMenu(snap, lang, token, now, { analytics: analyticsOn(c.env) }));
+});
+
+// The brand QR, when the restaurant switched its branch picker on. Branch QR links never come here.
+app.get("/b/:token", async (c) => {
+  const raw = await c.env.MENU_KV.get(keys.picker(c.req.param("token")));
+  const listed = raw ? (JSON.parse(raw) as PickerEntry).branches : [];
+  const live = (await Promise.all(listed.map(async (b) => ({ ...b, key: await c.env.MENU_KV.get(keys.live(b.id)) })))).filter((b) => b.key);
+  const snap = live[0] ? await loadSnapshot(c.env, live[0].key!) : null;
+  const { lang, fromQuery } = chooseLang(c, getCookie(c, LANG_COOKIE), snap?.brand.defaultLocale ?? "ar");
+  if (fromQuery) setCookie(c, LANG_COOKIE, lang, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "Lax" });
+  c.header("Cache-Control", "public, max-age=0, s-maxage=60");
+  c.header("Vary", "Accept-Language, Cookie");
+  if (!snap) return c.html(renderNotFound(lang), 404);
+  // One branch open: nothing to choose, go straight to its menu.
+  if (live.length === 1) return c.redirect(`/m/${live[0]!.token}`, 302);
+  return c.html(renderPicker(snap, live, lang, c.req.param("token")));
 });
 
 app.get("/m/:token/privacy", (c) => {

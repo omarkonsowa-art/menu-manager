@@ -7,6 +7,7 @@ import { audit } from "../audit";
 import { branchTarget, demand } from "../auth/access";
 import { getBranchWithBrand } from "../catalog";
 import { newQrToken } from "../ids";
+import { syncPicker } from "../picker";
 import { qrPdf, qrPng, qrSvg, type QrCard } from "../qr";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
 
@@ -40,10 +41,11 @@ export function registerQrRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   const urlOf = (token: string) => `${guestBaseUrl}/m/${token}`;
   const view = (q: typeof qrCodes.$inferSelect) => ({ ...q, url: urlOf(q.token) });
 
-  /** Codes take effect at once; they don't wait for a publish. */
-  const sync = async (q: { token: string; branchId: string; active: boolean }) => {
+  /** Codes take effect at once; they don't wait for a publish. Whole-branch codes also feed the brand's branch picker. */
+  const sync = async (q: { token: string; branchId: string; active: boolean; table: string | null }, brandId: string, before?: { table: string | null }) => {
     if (q.active) await store.kv.put(keys.qr(q.token), q.branchId);
     else await store.kv.delete(keys.qr(q.token));
+    if (q.table === null || before?.table === null) await syncPicker(db, store, brandId);
   };
 
   const codeTarget = async (c: { req: { param(k: string): string | undefined } }, p: Parameters<typeof branchTarget>[1]) => {
@@ -92,7 +94,7 @@ export function registerQrRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
         if (other) kept.push(view(other));
         continue;
       }
-      await sync(row);
+      await sync(row, t.brandId);
       await audit(db, { ...actorOf(p), action: "create", entity: "qr_code", entityId: row.token, brandId: t.brandId, branchId: t.branchId, after: row });
       created.push(view({ ...row, createdAt: new Date() }));
     }
@@ -127,7 +129,7 @@ export function registerQrRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       throw new HTTPException(409, { message: `Table ${next.table} already has an active code. Switch that one off first.` });
     }
     // KV follows the row as saved, not this request's view of it.
-    await sync(after);
+    await sync(after, t.brandId, q);
     await audit(db, { ...actorOf(p), action: "update", entity: "qr_code", entityId: q.token, brandId: t.brandId, branchId: t.branchId, before: q, after: set });
     return c.json(view(after));
   });

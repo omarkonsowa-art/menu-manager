@@ -27,6 +27,7 @@ import { registerScheduleRoutes } from "./routes/schedules";
 import { registerDesignRoutes } from "./routes/design";
 import { registerScheduledReleaseRoutes } from "./routes/scheduled-releases";
 import { registerExportRoutes } from "./routes/export";
+import { registerPickerRoutes } from "./picker";
 import { menuAt, priceAt } from "@menu/core";
 
 export { DEFAULT_THEME } from "./brands";
@@ -79,6 +80,7 @@ export function createApi(deps: ApiDeps) {
   registerHistoryRoutes(app, deps);
   registerScheduledReleaseRoutes(app, deps);
   registerExportRoutes(app, deps);
+  registerPickerRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 

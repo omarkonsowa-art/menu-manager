@@ -131,6 +131,17 @@ main{padding:4px 16px 0}
 .saved-mark b+b{position:absolute;inset:0;display:grid;place-items:center}
 .empty{text-align:center;padding:40px 12px;color:var(--muted)}
 .empty strong{display:block;color:var(--ink);font-size:16px;margin-bottom:4px}
+.closed{text-align:center;padding:48px 20px 24px;color:var(--muted)}
+.closed svg{width:52px;height:52px;color:var(--ember)}
+.closed strong{display:block;color:var(--ink);font:700 19px/1.3 var(--font-display);margin:10px 0 4px}
+.ctas{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+.cta{padding:11px 18px;border-radius:var(--button-radius,999px);background:var(--ink);color:var(--bg);font-weight:600;text-decoration:none}
+body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.tabbar,.sheet .row){display:none!important}
+.fav{border:0;background:none;padding:4px;color:var(--muted);fill:none;display:flex}
+.fav[aria-pressed=true],.favchip{color:var(--ember);fill:currentColor}
+.favchip[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.favs .dish:not(.is-fav),.favs .cat:not(:has(.is-fav)){display:none}
+.favnote{margin:12px 16px 0;font-size:12.5px;color:var(--muted)}
 .foot{padding:28px 16px 8px;font-size:12px;color:var(--muted);display:grid;gap:4px;text-align:center}
 .offline{display:inline-flex;justify-self:center;gap:6px;align-items:center;background:var(--ember-soft);color:var(--ember);border-radius:999px;padding:3px 10px;font-weight:600}
 

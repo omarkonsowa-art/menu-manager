@@ -309,6 +309,25 @@ export function Design() {
               ))}
             </div>
           </section>
+
+          <section className="card">
+            <h2>Guest features</h2>
+            {(
+              [
+                ["search", "Search", "Guests can search dishes by name or description."],
+                ["order", "Order list (طلبي)", "Guests can save dishes, with sizes and quantities, to show their waiter. Nothing is sent to the kitchen."],
+              ] as const
+            ).map(([k, label, hint]) => (
+              <label className="check" key={k}>
+                <input type="checkbox" checked={draft.branding.features?.[k] !== false} onChange={(e) => setBranding({ features: { ...draft.branding.features, [k]: e.target.checked } })} />
+                <span>
+                  {label}
+                  <span className="muted small"> · {hint}</span>
+                </span>
+              </label>
+            ))}
+            <p className="muted small">Both are on unless you switch them off. Guests see the change when a branch publishes or you release the design.</p>
+          </section>
         </fieldset>
 
         <section className="preview">

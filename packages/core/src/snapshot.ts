@@ -136,4 +136,6 @@ export const keys = {
   qr: (token: string) => `qr:${token}`,
   live: (branchId: string) => `live:${branchId}`,
   snapshot: (branchId: string, publicationId: string) => `snapshots/${branchId}/${publicationId}.json`,
+  /** The brand QR's branch list (PickerEntry), only while the brand has the branch picker on. */
+  picker: (token: string) => `picker:${token}`,
 };

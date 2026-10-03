@@ -6,6 +6,7 @@ import { buildSource, type MenuSource } from "./approvals/changes";
 import { newId, sha256 } from "./ids";
 import { audit, type AuditActor } from "./audit";
 import type { MenuStore } from "./store";
+import { syncPicker } from "./picker";
 
 /** Build the branch menu from current draft data without publishing it (for previews). */
 export async function draftSnapshot(db: Db, branchId: string): Promise<MenuSnapshot | null> {
@@ -62,6 +63,8 @@ export async function publishBranch(db: Db, store: MenuStore, branchId: string, 
     if (q.active) await store.kv.put(keys.qr(q.token), branchId);
     else await store.kv.delete(keys.qr(q.token));
   }
+
+  await syncPicker(db, store, source.brand.id);
 
   if (live && live.contentHash === contentHash) {
     await store.kv.put(keys.live(branchId), live.snapshotKey);

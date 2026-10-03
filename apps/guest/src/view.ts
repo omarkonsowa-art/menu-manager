@@ -43,6 +43,16 @@ export const UI = {
     emptyOrder: "Your order is empty",
     emptyOrderHint: "Tap + on any dish, or open it to choose options.",
     notToday: "Not available today",
+    closed: "Nothing is available right now",
+    closedHint: "Please ask a member of staff.",
+    backAt: "The menu is back at",
+    call: "Call",
+    whatsapp: "WhatsApp",
+    pickBranch: "Choose your branch",
+    favorite: "Favorite",
+    favorites: "Favorites",
+    favsNote: "Favorites are saved on this phone only. Clearing browser data removes them.",
+    favsGone: (n: number) => `${n === 1 ? "One favorite isn't" : `${n} favorites aren't`} on the menu right now.`,
   },
   ar: {
     search: "ابحث عن طبق، مثل كفتة أو ملوخية",
@@ -81,6 +91,16 @@ export const UI = {
     emptyOrder: "طلبك فارغ",
     emptyOrderHint: "اضغط + على أي طبق، أو افتحه لاختيار التفاصيل.",
     notToday: "غير متاح اليوم",
+    closed: "لا توجد أطباق متاحة الآن",
+    closedHint: "يرجى السؤال من فريق العمل.",
+    backAt: "يعود المنيو الساعة",
+    call: "اتصال",
+    whatsapp: "واتساب",
+    pickBranch: "اختر الفرع",
+    favorite: "مفضّل",
+    favorites: "المفضّلة",
+    favsNote: "المفضّلة محفوظة على هذا الهاتف فقط، ومسح بيانات المتصفح يحذفها.",
+    favsGone: (n: number) => (n === 1 ? "طبق مفضّل غير متاح في المنيو الآن." : `${n} أطباق مفضّلة غير متاحة في المنيو الآن.`),
   },
 } as const;
 
@@ -197,7 +217,7 @@ export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData,
 }
 
 export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: Date): string {
-  return view.categories
+  const html = view.categories
     .map((c) => {
       const items = c.productIds.map((id) => data.products[id]).filter((p): p is SnapshotProduct => !!p);
       if (!items.length) return "";
@@ -208,6 +228,27 @@ export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: D
         `</section>`;
     })
     .join("");
+  return html || closedHTML(data, lang, view);
+}
+
+/** Digits with an optional leading +, as tel: and wa.me links want them. */
+const dial = (n: string) => n.replace(/[^\d+]/g, "");
+
+/**
+ * Nothing to show right now (no menu on, or every dish hidden): a branded note instead of a blank
+ * page, with when the menu is back and the branch's phone and WhatsApp (the brand's when the branch
+ * has none).
+ */
+export function closedHTML(data: MenuData, lang: Locale, view: MenuView): string {
+  const ui = UI[lang];
+  const social = data.brand.design?.branding.social;
+  const c = data.branch.contact ?? { phone: social?.phone, whatsapp: social?.whatsapp };
+  const next = view.nextChange && viewAt(data, view.nextChange).categories.length ? view.nextChange : null;
+  const back = next ? `${ui.backAt} ${next.toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-GB", { hour: "numeric", minute: "2-digit", timeZone: view.timezone })}. ` : "";
+  const links =
+    (c.phone ? `<a class="cta" href="tel:${esc(dial(c.phone))}">${ui.call} <bdi dir="ltr">${esc(c.phone)}</bdi></a>` : "") +
+    (c.whatsapp ? `<a class="cta" href="https://wa.me/${esc(dial(c.whatsapp).replace("+", ""))}">${ui.whatsapp}</a>` : "");
+  return `<div class="closed" id="closed">${glyph("pot")}<strong>${ui.closed}</strong><p>${esc(back)}${ui.closedHint}</p>${links ? `<p class="ctas">${links}</p>` : ""}</div>`;
 }
 
 /** A CSS url() for an https image, or null. Quotes, parentheses and spaces never reach the CSS. */

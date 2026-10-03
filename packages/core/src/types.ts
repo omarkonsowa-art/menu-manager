@@ -79,6 +79,22 @@ export interface BranchInfo {
   name: Localized;
   /** IANA timezone schedules are read in. Missing on menus published before schedules existed (Africa/Cairo). */
   timezone?: string;
+  /** Phone and WhatsApp numbers guests can reach the branch on. Missing when none are set. */
+  contact?: BranchContact;
+}
+
+/**
+ * What the brand QR's branch picker reads: each branch with a whole-branch QR code, in order. The
+ * guest page shows only those with a live menu, and links each to that branch's own QR link.
+ */
+export interface PickerEntry {
+  brandId: string;
+  branches: { id: string; token: string; name: Localized }[];
+}
+
+export interface BranchContact {
+  phone?: string;
+  whatsapp?: string;
 }
 
 /**
