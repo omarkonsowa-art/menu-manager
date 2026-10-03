@@ -65,7 +65,7 @@ export interface AiImport {
 }
 
 /** AI import from environment variables, or null when no API key is set (the API then refuses PDFs and photos). */
-export function aiImportFromEnv(env: Record<string, string | undefined>, fetchImpl: typeof fetch = fetch): AiImport | null {
+export function aiImportFromEnv(env: Record<string, string | undefined>, fetchImpl: typeof fetch = (input, init) => fetch(input, init)): AiImport | null {
   if (!env.ANTHROPIC_API_KEY) return null;
   const num = (k: string, d: number) => (env[k] && Number.isFinite(Number(env[k])) ? Number(env[k]) : d);
   const d = DEFAULT_AI_CONFIG;

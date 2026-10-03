@@ -1,0 +1,53 @@
+name: Database backup
+
+# Daily encrypted copy of the Neon database, kept 35 days as a private workflow artifact, on top
+# of Neon's own point-in-time history. See docs/deploy/backups.md.
+# Runs only by hand until Omar approves the schedule: then uncomment the two schedule lines.
+# Needs, per GitHub environment: secrets DATABASE_URL (Neon's direct URL) and BACKUP_PASSPHRASE.
+on:
+  # schedule:
+  #   - cron: "30 1 * * *" # 03:30 / 04:30 Cairo
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which database
+        type: choice
+        options: [production, staging]
+        default: production
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-${{ inputs.environment || 'production' }}
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'production' }}
+    steps:
+      - name: Install pg_dump 17 (matches Neon's Postgres)
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+      - name: Dump and encrypt
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          test -n "$DATABASE_URL" && test -n "$BACKUP_PASSPHRASE" || { echo "DATABASE_URL and BACKUP_PASSPHRASE must be set"; exit 1; }
+          name="menu-db-${{ inputs.environment || 'production' }}-$(date -u +%Y%m%dT%H%MZ)"
+          # Raw IP addresses are kept 30 days for security only; they never go into a backup.
+          /usr/lib/postgresql/17/bin/pg_dump --format=custom --no-owner --no-privileges \
+            --exclude-table-data=analytics_ip "$DATABASE_URL" \
+            | gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase "$BACKUP_PASSPHRASE" -o "$name.dump.gpg"
+          ls -l "$name.dump.gpg"
+          echo "NAME=$name" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.NAME }}.dump.gpg
+          retention-days: 35
+          if-no-files-found: error
