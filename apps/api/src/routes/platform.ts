@@ -8,6 +8,7 @@ import { createBrand, type BrandInput } from "../brands";
 import { audit } from "../audit";
 import { actorOf, platform, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { newId } from "../ids";
+import { notifyOwnerChange } from "../notify";
 
 const { organizations, brands, branches, users, grants } = schema;
 
@@ -224,12 +225,14 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const { user, created } = await findOrCreateMember(db, org.id, normalizeEmail(email), name ?? "");
     const by = { ...actorOf(p), organizationId: org.id };
     if (created) await audit(db, { ...by, action: "create", entity: "user", entityId: user.id, after: publicUser(user) });
+    const wasOwner = (await ownersOf(org.id)).owners.some((o) => o.user.id === user.id);
     await withOrgLock(org.id, async (tx) => {
       const override = brandIds?.length ? await guardLastOwner(tx, p, org.id, user.id, "narrow", force) : false;
       await setOwnerScope(tx, org.id, user.id, brandIds, by);
       if (override) await auditOwnerOverride(tx, p, org.id, user.id, "narrow");
     });
     const invited = await sendInvite(db, deps, user, p.user.name || "The platform admin");
+    if (!wasOwner) await notifyOwnerChange(db, deps, { orgId: org.id, userId: user.id, added: true, actor: p.user.id, actorName: p.user.name || p.user.email });
     return c.json({ user: publicUser(user), invited }, created ? 201 : 200);
   });
 
@@ -263,6 +266,7 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       for (const r of removed) await audit(tx, { ...actorOf(p), organizationId: org.id, action: "grant.remove", entity: "user", entityId: r.userId, before: r });
       if (override) await auditOwnerOverride(tx, p, org.id, userId, "remove");
     });
+    await notifyOwnerChange(db, deps, { orgId: org.id, userId, added: false, actor: p.user.id, actorName: p.user.name || p.user.email });
     return c.json({ ok: true });
   });
 

@@ -84,6 +84,22 @@ export function approvalDecidedEmail(opts: { to: string; deciderName: string; br
   };
 }
 
+/**
+ * Generic notice for inbox events that have no email of their own (access changes, publications…).
+ * The English title and body come from the notification; the Arabic part is a short pointer to the inbox.
+ */
+export function notificationEmail(opts: { to: string; tag: string; title: string; body: string; link: string }): EmailMessage {
+  const en = [opts.title, ...(opts.body ? [opts.body] : [])];
+  const ar = ["لديك إشعار جديد في لوحة التحكم. افتحها لمعرفة التفاصيل."];
+  return {
+    to: opts.to,
+    tag: opts.tag,
+    subject: opts.title,
+    text: `${en.join("\n")}\n${opts.link}\n\n${ar.join("\n")}\n${opts.link}`,
+    html: layout(en, ar, opts.link, "Open", "فتح"),
+  };
+}
+
 /** Tells the person who scheduled a release that it didn't go live, or went live late (PRD section 10). */
 export function scheduledReleaseEmail(opts: { to: string; branchName: string; scheduledAt: Date; outcome: "failed" | "late"; reason: string; link: string }): EmailMessage {
   const when = opts.scheduledAt.toLocaleString("en-GB", { timeZone: "Africa/Cairo", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });

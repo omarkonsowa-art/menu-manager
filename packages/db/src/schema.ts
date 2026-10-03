@@ -446,6 +446,47 @@ export const approvalRequests = pgTable("approval_requests", {
 });
 
 /**
+ * In-app inbox (permissions plan, section 8). Every notification lands here whatever the person's
+ * email preference, so the inbox is the reliable record of what they were told.
+ */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: id(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** Null for platform-level notices. */
+    organizationId: text("organization_id").references(() => organizations.id),
+    /** Event type, e.g. "approval.requested" or "access.granted". */
+    event: text("event").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    /** Path in the dashboard to open, e.g. /approvals/apr_… */
+    link: text("link"),
+    branchId: text("branch_id"),
+    /** What the notice is about (approval request, grant, publication...). */
+    entity: text("entity"),
+    entityId: text("entity_id"),
+    /** Who caused it, when it was a person. */
+    actor: text("actor"),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("notifications_user_time").on(t.userId, t.createdAt)],
+);
+
+/** Per-person email choice for one event type. No row means email is on; the inbox is always on. */
+export const notificationPreferences = pgTable(
+  "notification_preferences",
+  {
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    event: text("event").notNull(),
+    email: boolean("email").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.event] })],
+);
+
+/**
  * Temporary, read-only access an Owner gives a platform admin to help with their organization
  * (permissions plan, section 7). Always expires: 3 days by default, 14 at most (D7). The admin reads
  * as themselves; nobody can act as a restaurant person.
