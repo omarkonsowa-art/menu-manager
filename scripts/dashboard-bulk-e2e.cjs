@@ -62,7 +62,7 @@ const errors = [];
 
   await step('opens a new branch set up like Test Branch A', async () => {
     await page.click('nav >> text=Branches');
-    await page.click('text=New branch like an existing one');
+    await page.click('.page-head button:has-text("New branch")');
     await dialog.locator('label:has-text("Name (English)") input').fill('Nasr City');
     await dialog.locator('input[dir=rtl]').fill('مدينة نصر');
     await page.screenshot({ path: `${shots}/03-new-branch.png` });
@@ -104,6 +104,17 @@ const errors = [];
     await page.click('button:has-text("Publish 3 branches")');
     await page.waitForSelector('.notice-success >> text=Published');
     await page.screenshot({ path: `${shots}/07-published.png`, fullPage: true });
+  });
+
+  await step('opens a fresh branch with every catalog dish', async () => {
+    await page.click('nav >> text=Branches');
+    await page.click('.page-head button:has-text("New branch")');
+    await dialog.locator('label:has-text("Name (English)") input').fill('Maadi');
+    await dialog.locator('input[dir=rtl]').fill('المعادي');
+    await dialog.locator('select').selectOption({ value: '' });
+    await dialog.locator('button.primary').click();
+    await page.waitForSelector('.notice-success >> text=is ready with');
+    await page.waitForSelector('tr:has-text("maadi")');
   });
 
   console.log(errors.length ? `Console errors:\n${errors.join('\n')}` : 'No console errors.');
