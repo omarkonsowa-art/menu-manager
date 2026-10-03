@@ -85,7 +85,8 @@ export function Organizations() {
             <li key={o.id} className="card">
               <Link to={`/console/organizations/${o.id}`} className="request-link">
                 <strong>
-                  {o.name} {o.status === "suspended" && <span className="pill warn">Suspended</span>}
+                  {o.name} {o.status === "suspended" && <span className="pill warn">Suspended</span>} {o.deletionScheduledFor && o.status === "suspended" && <span className="pill warn">Deletion scheduled</span>}{" "}
+                  {o.status === "deleted" && <span className="pill">Deleted</span>}
                 </strong>
                 <span className="muted">{o.brands.map((b) => b.nameEn).join(", ") || "No brands yet"}</span>
               </Link>
@@ -110,6 +111,7 @@ export function Organizations() {
 
 interface OrgDetail extends Omit<Organization, "brands"> {
   suspendedByName: string | null;
+  deletionRequestedByName: string | null;
   brands: { id: string; nameEn: string; nameAr: string; slug: string; branches: { id: string; nameEn: string }[] }[];
   owners: Owner[];
 }
@@ -179,6 +181,29 @@ export function OrganizationDetail() {
     void act(() => api("POST", `/platform/organizations/${orgId}/brands`, brand), `${brand.nameEn} created. Its Owners fill in the catalog.`).then(() => setBrand({ nameEn: "", nameAr: "", slug: "" }));
   };
 
+  if (data.status === "deleted") {
+    return (
+      <>
+        <div className="page-head">
+          <div>
+            <p>
+              <Link to="/console">← Organizations</Link>
+            </p>
+            <h1>
+              {data.name} <span className="pill">Deleted</span>
+            </h1>
+          </div>
+        </div>
+        <section className="card stack">
+          <p>
+            Deleted{data.purgedAt ? ` on ${dateTime(data.purgedAt)}` : ""}
+            {data.deletionRequestedByName ? `, as requested by ${data.deletionRequestedByName}` : ""}. All of its data, people and activity log were removed; only this record remains.
+          </p>
+        </section>
+      </>
+    );
+  }
+
   const scopeText = (o: Owner) => (o.scope === "all_brands" ? "All brands" : o.scope.map((id) => data.brands.find((b) => b.id === id)?.nameEn ?? "A brand").join(", "));
 
   return (
@@ -206,6 +231,9 @@ export function OrganizationDetail() {
             <p className="muted">
               Public menu: {data.suspensionHidesMenu ? "to be taken offline (the guest menu doesn't act on this yet)" : "stays online"}. Nobody in this organization can use the dashboard.
             </p>
+            {data.deletionScheduledFor ? (
+              <p className="muted">It can't be reactivated while its deletion is scheduled. A super admin must cancel the deletion first.</p>
+            ) : (
             <form className="stack" onSubmit={reactivate}>
               <label>
                 Reason for reactivating
@@ -215,6 +243,7 @@ export function OrganizationDetail() {
                 Reactivate organization
               </button>
             </form>
+            )}
           </>
         ) : (
           <form className="stack" onSubmit={suspend}>
@@ -233,6 +262,7 @@ export function OrganizationDetail() {
           </form>
         )}
       </section>
+      {isSuper && data.status === "suspended" && <DeleteOrganization org={data} onChanged={reload} />}
       <section className="card">
         <h2>Owners</h2>
         {data.owners.length === 0 ? (
@@ -334,6 +364,87 @@ export function OrganizationDetail() {
         </form>
       </section>
     </>
+  );
+}
+
+/**
+ * Deleting an organization (super admins only, once it is suspended). Offers the full export first,
+ * asks for the exact name and a reason, and only schedules the purge: everything is removed 7 days
+ * later, and until then the deletion can be cancelled.
+ */
+function DeleteOrganization({ org, onChanged }: { org: OrgDetail; onChanged: () => Promise<unknown> }) {
+  const [form, setForm] = useState({ confirmName: "", reason: "" });
+  const [message, setMessage] = useState<string | null>(null);
+  const action = useAction();
+  const exportLink = (
+    <a className="button ghost" href={`/api/platform/organizations/${org.id}/export`} download>
+      Download export
+    </a>
+  );
+
+  const schedule = async (e: FormEvent) => {
+    e.preventDefault();
+    setMessage(null);
+    if (!confirm(`Schedule ${org.name} for permanent deletion? Everything is removed in 7 days unless you cancel before then.`)) return;
+    if (await action.run(() => api("POST", `/platform/organizations/${org.id}/deletion`, form))) {
+      setForm({ confirmName: "", reason: "" });
+      setMessage("Deletion scheduled. The Owners have been told.");
+      await onChanged();
+    }
+  };
+
+  const cancel = async () => {
+    setMessage(null);
+    if (await action.run(() => api("DELETE", `/platform/organizations/${org.id}/deletion`))) {
+      setMessage("Deletion cancelled. The organization stays suspended.");
+      await onChanged();
+    }
+  };
+
+  return (
+    <section className="card stack">
+      <h2>Delete organization</h2>
+      <Notice kind="success">{message}</Notice>
+      <Notice kind="error">{action.error}</Notice>
+      {org.deletionScheduledFor ? (
+        <>
+          <Notice kind="warning">
+            Everything in this organization will be permanently deleted on {dateTime(org.deletionScheduledFor)}
+            {org.deletionRequestedByName ? ` (requested by ${org.deletionRequestedByName})` : ""}. Reason: {org.deletionReason}
+          </Notice>
+          <p className="muted">Until then you can cancel. After that it can't be undone. Download the export now if anyone may need the data.</p>
+          <div className="actions">
+            {exportLink}
+            <button className="primary" onClick={() => void cancel()} disabled={action.busy}>
+              Cancel deletion
+            </button>
+          </div>
+        </>
+      ) : (
+        <form className="stack" onSubmit={schedule}>
+          <Notice kind="warning">
+            Deleting removes everything this organization has: brands, branches, menus, prices, promotions, designs, QR codes, publish history, approvals, every
+            person's account and its activity log. The public menus go offline. It happens 7 days after you schedule it; until then you can cancel, but after that
+            it can't be undone.
+          </Notice>
+          <div>
+            {exportLink}
+            <small className="muted block">One JSON file with all of the organization's data. Download it first if anyone may need a copy.</small>
+          </div>
+          <label>
+            Type the organization's name, <strong>{org.name}</strong>, to confirm
+            <input value={form.confirmName} onChange={(e) => setForm({ ...form, confirmName: e.target.value })} required autoComplete="off" />
+          </label>
+          <label>
+            Reason for deleting
+            <textarea value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} required rows={2} />
+          </label>
+          <button className="danger" disabled={action.busy || form.confirmName !== org.name || !form.reason.trim()}>
+            Schedule deletion in 7 days
+          </button>
+        </form>
+      )}
+    </section>
   );
 }
 
