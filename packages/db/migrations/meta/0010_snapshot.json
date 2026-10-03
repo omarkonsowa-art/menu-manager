@@ -1,5 +1,5 @@
 {
-  "id": "b3045381-84c8-41d0-aba9-548885454e25",
+  "id": "de800f4a-e3ad-4cc5-9ab9-1af315e484a5",
   "prevId": "2c08da44-643d-421a-9be0-8ff5064fd8a6",
   "version": "7",
   "dialect": "postgresql",
@@ -1670,6 +1670,38 @@
           "primaryKey": false,
           "notNull": true
         },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "suspended_at": {
+          "name": "suspended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "suspended_by": {
+          "name": "suspended_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "suspension_reason": {
+          "name": "suspension_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "suspension_hides_menu": {
+          "name": "suspension_hides_menu",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1804,12 +1836,6 @@
         "image_url": {
           "name": "image_url",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "photo": {
-          "name": "photo",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

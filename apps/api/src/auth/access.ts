@@ -29,8 +29,10 @@ export interface LoadedGrant {
 
 export interface Principal {
   user: UserRow;
-  /** Live grants; expired ones are already filtered out. Empty for platform accounts. */
+  /** Live grants; expired ones are already filtered out. Empty for platform accounts and while the organization is suspended. */
   grants: LoadedGrant[];
+  /** The person's organization is suspended by the platform: merchant() refuses every request. */
+  organizationSuspended?: boolean;
 }
 
 /**
