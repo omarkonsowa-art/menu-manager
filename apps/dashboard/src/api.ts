@@ -19,18 +19,78 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
     throw new ApiError("That link isn't valid.", 400, {});
   }
   const isForm = body instanceof FormData;
+  // Sign-out, password changes and the like act on the admin's own account, never the organization
+  // being viewed, so only /auth/me (which describes the support view) carries the support header.
+  const route = path.split(/[?#]/)[0]!;
+  const support = route.startsWith("/auth/") && route !== "/auth/me" ? null : supportOrg();
   const res = await fetch(`/api${path}`, {
     method,
     credentials: "same-origin",
-    headers: body === undefined || isForm ? {} : { "content-type": "application/json" },
+    headers: { ...(body === undefined || isForm ? {} : { "content-type": "application/json" }), ...(support ? { "x-support-org": support } : {}) },
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
   });
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!res.ok) throw new ApiError(typeof json.error === "string" ? json.error : `Request failed (${res.status})`, res.status, json);
+  if (!res.ok) {
+    // The support grant expired or was revoked: leave support mode and go back to the console,
+    // which says why. Without this the tab would keep sending the header and keep being refused.
+    if (support && res.status === 403 && json.code === SUPPORT_ENDED) {
+      setSupportOrg(null);
+      flagSupportEnded();
+      if (!window.location.pathname.startsWith("/console")) window.location.assign("/console");
+    }
+    throw new ApiError(typeof json.error === "string" ? json.error : `Request failed (${res.status})`, res.status, json);
+  }
   return json as T;
 }
 
+/** The server's `code` when a support request has no active grant behind it any more. */
+export const SUPPORT_ENDED = "support_ended";
+
+const SUPPORT_ENDED_KEY = "menu-manager:support-ended";
+
+function flagSupportEnded() {
+  try {
+    sessionStorage.setItem(SUPPORT_ENDED_KEY, "1");
+  } catch {
+    /* storage blocked: the console just won't explain why */
+  }
+}
+
+/** True once after support mode ended on its own, so the console can say so. */
+export function takeSupportEnded(): boolean {
+  try {
+    const was = sessionStorage.getItem(SUPPORT_ENDED_KEY) === "1";
+    sessionStorage.removeItem(SUPPORT_ENDED_KEY);
+    return was;
+  } catch {
+    return false;
+  }
+}
+
 export const get = <T,>(path: string) => api<T>("GET", path);
+
+/**
+ * The organization a platform admin is viewing under a support grant, for this browser tab only.
+ * While set, every request carries it and the server answers read-only for that organization.
+ */
+const SUPPORT_KEY = "menu-manager:support-org";
+
+export function supportOrg(): string | null {
+  try {
+    return sessionStorage.getItem(SUPPORT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setSupportOrg(orgId: string | null) {
+  try {
+    if (orgId) sessionStorage.setItem(SUPPORT_KEY, orgId);
+    else sessionStorage.removeItem(SUPPORT_KEY);
+  } catch {
+    /* storage blocked: support view can't be opened in this browser */
+  }
+}
 
 /* ----- shapes returned by the API ----- */
 
@@ -50,6 +110,35 @@ export interface Me {
   capabilities: string[];
   /** The platform suspended this person's organization: every restaurant screen is refused. */
   organizationSuspended?: boolean;
+  /** Set while a platform admin views an organization read-only under a support grant. */
+  support?: { orgId: string; organizationName: string; expiresAt: string } | null;
+}
+
+/** An Owner's view of one support grant (Team screen). */
+export interface SupportGrant {
+  id: string;
+  adminEmail: string;
+  adminName: string;
+  scopeType: "organization" | "brand" | "branch";
+  scopeId: string;
+  scopeName: string;
+  note: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  createdAt: string;
+  createdByName: string | null;
+  status: "active" | "expired" | "revoked";
+}
+
+/** A platform admin's view of their own active support access (console). */
+export interface SupportAccess {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  scopeName: string;
+  note: string;
+  expiresAt: string;
+  createdAt: string;
 }
 
 export interface Brand {
