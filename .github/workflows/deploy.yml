@@ -19,7 +19,7 @@ on:
       workers:
         description: Which Workers
         type: choice
-        options: [all, api-and-dashboard, guest, analytics]  # analytics is never part of "all": it ships when analytics is switched on
+        options: [all, api-and-dashboard, guest, analytics]  # analytics is never part of "all": it ships the analytics service and the guest menu, when analytics is switched on for that environment
         default: all
 
 concurrency:
@@ -48,7 +48,7 @@ jobs:
       - name: Refuse placeholder ids
         run: |
           case "${{ inputs.workers }}" in
-            analytics) apps="analytics" ;; guest) apps="guest" ;; api-and-dashboard) apps="api dashboard" ;; *) apps="guest api dashboard" ;;
+            analytics) apps="analytics guest" ;; guest) apps="guest" ;; api-and-dashboard) apps="api dashboard" ;; *) apps="guest api dashboard" ;;
           esac
           # The dashboard's dry run needs its built files.
           case " $apps " in *" dashboard "*) npm run build:dashboard ;; esac
@@ -76,12 +76,22 @@ jobs:
       - name: Deploy the guest menu
         if: inputs.workers == 'all' || inputs.workers == 'guest'
         run: npx wrangler deploy -c apps/guest/wrangler.toml --env "$TARGET"
+      # Analytics: the queue, then the analytics service (the guest's INGEST binding needs it), then a
+      # fresh INGEST_TOKEN shared by both Workers, then the guest menu with its queue bindings.
       - name: Deploy the analytics service
         if: inputs.workers == 'analytics'
-        run: npx wrangler deploy -c apps/analytics/wrangler.toml --env "$TARGET"
+        run: |
+          set -euo pipefail
+          suffix=$([ "$TARGET" = production ] && echo "" || echo "-$TARGET")
+          npx wrangler queues create "menu-analytics$suffix" 2>&1 | tee queue.log || grep -qi "already" queue.log
+          npx wrangler deploy -c apps/analytics/wrangler.toml --env "$TARGET"
+          token=$(openssl rand -hex 32)
+          echo "::add-mask::$token"
+          printf '%s' "$token" | npx wrangler secret put INGEST_TOKEN -c apps/analytics/wrangler.toml --env "$TARGET"
+          npx wrangler deploy -c apps/guest/wrangler.toml --env "$TARGET"
+          printf '%s' "$token" | npx wrangler secret put INGEST_TOKEN -c apps/guest/wrangler.toml --env "$TARGET"
       # Check the deployed addresses answer (the ones in apps/api/wrangler.toml for this environment).
       - name: Check the deployed Workers answer
-        if: inputs.workers != 'analytics'
         run: |
           var() { awk -v env="[env.$TARGET.vars]" -v key="$1" '$0==env{f=1;next} /^\[/{f=0} f&&$1==key{gsub(/.*= *"|"$/,"");print;exit}' apps/api/wrangler.toml; }
           app=$(var APP_BASE_URL); guest=$(var GUEST_BASE_URL)
@@ -94,10 +104,10 @@ jobs:
             echo "::error::$3 did not answer as expected: $1 gave $code, wanted $2"; return 1
           }
           ok=0
-          if [ "${{ inputs.workers }}" != guest ]; then
+          case "${{ inputs.workers }}" in guest|analytics) ;; *)
             check "$app/" 200 "Dashboard" || ok=1
-            check "$app/api/auth/me" 401 "API, through the dashboard" || ok=1
-          fi
+            check "$app/api/auth/me" 401 "API, through the dashboard" || ok=1 ;;
+          esac
           if [ "${{ inputs.workers }}" != api-and-dashboard ]; then
             check "$guest/healthz" 200 "Guest menu" || ok=1
           fi
