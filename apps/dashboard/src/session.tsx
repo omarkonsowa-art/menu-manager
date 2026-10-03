@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { ApiError, api, get, setSupportOrg, supportOrg, type Me } from "./api";
+import { ApiError, SUPPORT_ENDED, api, get, setSupportOrg, type Me } from "./api";
 
 interface Session {
   me: Me | null;
@@ -21,8 +21,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       try {
         setMe(await get<Me>("/auth/me"));
       } catch (e) {
-        // Support access ended (expired or revoked): leave the support view and go back to the console.
-        if (!(e instanceof ApiError) || e.status !== 403 || !supportOrg()) throw e;
+        // Support access ended (expired or revoked): api() has left support mode and is heading to
+        // the console; load the admin's own session meanwhile.
+        if (!(e instanceof ApiError) || e.status !== 403 || e.body.code !== SUPPORT_ENDED) throw e;
         setSupportOrg(null);
         setMe(await get<Me>("/auth/me"));
       }

@@ -116,9 +116,15 @@ export function registerSupportRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (!row) throw new HTTPException(404, { message: "Support access not found" });
     if (row.revokedAt) return c.json({ ...row, status: "revoked" });
     const set = { revokedAt: new Date(), revokedBy: p.user.id };
-    await db.update(supportGrants).set(set).where(eq(supportGrants.id, row.id));
-    await audit(db, { ...actorOf(p), action: "support.revoke", entity: "support_grant", entityId: row.id, before: row, after: { ...row, ...set } });
-    return c.json({ ...row, ...set, status: "revoked" });
+    // Conditional, so when two revokes race only the one that actually changed the row records it.
+    const [updated] = await db.update(supportGrants).set(set).where(and(eq(supportGrants.id, row.id), isNull(supportGrants.revokedAt))).returning();
+    if (!updated) {
+      // Someone else revoked it in between: answer as for an already-revoked grant.
+      const [now] = await db.select().from(supportGrants).where(eq(supportGrants.id, row.id));
+      return c.json({ ...(now ?? row), status: "revoked" });
+    }
+    await audit(db, { ...actorOf(p), action: "support.revoke", entity: "support_grant", entityId: row.id, before: row, after: updated });
+    return c.json({ ...updated, status: "revoked" });
   });
 
   /** For the platform console: organizations where the signed-in admin has support access right now. */

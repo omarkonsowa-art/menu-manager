@@ -9,6 +9,10 @@ const { supportGrants, branches } = schema;
 /** Header a platform session sends to read one organization under a support grant. */
 export const SUPPORT_HEADER = "x-support-org";
 
+/** `code` of support-mode refusals. SUPPORT_ENDED: no active grant (never opened, expired or revoked). */
+export const SUPPORT_ENDED = "support_ended";
+export const SUPPORT_READ_ONLY = "support_read_only";
+
 /** D7: support access lasts 3 days unless the Owner picks otherwise, and never more than 14. */
 export const SUPPORT_DEFAULT_DAYS = 3;
 export const SUPPORT_MAX_DAYS = 14;

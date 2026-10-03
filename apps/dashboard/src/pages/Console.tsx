@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
-import { api, get, setSupportOrg, type Organization, type Owner, type SupportAccess, type User } from "../api";
+import { api, get, setSupportOrg, takeSupportEnded, type Organization, type Owner, type SupportAccess, type User } from "../api";
 import { useSession } from "../session";
 import { Loading, Notice, dateTime, useAction, useLoad } from "../ui";
 
@@ -55,6 +55,7 @@ function SupportAccessList() {
 export function Organizations() {
   const { data, error, reload } = useLoad(() => get<Organization[]>("/platform/organizations"), []);
   const [name, setName] = useState("");
+  const [supportEnded] = useState(takeSupportEnded);
   const { busy, error: actionError, run } = useAction();
 
   const create = async (e: FormEvent) => {
@@ -73,6 +74,7 @@ export function Organizations() {
           <p className="muted">Set up restaurant groups and their Owners. Owners then add their own teams.</p>
         </div>
       </div>
+      {supportEnded && <Notice kind="warning">Your support access to that organization has ended (it expired or its Owner revoked it), so you're back in the console.</Notice>}
       <SupportAccessList />
       {error && <Notice kind="error">{error}</Notice>}
       {!data ? (

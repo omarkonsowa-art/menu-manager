@@ -19,7 +19,10 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
     throw new ApiError("That link isn't valid.", 400, {});
   }
   const isForm = body instanceof FormData;
-  const support = supportOrg();
+  // Sign-out, password changes and the like act on the admin's own account, never the organization
+  // being viewed, so only /auth/me (which describes the support view) carries the support header.
+  const route = path.split(/[?#]/)[0]!;
+  const support = route.startsWith("/auth/") && route !== "/auth/me" ? null : supportOrg();
   const res = await fetch(`/api${path}`, {
     method,
     credentials: "same-origin",
@@ -27,8 +30,41 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
   });
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!res.ok) throw new ApiError(typeof json.error === "string" ? json.error : `Request failed (${res.status})`, res.status, json);
+  if (!res.ok) {
+    // The support grant expired or was revoked: leave support mode and go back to the console,
+    // which says why. Without this the tab would keep sending the header and keep being refused.
+    if (support && res.status === 403 && json.code === SUPPORT_ENDED) {
+      setSupportOrg(null);
+      flagSupportEnded();
+      if (!window.location.pathname.startsWith("/console")) window.location.assign("/console");
+    }
+    throw new ApiError(typeof json.error === "string" ? json.error : `Request failed (${res.status})`, res.status, json);
+  }
   return json as T;
+}
+
+/** The server's `code` when a support request has no active grant behind it any more. */
+export const SUPPORT_ENDED = "support_ended";
+
+const SUPPORT_ENDED_KEY = "menu-manager:support-ended";
+
+function flagSupportEnded() {
+  try {
+    sessionStorage.setItem(SUPPORT_ENDED_KEY, "1");
+  } catch {
+    /* storage blocked: the console just won't explain why */
+  }
+}
+
+/** True once after support mode ended on its own, so the console can say so. */
+export function takeSupportEnded(): boolean {
+  try {
+    const was = sessionStorage.getItem(SUPPORT_ENDED_KEY) === "1";
+    sessionStorage.removeItem(SUPPORT_ENDED_KEY);
+    return was;
+  } catch {
+    return false;
+  }
 }
 
 export const get = <T,>(path: string) => api<T>("GET", path);
