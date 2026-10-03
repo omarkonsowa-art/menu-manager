@@ -121,7 +121,22 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
       await store.kv.delete(keys.hidden(id));
     }
     for (const token of qrTokens) await store.kv.delete(keys.qr(token));
-    if (store.r2.delete) for (const key of [...snapshotKeys, ...photoKeys]) await store.r2.delete(key);
+    if (store.r2.delete) {
+      // Replaced and removed photos are kept for undo and older publications, so the dish rows don't
+      // name them all: sweep each brand's media folder as well.
+      const files = new Set(photoKeys);
+      if (store.r2.list) {
+        for (const brandId of brandIds) {
+          let cursor: string | undefined;
+          do {
+            const page = await store.r2.list({ prefix: `media/${brandId}/`, cursor });
+            for (const o of page.objects) files.add(o.key);
+            cursor = page.truncated ? page.cursor : undefined;
+          } while (cursor);
+        }
+      }
+      for (const key of [...snapshotKeys, ...files]) await store.r2.delete(key);
+    }
 
     return { organizationId: orgId, counts, brandIds, branchIds };
   });

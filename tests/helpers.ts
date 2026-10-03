@@ -18,6 +18,7 @@ export const memoryStore = (): MenuStore & { liveSnapshot(branchId: string): Men
       },
       head: async (k) => (r2.has(k) || bin.has(k) ? {} : null),
       delete: async (k) => r2.delete(k) || bin.delete(k),
+      list: async ({ prefix }) => ({ objects: [...r2.keys(), ...bin.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }),
     },
     kvKeys: () => [...kv.keys()],
     r2Keys: () => [...r2.keys(), ...bin.keys()],

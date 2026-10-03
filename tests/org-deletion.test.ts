@@ -241,8 +241,12 @@ describe("purge runner", () => {
     const photo: DishPhoto = { id: "a".repeat(32), brandId: brandIds[0]!, original: "jpeg", format: "webp", widths: [320, 640], width: 640, height: 480, focal: null };
     await db().update(schema.products).set({ photo }).where(eq(schema.products.id, scope.productIds[0]!));
     scope.photoKeys = photoFiles(photo);
+    // Plus a photo that was since replaced (no dish row names it), and one of the other organization's.
+    scope.photoKeys.push(`media/${brandIds[0]}/${"b".repeat(32)}-320.webp`);
     for (const k of scope.photoKeys) await store.r2.put(k, new Uint8Array([1, 2, 3]), { httpMetadata: { contentType: "image/webp" } });
+    await store.r2.put(otherPhoto(), new Uint8Array([1]), { httpMetadata: { contentType: "image/webp" } });
   });
+  const otherPhoto = () => `media/${other.brandId}/${"c".repeat(32)}-320.webp`;
 
   /** Rows still linked to the purged organization, per table. */
   const leftovers = async () => {
@@ -323,8 +327,9 @@ describe("purge runner", () => {
     for (const id of scope.branchIds) expect(kv).not.toContain(keys.live(id));
     for (const t of scope.qrTokens) expect(kv).not.toContain(keys.qr(t));
     for (const k of scope.snapshotKeys) expect(store.r2Keys()).not.toContain(k);
-    expect(scope.photoKeys).toHaveLength(3);
+    expect(scope.photoKeys).toHaveLength(4);
     for (const k of scope.photoKeys) expect(store.r2Keys()).not.toContain(k);
+    expect(store.r2Keys()).toContain(otherPhoto());
 
     // Its people can't sign in, and old sessions are dead.
     for (const email of ["owner1@local.test", "owner2@local.test", "brand-manager@local.test"]) expect((await login(email)).status).toBe(401);
