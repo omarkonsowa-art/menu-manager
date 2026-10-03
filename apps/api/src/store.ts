@@ -12,6 +12,8 @@ export interface KvLike {
 export interface R2Like {
   put(key: string, value: string, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
   get(key: string): Promise<{ text(): Promise<string> } | null>;
+  /** Used by the organization purge to remove published snapshots. Optional: stores without it keep them. */
+  delete?(key: string): Promise<unknown>;
 }
 
 export interface MenuStore {

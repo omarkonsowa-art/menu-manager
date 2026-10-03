@@ -20,13 +20,33 @@ export const organizations = pgTable("organizations", {
   id: id(),
   name: text("name").notNull(),
   /** Suspended by the platform (PRD 18): every merchant user of the organization is refused until reactivated. */
-  status: text("status", { enum: ["active", "suspended"] }).notNull().default("active"),
+  /**
+   * deleted: purged by the platform. Only this row stays, as a tombstone: the name, when it was
+   * purged and who asked for it. Everything else the organization had is gone.
+   */
+  status: text("status", { enum: ["active", "suspended", "deleted"] }).notNull().default("active"),
   suspendedAt: timestamp("suspended_at", { withTimezone: true }),
   /** Platform account that suspended it. */
   suspendedBy: text("suspended_by"),
   suspensionReason: text("suspension_reason"),
   /** Whether the suspension decision also takes the public menu offline. The guest page reads this. */
   suspensionHidesMenu: boolean("suspension_hides_menu").notNull().default(false),
+  /**
+   * Deletion scheduled by a super admin (only while suspended): everything is purged at this time
+   * unless it is cancelled first. Null when no deletion is pending.
+   */
+  deletionScheduledFor: timestamp("deletion_scheduled_for", { withTimezone: true }),
+  deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }),
+  /** Super admin who scheduled the deletion. Kept on the tombstone. */
+  deletionRequestedBy: text("deletion_requested_by"),
+  deletionReason: text("deletion_reason"),
+  /** When the purge ran (status deleted). */
+  purgedAt: timestamp("purged_at", { withTimezone: true }),
+  /**
+   * Brand and branch ids the organization had, kept on the tombstone so data held outside this
+   * database's catalog tables (raw analytics events) can still be found and deleted. Ids only.
+   */
+  purgedScope: jsonb("purged_scope").$type<{ brandIds: string[]; branchIds: string[] }>(),
   createdAt: createdAt(),
 });
 
@@ -313,7 +333,11 @@ export const aiExtractions = pgTable(
   (t) => [uniqueIndex("ai_extractions_key").on(t.organizationId, t.fileHash, t.model, t.promptVersion)],
 );
 
-/** Append-only: a database trigger refuses UPDATE and DELETE (migration 0003). */
+/**
+ * Append-only: a database trigger refuses UPDATE and DELETE (migration 0003). The one exception is
+ * the organization purge, which deletes that organization's rows in a transaction that sets
+ * `menu.audit_purge_org` to its id (migration 0013).
+ */
 export const auditLog = pgTable("audit_log", {
   id: id(),
   /** Null for platform-level actions (creating organizations or admins). */

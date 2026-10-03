@@ -9,7 +9,9 @@ import { createBrand, type BrandInput } from "../brands";
 import { audit } from "../audit";
 import { actorOf, platform, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { newId } from "../ids";
-import { notifyOwnerChange } from "../notify";
+import { notifyDeletionScheduled, notifyOwnerChange } from "../notify";
+import { DELETION_DELAY_MS, runDueDeletions } from "../org-deletion";
+import { buildOrganizationExport, exportDownload } from "./export";
 
 const { organizations, brands, branches, users, grants } = schema;
 
@@ -30,6 +32,13 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   const orgOr404 = async (orgId: string) => {
     const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId));
     if (!org) throw new HTTPException(404, { message: "Organization not found" });
+    return org;
+  };
+
+  /** An organization that still exists: a deleted one is only a tombstone and can't be changed. */
+  const liveOrg = async (orgId: string) => {
+    const org = await orgOr404(orgId);
+    if (org.status === "deleted") throw new HTTPException(409, { message: "This organization has been deleted" });
     return org;
   };
 
@@ -150,11 +159,15 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const org = await orgOr404(c.req.param("orgId"));
     const brandRows = await db.select().from(brands).where(eq(brands.organizationId, org.id)).orderBy(asc(brands.createdAt));
     const branchRows = brandRows.length ? await db.select().from(branches).where(inArray(branches.brandId, brandRows.map((b) => b.id))) : [];
-    const { owners } = await ownersOf(org.id);
-    const [suspender] = org.suspendedBy ? await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, org.suspendedBy)) : [];
+    const { owners } = org.status === "deleted" ? { owners: [] } : await ownersOf(org.id);
+    const nameOf = async (id: string | null) => {
+      const [u] = id ? await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, id)) : [];
+      return u ? u.name || u.email : null;
+    };
     return c.json({
       ...org,
-      suspendedByName: suspender ? suspender.name || suspender.email : null,
+      suspendedByName: await nameOf(org.suspendedBy),
+      deletionRequestedByName: await nameOf(org.deletionRequestedBy),
       brands: brandRows.map((b) => ({ id: b.id, slug: b.slug, nameEn: b.nameEn, nameAr: b.nameAr, branches: branchRows.filter((x) => x.brandId === b.id).map((x) => ({ id: x.id, slug: x.slug, nameEn: x.nameEn, nameAr: x.nameAr })) })),
       owners,
     });
@@ -168,7 +181,7 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
    */
   app.post("/platform/organizations/:orgId/suspend", async (c) => {
     const p = platform(c);
-    const org = await orgOr404(c.req.param("orgId"));
+    const org = await liveOrg(c.req.param("orgId"));
     const { reason, hideMenu } = await optionalBody<{ reason: string; hideMenu: boolean }>(c);
     if (typeof reason !== "string" || !reason.trim()) throw new HTTPException(400, { message: "Give a reason for the suspension" });
     if (org.status === "suspended") throw new HTTPException(409, { message: "This organization is already suspended" });
@@ -193,6 +206,7 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const { reason } = await optionalBody<{ reason: string }>(c);
     if (typeof reason !== "string" || !reason.trim()) throw new HTTPException(400, { message: "Give a reason for reactivating" });
     if (org.status !== "suspended") throw new HTTPException(409, { message: "This organization isn't suspended" });
+    if (org.deletionScheduledFor) throw new HTTPException(409, { message: "This organization is scheduled for deletion. Cancel the deletion before reactivating it." });
     const set = { status: "active" as const, suspendedAt: null, suspendedBy: null, suspensionReason: null, suspensionHidesMenu: false };
     await db.update(organizations).set(set).where(eq(organizations.id, org.id));
     await setMenusHidden(org.id, false);
@@ -208,10 +222,93 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return c.json({ ...org, ...set });
   });
 
+  /* ----- organization deletion (super admin only) ----- */
+
+  /**
+   * The organization's full data export, for a super admin to keep before deleting it: the same file
+   * an Owner downloads from Settings. Audited in the organization's log with the platform actor.
+   */
+  app.get("/platform/organizations/:orgId/export", async (c) => {
+    const p = platform(c, true);
+    const org = await liveOrg(c.req.param("orgId"));
+    const x = await buildOrganizationExport(db, org.id, p.user);
+    await audit(db, { ...actorOf(p), organizationId: org.id, action: "data.export", entity: "organization", entityId: org.id, brandId: null, branchId: null, after: { counts: x.counts } });
+    return exportDownload(c, x);
+  });
+
+  /**
+   * Schedules the organization's deletion: { confirmName, reason }. Only a super admin, only once it
+   * is suspended, and only with its exact name typed. Nothing is removed now: the purge runs 7 days
+   * later (runDueDeletions) unless it is cancelled first, and the Owners are told.
+   */
+  app.post("/platform/organizations/:orgId/deletion", async (c) => {
+    const p = platform(c, true);
+    const org = await liveOrg(c.req.param("orgId"));
+    const { confirmName, reason } = await optionalBody<{ confirmName: string; reason: string }>(c);
+    if (org.status !== "suspended") throw new HTTPException(409, { message: "Suspend the organization before scheduling its deletion" });
+    if (org.deletionScheduledFor) throw new HTTPException(409, { message: "This organization's deletion is already scheduled" });
+    if (typeof confirmName !== "string" || confirmName !== org.name) throw new HTTPException(400, { message: "Type the organization's exact name to confirm" });
+    if (typeof reason !== "string" || !reason.trim()) throw new HTTPException(400, { message: "Give a reason for deleting the organization" });
+    const now = new Date();
+    const set = { deletionScheduledFor: new Date(now.getTime() + DELETION_DELAY_MS), deletionRequestedAt: now, deletionRequestedBy: p.user.id, deletionReason: reason.trim() };
+    const [updated] = await db
+      .update(organizations)
+      .set(set)
+      .where(and(eq(organizations.id, org.id), eq(organizations.status, "suspended"), isNull(organizations.deletionScheduledFor)))
+      .returning();
+    if (!updated) throw new HTTPException(409, { message: "The organization changed meanwhile. Reload and try again." });
+    await audit(db, {
+      ...actorOf(p),
+      organizationId: org.id,
+      action: "org.delete_scheduled",
+      entity: "organization",
+      entityId: org.id,
+      brandId: null,
+      branchId: null,
+      after: { scheduledFor: set.deletionScheduledFor, reason: set.deletionReason },
+    });
+    await notifyDeletionScheduled(db, deps, { orgId: org.id, orgName: org.name, scheduledFor: set.deletionScheduledFor, actor: p.user.id });
+    return c.json(updated);
+  });
+
+  /** Cancels a pending deletion (super admin only). The organization stays suspended. */
+  app.delete("/platform/organizations/:orgId/deletion", async (c) => {
+    const p = platform(c, true);
+    const org = await liveOrg(c.req.param("orgId"));
+    if (!org.deletionScheduledFor) throw new HTTPException(409, { message: "No deletion is scheduled for this organization" });
+    const [updated] = await db
+      .update(organizations)
+      .set({ deletionScheduledFor: null, deletionRequestedAt: null, deletionRequestedBy: null, deletionReason: null })
+      .where(and(eq(organizations.id, org.id), eq(organizations.status, "suspended")))
+      .returning();
+    if (!updated) throw new HTTPException(409, { message: "This organization's deletion has already run" });
+    await audit(db, {
+      ...actorOf(p),
+      organizationId: org.id,
+      action: "org.delete_cancelled",
+      entity: "organization",
+      entityId: org.id,
+      brandId: null,
+      branchId: null,
+      before: { scheduledFor: org.deletionScheduledFor, requestedBy: org.deletionRequestedBy, reason: org.deletionReason },
+    });
+    return c.json(updated);
+  });
+
+  /**
+   * The scheduler's entry point: purges every organization whose deletion is due, each once.
+   * Protected by the same bearer token as /internal/scheduled-releases/run; call it hourly or so.
+   */
+  app.post("/internal/organization-deletions/run", async (c) => {
+    if (!deps.internalToken || c.req.header("authorization") !== `Bearer ${deps.internalToken}`) return c.json({ error: "unauthorized" }, 401);
+    const results = await runDueDeletions(db, store, new Date());
+    return c.json({ ran: results.length, results });
+  });
+
   /** Brand shells for onboarding. Content (catalog, prices, branding) is then the Owners' job. */
   app.post("/platform/organizations/:orgId/brands", async (c) => {
     const p = platform(c);
-    const org = await orgOr404(c.req.param("orgId"));
+    const org = await liveOrg(c.req.param("orgId"));
     const b = await c.req.json<BrandInput>();
     return c.json(await createBrand(db, org.id, b, { ...actorOf(p), organizationId: org.id }), 201);
   });
@@ -230,7 +327,7 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
    */
   app.post("/platform/organizations/:orgId/owners", async (c) => {
     const p = platform(c);
-    const org = await orgOr404(c.req.param("orgId"));
+    const org = await liveOrg(c.req.param("orgId"));
     const { email, name, brandIds, force } = await c.req.json<{ email?: string; name?: string; brandIds?: string[]; force?: boolean }>();
     const { user, created } = await findOrCreateMember(db, org.id, normalizeEmail(email), name ?? "");
     const by = { ...actorOf(p), organizationId: org.id };
@@ -249,7 +346,7 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   /** Change which brands an Owner is connected to. Empty or missing brandIds = all brands. */
   app.put("/platform/organizations/:orgId/owners/:userId", async (c) => {
     const p = platform(c);
-    const org = await orgOr404(c.req.param("orgId"));
+    const org = await liveOrg(c.req.param("orgId"));
     const userId = c.req.param("userId");
     const { owners } = await ownersOf(org.id);
     if (!owners.some((o) => o.user.id === userId)) throw new HTTPException(404, { message: "Owner not found" });
