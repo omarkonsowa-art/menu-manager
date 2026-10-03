@@ -80,6 +80,8 @@ export function checkSource(input: Omit<SnapshotInput, "publicationId" | "publis
   const menus = input.menus ?? [];
   if (menus.length && !menus.some((m) => m.fallback)) problems.push("This branch has scheduled menus but no fallback menu. Mark one menu as the fallback so guests always see something.");
   for (const m of menus) for (const x of scheduleProblems(m.schedule)) problems.push(`Menu "${m.name.en || m.name.ar}": ${x}`);
+  const sold = new Set(input.branchStates.map((s) => s.productId));
+  for (const p of input.products) if (sold.has(p.id)) for (const x of scheduleProblems(p.schedule)) problems.push(`Dish "${p.name.en || p.name.ar}": ${x}`);
   const promotions = input.promotions ?? [];
   for (const p of promotions) for (const x of [...promotionProblems(p), ...scheduleProblems(p.schedule)]) problems.push(`Promotion "${p.name.en || p.name.ar}": ${x}`);
   for (const c of promotionConflicts(promotions, input.products, input.categories)) problems.push(c.text);
@@ -110,19 +112,27 @@ export interface MenuNow {
   categories: MenuSnapshot["categories"];
   /** Active menus, highest priority first (empty when the branch has no scheduled menus). */
   menus: BranchMenu[];
-  /** Hidden products plus products whose sections aren't on now (search says "not available now"). */
+  /** Hidden products plus products whose sections or own hours aren't on now (search says "not available now"). */
   unavailable: MenuSnapshot["unavailable"];
-  /** When this view next changes (a menu or an offer switching on or off), or null. */
+  /** When this view next changes (a menu, an offer or a dish switching on or off), or null. */
   nextChange: Date | null;
   timezone: string;
 }
 
 export function menuAt(snap: MenuSnapshot, at: Date): MenuNow {
   const tz = snap.branch.timezone ?? DEFAULT_TIMEZONE;
-  const offerSchedules = Object.values(snap.products).flatMap((p) => (p.offers ?? []).map((o) => o.schedule));
+  const products = Object.values(snap.products);
+  const offerSchedules = products.flatMap((p) => (p.offers ?? []).map((o) => o.schedule));
   const all = snap.menus ?? [];
-  const next = nextChangeOf([...all.map((m) => m.schedule), ...offerSchedules], at, tz);
-  if (!all.length) return { categories: snap.categories, menus: [], unavailable: snap.unavailable, nextChange: next, timezone: tz };
+  const next = nextChangeOf([...all.map((m) => m.schedule), ...offerSchedules, ...products.map((p) => p.schedule)], at, tz);
+  // Dishes outside their own hours drop out of every section until they are on again.
+  const off = new Set(products.filter((p) => !isActive(p.schedule, at, tz)).map((p) => p.id));
+  const onNow = (cats: MenuSnapshot["categories"]) =>
+    off.size ? cats.map((c) => ({ ...c, productIds: c.productIds.filter((id) => !off.has(id)) })).filter((c) => c.productIds.length) : cats;
+  if (!all.length) {
+    const offList = products.filter((p) => off.has(p.id)).map((p) => ({ id: p.id, name: p.name }));
+    return { categories: onNow(snap.categories), menus: [], unavailable: offList.length ? [...snap.unavailable, ...offList] : snap.unavailable, nextChange: next, timezone: tz };
+  }
 
   let on = all.filter((m) => !m.fallback && isActive(m.schedule, at, tz));
   if (!on.length) on = all.filter((m) => m.fallback && isActive(m.schedule, at, tz));
@@ -131,7 +141,7 @@ export function menuAt(snap: MenuSnapshot, at: Date): MenuNow {
 
   const byId = new Map(snap.categories.map((c) => [c.id, c]));
   const seen = new Set<string>();
-  const categories: MenuSnapshot["categories"] = [];
+  let categories: MenuSnapshot["categories"] = [];
   for (const m of on) for (const id of m.categoryIds) {
     const c = byId.get(id);
     if (c && !seen.has(id)) {
@@ -139,8 +149,9 @@ export function menuAt(snap: MenuSnapshot, at: Date): MenuNow {
       categories.push(c);
     }
   }
+  categories = onNow(categories);
   const visible = new Set(categories.flatMap((c) => c.productIds));
-  const unavailable = [...snap.unavailable, ...Object.values(snap.products).filter((p) => !visible.has(p.id)).map((p) => ({ id: p.id, name: p.name }))];
+  const unavailable = [...snap.unavailable, ...products.filter((p) => !visible.has(p.id)).map((p) => ({ id: p.id, name: p.name }))];
   return { categories, menus: on, unavailable, nextChange: next, timezone: tz };
 }
 

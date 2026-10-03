@@ -35,6 +35,8 @@ export interface Metrics {
   suspectSessions: number;
   rejectedDeltas: number;
   sessions: number;
+  /** Each counted session's first menu open: when, and in which menu language. */
+  sessionStarts: Record<string, { at: number; locale: string }>;
   /** Distinct browser ids over the whole period; never a sum of shorter periods. */
   uniqueBrowsers: number;
   /** Sessions with a dish view, a search, an Order list action or a promotion tap (spec: engaged sessions). */
@@ -98,6 +100,11 @@ export function computeMetrics(raw: AnalyticsEvent[]): Metrics {
   const by = (name: AnalyticsEvent["name"]) => guest.filter((e) => e.name === name);
 
   const sessions = new Set(by("menu_open").map((e) => e.session_id));
+  const sessionStarts: Record<string, { at: number; locale: string }> = {};
+  for (const e of by("menu_open")) {
+    const cur = sessionStarts[e.session_id];
+    if (!cur || e.occurred_at < cur.at) sessionStarts[e.session_id] = { at: e.occurred_at, locale: e.locale };
+  }
   const visitors = new Set(guest.flatMap((e) => (e.visitor_id ? [e.visitor_id] : [])));
   const noId = new Set(by("menu_open").filter((e) => !e.visitor_id).map((e) => e.session_id));
 
@@ -183,6 +190,7 @@ export function computeMetrics(raw: AnalyticsEvent[]): Metrics {
     suspectSessions: suspect.size,
     rejectedDeltas,
     sessions: sessions.size,
+    sessionStarts,
     uniqueBrowsers: visitors.size,
     sessionsWithoutBrowserId: noId.size,
     engagedSessions: new Set(

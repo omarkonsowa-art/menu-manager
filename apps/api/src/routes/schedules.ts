@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { isValidTimezone, promotionProblems, scheduleProblems, type PromotionKind, type Schedule } from "@menu/core";
 import { schema } from "@menu/db";
 import { audit } from "../audit";
-import { branchTarget, brandTarget, can, demand, type Principal, type Target } from "../auth/access";
+import { branchTarget, brandTarget, can, demand, productTarget, type Principal, type Target } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
 import { loadBranchMenus, toPromotionInput } from "../catalog";
 import { newId } from "../ids";
@@ -182,6 +182,28 @@ export function registerScheduleRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await db.delete(branchMenus).where(where);
     await audit(db, { ...actorOf(p), action: "update", entity: "branch_menu", entityId: `${t.branchId}/${menuId}`, before, after: null });
     return c.json({ ok: true });
+  });
+
+  /* ----- dish hours ----- */
+
+  /**
+   * When a dish is offered: a date range and/or weekly hours, set once for the brand and read in
+   * each branch's own timezone. It is master content, so it needs catalog.edit on the brand, and
+   * each branch shows it from its next publish. null clears it (always on).
+   */
+  app.put("/products/:productId/schedule", async (c) => {
+    const p = merchant(c);
+    const productId = c.req.param("productId");
+    const t = await productTarget(db, p, productId);
+    demand(p, "catalog.edit", t);
+    const body = await c.req.json<{ schedule?: Schedule | null }>();
+    if (!("schedule" in body)) throw bad("Send schedule, or null for always");
+    const schedule = scheduleFrom(body.schedule);
+    const [before] = await db.select({ id: products.id, brandId: products.brandId, schedule: products.schedule }).from(products).where(eq(products.id, productId));
+    if (!before) throw notFound("Product");
+    await db.update(products).set({ schedule, updatedAt: new Date() }).where(eq(products.id, productId));
+    await audit(db, { ...actorOf(p), action: "update", entity: "product", entityId: productId, before, after: { brandId: before.brandId, schedule } });
+    return c.json({ id: productId, schedule });
   });
 
   /* ----- promotions ----- */

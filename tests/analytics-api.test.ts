@@ -110,6 +110,22 @@ describe("analytics read access", () => {
     expect(places.body.canExport).toBe(false);
   });
 
+  it("comparisons, distributions and insights follow the same access rules", async () => {
+    const s = await get(tokens.branchManager!, `/branches/${seed.branchA.id}/summary?from=${today}&to=${today}`);
+    expect(s.body.comparison.sessions).toMatchObject({ current: 2, previous: 0, changePct: null });
+    expect(s.body.updatedAt).toEqual(expect.any(String));
+    const d = await get(tokens.branchManager!, `/branches/${seed.branchA.id}/distribution?from=${today}&to=${today}`);
+    expect(d.body).toMatchObject({ timezone: "Africa/Cairo", languages: [{ value: "en", sessions: 2 }] });
+    expect((await get(tokens.branchManager!, `/branches/${seed.branchA.id}/insights`)).status).toBe(200);
+    for (const view of ["insights", "distribution"]) {
+      expect((await get(tokens.branchManager!, `/branches/${seed.branchB.id}/${view}`)).status).toBe(404);
+      expect((await get(tokens.branchManager!, `/brands/${seed.brandId}/${view}`)).status).toBe(404);
+      expect((await get(tokens.staff!, `/branches/${seed.branchA.id}/${view}`)).status).toBe(404);
+      expect((await get(tokens.owner!, `/platform/${view}`)).status).toBe(404);
+      expect((await get(tokens.superAdmin!, `/platform/${view}`)).status).toBe(200);
+    }
+  });
+
   it("staff without analytics.view see nothing", async () => {
     expect((await get(tokens.staff!, `/branches/${seed.branchA.id}/summary`)).status).toBe(404);
     expect((await get(tokens.staff!, "/places")).body.brands).toEqual([]);

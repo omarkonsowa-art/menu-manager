@@ -75,6 +75,8 @@ describe("suspended restaurant", () => {
       expect(ar.html).toContain('dir="rtl"');
       expect(ar.html).toContain("سيخ مشوي");
       expect(await menuJson(b.qrToken)).toBe(404);
+      // Open pages polling for updates aren't told the menu is still current.
+      expect((await fetch(`${guest.url}/m/${b.qrToken}/live`)).status).toBe(404);
     }
     expect(await menuJson(seed.branchA.qrToken, pub)).toBe(404);
   });
@@ -86,5 +88,6 @@ describe("suspended restaurant", () => {
     expect(html).toContain("data-product-id=");
     expect(await menuJson(seed.branchA.qrToken)).toBe(200);
     expect(await menuJson(seed.branchA.qrToken, pub)).toBe(200);
+    expect((await fetch(`${guest.url}/m/${seed.branchA.qrToken}/live`)).status).toBe(200);
   });
 });

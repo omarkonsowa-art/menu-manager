@@ -12,7 +12,8 @@ export type MenuSource = Omit<SnapshotInput, "publicationId" | "publishedAt">;
  *   price.branch  branch price overrides
  *   availability  sold out / hidden / back in stock
  *   catalog       names, descriptions, images, options, category names, brand details
- *   menu          which products the branch sells, placements and order, branch details, scheduled menus
+ *   menu          which products the branch sells, placements and order, branch details, scheduled menus,
+ *                 dish hours
  *   promotion     promotions added, ended or edited (targets, amount, priority, schedule), and offer
  *                 prices that move because a price under them changed
  *   promotion.zero_price  any of those where the offer may make a dish free
@@ -188,6 +189,7 @@ function diffProduct(out: Change[], lp: CatalogProduct, p: CatalogProduct, befor
     out.push({ category: "price.branch", text: `${name}: branch price ${before.priceOverride == null ? `master (${money(p.price)})` : money(before.priceOverride)} → ${s.priceOverride == null ? `master (${money(p.price)})` : money(s.priceOverride)}`, productId: p.id });
   }
   if (!same(content(lp), content(p))) out.push({ category: "catalog", text: `${name}: name, description, image or options changed`, productId: p.id });
+  if (!same(lp.schedule ?? null, p.schedule ?? null)) out.push({ category: "menu", text: `${name}: ${p.schedule ? "hours set or changed" : "hours removed, now always on"}`, productId: p.id });
   if (before.availability !== s.availability) out.push({ category: "availability", text: `${name}: ${before.availability.replace("_", " ")} → ${s.availability.replace("_", " ")}`, productId: p.id });
   for (const g of p.optionGroups) for (const o of g.options) {
     const was = before.optionAvailability?.[o.id] ?? "available";
