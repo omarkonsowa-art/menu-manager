@@ -1,21 +1,19 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
-import { checkSource } from "@menu/core";
+import { and, asc, desc, eq, inArray, ne, notInArray } from "drizzle-orm";
 import { schema } from "@menu/db";
-import { branchTarget, brandTarget, can, demand, loadGrants, reaches, type Principal, type Target } from "../auth/access";
+import { branchTarget, brandTarget, can, demand, loadGrants, reaches, type Principal } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
-import { approvalHash, buildSource, categoriesOf, CHANGE_CATEGORIES, diffSources, type Change, type ChangeCategory } from "../approvals/changes";
-import { APPROVE_CAP, DEFAULT_RULES, editorsSince, mayApprove, rulesFor } from "../approvals/policy";
+import { categoriesOf, CHANGE_CATEGORIES, diffSources, type Change, type ChangeCategory } from "../approvals/changes";
+import { APPROVE_CAP, DEFAULT_RULES, mayApprove, rulesFor } from "../approvals/policy";
+import { authorsOf as authorsOfBranch, blockedBody, chosenBranches, executePublish as executePlan, pendingFor as pendingForSource, planPublish as planPublishSource, type BranchTarget, type PublishPlan } from "../approvals/plan";
 import { approvalDecidedEmail, approvalRequestedEmail } from "../email/templates";
-import { livePublication, publicationOf, publishBranch, rollbackBranch, rollbackSource } from "../publish";
+import { livePublication, publicationOf, rollbackBranch, rollbackSource } from "../publish";
 import { audit } from "../audit";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { newId, sha256 } from "../ids";
 
-const { approvalRequests, approvalPolicies, branches, brands, users, grants } = schema;
-
-type BranchTarget = Required<Target>;
+const { approvalRequests, approvalPolicies, branches, brands, users, grants, scheduledReleases } = schema;
 
 /** People who work on a branch's menu may ask for approval. */
 const EDIT_CAPS: Capability[] = ["publish", "branch.price.edit", "price.edit", "catalog.edit", "branch.assign", "menu.arrange", "menu.edit", "menu.schedule", "promotion.edit", "import.run"];
@@ -30,18 +28,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   const { db, store } = deps;
 
   /** What the draft would change on this branch, and what of that needs approval. */
-  const pendingFor = async (t: BranchTarget) => {
-    const source = await buildSource(db, t.branchId);
-    if (!source) throw new HTTPException(404, { message: "Branch not found" });
-    const live = await livePublication(db, t.branchId);
-    const changes = diffSources(live?.source ?? null, source);
-    const categories = categoriesOf(changes);
-    const rules = await rulesFor(db, t);
-    const needsApproval = categories.filter((c) => rules[c].required);
-    // Problems block publishing and approval requests; warnings are only shown.
-    const { problems, warnings } = checkSource(source);
-    return { source, live, changes, categories, rules, needsApproval, problems, warnings, hash: await approvalHash(source) };
-  };
+  const pendingFor = (t: BranchTarget) => pendingForSource(db, t);
 
   /**
    * What going back to an earlier publication would change on the live menu, and what of that
@@ -62,27 +49,17 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return { target: { id: target.id, createdAt: target.createdAt, source: target.source }, live, changes, categories, needsApproval, rules, hash };
   };
 
-  const authorsOf = async (t: BranchTarget, live: { createdAt: Date } | null, also: string[] = []) => {
-    const editors = await editorsSince(db, t, live?.createdAt ?? null);
-    for (const a of also) editors.add(a);
-    return editors;
-  };
+  const authorsOf = (t: BranchTarget, live: { createdAt: Date } | null, also: string[] = []) => authorsOfBranch(db, t, live, also);
 
   const branchName = async (branchId: string) => {
     const [b] = await db.select({ en: branches.nameEn, brand: brands.nameEn }).from(branches).innerJoin(brands, eq(brands.id, branches.brandId)).where(eq(branches.id, branchId));
     return b ? `${b.brand} · ${b.en}` : branchId;
   };
 
-  /** The brand's branches this person reaches, or the chosen ones ({ branchIds } in the body); 404 if a chosen one isn't in the brand. */
+  /** The brand's branches this person reaches, or the chosen ones ({ branchIds } in the body). */
   const brandBranches = async (p: Principal, brandId: string, c: Ctx): Promise<BranchTarget[]> => {
-    const bt = await brandTarget(db, p, brandId);
     const body = await c.req.json<{ branchIds?: string[] }>().catch(() => ({}) as { branchIds?: string[] });
-    const rows = await db.select({ id: branches.id }).from(branches).where(eq(branches.brandId, bt.brandId!)).orderBy(asc(branches.createdAt));
-    if (body.branchIds !== undefined && (!Array.isArray(body.branchIds) || !body.branchIds.length)) throw new HTTPException(400, { message: "branchIds must be a non-empty list" });
-    const ids = body.branchIds ? [...new Set(body.branchIds)] : rows.map((r) => r.id).filter((id) => reaches(p, { orgId: bt.orgId, brandId: bt.brandId!, branchId: id }));
-    if (ids.some((id) => !rows.some((r) => r.id === id))) throw new HTTPException(404, { message: "Branch not found in this brand" });
-    if (!ids.length) throw new HTTPException(400, { message: "No branches to work on" });
-    return ids.map((branchId) => ({ orgId: bt.orgId, brandId: bt.brandId!, branchId }));
+    return chosenBranches(db, p, brandId, body.branchIds);
   };
 
   const nameOf = async (userId: string) => {
@@ -121,42 +98,8 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return c.json({ livePublicationId: live?.id ?? null, changes, categories, needsApproval, problems, warnings, changeHash: hash, approvalRequest: request ?? null });
   });
 
-  /**
-   * How a publish of this branch's draft would go: straight through (nothing needs approval), on an
-   * approval for exactly this draft, approved by the publisher themselves (Owners, or a rule that
-   * allows it), or blocked. Nothing is published here.
-   */
-  const planPublish = async (p: Principal, t: BranchTarget) => {
-    const pending = await pendingFor(t);
-    if (pending.problems.length) return { ...pending, mode: "problems" as const };
-    if (!pending.needsApproval.length) return { ...pending, mode: "direct" as const };
-    const approved = await db
-      .select()
-      .from(approvalRequests)
-      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "publish"), eq(approvalRequests.changeHash, pending.hash), eq(approvalRequests.status, "approved")));
-    const match = approved.find((r) => pending.needsApproval.every((cat) => r.categories.includes(cat)));
-    if (match) return { ...pending, mode: "approved" as const, match };
-    const authors = await authorsOf(t, pending.live, [p.user.id]);
-    if (mayApprove(p, t, pending.needsApproval, pending.rules, authors).ok) return { ...pending, mode: "self" as const };
-    return { ...pending, mode: "blocked" as const };
-  };
-
-  const executePublish = async (p: Principal, t: BranchTarget, plan: Awaited<ReturnType<typeof planPublish>>) => {
-    if (plan.mode === "direct") return publishBranch(db, store, t.branchId, actorOf(p), { source: plan.source });
-    if (plan.mode === "approved") {
-      const result = await publishBranch(db, store, t.branchId, actorOf(p), { source: plan.source, approvalRequestId: plan.match.id });
-      await db.update(approvalRequests).set({ status: "published" }).where(eq(approvalRequests.id, plan.match.id));
-      return { ...result, approvalRequestId: plan.match.id };
-    }
-    if (plan.mode === "self") return { ...(await publishBranch(db, store, t.branchId, actorOf(p), { source: plan.source, selfApproved: true })), selfApproved: true };
-    throw new Error("A blocked publish, or one with problems, can't go out");
-  };
-
-  const blockedBody = (plan: Awaited<ReturnType<typeof planPublish>>) => ({
-    needsApproval: plan.needsApproval,
-    changes: plan.changes.filter((x) => plan.needsApproval.includes(x.category)),
-    changeHash: plan.hash,
-  });
+  const planPublish = (p: Principal, t: BranchTarget) => planPublishSource(db, p, t);
+  const executePublish = (p: Principal, t: BranchTarget, plan: PublishPlan) => executePlan(db, store, p, t, plan);
 
   /**
    * Publish the branch draft. Goes straight through when nothing needs approval, when an approval
@@ -216,11 +159,23 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (problems.length) throw new HTTPException(400, { message: `Fix these before asking for approval: ${problems.join(" ")}` });
     if (!needsApproval.length) return null;
 
-    // Earlier requests for a different draft can never be used now.
+    // Earlier requests for a different draft can never be used now, except approvals a scheduled
+    // release is waiting on: that release goes out with the draft it locked, not this one.
+    const scheduled = (
+      await db.select({ id: scheduledReleases.approvalRequestId }).from(scheduledReleases).where(and(eq(scheduledReleases.branchId, t.branchId), eq(scheduledReleases.status, "scheduled")))
+    ).flatMap((r) => (r.id ? [r.id] : []));
     await db
       .update(approvalRequests)
       .set({ status: "stale" })
-      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "publish"), ne(approvalRequests.changeHash, hash), inArray(approvalRequests.status, ["pending", "approved"])));
+      .where(
+        and(
+          eq(approvalRequests.branchId, t.branchId),
+          eq(approvalRequests.kind, "publish"),
+          ne(approvalRequests.changeHash, hash),
+          inArray(approvalRequests.status, ["pending", "approved"]),
+          ...(scheduled.length ? [notInArray(approvalRequests.id, scheduled)] : []),
+        ),
+      );
     const [existing] = await db
       .select()
       .from(approvalRequests)

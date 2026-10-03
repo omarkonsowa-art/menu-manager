@@ -1,0 +1,38 @@
+# Analytics service Worker: stores guest analytics events and builds the daily rollups.
+# No public route and no workers.dev URL: the guest Worker's queue consumer reaches
+# /internal/ingest through a service binding (INGEST). The dashboard reads analytics through the
+# management API, so the read API is not served here.
+# Postgres is Neon (Frankfurt) through Hyperdrive, the same database as the API.
+# Secret: `wrangler secret put INGEST_TOKEN -c apps/analytics/wrangler.toml --env …`,
+# the same value as the guest Worker's INGEST_TOKEN.
+name = "menu-analytics"
+main = "src/worker.ts"
+compatibility_date = "2026-09-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+# The rollup and retention clean-up run every 5 minutes. Left off until analytics is switched on
+# together with the guest Worker's ANALYTICS="on", after Omar approves; then use
+#   crons = ["*/5 * * * *"]
+[triggers]
+crons = []
+
+[env.staging]
+name = "menu-analytics-staging"
+
+[env.staging.triggers]
+crons = []
+
+[[env.staging.hyperdrive]]
+binding = "HYPERDRIVE"
+id = "REPLACE_WITH_STAGING_HYPERDRIVE_ID"
+
+[env.production]
+name = "menu-analytics"
+
+[env.production.triggers]
+crons = []
+
+[[env.production.hyperdrive]]
+binding = "HYPERDRIVE"
+id = "REPLACE_WITH_PRODUCTION_HYPERDRIVE_ID"
