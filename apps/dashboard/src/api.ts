@@ -1,4 +1,4 @@
-import type { Localized, MenuSnapshot } from "@menu/core";
+import type { DishPhoto, Localized, MenuSnapshot } from "@menu/core";
 
 /** An API error with the server's plain-language message. */
 export class ApiError extends Error {
@@ -180,6 +180,7 @@ export interface Product {
   description: Localized;
   price: number | null;
   imageUrl: string | null;
+  photo?: DishPhoto;
   optionGroups: OptionGroup[];
   /** When the dish is offered, in each branch's local time. Missing = always. */
   schedule?: Schedule | null;

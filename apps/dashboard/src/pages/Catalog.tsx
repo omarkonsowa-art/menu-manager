@@ -3,6 +3,7 @@ import { useParams } from "react-router";
 import { api, get, type EditorCatalog, type EditorProduct, type Product } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
+import { DishPhoto } from "./DishPhoto";
 import { Bilingual, Loading, Notice, money, parsePounds, toPounds, useAction, useLoad } from "../ui";
 import { CatalogToolbar, DishActions, InternalRefsFields, OtherDishes, SectionActions, liveCatalog } from "./CatalogEditor";
 import { DishHoursButton, DishHoursNote } from "./DishHours";
@@ -122,6 +123,7 @@ export function Catalog() {
         <EditProduct
           product={editing}
           onClose={() => setEditing(null)}
+          onPhoto={reload}
           onSaved={async (msg) => {
             setEditing(null);
             setSaved(msg);
@@ -141,7 +143,7 @@ function priceLabel(p: Product) {
   return money(p.price);
 }
 
-function EditProduct({ product, onClose, onSaved }: { product: EditorProduct; onClose: () => void; onSaved: (msg: string) => void }) {
+function EditProduct({ product, onClose, onSaved, onPhoto }: { product: EditorProduct; onClose: () => void; onSaved: (msg: string) => void; onPhoto?: () => void }) {
   const { can } = useSession();
   const [form, setForm] = useState({
     nameEn: product.name.en,
@@ -204,6 +206,7 @@ function EditProduct({ product, onClose, onSaved }: { product: EditorProduct; on
             <textarea dir="rtl" lang="ar" rows={3} value={form.descriptionAr} onChange={set("descriptionAr")} disabled={!can("catalog.edit")} />
           </label>
         </div>
+        {can("catalog.edit") && <DishPhoto productId={product.id} name={form.nameEn || product.name.en} photo={product.photo ?? null} onChanged={onPhoto} />}
         <InternalRefsFields sku={form.sku} posRef={form.posRef} onChange={(k, v) => setForm((f) => ({ ...f, [k]: v }))} disabled={!can("catalog.edit")} />
         {sizeGroup ? (
           <div>

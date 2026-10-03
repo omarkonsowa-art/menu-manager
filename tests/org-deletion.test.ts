@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { createLocalDb } from "@menu/db/local";
 import { schema } from "@menu/db";
-import { keys } from "@menu/core";
+import { keys, photoFiles, type DishPhoto } from "@menu/core";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
 import { runDueDeletions } from "../apps/api/src/org-deletion";
@@ -30,7 +30,7 @@ let orgId: string;
 let orgName: string;
 let other: { orgId: string; brandId: string; ownerToken: string };
 /** Ids of everything the organization had, captured before the purge. */
-let scope: { brandIds: string[]; branchIds: string[]; userIds: string[]; productIds: string[]; categoryIds: string[]; qrTokens: string[]; snapshotKeys: string[] };
+let scope: { brandIds: string[]; branchIds: string[]; userIds: string[]; productIds: string[]; categoryIds: string[]; qrTokens: string[]; snapshotKeys: string[]; photoKeys: string[] };
 
 const db = () => dbHandle.db;
 const admin: ApiCall = (method, path, body) => accounts.admin(method, path, body);
@@ -235,7 +235,13 @@ describe("purge runner", () => {
       categoryIds: (await db().select({ id: schema.categories.id }).from(schema.categories).where(inArray(schema.categories.brandId, brandIds))).map((r) => r.id),
       qrTokens: (await db().select({ t: schema.qrCodes.token }).from(schema.qrCodes).where(inArray(schema.qrCodes.branchId, branchIds))).map((r) => r.t),
       snapshotKeys: (await db().select({ k: schema.publications.snapshotKey }).from(schema.publications).where(inArray(schema.publications.branchId, branchIds))).map((r) => r.k),
+      photoKeys: [],
     };
+    // A dish photo, stored the way the upload route stores it.
+    const photo: DishPhoto = { id: "a".repeat(32), brandId: brandIds[0]!, original: "jpeg", format: "webp", widths: [320, 640], width: 640, height: 480, focal: null };
+    await db().update(schema.products).set({ photo }).where(eq(schema.products.id, scope.productIds[0]!));
+    scope.photoKeys = photoFiles(photo);
+    for (const k of scope.photoKeys) await store.r2.put(k, new Uint8Array([1, 2, 3]), { httpMetadata: { contentType: "image/webp" } });
   });
 
   /** Rows still linked to the purged organization, per table. */
@@ -317,6 +323,8 @@ describe("purge runner", () => {
     for (const id of scope.branchIds) expect(kv).not.toContain(keys.live(id));
     for (const t of scope.qrTokens) expect(kv).not.toContain(keys.qr(t));
     for (const k of scope.snapshotKeys) expect(store.r2Keys()).not.toContain(k);
+    expect(scope.photoKeys).toHaveLength(3);
+    for (const k of scope.photoKeys) expect(store.r2Keys()).not.toContain(k);
 
     // Its people can't sign in, and old sessions are dead.
     for (const email of ["owner1@local.test", "owner2@local.test", "brand-manager@local.test"]) expect((await login(email)).status).toBe(401);

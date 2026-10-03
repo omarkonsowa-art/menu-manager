@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { createLocalDb } from "@menu/db/local";
 import { uuidv7, type AnalyticsEvent } from "@menu/analytics";
-import { ensureAnalyticsSchema, ingest, purgeOldIps, rollupDay, queries, localDay, analyticsInternalRoutes, analyticsReadRoutes, applyRetention, retentionCutoff, runRollup } from "./index";
+import { ensureAnalyticsSchema, ingest, purgeOldIps, rollupDay, queries, localDay, analyticsInternalRoutes, analyticsReadRoutes, applyRetention, retentionCutoff, runRollup, purgeDeletedOrganizations } from "./index";
 import { rowsOf } from "./schema";
 
 let h: Awaited<ReturnType<typeof createLocalDb>>;
@@ -300,5 +300,32 @@ describe("retention", () => {
     const post = (day: string) => internal.request("/rollup", { method: "POST", body: JSON.stringify({ day }), headers: { authorization: "Bearer secret" } });
     expect((await post("2020-01-01")).status).toBe(400);
     expect((await post(localDay(Date.now()))).status).toBe(200);
+  });
+});
+
+describe("deleted organizations", () => {
+  it("removes their raw events, IPs, quarantined payloads and search terms once, and keeps everyone else's", async () => {
+    await send([ev()], { ip: "203.0.113.8" });
+    await send([ev({ branch_id: "b2", brand_id: "latino", visitor_id: "v2", session_id: "s2" })], { ip: "203.0.113.9" });
+    await send([ev({ branch_id: "b2", brand_id: "latino" })].map((e) => ({ ...e, name: "nope" }) as unknown as AnalyticsEvent));
+    await rollupDay(h.db, DAY);
+    await h.db.execute(sql`INSERT INTO analytics_daily_search VALUES (${DAY}, 'b1', 'kofta', 1, 1, 0, 0), (${DAY}, 'b2', 'tacos', 1, 1, 0, 0)`);
+    expect(await count("analytics_quarantine")).toBe(1);
+    // The tombstone org-deletion.ts leaves: Latino (brand latino, branch b2) is gone.
+    await h.db.execute(sql`INSERT INTO organizations (id, name, status, purged_at, purged_scope)
+      VALUES ('org-latino', 'Latino', 'deleted', now(), ${JSON.stringify({ brandIds: ["latino"], branchIds: ["b2"] })}::jsonb)`);
+
+    const [done] = await purgeDeletedOrganizations(h.db);
+    expect(done).toEqual({ organizationId: "org-latino", events: 1, ips: 1, quarantine: 1, searches: 1 });
+    const left = rowsOf<{ branch_id: string }>(await h.db.execute(sql`SELECT branch_id FROM analytics_event`)).map((r) => r.branch_id);
+    expect(left).toEqual(["b1"]);
+    expect(rowsOf<{ branch_id: string }>(await h.db.execute(sql`SELECT branch_id FROM analytics_ip`)).map((r) => r.branch_id)).toEqual(["b1"]);
+    expect(rowsOf<{ query_norm: string }>(await h.db.execute(sql`SELECT query_norm FROM analytics_daily_search`)).map((r) => r.query_norm)).toEqual(["kofta"]);
+    // Counts by id stay (PRD section 16): the daily branch rollup for b2 is kept.
+    expect(rowsOf<{ n: number }>(await h.db.execute(sql`SELECT count(*)::int n FROM analytics_daily_branch WHERE branch_id = 'b2'`))[0]!.n).toBe(1);
+
+    // Done once: the next run (the cron's rollup) finds nothing to do.
+    expect(await purgeDeletedOrganizations(h.db)).toEqual([]);
+    expect((await runRollup(h.db, { now: NOW })).deletedOrganizations).toEqual([]);
   });
 });

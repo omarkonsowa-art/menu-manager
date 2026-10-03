@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
-import { keys, type Locale, type MenuSnapshot, type PickerEntry } from "@menu/core";
+import { keys, MEDIA_BRAND, MEDIA_FILE, type Locale, type MenuSnapshot, type PickerEntry } from "@menu/core";
 import { PRIVACY_PLACEHOLDERS, renderMenu, renderNotFound, renderPicker, renderPrivacy, renderUnavailable, type PrivacyDetails } from "./render";
 import { COLLECTOR_JS } from "./collector.generated";
 import { acceptEvents, forwardToIngest, type IngestMessage } from "./analytics";
@@ -152,9 +152,30 @@ app.get("/b/:token", async (c) => {
   c.header("Cache-Control", "public, max-age=0, s-maxage=60");
   c.header("Vary", "Accept-Language, Cookie");
   if (!snap) return c.html(renderNotFound(lang), 404);
+  // Suspension hides every branch of the organization at once, so the first one tells.
+  if (await c.env.MENU_KV.get(keys.hidden(live[0]!.id))) return c.html(renderUnavailable(snap, lang), 503);
   // One branch open: nothing to choose, go straight to its menu.
   if (live.length === 1) return c.redirect(`/m/${live[0]!.token}`, 302);
   return c.html(renderPicker(snap, live, lang, c.req.param("token")));
+});
+
+/**
+ * Dish photos. Each file name carries the hash of the photo, so a file never changes once written:
+ * browsers and the CDN may keep it for a year. Only names the publisher makes are looked up.
+ */
+app.get("/media/:brandId/:file", async (c) => {
+  const { brandId, file } = c.req.param();
+  if (!MEDIA_BRAND.test(brandId) || !MEDIA_FILE.test(file)) return c.notFound();
+  const obj = await c.env.SNAPSHOTS.get(`media/${brandId}/${file}`);
+  if (!obj) return c.notFound();
+  return new Response(obj.body, {
+    headers: {
+      "Content-Type": obj.httpMetadata?.contentType ?? "application/octet-stream",
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+      ETag: obj.httpEtag,
+    },
+  });
 });
 
 app.get("/m/:token/privacy", (c) => {

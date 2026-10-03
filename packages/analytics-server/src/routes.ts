@@ -4,6 +4,7 @@ import * as q from "./queries";
 import { ingest, purgeOldIps, type IngestMessage } from "./ingest";
 import { rollupDay } from "./rollup";
 import { applyRetention, retentionCutoff } from "./retention";
+import { purgeDeletedOrganizations } from "./org-purge";
 import { localDay } from "./time";
 
 /**
@@ -113,9 +114,11 @@ export function analyticsInternalRoutes(db: Db, token: string) {
  * then drop IP addresses past 30 days and raw events past 24 months.
  */
 export async function runRollup(db: Db, { day, now = Date.now() }: { day?: string; now?: number } = {}) {
+  // Deleted organizations first, so the rollup doesn't count their events again.
+  const deletedOrganizations = await purgeDeletedOrganizations(db);
   const days = day ? [day] : [localDay(now - 86_400_000), localDay(now)];
   for (const d of days) await rollupDay(db, d);
   await purgeOldIps(db, now);
   const retention = await applyRetention(db, now);
-  return { days, retention };
+  return { days, retention, deletedOrganizations };
 }
