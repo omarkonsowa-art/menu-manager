@@ -1,5 +1,5 @@
 {
-  "id": "076f7663-3f81-4245-a127-7274ae0f8854",
+  "id": "4ae55d12-7ec8-4959-964a-5037dfa361d2",
   "prevId": "6c363b06-863c-4913-a300-eab9147e79b5",
   "version": "7",
   "dialect": "postgresql",
@@ -925,18 +925,6 @@
           "notNull": true,
           "default": "'Africa/Cairo'"
         },
-        "phone": {
-          "name": "phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "whatsapp": {
-          "name": "whatsapp",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1062,19 +1050,6 @@
           "notNull": true,
           "default": 0
         },
-        "branch_picker": {
-          "name": "branch_picker",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "picker_token": {
-          "name": "picker_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1106,13 +1081,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "slug"
-          ]
-        },
-        "brands_picker_token_unique": {
-          "name": "brands_picker_token_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "picker_token"
           ]
         }
       },
@@ -2070,6 +2038,12 @@
         "image_url": {
           "name": "image_url",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "schedule": {
+          "name": "schedule",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

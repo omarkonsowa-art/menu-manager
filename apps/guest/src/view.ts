@@ -53,6 +53,7 @@ export const UI = {
     favorites: "Favorites",
     favsNote: "Favorites are saved on this phone only. Clearing browser data removes them.",
     favsGone: (n: number) => `${n === 1 ? "One favorite isn't" : `${n} favorites aren't`} on the menu right now.`,
+    notNow: "Not available now",
   },
   ar: {
     search: "ابحث عن طبق، مثل كفتة أو ملوخية",
@@ -101,6 +102,7 @@ export const UI = {
     favorites: "المفضّلة",
     favsNote: "المفضّلة محفوظة على هذا الهاتف فقط، ومسح بيانات المتصفح يحذفها.",
     favsGone: (n: number) => (n === 1 ? "طبق مفضّل غير متاح في المنيو الآن." : `${n} أطباق مفضّلة غير متاحة في المنيو الآن.`),
+    notNow: "غير متاح الآن",
   },
 } as const;
 
@@ -128,6 +130,12 @@ export interface MenuView {
   timezone: string;
 }
 export const viewAt = (data: MenuData, at: Date): MenuView => menuAt(data, at);
+
+/**
+ * Dishes on the Order that the menu isn't offering at this moment (outside their hours, or their
+ * section's menu is off). They stay on the Order, marked, and drop out of the estimate.
+ */
+export const offNow = (data: MenuData, at: Date) => new Set(viewAt(data, at).unavailable.map((u) => u.id));
 
 /** A dish's prices at one moment, offers included (priceAt from @menu/core). */
 export interface PriceShown {
