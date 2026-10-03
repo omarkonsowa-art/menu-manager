@@ -8,6 +8,7 @@ import { normalizeEmail } from "../accounts";
 import { audit } from "../audit";
 import { actorOf, merchant, platform, type ApiDeps, type AppEnv } from "../env";
 import { newId } from "../ids";
+import { notifySupportAccessOpened } from "../notify";
 import { SUPPORT_DEFAULT_DAYS, SUPPORT_MAX_DAYS } from "../support";
 
 const { supportGrants, users, organizations, brands, branches } = schema;
@@ -105,6 +106,8 @@ export function registerSupportRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const row = { id: newId("sup"), organizationId: orgId, userId: admin.id, scopeType, scopeId, expiresAt, note: String(body.note ?? "").trim().slice(0, 500), createdBy: p.user.id };
     await db.insert(supportGrants).values(row);
     await audit(db, { ...actorOf(p), action: "support.open", entity: "support_grant", entityId: row.id, after: { ...row, adminEmail: admin.email } });
+    // The other Owners covering it see it in their inbox (the one who opened it is never told about their own action).
+    await notifySupportAccessOpened(db, deps, { orgId, openedBy: p.user.id, scopeType, scopeId, expiresAt, entityId: row.id });
     return c.json({ ...row, revokedAt: null, adminEmail: admin.email, adminName: admin.name, status: "active" }, 201);
   });
 
