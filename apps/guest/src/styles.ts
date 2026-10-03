@@ -45,7 +45,7 @@ export const TOKENS = `${COLORS}${MOTION}`;
 const brandTokens = (design: BrandDesign) => `${designCss(design)}:root{--add-ink:color-mix(in srgb,var(--gold-fill) 60%,var(--ember))}`;
 
 /** The page's whole stylesheet: the brand's design when it has one, the mockup's otherwise. */
-export const cssFor = (design?: BrandDesign) => (design ? `${brandTokens(design)}${MOTION}${BASE}` : CSS);
+export const cssFor = (design?: BrandDesign) => (design ? `${brandTokens(design)}${SHARED}` : CSS);
 
 const BASE = `
 *{box-sizing:border-box}
@@ -276,4 +276,12 @@ html:not(.js) .dots span.on{background:var(--ember)}
 .cover h2{position:relative;z-index:1;color:#FFF;margin:0}
 @media (prefers-reduced-motion:reduce){.dots .pill{transition:none}.dish.glow{animation:none}}
 `;
-export const CSS = `${TOKENS}${BASE}`;
+/** Comments and line breaks taken out once, at startup: about half a kilobyte off every page. */
+const tidy = (css: string) =>
+  css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/([{};,])\s*\n\s*/g, "$1")
+    .replace(/[ \t]*\n\s*/g, "\n");
+
+export const CSS = tidy(`${TOKENS}${BASE}`);
+const SHARED = tidy(`${MOTION}${BASE}`);
