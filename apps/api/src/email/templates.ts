@@ -83,3 +83,23 @@ export function approvalDecidedEmail(opts: { to: string; deciderName: string; br
     html: layout(en, ar, opts.link, "Open", "فتح"),
   };
 }
+
+/** Tells the person who scheduled a release that it didn't go live, or went live late (PRD section 10). */
+export function scheduledReleaseEmail(opts: { to: string; branchName: string; scheduledAt: Date; outcome: "failed" | "late"; reason: string; link: string }): EmailMessage {
+  const when = opts.scheduledAt.toLocaleString("en-GB", { timeZone: "Africa/Cairo", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const en =
+    opts.outcome === "failed"
+      ? [`The menu update you scheduled for ${opts.branchName} at ${when} (Cairo time) did not go live.`, `Reason: ${opts.reason}`]
+      : [`The menu update you scheduled for ${opts.branchName} at ${when} (Cairo time) went live late.`, opts.reason];
+  const ar =
+    opts.outcome === "failed"
+      ? [`لم يتم نشر تحديث القائمة الذي جدولته لـ ${opts.branchName} في ${when} (بتوقيت القاهرة).`, `السبب: ${opts.reason}`]
+      : [`تم نشر تحديث القائمة الذي جدولته لـ ${opts.branchName} في ${when} (بتوقيت القاهرة) متأخرًا.`, opts.reason];
+  return {
+    to: opts.to,
+    tag: opts.outcome === "failed" ? "scheduled_release_failed" : "scheduled_release_late",
+    subject: `${opts.outcome === "failed" ? "Scheduled update didn't go live" : "Scheduled update went live late"}: ${opts.branchName} · ${opts.outcome === "failed" ? "لم يتم النشر" : "نشر متأخر"}`,
+    text: `${en.join("\n")}\n${opts.link}\n\n${ar.join("\n")}\n${opts.link}`,
+    html: layout(en, ar, opts.link, "Open", "فتح"),
+  };
+}

@@ -27,6 +27,7 @@ import { registerScheduleRoutes } from "./routes/schedules";
 import { registerDesignRoutes } from "./routes/design";
 import { registerSupportRoutes } from "./routes/support";
 import { READ_METHODS, SUPPORT_ENDED, SUPPORT_HEADER, SUPPORT_READ_ONLY, supportPrincipal } from "./support";
+import { registerScheduledReleaseRoutes } from "./routes/scheduled-releases";
 import { registerExportRoutes } from "./routes/export";
 import { menuAt, priceAt } from "@menu/core";
 
@@ -94,6 +95,7 @@ export function createApi(deps: ApiDeps) {
   registerDesignRoutes(app, deps);
   registerBulkRoutes(app, deps);
   registerHistoryRoutes(app, deps);
+  registerScheduledReleaseRoutes(app, deps);
   registerExportRoutes(app, deps);
 
   /* ----- brands and branches ----- */

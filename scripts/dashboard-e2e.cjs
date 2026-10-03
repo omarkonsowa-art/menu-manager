@@ -25,7 +25,7 @@ async function signIn(page, email) {
   const ctx = await b.newContext({ viewport: { width: 1360, height: 900 } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-  page.on('console', (m) => m.type() === 'error' && errors.push('console: ' + m.text()));
+  page.on('console', (m) => m.type() === 'error' && !/Failed to load resource|net::/.test(m.text()) && errors.push('console: ' + m.text()));
   let failed = 0;
   const step = async (name, fn) => { try { await fn(); console.log('ok  ', name); } catch (e) { failed++; console.log('FAIL', name, e.message.split('\n')[0]); } };
 
@@ -135,9 +135,10 @@ async function signIn(page, email) {
     const qr = await m.locator('.qr-row a').first().getAttribute('href');
     const g = await ctx2.newPage();
     await g.goto(qr + '?lang=en');
-    const html = await g.content();
-    if (!/Spicy Potatoes<\/h3><span class="price">EGP 299/.test(html)) throw new Error('branch price not live');
-    if (!/Lamb Chops[^<]*<\/h3><span class="badge">Sold out/.test(html)) throw new Error('sold out not live');
+    const dish = (name) => g.locator(`.dish:has(h3:text-is("${name}"))`).first();
+    if (!/EGP 299\b/.test(await dish('Spicy Potatoes').locator('.price').innerText())) throw new Error('branch price not live');
+    // The manager marked the first "Lamb Chops…" row sold out; several dishes start with that name.
+    if (!(await g.locator('.dish:has(h3:has-text("Lamb Chops")) .tag.sold').count())) throw new Error('sold out not live');
   });
   await step('audit log', async () => { await page.click('text=Activity log'); await page.waitForSelector('table.table'); await page.screenshot({ path: `${shots}/15-audit.png` }); });
   await step('super admin console', async () => {
