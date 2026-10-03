@@ -7,8 +7,8 @@ import { createAnalyticsService } from "../apps/analytics/src/app";
 import { aiImportFromEnv } from "../apps/api/src/ai-import";
 import { startGuest } from "./local-env";
 
-export const GUEST_PORT = 8787;
-export const API_PORT = 8788;
+export const GUEST_PORT = Number(process.env.GUEST_PORT ?? 8787);
+export const API_PORT = Number(process.env.API_PORT ?? 8788);
 /** Where email links point. The dashboard does not exist yet, so locally these are just printed. */
 export const APP_BASE_URL = process.env.APP_BASE_URL ?? "http://localhost:5173";
 export const ANALYTICS_PORT = 8789;

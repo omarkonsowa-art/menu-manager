@@ -124,8 +124,15 @@
     {
       "idx": 17,
       "version": "7",
-      "when": 1791039632909,
-      "tag": "0017_guest_extras",
+      "when": 1791039647948,
+      "tag": "0017_option_limits_and_availability",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1791040470589,
+      "tag": "0018_guest_extras",
       "breakpoints": true
     }
   ]

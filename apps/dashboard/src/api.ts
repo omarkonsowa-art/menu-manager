@@ -171,6 +171,9 @@ export interface OptionGroup {
   id: string;
   kind: "size" | "choice" | "extra";
   name: Localized;
+  /** Fewest and most picks; missing means the kind's default (one for choices, any number of extras). */
+  min?: number;
+  max?: number;
   options: Option[];
 }
 
@@ -209,6 +212,8 @@ export interface BranchProduct extends Product {
   availability: "available" | "sold_out" | "hidden" | null;
   priceOverride: number | null;
   optionPriceOverrides: Record<string, number>;
+  /** optionId -> sold out or hidden at this branch; missing options are available. */
+  optionAvailability: Record<string, "sold_out" | "hidden">;
   effectivePrice: number | null;
 }
 

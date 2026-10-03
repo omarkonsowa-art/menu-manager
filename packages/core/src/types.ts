@@ -33,6 +33,10 @@ export interface CatalogOptionGroup {
   id: string;
   kind: OptionGroupKind;
   name: Localized;
+  /** Fewest picks a guest must make. Missing or null: the kind's default (see groupLimits). */
+  min?: number | null;
+  /** Most picks allowed. Missing or null: the kind's default (one for sizes and choices, no limit for extras). */
+  max?: number | null;
   options: CatalogOption[];
 }
 
@@ -63,6 +67,8 @@ export interface BranchProductState {
   priceOverride: Minor | null;
   /** optionId -> price override */
   optionPriceOverrides: Record<string, Minor>;
+  /** optionId -> sold out or hidden at this branch. Missing options are available; the key is left out when empty. */
+  optionAvailability?: Record<string, Exclude<Availability, "available">>;
 }
 
 export interface BrandInfo {
@@ -132,12 +138,17 @@ export interface SnapshotOption {
   id: string;
   name: Localized;
   price: Minor;
+  /** Present only when the option is sold out at the branch (hidden options are left out). */
+  availability?: "sold_out";
 }
 
 export interface SnapshotOptionGroup {
   id: string;
   kind: OptionGroupKind;
   name: Localized;
+  /** Present only when the brand set them; otherwise the kind's defaults apply (groupLimits). */
+  min?: number;
+  max?: number;
   options: SnapshotOption[];
 }
 

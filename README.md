@@ -73,6 +73,13 @@ menu imported into one shared catalog and live on two test branches.
   decided. `GET /api/branches/:id/changes` lists what is waiting.
 - **Sold-out changes go live at once** as an availability-only release built from the live menu, so
   a price change waiting for approval never slips out with them.
+- **Sizes and extras**: the catalog's "Sizes and extras" editor adds, renames, reorders and removes
+  a dish's sizes, choices and extras with master prices (`PUT /api/products/:id/option-groups`).
+  Choices and extras take a minimum and maximum; impossible limits (min above max, or more required
+  picks than options) are refused on save and block publishing. A branch can mark one size or
+  extra sold out (greyed on the guest page) or hidden (left off), like a dish
+  (`PUT /api/branches/:id/options/:optionId/availability`). Guests see "Choose 2 · Required" or
+  "Choose up to 3" and can't add the dish to their Order until the choices are complete.
 - **Scheduled menus**: a brand defines menus (Breakfast, Lunch, Ramadan…) as ordered sets of
   sections, and each branch runs them on its own schedule and priority, with one fallback menu shown
   whenever no other menu is on (publishing is blocked without it). Schedules are optional date

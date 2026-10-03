@@ -208,6 +208,8 @@ body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.
 .opt{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 12px;font-size:14px;display:inline-flex;gap:8px;align-items:baseline}
 .opt[aria-pressed="true"]{border-color:var(--ember);background:var(--ember-soft);color:var(--ink);box-shadow:inset 0 0 0 1px var(--ember)}
 .opt small{color:var(--muted);font-variant-numeric:tabular-nums}
+.opt:disabled{opacity:.5}
+.group h4 small{font-size:12px;text-transform:none;letter-spacing:0;font-weight:500;margin-inline-start:6px}
 .row{display:flex;align-items:center;gap:12px;margin-top:18px}
 .stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:12px}
 .stepper button{border:0;background:none;width:40px;height:44px;font-size:20px}

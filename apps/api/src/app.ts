@@ -31,6 +31,7 @@ import { READ_METHODS, SUPPORT_ENDED, SUPPORT_HEADER, SUPPORT_READ_ONLY, support
 import { registerScheduledReleaseRoutes } from "./routes/scheduled-releases";
 import { registerExportRoutes } from "./routes/export";
 import { registerPickerRoutes } from "./picker";
+import { registerOptionRoutes } from "./routes/options";
 import { registerMediaRoutes } from "./routes/media";
 import { registerCatalogRoutes, internalRef } from "./routes/catalog";
 import { menuAt, priceAt } from "@menu/core";
@@ -126,6 +127,7 @@ export function createApi(deps: ApiDeps) {
   registerScheduledReleaseRoutes(app, deps);
   registerExportRoutes(app, deps);
   registerPickerRoutes(app, deps);
+  registerOptionRoutes(app, deps);
   registerMediaRoutes(app, deps);
   registerCatalogRoutes(app, deps);
 
@@ -260,6 +262,7 @@ export function createApi(deps: ApiDeps) {
           availability: s?.availability ?? null,
           priceOverride: s?.priceOverride ?? null,
           optionPriceOverrides: s?.optionPriceOverrides ?? {},
+          optionAvailability: s?.optionAvailability ?? {},
           effectivePrice: s?.priceOverride ?? prod.price,
         };
       }),

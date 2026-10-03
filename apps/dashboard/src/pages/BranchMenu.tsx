@@ -107,7 +107,27 @@ export function BranchMenu() {
           return { ...x, optionPriceOverrides: next };
         }),
       );
-      setMessage({ kind: "success", text: "Size price saved to the draft. Publish to show it." });
+      setMessage({ kind: "success", text: "Option price saved to the draft. Publish to show it." });
+    } catch (e) {
+      setMessage({ kind: "error", text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const setOptionAvailability = async (p: BranchProduct, o: { id: string; name: { en: string } }, availability: "available" | "sold_out" | "hidden") => {
+    setMessage(null);
+    try {
+      const res = await api<{ publishedAvailability: string | null }>("PUT", `/branches/${branchId}/options/${o.id}/availability`, { availability });
+      setData((list) =>
+        (list ?? []).map((x) => {
+          if (x.id !== p.id) return x;
+          const next = { ...x.optionAvailability };
+          if (availability === "available") delete next[o.id];
+          else next[o.id] = availability;
+          return { ...x, optionAvailability: next };
+        }),
+      );
+      const what = availability === "sold_out" ? "marked sold out" : availability === "hidden" ? "hidden" : "back on the menu";
+      setMessage({ kind: "success", text: res.publishedAvailability ? `"${p.name.en}, ${o.name.en}" is ${what}. Guests see it now.` : `"${p.name.en}, ${o.name.en}" is ${what} in the draft. It goes live at the next publish.` });
     } catch (e) {
       setMessage({ kind: "error", text: e instanceof Error ? e.message : String(e) });
     }
@@ -142,6 +162,8 @@ export function BranchMenu() {
         {rows.length === 0 && <li className="muted">No dishes match.</li>}
         {rows.map((p) => {
           const sizeGroup = p.optionGroups.find((g) => g.kind === "size");
+          const hasOptions = p.optionGroups.some((g) => g.options.length);
+          const optionsOut = Object.keys(p.optionAvailability ?? {}).length;
           return (
             <li key={p.id} className={`dish-row${!p.active ? " off" : ""}${p.availability === "sold_out" ? " sold" : ""}`}>
               <div className="dish-main">
@@ -149,6 +171,7 @@ export function BranchMenu() {
                 <small className="muted">
                   Master {sizeGroup ? `from ${money(Math.min(...sizeGroup.options.map((o) => o.price)))}` : money(p.price)}
                   {p.priceOverride !== null && <> · <strong>branch {money(p.priceOverride)}</strong></>}
+                  {optionsOut > 0 && <> · {optionsOut} {optionsOut === 1 ? "option" : "options"} sold out or hidden</>}
                 </small>
               </div>
               <div className="dish-controls">
@@ -176,9 +199,9 @@ export function BranchMenu() {
                         />
                       </label>
                     )}
-                    {sizeGroup && can("branch.price.edit") && (
+                    {hasOptions && (can("branch.price.edit") || mayAvailability) && (
                       <button className="ghost" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>
-                        Size prices
+                        Sizes and extras
                       </button>
                     )}
                     {mayAvailability ? (
@@ -200,22 +223,47 @@ export function BranchMenu() {
                   </>
                 )}
               </div>
-              {open === p.id && sizeGroup && (
+              {open === p.id && hasOptions && (
                 <div className="sizes">
-                  {sizeGroup.options.map((o) => (
-                    <label key={o.id}>
-                      {o.name.en} <small className="muted">master {money(o.price)}</small>
-                      <input
-                        inputMode="decimal"
-                        placeholder={toPounds(o.price)}
-                        defaultValue={toPounds(p.optionPriceOverrides[o.id])}
-                        key={`${o.id}:${p.optionPriceOverrides[o.id] ?? ""}`}
-                        onBlur={(e) => void setOptionOverride(p, o.id, e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                      />
-                    </label>
-                  ))}
-                  <small className="muted">Leave a size empty to use the master price.</small>
+                  {p.optionGroups.map((g) =>
+                    g.options.map((o) => {
+                      const state = p.optionAvailability?.[o.id] ?? "available";
+                      return (
+                        <div key={o.id} className="option-state">
+                          <span>
+                            <small className="muted">{g.name.en} · </small>
+                            {o.name.en} <small className="muted">master {money(o.price)}</small>
+                          </span>
+                          {can("branch.price.edit") && (
+                            <label className="price-input">
+                              <span className="sr-only">Branch price for {g.name.en} {o.name.en}</span>
+                              <input
+                                inputMode="decimal"
+                                placeholder={toPounds(o.price)}
+                                defaultValue={toPounds(p.optionPriceOverrides[o.id])}
+                                key={`${o.id}:${p.optionPriceOverrides[o.id] ?? ""}`}
+                                onBlur={(e) => void setOptionOverride(p, o.id, e.target.value)}
+                                onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                                title="Leave empty to use the master price"
+                              />
+                            </label>
+                          )}
+                          {mayAvailability ? (
+                            <div className="segmented" role="group" aria-label={`Availability of ${o.name.en}`}>
+                              {(["available", "sold_out", "hidden"] as const).map((a) => (
+                                <button key={a} className={state === a ? "on" : ""} aria-pressed={state === a} onClick={() => state !== a && void setOptionAvailability(p, o, a)}>
+                                  {a === "available" ? "Available" : a === "sold_out" ? "Sold out" : "Hidden"}
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            state !== "available" && <span className="pill">{state === "sold_out" ? "Sold out" : "Hidden"}</span>
+                          )}
+                        </div>
+                      );
+                    }),
+                  )}
+                  <small className="muted" style={{ gridColumn: "1 / -1" }}>Leave a price empty to use the master price. A sold-out option stays on the menu greyed out; a hidden one is left off.</small>
                 </div>
               )}
             </li>

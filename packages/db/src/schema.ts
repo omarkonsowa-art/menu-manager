@@ -146,6 +146,9 @@ export const optionGroups = pgTable("option_groups", {
   kind: text("kind", { enum: ["size", "choice", "extra"] }).notNull(),
   nameEn: text("name_en").notNull(),
   nameAr: text("name_ar").notNull(),
+  /** Fewest and most options a guest picks. Null: the kind's default (see groupLimits in @menu/core). Ignored for sizes. */
+  minChoices: integer("min_choices"),
+  maxChoices: integer("max_choices"),
   sort: integer("sort").notNull().default(0),
 });
 
@@ -261,6 +264,18 @@ export const branchOptionPrices = pgTable(
     branchId: text("branch_id").notNull().references(() => branches.id, { onDelete: "cascade" }),
     optionId: text("option_id").notNull().references(() => options.id, { onDelete: "cascade" }),
     price: integer("price").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.branchId, t.optionId] })],
+);
+
+/** A size, choice or extra sold out or hidden at one branch. No row: available. */
+export const branchOptionAvailability = pgTable(
+  "branch_option_availability",
+  {
+    branchId: text("branch_id").notNull().references(() => branches.id, { onDelete: "cascade" }),
+    optionId: text("option_id").notNull().references(() => options.id, { onDelete: "cascade" }),
+    availability: text("availability", { enum: ["sold_out", "hidden"] }).notNull(),
+    updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.branchId, t.optionId] })],
 );
