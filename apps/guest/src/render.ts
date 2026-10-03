@@ -101,8 +101,10 @@ ${opts.analytics ? `<script src="/a/c.js" defer></script>` : ""}
  * The brand QR's branch picker: the brand's header and one link per branch with a live menu, each
  * to that branch's own QR link. Drawn in the brand's published design (from one of its live menus).
  */
+/** Only the picker page uses it, so it stays out of the menu page's script. */
+const PICK_BRANCH = { en: "Choose your branch", ar: "اختر الفرع" };
+
 export function renderPicker(snap: MenuSnapshot, branches: { token: string; name: Localized }[], lang: Locale, self: string): string {
-  const ui = UI[lang];
   const design = snap.brand.design;
   const other: Locale = lang === "ar" ? "en" : "ar";
   return `<!doctype html>
@@ -118,7 +120,7 @@ ${themeMeta(design)}
 <body>
 <div class="app">
 <header class="brand"><div class="brand-top"><div class="wordmark"><span class="ar">${esc(pick(snap.brand.name, lang))}</span></div><a class="lang" href="/b/${esc(self)}?lang=${other}"><span class="lopt on">${other === "ar" ? "عربي" : "EN"}</span></a></div></header>
-<main class="picker"><h1>${ui.pickBranch}</h1>${branches.map((b) => `<a class="pick" href="/m/${esc(b.token)}?lang=${lang}">${esc(pick(b.name, lang))}</a>`).join("")}</main>
+<main class="picker"><h1>${PICK_BRANCH[lang]}</h1>${branches.map((b) => `<a class="pick" href="/m/${esc(b.token)}?lang=${lang}">${esc(pick(b.name, lang))}</a>`).join("")}</main>
 </div>
 </body>
 </html>`;
