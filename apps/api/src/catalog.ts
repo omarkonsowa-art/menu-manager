@@ -65,6 +65,8 @@ export async function loadCatalog(db: Db, brandId: string): Promise<{ products: 
         name: { en: g.nameEn, ar: g.nameAr },
         options: (optionsByGroup.get(g.id) ?? []).map((o) => ({ id: o.id, name: { en: o.nameEn, ar: o.nameAr }, price: o.price })),
       })),
+      // Only dishes with hours carry the key, so sources stored before dish schedules compare equal.
+      ...(p.schedule ? { schedule: p.schedule as Schedule } : {}),
     })),
     categories: categoryRows.map((c) => ({
       id: c.id,

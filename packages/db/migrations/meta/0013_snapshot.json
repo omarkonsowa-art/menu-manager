@@ -1,5 +1,5 @@
 {
-  "id": "95d36036-9bc4-493c-9044-2d0af795c210",
+  "id": "4ae55d12-7ec8-4959-964a-5037dfa361d2",
   "prevId": "6c363b06-863c-4913-a300-eab9147e79b5",
   "version": "7",
   "dialect": "postgresql",
@@ -1904,42 +1904,6 @@
           "notNull": true,
           "default": false
         },
-        "deletion_scheduled_for": {
-          "name": "deletion_scheduled_for",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deletion_requested_at": {
-          "name": "deletion_requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deletion_requested_by": {
-          "name": "deletion_requested_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deletion_reason": {
-          "name": "deletion_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "purged_at": {
-          "name": "purged_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "purged_scope": {
-          "name": "purged_scope",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2074,6 +2038,12 @@
         "image_url": {
           "name": "image_url",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "schedule": {
+          "name": "schedule",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
