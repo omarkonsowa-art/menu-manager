@@ -52,6 +52,7 @@ export function resolveBranchProduct(
     availability: state.availability,
     imageUrl: product.imageUrl,
     optionGroups,
+    ...(product.schedule ? { schedule: product.schedule } : {}),
   };
 }
 
