@@ -22,6 +22,7 @@ import { BranchHistory, CatalogHistory } from "./pages/History";
 import { Team } from "./pages/Team";
 import { Audit } from "./pages/Audit";
 import { Account } from "./pages/Account";
+import { Notifications } from "./pages/Notifications";
 import { Admins, OrganizationDetail, Organizations } from "./pages/Console";
 import { AnalyticsHome, PlaceAnalytics, PlatformAnalytics } from "./pages/Analytics";
 import { Operations } from "./pages/Operations";
@@ -80,6 +81,7 @@ function App() {
           <Route path="/console/analytics/brands/:brandId" element={<PlaceAnalytics base="/console/analytics" />} />
           <Route path="/console/analytics/branches/:branchId" element={<PlaceAnalytics base="/console/analytics" />} />
           <Route path="/account" element={<Account />} />
+          <Route path="/notifications" element={<Notifications />} />
         </Route>
         <Route path="*" element={<Navigate to="/console" replace />} />
       </Routes>
@@ -114,6 +116,7 @@ function App() {
         <Route path="/analytics/brands/:brandId" element={<PlaceAnalytics base="/analytics" />} />
         <Route path="/analytics/branches/:branchId" element={<PlaceAnalytics base="/analytics" />} />
         <Route path="/account" element={<Account />} />
+        <Route path="/notifications" element={<Notifications />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

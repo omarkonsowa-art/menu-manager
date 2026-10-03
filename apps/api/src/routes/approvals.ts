@@ -4,11 +4,12 @@ import { and, asc, desc, eq, inArray, ne, notInArray } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { branchTarget, brandTarget, can, demand, loadGrants, reaches, type Principal } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
-import { categoriesOf, CHANGE_CATEGORIES, diffSources, type Change, type ChangeCategory } from "../approvals/changes";
+import { approvalHash, buildSource, categoriesOf, CHANGE_CATEGORIES, diffSources, type Change, type ChangeCategory } from "../approvals/changes";
 import { APPROVE_CAP, DEFAULT_RULES, mayApprove, rulesFor } from "../approvals/policy";
 import { authorsOf as authorsOfBranch, blockedBody, chosenBranches, executePublish as executePlan, pendingFor as pendingForSource, planPublish as planPublishSource, type BranchTarget, type PublishPlan } from "../approvals/plan";
 import { approvalDecidedEmail, approvalRequestedEmail } from "../email/templates";
-import { livePublication, publicationOf, rollbackBranch, rollbackSource } from "../publish";
+import { branchManagersOf, notify } from "../notify";
+import { livePublication, publicationOf, rollbackBranch, rollbackSource, type PublishResult } from "../publish";
 import { audit } from "../audit";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { newId, sha256 } from "../ids";
@@ -24,7 +25,7 @@ const EDIT_CAPS: Capability[] = ["publish", "branch.price.edit", "price.edit", "
  * approval is tied to a hash of the exact draft, so any later edit (other than sold-out changes,
  * which publish on their own) means it has to be approved again.
  */
-export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
+export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { sweepStale: (orgId: string, actor: string | null) => Promise<void> } {
   const { db, store } = deps;
 
   /** What the draft would change on this branch, and what of that needs approval. */
@@ -80,7 +81,88 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return out;
   };
 
-  const requestLink = (id: string) => `${deps.appBaseUrl}/approvals/${id}`;
+  const requestPath = (id: string) => `/approvals/${id}`;
+  const requestLink = (id: string) => `${deps.appBaseUrl}${requestPath(id)}`;
+
+  type RequestRow = typeof approvalRequests.$inferSelect;
+
+  /**
+   * Mark requests whose draft (or live version, for rollbacks) changed as stale, and tell the
+   * author and, for approved ones, the approver (plan section 8). The person whose action made them
+   * stale isn't told about it.
+   */
+  const cancelStale = async (ids: string[], actor: string | null) => {
+    if (!ids.length) return;
+    // Approvals a scheduled release is waiting on stay valid: that release goes out with the draft it
+    // locked, whatever has been edited since.
+    const held = (
+      await db.select({ id: scheduledReleases.approvalRequestId }).from(scheduledReleases).where(and(inArray(scheduledReleases.approvalRequestId, ids), inArray(scheduledReleases.status, ["scheduled", "running"])))
+    ).flatMap((r) => (r.id ? [r.id] : []));
+    const rows = await db
+      .update(approvalRequests)
+      .set({ status: "stale" })
+      .where(and(inArray(approvalRequests.id, ids), inArray(approvalRequests.status, ["pending", "approved"]), ...(held.length ? [notInArray(approvalRequests.id, held)] : [])))
+      .returning();
+    for (const r of rows) {
+      const place = await branchName(r.branchId);
+      await notify(db, deps, {
+        recipients: [r.requestedBy, ...(r.decidedBy ? [r.decidedBy] : [])],
+        event: "approval.cancelled",
+        organizationId: r.organizationId,
+        title: `Approval for ${place} no longer applies`,
+        body: r.kind === "rollback" ? "The branch was published since this was asked for, so going back needs approving again." : "The changes were edited after this was asked for, so they need approving again.",
+        link: requestPath(r.id),
+        branchId: r.branchId,
+        entity: "approval_request",
+        entityId: r.id,
+        actor,
+      });
+    }
+  };
+
+  /** Hash a request would have now; when it differs from the request's, the request no longer applies. */
+  const currentHash = async (r: RequestRow, publishHashes: Map<string, string>) => {
+    if (r.kind === "rollback") return sha256(`rollback:${(await livePublication(db, r.branchId))?.id ?? "none"}:${r.targetPublicationId}`);
+    let h = publishHashes.get(r.branchId);
+    if (h === undefined) {
+      const source = await buildSource(db, r.branchId);
+      h = source ? await approvalHash(source) : "";
+      publishHashes.set(r.branchId, h);
+    }
+    return h;
+  };
+
+  /**
+   * Find the organization's open requests that a change just made stale. Run after every change a
+   * merchant makes (app.ts), so "approval cancelled by a later edit" reaches people when it happens
+   * rather than when someone next looks. Cheap when nothing is open.
+   */
+  const sweepStale = async (orgId: string, actor: string | null) => {
+    const open = await db.select().from(approvalRequests).where(and(eq(approvalRequests.organizationId, orgId), inArray(approvalRequests.status, ["pending", "approved"])));
+    if (!open.length) return;
+    const hashes = new Map<string, string>();
+    const stale: string[] = [];
+    for (const r of open) if ((await currentHash(r, hashes)) !== r.changeHash) stale.push(r.id);
+    await cancelStale(stale, actor);
+  };
+
+  /** Published: the author of the approved request and the branch managers of the branch (plan section 8). */
+  const announcePublished = async (p: Principal, t: BranchTarget, result: PublishResult, opts: { requestedBy?: string; rollback?: boolean }) => {
+    if (result.unchanged) return;
+    const place = await branchName(t.branchId);
+    await notify(db, deps, {
+      recipients: [...(opts.requestedBy ? [opts.requestedBy] : []), ...(await branchManagersOf(db, t))],
+      event: "release.published",
+      organizationId: t.orgId,
+      title: opts.rollback ? `${place} went back to an earlier version` : `Changes to ${place} are live`,
+      body: `Published by ${p.user.name || p.user.email}.`,
+      link: `/branches/${t.branchId}/history`,
+      branchId: t.branchId,
+      entity: "publication",
+      entityId: result.publicationId,
+      actor: p.user.id,
+    });
+  };
 
   /* ----- pending changes ----- */
 
@@ -99,7 +181,11 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   });
 
   const planPublish = (p: Principal, t: BranchTarget) => planPublishSource(db, p, t);
-  const executePublish = (p: Principal, t: BranchTarget, plan: PublishPlan) => executePlan(db, store, p, t, plan);
+  const executePublish = async (p: Principal, t: BranchTarget, plan: PublishPlan) => {
+    const result = await executePlan(db, store, p, t, plan);
+    await announcePublished(p, t, result, plan.mode === "approved" ? { requestedBy: plan.match.requestedBy } : {});
+    return result;
+  };
 
   /**
    * Publish the branch draft. Goes straight through when nothing needs approval, when an approval
@@ -152,6 +238,25 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
 
   /* ----- approval requests ----- */
 
+  /** Approval requested: everyone who could approve it on that branch (plan section 8), with the existing email. */
+  const announceRequest = async (p: Principal, t: BranchTarget, row: { id: string; changes: unknown; note: string }, approverIds: string[]) => {
+    const [requester, branch] = [p.user.name || p.user.email, await branchName(t.branchId)];
+    const texts = (row.changes as Change[]).map((x) => x.text);
+    await notify(db, deps, {
+      recipients: approverIds,
+      event: "approval.requested",
+      organizationId: t.orgId,
+      title: `${requester} asked you to approve changes to ${branch}`,
+      body: [...texts.slice(0, 5), ...(texts.length > 5 ? [`… and ${texts.length - 5} more`] : []), ...(row.note ? [`Note: ${row.note}`] : [])].join("\n"),
+      link: requestPath(row.id),
+      branchId: t.branchId,
+      entity: "approval_request",
+      entityId: row.id,
+      actor: p.user.id,
+      email: (u) => approvalRequestedEmail({ to: u.email, requesterName: requester, branchName: branch, changes: texts, note: row.note, link: requestLink(row.id) }),
+    });
+  };
+
   /** Ask for approval of this branch's draft; returns the open request for it if there already is one. */
   const requestApproval = async (p: Principal, t: BranchTarget, note: string) => {
     if (!EDIT_CAPS.some((cap) => can(p, cap, t))) demand(p, "publish", t);
@@ -159,23 +264,13 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (problems.length) throw new HTTPException(400, { message: `Fix these before asking for approval: ${problems.join(" ")}` });
     if (!needsApproval.length) return null;
 
-    // Earlier requests for a different draft can never be used now, except approvals a scheduled
-    // release is waiting on: that release goes out with the draft it locked, not this one.
-    const scheduled = (
-      await db.select({ id: scheduledReleases.approvalRequestId }).from(scheduledReleases).where(and(eq(scheduledReleases.branchId, t.branchId), eq(scheduledReleases.status, "scheduled")))
-    ).flatMap((r) => (r.id ? [r.id] : []));
-    await db
-      .update(approvalRequests)
-      .set({ status: "stale" })
-      .where(
-        and(
-          eq(approvalRequests.branchId, t.branchId),
-          eq(approvalRequests.kind, "publish"),
-          ne(approvalRequests.changeHash, hash),
-          inArray(approvalRequests.status, ["pending", "approved"]),
-          ...(scheduled.length ? [notInArray(approvalRequests.id, scheduled)] : []),
-        ),
-      );
+    // Earlier requests for a different draft can never be used now (cancelStale keeps the ones a
+    // scheduled release is waiting on).
+    const outdated = await db
+      .select({ id: approvalRequests.id })
+      .from(approvalRequests)
+      .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "publish"), ne(approvalRequests.changeHash, hash), inArray(approvalRequests.status, ["pending", "approved"])));
+    await cancelStale(outdated.map((r) => r.id), p.user.id);
     const [existing] = await db
       .select()
       .from(approvalRequests)
@@ -197,10 +292,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
 
     const authors = await authorsOf(t, live, [p.user.id]);
     const approvers = await approversFor(t, needsApproval, authors, rules);
-    const [requester, branch] = [p.user.name || p.user.email, await branchName(t.branchId)];
-    for (const a of approvers) {
-      await deps.mailer.send(approvalRequestedEmail({ to: a.email, requesterName: requester, branchName: branch, changes: (row.changes as Change[]).map((x) => x.text), note: row.note, link: requestLink(row.id) }));
-    }
+    await announceRequest(p, t, row, approvers.map((a) => a.id));
     return { request: { ...row, status: "pending" as const, notified: approvers.length }, created: true };
   };
 
@@ -261,15 +353,19 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const body = await c.req.json<{ publicationId?: string; restoreDraft?: boolean }>().catch(() => ({}) as { publicationId?: string; restoreDraft?: boolean });
     if (!body.publicationId) throw new HTTPException(400, { message: "publicationId is required" });
     const plan = await rollbackPlan(t, body.publicationId);
-    const go = async (opts: { approvalRequestId?: string; selfApproved?: boolean }) =>
-      rollbackBranch(db, store, t.branchId, plan.target, actorOf(p), { restoreDraft: body.restoreDraft ?? true, ...opts });
+    const go = async (opts: { approvalRequestId?: string; selfApproved?: boolean; requestedBy?: string }) => {
+      const { requestedBy, ...rest } = opts;
+      const result = await rollbackBranch(db, store, t.branchId, plan.target, actorOf(p), { restoreDraft: body.restoreDraft ?? true, ...rest });
+      await announcePublished(p, t, result, { requestedBy, rollback: true });
+      return result;
+    };
     if (!plan.needsApproval.length) return c.json(await go({}));
     const [match] = await db
       .select()
       .from(approvalRequests)
       .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "rollback"), eq(approvalRequests.changeHash, plan.hash), eq(approvalRequests.status, "approved")));
     if (match && plan.needsApproval.every((cat) => (match.categories as string[]).includes(cat))) {
-      const result = await go({ approvalRequestId: match.id });
+      const result = await go({ approvalRequestId: match.id, requestedBy: match.requestedBy });
       await db.update(approvalRequests).set({ status: "published" }).where(eq(approvalRequests.id, match.id));
       return c.json({ ...result, approvalRequestId: match.id });
     }
@@ -286,10 +382,11 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (!body.publicationId) throw new HTTPException(400, { message: "publicationId is required" });
     const plan = await rollbackPlan(t, body.publicationId);
     if (!plan.needsApproval.length) throw new HTTPException(400, { message: "Nothing here needs approval. Go back to it directly." });
-    await db
-      .update(approvalRequests)
-      .set({ status: "stale" })
+    const outdated = await db
+      .select({ id: approvalRequests.id })
+      .from(approvalRequests)
       .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "rollback"), ne(approvalRequests.changeHash, plan.hash), inArray(approvalRequests.status, ["pending", "approved"])));
+    await cancelStale(outdated.map((r) => r.id), p.user.id);
     const [existing] = await db
       .select()
       .from(approvalRequests)
@@ -315,10 +412,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await db.insert(approvalRequests).values(row);
     await audit(db, { ...actorOf(p), action: "approval.request", entity: "branch", entityId: t.branchId, after: { approvalRequestId: row.id, kind: "rollback", targetPublicationId: plan.target.id, categories: plan.needsApproval } });
     const approvers = await approversFor(t, plan.needsApproval, new Set([p.user.id]), plan.rules);
-    const [requester, branch] = [p.user.name || p.user.email, await branchName(t.branchId)];
-    for (const a of approvers) {
-      await deps.mailer.send(approvalRequestedEmail({ to: a.email, requesterName: requester, branchName: branch, changes: row.changes.map((x) => x.text), note: row.note, link: requestLink(row.id) }));
-    }
+    await announceRequest(p, t, row, approvers.map((a) => a.id));
     return c.json({ ...row, status: "pending", notified: approvers.length }, 201);
   });
 
@@ -346,6 +440,9 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   const decideOne = async (p: Principal, id: string, approve: boolean, reason: string) => {
     const [req] = await db.select().from(approvalRequests).where(and(eq(approvalRequests.id, id), eq(approvalRequests.organizationId, p.user.organizationId!)));
     if (!req) throw new HTTPException(404, { message: "Approval request not found" });
+    if (req.status === "stale") {
+      throw new HTTPException(409, { message: req.kind === "rollback" ? "The branch was published after this request was made. Ask for approval again." : "The changes were edited after this request was made. Ask for approval again." });
+    }
     if (req.status !== "pending") throw new HTTPException(409, { message: `This request is already ${req.status}` });
     const t = (await branchTarget(db, p, req.branchId)) as BranchTarget;
     let rules: Awaited<ReturnType<typeof rulesFor>>;
@@ -354,7 +451,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       // The person asking to go back is the author; the version itself was approved when it was published.
       const plan = await rollbackPlan(t, req.targetPublicationId!);
       if (plan.hash !== req.changeHash) {
-        await db.update(approvalRequests).set({ status: "stale" }).where(eq(approvalRequests.id, req.id));
+        await cancelStale([req.id], null);
         throw new HTTPException(409, { message: "The branch was published after this request was made. Ask for approval again." });
       }
       rules = plan.rules;
@@ -362,7 +459,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     } else {
       const pending = await pendingFor(t);
       if (pending.hash !== req.changeHash) {
-        await db.update(approvalRequests).set({ status: "stale" }).where(eq(approvalRequests.id, req.id));
+        await cancelStale([req.id], null);
         throw new HTTPException(409, { message: "The changes were edited after this request was made. Ask for approval again." });
       }
       rules = pending.rules;
@@ -380,10 +477,20 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       entityId: req.branchId,
       after: { approvalRequestId: req.id, changeHash: req.changeHash, selfApproved: authors.has(p.user.id), reason: set.reason },
     });
-    const [requester] = await db.select().from(users).where(eq(users.id, req.requestedBy));
-    if (requester && requester.id !== p.user.id) {
-      await deps.mailer.send(approvalDecidedEmail({ to: requester.email, deciderName: await nameOf(p.user.id), branchName: await branchName(req.branchId), approved: approve, reason: set.reason, link: requestLink(req.id) }));
-    }
+    const [decider, branch] = [await nameOf(p.user.id), await branchName(req.branchId)];
+    await notify(db, deps, {
+      recipients: [req.requestedBy],
+      event: "approval.decided",
+      organizationId: req.organizationId,
+      title: approve ? `${decider} approved your changes to ${branch}` : `${decider} did not approve your changes to ${branch}`,
+      body: approve ? "They can be published now." : set.reason ? `Reason: ${set.reason}` : "",
+      link: requestPath(req.id),
+      branchId: req.branchId,
+      entity: "approval_request",
+      entityId: req.id,
+      actor: p.user.id,
+      email: (u) => approvalDecidedEmail({ to: u.email, deciderName: decider, branchName: branch, approved: approve, reason: set.reason, link: requestLink(req.id) }),
+    });
     return { ...req, ...set };
   };
 
@@ -466,4 +573,5 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return c.json({ ok: true });
   });
 
+  return { sweepStale };
 }

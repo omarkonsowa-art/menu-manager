@@ -156,6 +156,24 @@ export const PRIVACY_PLACEHOLDERS: PrivacyDetails = {
 };
 
 /** Privacy notice with the "stop measuring this browser" switch (stored only on the guest's phone). */
+/**
+ * Shown instead of the menu while the platform has suspended the restaurant and taken its menus
+ * offline. Carries the brand's name, logo and color so guests know they scanned the right code,
+ * but no dishes, prices or menu data.
+ */
+export function renderUnavailable(snap: MenuSnapshot, lang: Locale): string {
+  const other: Locale = lang === "ar" ? "en" : "ar";
+  const brand = pick(snap.brand.name, lang);
+  const branch = pick(snap.branch.name, lang);
+  const logo = snap.brand.design?.branding.logoUrl;
+  const color = /^#[0-9a-fA-F]{3,8}$/.test(snap.brand.theme.primary) ? snap.brand.theme.primary : "#333";
+  return `<!doctype html><html lang="${lang}" dir="${lang === "ar" ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${esc(brand)}</title></head>
+<body style="font-family:system-ui,sans-serif;text-align:center;padding:48px 16px;margin:0">
+${logo ? `<img src="${esc(logo)}" alt="${esc(brand)}" style="max-width:160px;max-height:80px">` : `<h1 style="color:${color};margin:0 0 4px">${esc(brand)}</h1>`}
+${branch ? `<p style="opacity:.7;margin:0 0 24px">${esc(branch)}</p>` : ""}
+<p>${UI[lang].notFound}</p><p lang="${other}" dir="${other === "ar" ? "rtl" : "ltr"}">${UI[other].notFound}</p></body></html>`;
+}
+
 export function renderPrivacy(lang: Locale, token: string, details: PrivacyDetails = PRIVACY_PLACEHOLDERS): string {
   const t = PRIVACY[lang];
   const fill = (s: string) =>

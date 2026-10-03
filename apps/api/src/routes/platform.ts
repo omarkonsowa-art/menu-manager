@@ -2,12 +2,14 @@ import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { and, asc, eq, gt, inArray, isNull, ne, or } from "drizzle-orm";
 import { schema, type Db } from "@menu/db";
+import { keys } from "@menu/core";
 import { revokeAllSessions } from "../auth/sessions";
 import { ensureStarterRoles, findOrCreateMember, insertGrants, normalizeEmail, publicUser, resolveGrantInput, sendInvite } from "../accounts";
 import { createBrand, type BrandInput } from "../brands";
 import { audit } from "../audit";
 import { actorOf, platform, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { newId } from "../ids";
+import { notifyOwnerChange } from "../notify";
 
 const { organizations, brands, branches, users, grants } = schema;
 
@@ -17,7 +19,13 @@ const { organizations, brands, branches, users, grants } = schema;
  * staff: Owners add everyone else from the Team screen.
  */
 export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
-  const { db } = deps;
+  const { db, store } = deps;
+
+  /** Takes every branch menu of an organization offline (or back online) for guests. */
+  const setMenusHidden = async (orgId: string, hidden: boolean) => {
+    const rows = await db.select({ id: branches.id }).from(branches).innerJoin(brands, eq(brands.id, branches.brandId)).where(eq(brands.organizationId, orgId));
+    for (const b of rows) await (hidden ? store.kv.put(keys.hidden(b.id), "1") : store.kv.delete(keys.hidden(b.id)));
+  };
 
   const orgOr404 = async (orgId: string) => {
     const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId));
@@ -155,7 +163,8 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   /**
    * Suspends an organization (PRD 18): every one of its people is refused on their next request until
    * it is reactivated. Sessions are kept, so reactivating restores access without signing everyone in
-   * again. `hideMenu` records whether the public menu should also go offline; the guest page acts on it.
+   * again. `hideMenu` also takes the public menus offline: guests see a branded "unavailable" page until it is
+   * reactivated.
    */
   app.post("/platform/organizations/:orgId/suspend", async (c) => {
     const p = platform(c);
@@ -165,6 +174,7 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (org.status === "suspended") throw new HTTPException(409, { message: "This organization is already suspended" });
     const set = { status: "suspended" as const, suspendedAt: new Date(), suspendedBy: p.user.id, suspensionReason: reason.trim(), suspensionHidesMenu: hideMenu === true };
     await db.update(organizations).set(set).where(eq(organizations.id, org.id));
+    if (set.suspensionHidesMenu) await setMenusHidden(org.id, true);
     await audit(db, {
       ...actorOf(p),
       organizationId: org.id,
@@ -185,6 +195,7 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (org.status !== "suspended") throw new HTTPException(409, { message: "This organization isn't suspended" });
     const set = { status: "active" as const, suspendedAt: null, suspendedBy: null, suspensionReason: null, suspensionHidesMenu: false };
     await db.update(organizations).set(set).where(eq(organizations.id, org.id));
+    await setMenusHidden(org.id, false);
     await audit(db, {
       ...actorOf(p),
       organizationId: org.id,
@@ -224,12 +235,14 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const { user, created } = await findOrCreateMember(db, org.id, normalizeEmail(email), name ?? "");
     const by = { ...actorOf(p), organizationId: org.id };
     if (created) await audit(db, { ...by, action: "create", entity: "user", entityId: user.id, after: publicUser(user) });
+    const wasOwner = (await ownersOf(org.id)).owners.some((o) => o.user.id === user.id);
     await withOrgLock(org.id, async (tx) => {
       const override = brandIds?.length ? await guardLastOwner(tx, p, org.id, user.id, "narrow", force) : false;
       await setOwnerScope(tx, org.id, user.id, brandIds, by);
       if (override) await auditOwnerOverride(tx, p, org.id, user.id, "narrow");
     });
     const invited = await sendInvite(db, deps, user, p.user.name || "The platform admin");
+    if (!wasOwner) await notifyOwnerChange(db, deps, { orgId: org.id, userId: user.id, added: true, actor: p.user.id, actorName: p.user.name || p.user.email });
     return c.json({ user: publicUser(user), invited }, created ? 201 : 200);
   });
 
@@ -263,6 +276,7 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       for (const r of removed) await audit(tx, { ...actorOf(p), organizationId: org.id, action: "grant.remove", entity: "user", entityId: r.userId, before: r });
       if (override) await auditOwnerOverride(tx, p, org.id, userId, "remove");
     });
+    await notifyOwnerChange(db, deps, { orgId: org.id, userId, added: false, actor: p.user.id, actorName: p.user.name || p.user.email });
     return c.json({ ok: true });
   });
 
