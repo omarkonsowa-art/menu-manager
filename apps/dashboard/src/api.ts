@@ -487,12 +487,19 @@ export interface AuditEntry {
 export interface Organization {
   id: string;
   name: string;
-  status: "active" | "suspended";
+  /** deleted: purged; only the name and when and by whom it was deleted remain. */
+  status: "active" | "suspended" | "deleted";
   suspendedAt: string | null;
   suspendedBy: string | null;
   suspensionReason: string | null;
   /** The suspension also takes the public menu offline. */
   suspensionHidesMenu: boolean;
+  /** A pending deletion: everything is purged at this time unless a super admin cancels it. */
+  deletionScheduledFor: string | null;
+  deletionRequestedAt: string | null;
+  deletionRequestedBy: string | null;
+  deletionReason: string | null;
+  purgedAt: string | null;
   brands: { id: string; nameEn: string; nameAr: string; slug: string }[];
 }
 

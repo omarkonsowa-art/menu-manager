@@ -68,7 +68,7 @@ export function createApi(deps: ApiDeps) {
         user?.kind === "merchant" && user.organizationId
           ? await db.select({ status: schema.organizations.status }).from(schema.organizations).where(eq(schema.organizations.id, user.organizationId))
           : [];
-      const organizationSuspended = org?.status === "suspended";
+      const organizationSuspended = !!org && org.status !== "active";
       c.set("principal", user ? { user, grants: user.kind === "merchant" && !organizationSuspended ? await loadGrants(db, user.id) : [], organizationSuspended } : null);
       return next();
     }
