@@ -3,7 +3,7 @@ import { keys } from "@menu/core";
 import type { MenuStore } from "../apps/api/src/store";
 
 /** KV and R2 in memory, for tests that don't need the guest worker. */
-export const memoryStore = (): MenuStore & { liveSnapshot(branchId: string): MenuSnapshot | null } => {
+export const memoryStore = (): MenuStore & { liveSnapshot(branchId: string): MenuSnapshot | null; kvKeys(): string[]; r2Keys(): string[] } => {
   const kv = new Map<string, string>();
   const r2 = new Map<string, string>();
   const bin = new Map<string, { bytes: Uint8Array; contentType?: string }>();
@@ -17,7 +17,10 @@ export const memoryStore = (): MenuStore & { liveSnapshot(branchId: string): Men
         return b ? { text: async () => new TextDecoder().decode(b.bytes), arrayBuffer: async () => b.bytes.slice().buffer as ArrayBuffer, httpMetadata: { contentType: b.contentType } } : null;
       },
       head: async (k) => (r2.has(k) || bin.has(k) ? {} : null),
+      delete: async (k) => r2.delete(k) || bin.delete(k),
     },
+    kvKeys: () => [...kv.keys()],
+    r2Keys: () => [...r2.keys(), ...bin.keys()],
     liveSnapshot(branchId) {
       const key = kv.get(keys.live(branchId));
       return key && r2.has(key) ? (JSON.parse(r2.get(key)!) as MenuSnapshot) : null;

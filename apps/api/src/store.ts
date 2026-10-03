@@ -14,6 +14,8 @@ export interface R2Like {
   put(key: string, value: string | Uint8Array, options?: { httpMetadata?: { contentType?: string; cacheControl?: string } }): Promise<unknown>;
   get(key: string): Promise<{ text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer>; httpMetadata?: { contentType?: string } } | null>;
   head(key: string): Promise<unknown | null>;
+  /** Used by the organization purge to remove published snapshots. Optional: stores without it keep them. */
+  delete?(key: string): Promise<unknown>;
 }
 
 export interface MenuStore {
