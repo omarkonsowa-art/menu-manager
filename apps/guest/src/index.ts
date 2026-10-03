@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
-import { keys, type Locale, type MenuSnapshot } from "@menu/core";
+import { keys, MEDIA_BRAND, MEDIA_FILE, type Locale, type MenuSnapshot } from "@menu/core";
 import { PRIVACY_PLACEHOLDERS, renderMenu, renderNotFound, renderPrivacy, renderUnavailable, type PrivacyDetails } from "./render";
 import { COLLECTOR_JS } from "./collector.generated";
 import { acceptEvents, forwardToIngest, type IngestMessage } from "./analytics";
@@ -139,6 +139,25 @@ app.get("/m/:token", async (c) => {
     // Counting must never break the menu.
   }
   return c.html(renderMenu(snap, lang, token, now, { analytics: analyticsOn(c.env) }));
+});
+
+/**
+ * Dish photos. Each file name carries the hash of the photo, so a file never changes once written:
+ * browsers and the CDN may keep it for a year. Only names the publisher makes are looked up.
+ */
+app.get("/media/:brandId/:file", async (c) => {
+  const { brandId, file } = c.req.param();
+  if (!MEDIA_BRAND.test(brandId) || !MEDIA_FILE.test(file)) return c.notFound();
+  const obj = await c.env.SNAPSHOTS.get(`media/${brandId}/${file}`);
+  if (!obj) return c.notFound();
+  return new Response(obj.body, {
+    headers: {
+      "Content-Type": obj.httpMetadata?.contentType ?? "application/octet-stream",
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+      ETag: obj.httpEtag,
+    },
+  });
 });
 
 app.get("/m/:token/privacy", (c) => {

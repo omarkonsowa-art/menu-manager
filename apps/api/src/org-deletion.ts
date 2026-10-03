@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNotNull, lte, or, sql, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { schema, type Db } from "@menu/db";
-import { keys } from "@menu/core";
+import { keys, photoFiles, type DishPhoto } from "@menu/core";
 import { audit } from "./audit";
 import type { MenuStore } from "./store";
 
@@ -52,6 +52,9 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     const categoryIds = brandIds.length ? await ids(tx.select({ id: categories.id }).from(categories).where(inArray(categories.brandId, brandIds)), "id") : [];
     const groupIds = productIds.length ? await ids(tx.select({ id: optionGroups.id }).from(optionGroups).where(inArray(optionGroups.productId, productIds)), "id") : [];
     const qrTokens = branchIds.length ? await ids(tx.select({ token: qrCodes.token }).from(qrCodes).where(inArray(qrCodes.branchId, branchIds)), "token") : [];
+    const photoKeys = productIds.length
+      ? (await tx.select({ photo: products.photo }).from(products).where(inArray(products.id, productIds))).flatMap((r) => (r.photo ? photoFiles(r.photo as DishPhoto) : []))
+      : [];
     const snapshotKeys = branchIds.length ? await ids(tx.select({ key: publications.snapshotKey }).from(publications).where(inArray(publications.branchId, branchIds)), "key") : [];
 
     const counts: Record<string, number> = {};
@@ -118,7 +121,7 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
       await store.kv.delete(keys.hidden(id));
     }
     for (const token of qrTokens) await store.kv.delete(keys.qr(token));
-    if (store.r2.delete) for (const key of snapshotKeys) await store.r2.delete(key);
+    if (store.r2.delete) for (const key of [...snapshotKeys, ...photoKeys]) await store.r2.delete(key);
 
     return { organizationId: orgId, counts, brandIds, branchIds };
   });

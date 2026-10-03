@@ -30,6 +30,7 @@ import { registerSupportRoutes } from "./routes/support";
 import { READ_METHODS, SUPPORT_ENDED, SUPPORT_HEADER, SUPPORT_READ_ONLY, supportPrincipal } from "./support";
 import { registerScheduledReleaseRoutes } from "./routes/scheduled-releases";
 import { registerExportRoutes } from "./routes/export";
+import { registerMediaRoutes } from "./routes/media";
 import { registerCatalogRoutes, internalRef } from "./routes/catalog";
 import { menuAt, priceAt } from "@menu/core";
 
@@ -123,6 +124,7 @@ export function createApi(deps: ApiDeps) {
   registerNotificationRoutes(app, deps);
   registerScheduledReleaseRoutes(app, deps);
   registerExportRoutes(app, deps);
+  registerMediaRoutes(app, deps);
   registerCatalogRoutes(app, deps);
 
   /* ----- brands and branches ----- */
@@ -232,7 +234,8 @@ export function createApi(deps: ApiDeps) {
     demand(p, [...("price" in set ? (["price.edit"] as const) : []), ...(Object.keys(set).some((k) => k !== "price") ? (["catalog.edit"] as const) : [])], t);
     const [before] = await db.select().from(products).where(eq(products.id, id));
     if (!before) throw notFound("Product");
-    await db.update(products).set({ ...set, updatedAt: new Date() }).where(eq(products.id, id));
+    // A typed-in image link replaces an uploaded photo.
+    await db.update(products).set({ ...set, ...("imageUrl" in set ? { photo: null } : {}), updatedAt: new Date() }).where(eq(products.id, id));
     await audit(db, { ...actorOf(p), action: "update", entity: "product", entityId: id, before, after: set });
     return c.json({ ok: true });
   });

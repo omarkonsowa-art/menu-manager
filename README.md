@@ -147,6 +147,15 @@ menu imported into one shared catalog and live on two test branches.
   (keep the guest domain stable for the same reason). Exports: `GET /api/qr/:token/code.svg|png|pdf`
   and `GET /api/branches/:id/qr/sheet.pdf`, an A4 sheet of six cut-out table cards per page.
   PDF text is Latin only (built-in Helvetica); the SVG caption can be Arabic.
+- **Dish photos**: upload a JPG, PNG or WebP (up to 10 MB and 25 megapixels) from a dish in the
+  catalog. The dashboard resizes it to 320, 640 and 1280 px wide WebP in the browser (JPEG where
+  the browser can't make WebP; Workers can't run an image library); the API checks every file's real
+  format and size from its bytes and stores them with the original in R2 under
+  `media/<brandId>/<hash of the original>…`, never overwritten. The guest worker serves them at
+  `/media/…` with year-long immutable caching, and the menu uses `srcset`/`sizes`, explicit
+  dimensions, lazy loading below the first dishes and an optional focal point, with the section's
+  drawing underneath so a missing or slow photo never holds the menu up. Each publication keeps
+  the exact photo it was published with, so history and going back show the right one.
 
 - **Staff dashboard** (`apps/dashboard`, React + Vite): sign-in, invitations and password resets;
   brand catalog and master prices, with hours per dish; each branch's dishes, branch prices (including size prices) and
@@ -201,7 +210,7 @@ menu imported into one shared catalog and live on two test branches.
   `npx tsx scripts/demo-analytics.ts` plus `npm run dashboard` shows them with 30 days of made-up visits.
 
 
-Not built yet: scheduled releases, images.
+Not built yet: scheduled releases.
 
 ## Layout
 
@@ -246,6 +255,7 @@ offers, previewing at a time and PDF import (that last step needs AI import swit
 `scripts/dashboard-bulk-e2e.cjs` covers bulk prices, dishes across branches, branch cloning, publishing
 branches together and approving several requests at once, and
 `scripts/dashboard-qr-e2e.cjs` covers table QR codes, printing and switching a lost card off, and
+`scripts/dashboard-photos-e2e.cjs` covers dish photo upload, focal point, the guest menu and removal, and
 `scripts/dashboard-catalog-e2e.cjs` covers adding, placing, ordering, archiving and restoring dishes and sections. All need
 Playwright installed separately.
 

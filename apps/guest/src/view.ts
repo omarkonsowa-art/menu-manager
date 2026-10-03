@@ -1,4 +1,4 @@
-import { bannersAt, formatMoney, menuAt, priceAt, type Banner, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
+import { bannersAt, formatMoney, menuAt, photoSrc, photoSrcset, priceAt, type Banner, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
 
 /**
  * Markup shared by the server (first paint) and the browser (language switch, search, sheets),
@@ -181,16 +181,30 @@ export function priceHTML(now: PriceShown, data: MenuData, lang: Locale): string
   return `${from}${was}<span${was ? ' class="now"' : ""}>${esc(money(now.displayPrice, data, lang))}</span>`;
 }
 
-export function dishTile(p: SnapshotProduct, kind: Glyph, extraClass = ""): string {
-  const art = p.imageUrl ? `<img src="${esc(p.imageUrl)}" alt="" loading="lazy" decoding="async">` : glyph(kind);
-  return `<div class="tile${extraClass}">${art}</div>`;
+/** Photo display widths for the browser to choose a file by: list tile, grid card, dish sheet. */
+export const TILE_SIZES = { list: "92px", grid: "(max-width:480px) 50vw,240px", hero: "(max-width:480px) 100vw,480px" };
+/** Dishes near the top of the page whose photos load straight away; the rest load as guests scroll. */
+const EAGER_DISHES = 4;
+
+/**
+ * A dish's picture over its category glyph, so a missing or slow photo still leaves a drawn tile and
+ * never holds up the menu. Uploaded photos come in several widths with their size given (nothing
+ * shifts when one arrives) and are cropped around their focal point.
+ */
+export function dishTile(p: SnapshotProduct, kind: Glyph, extraClass = "", opts: { eager?: boolean; sizes?: string } = {}): string {
+  const ph = p.photo;
+  const lazy = opts.eager ? "" : ' loading="lazy"';
+  const art = ph
+    ? `<img src="${esc(photoSrc(ph))}" srcset="${esc(photoSrcset(ph))}" sizes="${opts.sizes ?? TILE_SIZES.list}" width="${Number(ph.width)}" height="${Number(ph.height)}" alt=""${lazy} decoding="async"${ph.focal ? ` style="object-position:${Number(ph.focal.x)}% ${Number(ph.focal.y)}%"` : ""}>`
+    : p.imageUrl ? `<img src="${esc(p.imageUrl)}" alt=""${lazy} decoding="async">` : "";
+  return `<div class="tile${extraClass}">${glyph(kind)}${art}</div>`;
 }
 
 /**
  * One dish row. data-product-id / data-placement-id are analytics hooks: keep them stable.
  * The row is a div with role=button because it holds the quick-add button (buttons can't nest).
  */
-export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData, lang: Locale, now: PriceShown): string {
+export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData, lang: Locale, now: PriceShown, eager = false): string {
   const ui = UI[lang];
   const promo = now.promotionIds.length ? ` data-promotion-id="${esc(now.promotionIds.join(" "))}"` : "";
   const sold = p.availability === "sold_out";
@@ -200,11 +214,12 @@ export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData,
     `<div class="price-row"><div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div>` +
     (sold ? "" : `<span class="acts"><button type="button" class="qadd" aria-label="${ui.quickAdd}">${PLUS}<span>${ui.addShort}</span></button></span>`) +
     `</div></div>` +
-    dishTile(p, kindOf(c)) +
+    dishTile(p, kindOf(c), "", { eager, sizes: data.brand.design?.layout.card === "grid" ? TILE_SIZES.grid : TILE_SIZES.list }) +
     `</div>`;
 }
 
 export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: Date): string {
+  let shown = 0;
   return view.categories
     .map((c) => {
       const items = c.productIds.map((id) => data.products[id]).filter((p): p is SnapshotProduct => !!p);
@@ -212,7 +227,7 @@ export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: D
       const title = `<h2>${esc(pick(c.name, lang))}</h2>`;
       const cover = data.brand.design?.layout.sections === "covers" ? cssUrl(data.brand.design.branding.sectionCovers[c.id]) : null;
       return `<section id="${esc(c.id)}" class="cat" data-category-id="${esc(c.id)}">${cover ? `<div class="cover" style="background-image:${esc(cover)}">${title}</div>` : title}` +
-        items.map((p) => dishRow(p, c, data, lang, priceShown(p, at, view.timezone))).join("") +
+        items.map((p) => dishRow(p, c, data, lang, priceShown(p, at, view.timezone), shown++ < EAGER_DISHES)).join("") +
         `</section>`;
     })
     .join("");

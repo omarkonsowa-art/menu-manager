@@ -34,7 +34,7 @@ export function catalogChanges(before: Catalog | null, after: Catalog): string[]
     if (o.price !== p.price) out.push(`${nameOf(p.name)}: price ${money(o.price)} → ${money(p.price)}`);
     const optionPrices = (x: CatalogProduct) => x.optionGroups.flatMap((g) => g.options.map((op) => [op.id, op.price]));
     if (!same(optionPrices(o), optionPrices(p))) out.push(`${nameOf(p.name)}: option prices changed`);
-    if (!same([o.description, o.imageUrl, o.optionGroups.map((g) => [g.name, g.options.map((op) => op.name)])], [p.description, p.imageUrl, p.optionGroups.map((g) => [g.name, g.options.map((op) => op.name)])]))
+    if (!same([o.description, o.imageUrl, o.photo ?? null, o.optionGroups.map((g) => [g.name, g.options.map((op) => op.name)])], [p.description, p.imageUrl, p.photo ?? null, p.optionGroups.map((g) => [g.name, g.options.map((op) => op.name)])]))
       out.push(`${nameOf(p.name)}: description, photo or options changed`);
   }
   const oldCats = new Map(before.categories.map((c) => [c.id, c]));
@@ -187,7 +187,7 @@ export function registerHistoryRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       for (const old of target.products) {
         const cur = nowProducts.get(old.id);
         if (!cur || same(cur, old)) continue;
-        const set = { nameEn: old.name.en, nameAr: old.name.ar, descriptionEn: old.description.en, descriptionAr: old.description.ar, price: old.price, imageUrl: old.imageUrl };
+        const set = { nameEn: old.name.en, nameAr: old.name.ar, descriptionEn: old.description.en, descriptionAr: old.description.ar, price: old.price, imageUrl: old.imageUrl, photo: old.photo ?? null };
         await tx.update(products).set({ ...set, updatedAt: new Date() }).where(eq(products.id, old.id));
         const groupIds = new Set(cur.optionGroups.map((g) => g.id));
         const optionIds = new Set(cur.optionGroups.flatMap((g) => g.options.map((o) => o.id)));
