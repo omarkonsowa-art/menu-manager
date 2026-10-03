@@ -41,6 +41,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Chromium for the analytics accuracy tests (scripted guests), as in CI.
+      - run: npx playwright-core install --with-deps chromium
       - run: npm run typecheck
       - run: npm test
       - name: Refuse placeholder ids
