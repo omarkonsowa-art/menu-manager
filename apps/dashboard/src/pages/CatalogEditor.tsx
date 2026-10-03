@@ -383,7 +383,7 @@ export function OtherDishes({ data, onChanged }: { data: EditorCatalog; onChange
         <section className="card" aria-label="Dishes in no section">
           <h2>Not in any section</h2>
           <p className="muted">Guests can't see these until they are put in a section.</p>
-          <table className="table">
+          <table className="table catalog-table">
             <tbody>
               {unplaced.map((p) => (
                 <tr key={p.id}>
@@ -391,7 +391,7 @@ export function OtherDishes({ data, onChanged }: { data: EditorCatalog; onChange
                     <Bilingual en={p.name.en} ar={p.name.ar} />
                   </td>
                   <td className="num">{money(p.price)}</td>
-                  <td className="actions">
+                  <td className="actions dish-actions">
                     <DishActions data={data} product={p} onChanged={onChanged} />
                   </td>
                 </tr>

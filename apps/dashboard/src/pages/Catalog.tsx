@@ -19,9 +19,10 @@ export function Catalog() {
   const [categoryId, setCategoryId] = useState("");
   const [editing, setEditing] = useState<EditorProduct | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  // Reload first, so the message never shows next to the catalog as it was before the change.
   const changed = async (msg: string) => {
-    setSaved(msg);
     await reload();
+    setSaved(msg);
   };
 
   const placements = useMemo(() => {
@@ -76,7 +77,7 @@ export function Catalog() {
             </h2>
             <SectionActions brandId={brandId!} section={c} onChanged={changed} />
           </div>
-          <table className="table">
+          <table className="table catalog-table">
             <thead>
               <tr>
                 <th>Dish</th>
@@ -98,7 +99,7 @@ export function Catalog() {
                     <td>
                       <small className="muted">{p.optionGroups.map((g) => `${g.name.en}: ${g.options.length}`).join(" · ") || "—"}</small>
                     </td>
-                    <td className="actions">
+                    <td className="actions dish-actions">
                       {(can("catalog.edit") || can("price.edit")) && (
                         <button className="ghost" onClick={() => setEditing(p)}>
                           Edit

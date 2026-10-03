@@ -13,9 +13,16 @@ const errors = [];
 (async () => {
   const b = await chromium.launch();
   let failed = 0;
-  const step = async (name, fn) => { try { await fn(); console.log('ok  ', name); } catch (e) { failed++; console.log('FAIL', name, e.message.split('\n')[0]); } };
+  let page;
+  const step = async (name, fn) => {
+    try { await fn(); console.log('ok  ', name); } catch (e) {
+      failed++;
+      console.log('FAIL', name, e.message.split('\n')[0]);
+      await page.screenshot({ path: `${shots}/failed-${failed}.png` }).catch(() => {});
+    }
+  };
   const ctx = await b.newContext({ viewport: { width: 1360, height: 900 } });
-  const page = await ctx.newPage();
+  page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource|net::/.test(m.text()) && errors.push('console: ' + m.text()));
   await page.goto(`${BASE}/sign-in`);
@@ -54,7 +61,7 @@ const errors = [];
 
   await step('adds a bilingual dish in two sections with SKU and POS references', async () => {
     await page.click('button:has-text("New dish")');
-    await dialog.locator('label:has-text("Name (English)") input').fill('Filetto');
+    await dialog.locator('label:has-text("Name (English)") input').fill('Filetto Royale');
     await dialog.locator('label:has-text("الاسم") input').fill('فيليتو');
     await dialog.locator('label:has-text("Description (English)") textarea').fill('Grilled beef fillet');
     await dialog.locator('label:has-text("الوصف") textarea').fill('فيليه لحم مشوي');
@@ -65,17 +72,17 @@ const errors = [];
     await dialog.locator(`.check-list label:has-text("${firstSection}") input`).check();
     await page.screenshot({ path: `${shots}/01-new-dish.png` });
     await dialog.locator('button.primary').click();
-    await ok('Added "Filetto"');
-    await sectionCard('Bestsellers').locator('tr:has-text("Filetto")').waitFor();
-    await sectionCard(firstSection).locator(`tr:has-text("Filetto") >> text=Also in Bestsellers`).waitFor();
+    await ok('Added "Filetto Royale"');
+    await sectionCard('Bestsellers').locator('tr:has-text("Filetto Royale")').waitFor();
+    await sectionCard(firstSection).locator(`tr:has-text("Filetto Royale") >> text=Also in Bestsellers`).waitFor();
   });
 
   await step('moves the dish up in its section', async () => {
     const card = sectionCard(firstSection);
-    await card.locator('button[aria-label="Move Filetto up"]').click();
-    await ok('Moved "Filetto" up');
+    await card.locator('button[aria-label="Move Filetto Royale up"]').click();
+    await ok('Moved "Filetto Royale" up');
     const rows = await card.locator('tbody tr').allInnerTexts();
-    if (!rows.at(-2).includes('Filetto')) throw new Error('Filetto is not second to last');
+    if (!rows.at(-2).includes('Filetto Royale')) throw new Error('Filetto Royale is not second to last');
   });
 
   await step('puts the new section first', async () => {
@@ -93,7 +100,7 @@ const errors = [];
   await step('the published guest menu shows the dish in both sections, without SKU or POS references', async () => {
     await publish();
     const html = await guestPage();
-    const id = (await apiGet(`/brands/${brand.id}/catalog`)).products.find((p) => p.name.en === 'Filetto').id;
+    const id = (await apiGet(`/brands/${brand.id}/catalog`)).products.find((p) => p.name.en === 'Filetto Royale').id;
     if ((html.match(new RegExp(`data-product-id="${id}"`, 'g')) ?? []).length < 2) throw new Error('dish not in two sections');
     if (/FIL-001|POS-77/.test(html)) throw new Error('internal reference on the guest page');
     const guest = await b.newPage();
@@ -103,22 +110,22 @@ const errors = [];
   });
 
   await step('takes the dish out of one section only', async () => {
-    await sectionCard(firstSection).locator('button[aria-label^="Take Filetto out"]').click();
-    await ok('Took "Filetto" out of');
-    if (await sectionCard(firstSection).locator('tr:has-text("Filetto")').count()) throw new Error('still in the section');
-    await sectionCard('Bestsellers').locator('tr:has-text("Filetto")').waitFor();
+    await sectionCard(firstSection).locator('button[aria-label^="Take Filetto Royale out"]').click();
+    await ok('Took "Filetto Royale" out of');
+    if (await sectionCard(firstSection).locator('tr:has-text("Filetto Royale")').count()) throw new Error('still in the section');
+    await sectionCard('Bestsellers').locator('tr:has-text("Filetto Royale")').waitFor();
   });
 
   await step('archives the dish, then restores it from Archived', async () => {
-    await page.click('button[aria-label="Archive Filetto"]');
-    await ok('Archived "Filetto"');
-    await page.locator('section[aria-label="Archived"] tr:has-text("Filetto")').waitFor();
+    await page.click('button[aria-label="Archive Filetto Royale"]');
+    await ok('Archived "Filetto Royale"');
+    await page.locator('section[aria-label="Archived"] tr:has-text("Filetto Royale")').waitFor();
     await page.screenshot({ path: `${shots}/05-archived.png`, fullPage: true });
     await publish();
-    if ((await guestPage()).includes('Filetto')) throw new Error('archived dish still on the guest menu');
-    await page.click('section[aria-label="Archived"] tr:has-text("Filetto") >> button:has-text("Restore")');
-    await ok('Restored "Filetto"');
-    await sectionCard('Bestsellers').locator('tr:has-text("Filetto")').waitFor();
+    if ((await guestPage()).includes('Filetto Royale')) throw new Error('archived dish still on the guest menu');
+    await page.click('section[aria-label="Archived"] tr:has-text("Filetto Royale") >> button:has-text("Restore")');
+    await ok('Restored "Filetto Royale"');
+    await sectionCard('Bestsellers').locator('tr:has-text("Filetto Royale")').waitFor();
   });
 
   await step('renames and archives a section, then restores it', async () => {
@@ -128,20 +135,20 @@ const errors = [];
     await ok('Renamed the section');
     await sectionCard('Best sellers').locator('button:has-text("Archive section")').click();
     await ok('Archived the section');
-    await page.locator('section[aria-label="Not in any section"] tr:has-text("Filetto")').waitFor();
+    await page.locator('section[aria-label="Dishes in no section"] tr:has-text("Filetto Royale")').waitFor();
     await page.click('section[aria-label="Archived"] tr:has-text("Best sellers") >> button:has-text("Restore")');
     await ok('Restored "Best sellers"');
-    await sectionCard('Best sellers').locator('tr:has-text("Filetto")').waitFor();
+    await sectionCard('Best sellers').locator('tr:has-text("Filetto Royale")').waitFor();
   });
 
   await step('edits the SKU from the dish dialog', async () => {
-    await sectionCard('Best sellers').locator('tr:has-text("Filetto") >> button:has-text("Edit")').click();
+    await sectionCard('Best sellers').locator('tr:has-text("Filetto Royale") >> button:has-text("Edit")').click();
     const sku = dialog.locator('label:has-text("SKU") input');
     if ((await sku.inputValue()) !== 'FIL-001') throw new Error('SKU not loaded');
     await sku.fill('FIL-002');
     await page.screenshot({ path: `${shots}/06-edit-dish.png` });
     await dialog.locator('button.primary').click();
-    await ok('Saved "Filetto"');
+    await ok('Saved "Filetto Royale"');
     await publish();
     if (/FIL-00/.test(await guestPage())) throw new Error('SKU on the guest page');
   });
@@ -150,7 +157,7 @@ const errors = [];
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: `${shots}/07-phone.png`, fullPage: true });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    if (overflow > 1) console.log(`note: page scrolls sideways by ${overflow}px at phone width`);
+    if (overflow > 1) throw new Error(`page scrolls sideways by ${overflow}px at phone width`);
   });
 
   console.log(errors.length ? `Console errors:\n${errors.join('\n')}` : 'No console errors.');
