@@ -436,3 +436,35 @@ export const approvalRequests = pgTable("approval_requests", {
   reason: text("reason").notNull().default(""),
   createdAt: createdAt(),
 });
+
+/**
+ * A branch publish set for a later time (PRD section 10). The draft is locked when it is scheduled:
+ * `source` is exactly what goes live, so edits made afterwards stay in the draft for a later publish.
+ * Permissions, the approval and the menu's problems are checked again when it runs.
+ */
+export const scheduledReleases = pgTable(
+  "scheduled_releases",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    branchId: text("branch_id").notNull().references(() => branches.id),
+    scheduledAt: timestamp("scheduled_at", { withTimezone: true }).notNull(),
+    /** The draft as it was when scheduled (sold-out states are refreshed when it runs). */
+    source: jsonb("source").notNull(),
+    /** Approval hash of `source`, so the approval it relies on can be matched when it runs. */
+    changeHash: text("change_hash").notNull(),
+    /** The approved request it relies on, or null when none was needed or the scheduler approved it themselves. */
+    approvalRequestId: text("approval_request_id"),
+    selfApproved: boolean("self_approved").notNull().default(false),
+    scheduledBy: text("scheduled_by").notNull(),
+    /** "running" while a runner holds it; the claim is a conditional update, so only one runner publishes it. */
+    status: text("status", { enum: ["scheduled", "running", "published", "late_published", "failed", "cancelled"] }).notNull().default("scheduled"),
+    /** Why it failed or was cancelled, or how late it ran. */
+    reason: text("reason").notNull().default(""),
+    publicationId: text("publication_id"),
+    cancelledBy: text("cancelled_by"),
+    ranAt: timestamp("ran_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("scheduled_releases_due").on(t.status, t.scheduledAt), index("scheduled_releases_branch").on(t.branchId, t.scheduledAt)],
+);

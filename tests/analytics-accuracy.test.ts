@@ -453,6 +453,21 @@ describe("analytics accuracy (scripted guests)", () => {
     await g.context.close();
   });
 
+  it("the privacy notice shows the browser id to quote in a request, and switching off forgets it", async () => {
+    // Straight to the notice: a menu page left behind would send its last batch into the next test.
+    const vid = "3f1c2b7e-0d4a-4c55-9e61-1a2b3c4d5e6f";
+    const g = await newGuest({ storage: { menu_vid: vid } });
+    const page = await g.context.newPage();
+    await page.goto(menuUrl.replace("?lang=en", "/privacy?lang=en"));
+    expect(await page.locator("#vid").textContent()).toBe(vid);
+    // Not decided yet, so the notice says so rather than naming anyone.
+    expect(await page.locator("body").textContent()).toContain("[COMPANY NAME — to be confirmed]");
+    await page.locator("#measure").uncheck();
+    expect(await page.locator("#vid").textContent()).toBe("none on this phone");
+    expect(await page.evaluate(() => localStorage.getItem("menu_measure"))).toBe("off");
+    await g.context.close();
+  });
+
   it("the dashboard figures after the daily rollup match the rules", async () => {
     const g = await newGuest();
     const page = await g.visit();
