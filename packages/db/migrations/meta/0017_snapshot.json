@@ -1,5 +1,5 @@
 {
-  "id": "f44b629f-e004-4241-8f8d-4aadaeb9ea98",
+  "id": "09702cad-68db-4fa1-978f-66cffc42a643",
   "prevId": "48ed9949-f9f8-4baf-bde5-c8a209751fe5",
   "version": "7",
   "dialect": "postgresql",
@@ -724,6 +724,79 @@
           "columns": [
             "branch_id",
             "menu_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.branch_option_availability": {
+      "name": "branch_option_availability",
+      "schema": "",
+      "columns": {
+        "branch_id": {
+          "name": "branch_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "option_id": {
+          "name": "option_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "availability": {
+          "name": "availability",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "branch_option_availability_branch_id_branches_id_fk": {
+          "name": "branch_option_availability_branch_id_branches_id_fk",
+          "tableFrom": "branch_option_availability",
+          "tableTo": "branches",
+          "columnsFrom": [
+            "branch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "branch_option_availability_option_id_options_id_fk": {
+          "name": "branch_option_availability_option_id_options_id_fk",
+          "tableFrom": "branch_option_availability",
+          "tableTo": "options",
+          "columnsFrom": [
+            "option_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "branch_option_availability_branch_id_option_id_pk": {
+          "name": "branch_option_availability_branch_id_option_id_pk",
+          "columns": [
+            "branch_id",
+            "option_id"
           ]
         }
       },
@@ -1767,6 +1840,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "min_choices": {
+          "name": "min_choices",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "max_choices": {
+          "name": "max_choices",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "sort": {
           "name": "sort",
           "type": "integer",
@@ -2082,20 +2167,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "badges": {
-          "name": "badges",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "dietary": {
-          "name": "dietary",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         },
         "photo": {
           "name": "photo",

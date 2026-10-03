@@ -124,8 +124,15 @@
     {
       "idx": 17,
       "version": "7",
-      "when": 1791039666304,
-      "tag": "0017_badges_dietary",
+      "when": 1791039647948,
+      "tag": "0017_option_limits_and_availability",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1791040471541,
+      "tag": "0018_badges_dietary",
       "breakpoints": true
     }
   ]
