@@ -97,6 +97,7 @@ export function checkSource(input: Omit<SnapshotInput, "publicationId" | "publis
       for (const x of optionGroupProblems(g, offered)) problems.push(`${p.name.en || p.name.ar}, ${x}`);
     }
   }
+  for (const x of placementProblems(input)) problems.push(x);
   const draft = buildSnapshot({ ...input, publicationId: "check", publishedAt: new Date(0).toISOString() });
   const { warnings } = resolveOffers(
     Object.fromEntries(Object.entries(draft.products).map(([k, v]) => [k, { ...v, offers: undefined }])),
@@ -105,6 +106,18 @@ export function checkSource(input: Omit<SnapshotInput, "publicationId" | "publis
     input.categories,
   );
   return { problems, warnings };
+}
+
+/**
+ * Placements that point at a dish the release doesn't carry (PRD section 3). Archived dishes and
+ * sections are already left out of the source together with their placements, so this only fires
+ * when something is genuinely missing.
+ */
+export function placementProblems(input: Pick<SnapshotInput, "products" | "categories">): string[] {
+  const ids = new Set(input.products.map((p) => p.id));
+  return input.categories.flatMap((c) =>
+    c.productIds.filter((id) => !ids.has(id)).map((id) => `Section "${c.name.en || c.name.ar}" places a dish that no longer exists (${id}). Remove it from the section, or restore the dish, before publishing.`),
+  );
 }
 
 /** What the guest sees at one moment: the sections of the menus that are on, and what is offered but not shown now. */

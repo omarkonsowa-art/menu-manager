@@ -33,8 +33,26 @@ export function toBranchInfo(row: typeof branches.$inferSelect): BranchInfo {
   return { id: row.id, slug: row.slug, name: { en: row.nameEn, ar: row.nameAr }, timezone: row.timezone };
 }
 
-/** The brand's master catalog: every product with its options, and every category with its placements. */
+/**
+ * The brand's master catalog: every live product with its options, and every live category with its
+ * placements. Archived products and categories are left out, so they leave branch menus on the next
+ * publish; their placements stay in the database for when they are restored.
+ */
 export async function loadCatalog(db: Db, brandId: string): Promise<{ products: CatalogProduct[]; categories: CatalogCategory[] }> {
+  const { products, categories } = await loadCatalogRows(db, brandId);
+  const live = new Set(products.filter((p) => !p.archivedAt).map((p) => p.id));
+  return {
+    products: products.filter((p) => !p.archivedAt).map(({ sku: _, posRef: __, archivedAt: ___, ...p }) => p),
+    categories: categories.filter((c) => !c.archivedAt).map(({ archivedAt: _, ...c }) => ({ ...c, productIds: c.productIds.filter((id) => live.has(id)) })),
+  };
+}
+
+/** One product as the catalog editor sees it: internal references and archive state included. */
+export type EditorProduct = CatalogProduct & { sku: string | null; posRef: string | null; archivedAt: Date | null };
+export type EditorCategory = CatalogCategory & { archivedAt: Date | null };
+
+/** Everything in the master catalog, archived items included, for the dashboard editor. Never published. */
+export async function loadCatalogRows(db: Db, brandId: string): Promise<{ products: EditorProduct[]; categories: EditorCategory[] }> {
   const productRows = await db.select().from(products).where(eq(products.brandId, brandId)).orderBy(asc(products.createdAt), asc(products.id));
   const productIds = productRows.map((p) => p.id);
   const groupRows = productIds.length
@@ -43,7 +61,7 @@ export async function loadCatalog(db: Db, brandId: string): Promise<{ products: 
   const optionRows = groupRows.length
     ? await db.select().from(options).where(inArray(options.groupId, groupRows.map((g) => g.id))).orderBy(asc(options.sort))
     : [];
-  const categoryRows = await db.select().from(categories).where(eq(categories.brandId, brandId)).orderBy(asc(categories.sort));
+  const categoryRows = await db.select().from(categories).where(eq(categories.brandId, brandId)).orderBy(asc(categories.sort), asc(categories.id));
   const placementRows = categoryRows.length
     ? await db.select().from(placements).where(inArray(placements.categoryId, categoryRows.map((c) => c.id))).orderBy(asc(placements.sort))
     : [];
@@ -68,6 +86,9 @@ export async function loadCatalog(db: Db, brandId: string): Promise<{ products: 
         ...(g.maxChoices != null ? { max: g.maxChoices } : {}),
         options: (optionsByGroup.get(g.id) ?? []).map((o) => ({ id: o.id, name: { en: o.nameEn, ar: o.nameAr }, price: o.price })),
       })),
+      sku: p.sku,
+      posRef: p.posRef,
+      archivedAt: p.archivedAt,
       // Only dishes with hours carry the key, so sources stored before dish schedules compare equal.
       ...(p.schedule ? { schedule: p.schedule as Schedule } : {}),
     })),
@@ -75,13 +96,23 @@ export async function loadCatalog(db: Db, brandId: string): Promise<{ products: 
       id: c.id,
       name: { en: c.nameEn, ar: c.nameAr },
       productIds: (placementsByCategory.get(c.id) ?? []).map((p) => p.productId),
+      archivedAt: c.archivedAt,
     })),
   };
 }
 
-/** What the branch has activated, and how it differs from the master catalog. */
+/**
+ * What the branch has activated, and how it differs from the master catalog. Archived products are
+ * left out (their branch rows stay, so restoring a product brings it back as the branch had it).
+ */
 export async function loadBranchStates(db: Db, branchId: string): Promise<BranchProductState[]> {
-  const rows = await db.select().from(branchProducts).where(eq(branchProducts.branchId, branchId));
+  const rows = (
+    await db
+      .select({ bp: branchProducts })
+      .from(branchProducts)
+      .innerJoin(products, eq(products.id, branchProducts.productId))
+      .where(and(eq(branchProducts.branchId, branchId), isNull(products.archivedAt)))
+  ).map((r) => r.bp);
   const optionPrices = await db.select().from(branchOptionPrices).where(eq(branchOptionPrices.branchId, branchId));
   const optionStates = await db.select().from(branchOptionAvailability).where(eq(branchOptionAvailability.branchId, branchId));
   const optionToProduct = new Map<string, string>();

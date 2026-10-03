@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { getCookie } from "hono/cookie";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { loadBranchStates, loadCatalog, getBranchProduct } from "./catalog";
 import { acceptImport, createImportJob } from "./imports";
@@ -31,6 +31,7 @@ import { READ_METHODS, SUPPORT_ENDED, SUPPORT_HEADER, SUPPORT_READ_ONLY, support
 import { registerScheduledReleaseRoutes } from "./routes/scheduled-releases";
 import { registerExportRoutes } from "./routes/export";
 import { registerOptionRoutes } from "./routes/options";
+import { registerCatalogRoutes, internalRef } from "./routes/catalog";
 import { menuAt, priceAt } from "@menu/core";
 
 export { DEFAULT_THEME } from "./brands";
@@ -124,6 +125,7 @@ export function createApi(deps: ApiDeps) {
   registerScheduledReleaseRoutes(app, deps);
   registerExportRoutes(app, deps);
   registerOptionRoutes(app, deps);
+  registerCatalogRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 
@@ -223,9 +225,11 @@ export function createApi(deps: ApiDeps) {
     const p = merchant(c);
     const id = c.req.param("id");
     const t = await productTarget(db, p, id);
-    const body = await c.req.json<Partial<{ nameEn: string; nameAr: string; descriptionEn: string; descriptionAr: string; price: number | null; imageUrl: string | null }>>();
+    const body = await c.req.json<Partial<{ nameEn: string; nameAr: string; descriptionEn: string; descriptionAr: string; price: number | null; imageUrl: string | null; sku: string | null; posRef: string | null }>>();
     if ("price" in body && !isPrice(body.price)) throw new HTTPException(400, { message: "price must be a whole number of piastres, or null" });
-    const allowed = ["nameEn", "nameAr", "descriptionEn", "descriptionAr", "price", "imageUrl"] as const;
+    if ("sku" in body) body.sku = internalRef(body.sku, "sku");
+    if ("posRef" in body) body.posRef = internalRef(body.posRef, "posRef");
+    const allowed = ["nameEn", "nameAr", "descriptionEn", "descriptionAr", "price", "imageUrl", "sku", "posRef"] as const;
     const set = Object.fromEntries(allowed.filter((k) => k in body).map((k) => [k, body[k]]));
     demand(p, [...("price" in set ? (["price.edit"] as const) : []), ...(Object.keys(set).some((k) => k !== "price") ? (["catalog.edit"] as const) : [])], t);
     const [before] = await db.select().from(products).where(eq(products.id, id));
@@ -265,7 +269,7 @@ export function createApi(deps: ApiDeps) {
     const p = merchant(c);
     const t = await branchTarget(db, p, c.req.param("branchId"));
     demand(p, "branch.assign", t);
-    const all = await db.select({ id: products.id }).from(products).where(eq(products.brandId, t.brandId));
+    const all = await db.select({ id: products.id }).from(products).where(and(eq(products.brandId, t.brandId), isNull(products.archivedAt)));
     if (all.length) await db.insert(branchProducts).values(all.map((x) => ({ branchId: t.branchId, productId: x.id }))).onConflictDoNothing();
     await audit(db, { ...actorOf(p), action: "activate_all", entity: "branch", entityId: t.branchId, after: { count: all.length } });
     return c.json({ activated: all.length });
