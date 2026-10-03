@@ -79,3 +79,26 @@ jobs:
       - name: Deploy the analytics service
         if: inputs.workers == 'analytics'
         run: npx wrangler deploy -c apps/analytics/wrangler.toml --env "$TARGET"
+      # Check the deployed addresses answer (the ones in apps/api/wrangler.toml for this environment).
+      - name: Check the deployed Workers answer
+        if: inputs.workers != 'analytics'
+        run: |
+          var() { awk -v env="[env.$TARGET.vars]" -v key="$1" '$0==env{f=1;next} /^\[/{f=0} f&&$1==key{gsub(/.*= *"|"$/,"");print;exit}' apps/api/wrangler.toml; }
+          app=$(var APP_BASE_URL); guest=$(var GUEST_BASE_URL)
+          check() { # url, expected status, label
+            for i in 1 2 3 4 5 6; do
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$1" || true)
+              [ "$code" = "$2" ] && { echo "✓ $3 ($1 → $code)" | tee -a "$GITHUB_STEP_SUMMARY"; return 0; }
+              sleep 10
+            done
+            echo "::error::$3 did not answer as expected: $1 gave $code, wanted $2"; return 1
+          }
+          ok=0
+          if [ "${{ inputs.workers }}" != guest ]; then
+            check "$app/" 200 "Dashboard" || ok=1
+            check "$app/api/auth/me" 401 "API, through the dashboard" || ok=1
+          fi
+          if [ "${{ inputs.workers }}" != api-and-dashboard ]; then
+            check "$guest/healthz" 200 "Guest menu" || ok=1
+          fi
+          exit $ok
