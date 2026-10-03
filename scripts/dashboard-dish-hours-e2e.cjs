@@ -7,8 +7,8 @@ const { chromium, devices } = require(process.env.PLAYWRIGHT ?? 'playwright');
 const fs = require('fs');
 const token = process.argv[2];
 if (!token) throw new Error('Pass a QR token from `npm run seed`.');
-const BASE = 'http://localhost:5173';
-const GUEST = `http://127.0.0.1:8787/m/${token}?lang=en`;
+const BASE = process.env.BASE ?? 'http://localhost:5173';
+const GUEST = `${process.env.GUEST ?? 'http://127.0.0.1:8787'}/m/${token}?lang=en`;
 const shots = process.env.SHOTS ?? '.data/e2e-dish-hours';
 fs.mkdirSync(shots, { recursive: true });
 const errors = [];
@@ -67,10 +67,11 @@ const END = cairo(new Date(Date.now() + 4 * 3600e3)).slice(0, 2) + ':00';
   await step('preview shows the dish only inside its hours', async () => {
     await page.click('nav >> text=Preview and publish');
     await page.locator('text=hours set or changed').first().waitFor();
+    // A dish can sit in two sections, so it can appear twice in the preview.
     await page.fill('.preview-when input', `2026-10-08T${START}`);
-    await page.frameLocator('iframe').locator(`[data-product-id="${dish.id}"]`).waitFor();
+    await page.frameLocator('iframe').locator(`[data-product-id="${dish.id}"]`).first().waitFor();
     await page.fill('.preview-when input', `2026-10-08T${END}`);
-    await page.frameLocator('iframe').locator(`[data-product-id="${dish.id}"]`).waitFor({ state: 'detached' });
+    await page.frameLocator('iframe').locator(`[data-product-id="${dish.id}"]`).first().waitFor({ state: 'detached' });
     await page.screenshot({ path: `${shots}/03-preview-outside-hours.png` });
     await page.click('.preview-when >> text=Now');
   });
