@@ -65,6 +65,10 @@ export const brands = pgTable("brands", {
   design: jsonb("design"),
   /** Goes up on every design save; saves must name the revision they started from. */
   designRevision: integer("design_revision").notNull().default(0),
+  /** The brand QR opens a page where guests pick a branch. Off by default; branch QR codes never go through it. */
+  branchPicker: boolean("branch_picker").notNull().default(false),
+  /** Random token in the brand QR's link, made the first time the picker is switched on and kept after, so printed codes stay valid. */
+  pickerToken: text("picker_token").unique(),
   createdAt: createdAt(),
 });
 
@@ -102,6 +106,9 @@ export const branches = pgTable(
     livePublicationId: text("live_publication_id"),
     /** IANA timezone menu and promotion schedules are read in. */
     timezone: text("timezone").notNull().default("Africa/Cairo"),
+    /** Optional contact guests see when nothing on the menu is available (and on the branch picker). */
+    phone: text("phone"),
+    whatsapp: text("whatsapp"),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("branches_brand_slug").on(t.brandId, t.slug)],

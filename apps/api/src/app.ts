@@ -30,6 +30,7 @@ import { registerSupportRoutes } from "./routes/support";
 import { READ_METHODS, SUPPORT_ENDED, SUPPORT_HEADER, SUPPORT_READ_ONLY, supportPrincipal } from "./support";
 import { registerScheduledReleaseRoutes } from "./routes/scheduled-releases";
 import { registerExportRoutes } from "./routes/export";
+import { registerPickerRoutes } from "./picker";
 import { registerOptionRoutes } from "./routes/options";
 import { registerMediaRoutes } from "./routes/media";
 import { registerCatalogRoutes, internalRef } from "./routes/catalog";
@@ -125,6 +126,7 @@ export function createApi(deps: ApiDeps) {
   registerNotificationRoutes(app, deps);
   registerScheduledReleaseRoutes(app, deps);
   registerExportRoutes(app, deps);
+  registerPickerRoutes(app, deps);
   registerOptionRoutes(app, deps);
   registerMediaRoutes(app, deps);
   registerCatalogRoutes(app, deps);

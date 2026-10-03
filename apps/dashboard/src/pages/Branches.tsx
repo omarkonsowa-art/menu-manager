@@ -13,7 +13,7 @@ const slugOf = (s: string) =>
     .replace(/^-|-$/g, "")
     .slice(0, 60);
 
-/** The brand's branches: open a new one set up like an existing one, or copy one branch's setup onto another. */
+/** The brand's branches: open a new one (with every catalog dish, or set up like an existing one), or copy one branch's setup onto another. */
 export function Branches() {
   const { brandId } = useParams();
   const { brands, branches, reload } = useOrg();
@@ -22,6 +22,7 @@ export function Branches() {
   const { can } = useSession();
   const [cloning, setCloning] = useState(false);
   const [copyTo, setCopyTo] = useState<Branch | null>(null);
+  const [contactOf, setContactOf] = useState<Branch | null>(null);
   const [done, setDone] = useState<{ text: string; branchId?: string } | null>(null);
 
   return (
@@ -31,9 +32,9 @@ export function Branches() {
           <h1>Branches</h1>
           <p className="muted">{brand?.nameEn}: each branch chooses which dishes it sells and can set its own prices.</p>
         </div>
-        {can("branch.manage") && can("branch.assign") && brandBranches.length > 0 && (
+        {can("branch.manage") && (
           <button className="primary" onClick={() => setCloning(true)}>
-            New branch like an existing one
+            New branch
           </button>
         )}
       </div>
@@ -47,11 +48,13 @@ export function Branches() {
           )}
         </Notice>
       )}
-      <table className="table card">
+      {brandBranches.length === 0 && <p className="card muted">No branches yet. Add the first one to get its QR code and menu link.</p>}
+      <table className="table card" hidden={brandBranches.length === 0}>
         <thead>
           <tr>
             <th>Branch</th>
             <th>Address in links</th>
+            <th>Guest contact</th>
             <th />
           </tr>
         </thead>
@@ -65,7 +68,13 @@ export function Branches() {
                 </div>
               </td>
               <td className="muted">{b.slug}</td>
+              <td className="muted small">{[b.phone && `Phone ${b.phone}`, b.whatsapp && `WhatsApp ${b.whatsapp}`].filter(Boolean).join(" · ") || "None"}</td>
               <td className="actions">
+                {can("branch.manage") && (
+                  <button className="ghost" onClick={() => setContactOf(b)}>
+                    Edit contact
+                  </button>
+                )}
                 {can("branch.assign") && brandBranches.length > 1 && (
                   <button className="ghost" onClick={() => setCopyTo(b)}>
                     Copy setup from another branch
@@ -84,6 +93,17 @@ export function Branches() {
           onDone={async (text, branchId) => {
             setCloning(false);
             setDone({ text, branchId });
+            await reload();
+          }}
+        />
+      )}
+      {contactOf && (
+        <EditContact
+          branch={contactOf}
+          onClose={() => setContactOf(null)}
+          onDone={async () => {
+            setDone({ text: `${contactOf.nameEn}'s contact is saved. Guests see it after the branch's next publish.`, branchId: contactOf.id });
+            setContactOf(null);
             await reload();
           }}
         />
@@ -109,12 +129,26 @@ function CloneBranch({ brandId, from, onClose, onDone }: { brandId: string; from
   const [nameAr, setNameAr] = useState("");
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
-  const [copyFrom, setCopyFrom] = useState(from[0]?.id ?? "");
+  // "" means a fresh branch selling every dish in the catalog; otherwise the branch to copy.
+  const [copyFrom, setCopyFrom] = useState(can("branch.assign") ? (from[0]?.id ?? "") : "");
   const [prices, setPrices] = useState(can("branch.price.edit"));
   const { busy, error, run } = useAction();
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!copyFrom) {
+      const fresh = await run(async () => {
+        const b = await api<{ id: string; nameEn: string }>("POST", `/brands/${brandId}/branches`, { nameEn: nameEn.trim(), nameAr: nameAr.trim(), slug });
+        const added = can("branch.assign") ? await api<{ activated: number }>("POST", `/branches/${b.id}/activate-all`) : { activated: 0 };
+        return { ...b, dishes: added.activated };
+      });
+      if (fresh)
+        onDone(
+          `${fresh.nameEn} is ready with ${fresh.dishes} dish${fresh.dishes === 1 ? "" : "es"} from the catalog. It has its own QR code, and guests see nothing until it's published.`,
+          fresh.id,
+        );
+      return;
+    }
     const r = await run(() =>
       api<{ id: string; nameEn: string; dishes: number; branchPrices: number }>("POST", `/brands/${brandId}/branches/clone`, { nameEn: nameEn.trim(), nameAr: nameAr.trim(), slug, copyFrom, prices }),
     );
@@ -164,19 +198,22 @@ function CloneBranch({ brandId, from, onClose, onDone }: { brandId: string; from
         </label>
         <label>
           Set it up like
-          <select value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
-            {from.map((b) => (
+          <select value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)} disabled={!can("branch.assign")}>
+            <option value="">Every dish in the catalog, master prices</option>
+            {can("branch.assign") && from.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.nameEn}
               </option>
             ))}
           </select>
         </label>
-        <label className="check">
+        <label className="check" hidden={!copyFrom}>
           <input type="checkbox" checked={prices} disabled={!can("branch.price.edit")} onChange={(e) => setPrices(e.target.checked)} />
           <span>Copy its branch prices too</span>
         </label>
-        <p className="muted small">The new branch sells the same dishes, with the same sold-out states. Nothing is published.</p>
+        <p className="muted small">
+          {copyFrom ? "The new branch sells the same dishes, with the same sold-out states." : "Dishes added to the catalog later can be switched on per branch."} Nothing is published.
+        </p>
         <Notice kind="error">{error}</Notice>
         <div className="row-end">
           <button type="button" className="ghost" onClick={onClose}>
@@ -232,6 +269,44 @@ function CopySetup({ to, from, onClose, onDone }: { to: Branch; from: Branch[]; 
           </button>
           <button className="primary" disabled={busy || !fromBranchId}>
             {busy ? "Copying…" : "Copy setup"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** The branch's phone and WhatsApp, shown on the guest menu when nothing is available right now. */
+function EditContact({ branch, onClose, onDone }: { branch: Branch; onClose: () => void; onDone: () => void }) {
+  const [phone, setPhone] = useState(branch.phone ?? "");
+  const [whatsapp, setWhatsapp] = useState(branch.whatsapp ?? "");
+  const { busy, error, run } = useAction();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (await run(() => api("PATCH", `/branches/${branch.id}`, { phone: phone.trim() || null, whatsapp: whatsapp.trim() || null }))) onDone();
+  };
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label="Guest contact">
+        <h2>Guest contact for {branch.nameEn}</h2>
+        <p className="muted small">Shown on the menu when nothing is available right now (outside menu hours, say). Leave both empty to show the brand's phone and WhatsApp from the design instead.</p>
+        <div className="grid-2">
+          <label>
+            Phone
+            <input type="tel" dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+20 100 123 4567" />
+          </label>
+          <label>
+            WhatsApp
+            <input type="tel" dir="ltr" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="+20 100 123 4567" />
+          </label>
+        </div>
+        <Notice kind="error">{error}</Notice>
+        <div className="row-end">
+          <button type="button" className="ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="primary" disabled={busy}>
+            Save
           </button>
         </div>
       </form>

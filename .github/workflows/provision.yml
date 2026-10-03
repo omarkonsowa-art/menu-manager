@@ -1,9 +1,9 @@
 name: Create Cloudflare resources
 
 # Run once per environment, by hand, before the first deploy. Creates the KV namespace, the R2
-# bucket (EU) and the Hyperdrive config pointing at Neon, and prints their ids plus the account's
-# workers.dev subdomain. Those ids aren't secret: paste the summary in the project thread and they
-# get committed to the wrangler.toml files. Safe to re-run: anything that already exists is listed
+# bucket (EU) and the Hyperdrive config pointing at Neon (with its query cache off), and prints their
+# ids plus the account's workers.dev subdomain. Those ids aren't secret: paste the summary in the
+# project thread and they get committed to the wrangler.toml files. Safe to re-run: anything that already exists is listed
 # instead of created. It also creates the database tables (the same migrations Deploy runs, safe to
 # repeat). Nothing here deploys a Worker or makes anything public.
 # Needs the same GitHub environment secrets as Deploy: CLOUDFLARE_API_TOKEN (the "Edit Cloudflare
@@ -59,6 +59,10 @@ jobs:
             origin=$(node -e 'const u=new URL(process.env.DATABASE_URL);console.log(JSON.stringify({scheme:"postgres",host:u.hostname,port:Number(u.port||5432),database:u.pathname.slice(1),user:decodeURIComponent(u.username),password:decodeURIComponent(u.password)}))')
             hd_id=$(api "/hyperdrive/configs" -X POST -d "{\"name\":\"$hd_name\",\"origin\":$origin}" | jq -r .result.id)
           fi
+          # No query caching: the dashboard reads straight after writing (a new organization, a price
+          # change), and Hyperdrive's default 60-second cache would show the old rows. Guests never read
+          # the database, so the cache saves nothing worth having. Applied to existing configs too.
+          api "/hyperdrive/configs/$hd_id" -X PATCH -d '{"caching":{"disabled":true}}' | jq -e '.result.caching.disabled == true' >/dev/null
 
           sub=$(api "/workers/subdomain" | jq -r .result.subdomain)
 

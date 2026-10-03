@@ -115,7 +115,18 @@ export interface Branding {
   /** Section cover images by section id. */
   sectionCovers: Record<string, string>;
   social: { instagram?: string; facebook?: string; tiktok?: string; whatsapp?: string; phone?: string; website?: string };
+  /** Guest features the merchant can switch off (PRD 6): search and the Order list. Missing means on. */
+  features?: GuestFeatures;
 }
+
+export interface GuestFeatures {
+  search?: boolean;
+  order?: boolean;
+}
+export const GUEST_FEATURES = ["search", "order"] as const;
+
+/** Whether a guest feature is on for a published design. Every feature is on unless switched off. */
+export const featureOn = (design: Pick<BrandDesign, "branding"> | undefined, k: keyof GuestFeatures) => design?.branding.features?.[k] !== false;
 
 /** Layout choices: what a template sets. */
 export interface Layout {
@@ -300,8 +311,17 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
     if (!["instagram", "facebook", "tiktok", "whatsapp", "phone", "website"].includes(k)) problems.push(`Unknown social link "${k}"`);
     else if (typeof v !== "string" || v.length > 200 || /[\s"'<>]/.test(v.trim()) || ((k === "website" || k === "instagram" || k === "facebook" || k === "tiktok") && !HTTPS.test(v))) problems.push(`social.${k} must be ${k === "phone" || k === "whatsapp" ? "a phone number" : "an https link"}`);
   }
+  const f = b.features;
+  if (f !== undefined && (typeof f !== "object" || f === null || Array.isArray(f))) problems.push("features must be { search, order }");
+  else for (const [k, v] of Object.entries(f ?? {})) {
+    if (!(GUEST_FEATURES as readonly string[]).includes(k)) problems.push(`Unknown guest feature "${k}"`);
+    else if (typeof v !== "boolean") problems.push(`features.${k} must be true or false`);
+  }
   return { problems, warnings };
 }
+
+/** A phone or WhatsApp number as guests dial it: digits with an optional leading +, spaces and dashes allowed. */
+export const PHONE = /^\+?[0-9][0-9 -]{4,22}[0-9]$/;
 
 export function bannerProblems(b: Pick<Banner, "headline" | "imageUrl" | "style" | "badge">): string[] {
   const out: string[] = [];

@@ -43,6 +43,15 @@ export const UI = {
     emptyOrder: "Your order is empty",
     emptyOrderHint: "Tap + on any dish, or open it to choose options.",
     notToday: "Not available today",
+    closed: "Nothing is available right now",
+    closedHint: "Please ask a member of staff.",
+    backAt: "The menu is back at",
+    call: "Call",
+    whatsapp: "WhatsApp",
+    favorite: "Favorite",
+    favorites: "Favorites",
+    favsNote: "Favorites are saved on this phone only. Clearing browser data removes them.",
+    favsGone: (n: number) => `${n === 1 ? "One favorite isn't" : `${n} favorites aren't`} on the menu right now.`,
     dietFilter: "Show only",
     required: "Required",
     pickMore: (n: number, group: string) => `Choose ${n} more: ${group}`,
@@ -86,6 +95,15 @@ export const UI = {
     emptyOrder: "طلبك فارغ",
     emptyOrderHint: "اضغط + على أي طبق، أو افتحه لاختيار التفاصيل.",
     notToday: "غير متاح اليوم",
+    closed: "لا توجد أطباق متاحة الآن",
+    closedHint: "يرجى السؤال من فريق العمل.",
+    backAt: "يعود المنيو الساعة",
+    call: "اتصال",
+    whatsapp: "واتساب",
+    favorite: "مفضّل",
+    favorites: "المفضّلة",
+    favsNote: "المفضّلة محفوظة على هذا الهاتف فقط، ومسح بيانات المتصفح يحذفها.",
+    favsGone: (n: number) => (n === 1 ? "طبق مفضّل غير متاح في المنيو الآن." : `${n} أطباق مفضّلة غير متاحة في المنيو الآن.`),
     dietFilter: "اعرض فقط",
     required: "مطلوب",
     pickMore: (n: number, group: string) => `اختر ${n} أيضًا: ${group}`,
@@ -176,6 +194,12 @@ export const TORN = icon('<path d="M9 2v3M15 2v3M5 4h12v6.4l-2.3 1.4-2.2-1.6-2.4
 /** The + beside each dish's price (and the − once it is in the Order), drawn once in GLYPH_DEFS. */
 export const MINUS = '<svg aria-hidden="true"><use href="#i-minus"/></svg>';
 export const PLUS = '<svg aria-hidden="true"><use href="#i-plus"/></svg>';
+
+/**
+ * A dish's quick Add. The page script adds it to every dish that isn't sold out: it only works with
+ * the script anyway, and drawing it once per dish on the server cost over a kilobyte per page.
+ */
+export const quickAddHTML = (lang: Locale) => `<button type="button" class="qadd" aria-label="${UI[lang].quickAdd}">${PLUS}<span>${UI[lang].addShort}</span></button>`;
 export const SEARCH = icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', 18);
 export const TICK =
   '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
@@ -227,7 +251,6 @@ export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData,
   return `<div role="button" tabindex="0" class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}"${promo}>` +
     `<div class="dish-text"><h3>${esc(pick(p.name, lang))}</h3>${desc ? `<p>${esc(desc)}</p>` : ""}` +
     `<div class="price-row"><div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}${tagsHTML(p, lang)}</div>` +
-    (sold ? "" : `<span class="acts"><button type="button" class="qadd" aria-label="${ui.quickAdd}">${PLUS}<span>${ui.addShort}</span></button></span>`) +
     `</div></div>` +
     dishTile(p, kindOf(c), "", { eager, sizes: data.brand.design?.layout.card === "grid" ? TILE_SIZES.grid : TILE_SIZES.list }) +
     `</div>`;
@@ -235,7 +258,7 @@ export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData,
 
 export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: Date): string {
   let shown = 0;
-  return view.categories
+  const html = view.categories
     .map((c) => {
       const items = c.productIds.map((id) => data.products[id]).filter((p): p is SnapshotProduct => !!p);
       if (!items.length) return "";
@@ -246,6 +269,27 @@ export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: D
         `</section>`;
     })
     .join("");
+  return html || closedHTML(data, lang, view);
+}
+
+/** Digits with an optional leading +, as tel: and wa.me links want them. */
+const dial = (n: string) => n.replace(/[^\d+]/g, "");
+
+/**
+ * Nothing to show right now (no menu on, or every dish hidden): a branded note instead of a blank
+ * page, with when the menu is back and the branch's phone and WhatsApp (the brand's when the branch
+ * has none).
+ */
+export function closedHTML(data: MenuData, lang: Locale, view: MenuView): string {
+  const ui = UI[lang];
+  const social = data.brand.design?.branding.social;
+  const c = data.branch.contact ?? { phone: social?.phone, whatsapp: social?.whatsapp };
+  const next = view.nextChange && viewAt(data, view.nextChange).categories.length ? view.nextChange : null;
+  const back = next ? `${ui.backAt} ${next.toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-GB", { hour: "numeric", minute: "2-digit", timeZone: view.timezone })}. ` : "";
+  const links =
+    (c.phone ? `<a class="cta" href="tel:${esc(dial(c.phone))}">${ui.call} <bdi dir="ltr">${esc(c.phone)}</bdi></a>` : "") +
+    (c.whatsapp ? `<a class="cta" href="https://wa.me/${esc(dial(c.whatsapp).replace("+", ""))}">${ui.whatsapp}</a>` : "");
+  return `<div class="closed" id="closed">${glyph("pot")}<strong>${ui.closed}</strong><p>${esc(back)}${ui.closedHint}</p>${links ? `<p class="ctas">${links}</p>` : ""}</div>`;
 }
 
 /** A CSS url() for an https image, or null. Quotes, parentheses and spaces never reach the CSS. */

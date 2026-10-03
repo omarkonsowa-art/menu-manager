@@ -24,6 +24,7 @@ import {
   type PriceShown,
   money as fmt,
   pick,
+  quickAddHTML,
   reconcileLine,
   sameLine,
   sectionsHTML,
@@ -37,6 +38,7 @@ import {
   type MenuData,
   type OrderLine,
 } from "./view";
+import "./favorites";
 import { menuExpiry } from "./freshness";
 
 /*
@@ -144,12 +146,17 @@ function qrmOf(d: HTMLElement) {
   return rm;
 }
 
-/** How many of each dish are in the Order, on the dish photo, and the − beside Add. */
+/** How many of each dish are in the Order, on the dish photo, and the − beside Add (added here too). */
 function markSaved() {
   for (const d of $$(".dish")) {
     // Analytics tells the same dish apart in each section it's placed in (see dishRow).
     const cat = d.closest<HTMLElement>("[data-category-id]");
     if (cat && !d.dataset.placementId) d.dataset.placementId = `${cat.dataset.categoryId}:${d.dataset.productId}`;
+    if (!d.classList.contains("is-sold") && !$(".qadd", d)) {
+      const row = $(".price-row", d);
+      const acts = $(".acts", row) ?? row.appendChild(Object.assign(document.createElement("span"), { className: "acts" }));
+      acts.insertAdjacentHTML("beforeend", quickAddHTML(lang));
+    }
     const n = countOf(d.dataset.productId!);
     const tile = $(".tile", d);
     const mark = $(".saved-mark", tile);
@@ -259,7 +266,7 @@ function applySearch() {
   }
   $("#chips").hidden = !!q || diets.size > 0;
   const empty = $("#empty");
-  empty.hidden = any;
+  empty.hidden = any || !q;
   if (!any)
     empty.innerHTML = q && unavailable.some((n) => n.includes(q))
       ? `<strong>${t().unavailable}</strong>`

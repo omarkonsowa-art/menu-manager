@@ -4,6 +4,7 @@ import { api, get, type QrCode } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Loading, Notice, useAction, useLoad } from "../ui";
+import { BrandQr } from "./BrandQr";
 
 /**
  * Turn what staff type ("1-12, 20, Terrace 1") into table names. Ranges of numbers expand; anything
@@ -181,6 +182,7 @@ function BranchQrCodes({ branchId }: { branchId: string }) {
           ))}
         </div>
       )}
+      {branch && <BrandQr brandId={branch.brandId} />}
       {editing && (
         <EditCode
           code={editing}

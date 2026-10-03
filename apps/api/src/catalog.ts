@@ -31,7 +31,8 @@ export function toBrandInfo(row: typeof brands.$inferSelect): BrandInfo {
 }
 
 export function toBranchInfo(row: typeof branches.$inferSelect): BranchInfo {
-  return { id: row.id, slug: row.slug, name: { en: row.nameEn, ar: row.nameAr }, timezone: row.timezone };
+  const contact = { ...(row.phone ? { phone: row.phone } : {}), ...(row.whatsapp ? { whatsapp: row.whatsapp } : {}) };
+  return { id: row.id, slug: row.slug, name: { en: row.nameEn, ar: row.nameAr }, timezone: row.timezone, ...(row.phone || row.whatsapp ? { contact } : {}) };
 }
 
 /** A product row's badges and dietary attributes, each only when the merchant set some. */

@@ -175,4 +175,6 @@ export const keys = {
   /** Set while the platform has suspended the branch's organization and taken its menus offline. */
   hidden: (branchId: string) => `hidden:${branchId}`,
   snapshot: (branchId: string, publicationId: string) => `snapshots/${branchId}/${publicationId}.json`,
+  /** The brand QR's branch list (PickerEntry), only while the brand has the branch picker on. */
+  picker: (token: string) => `picker:${token}`,
 };
