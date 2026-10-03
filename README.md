@@ -22,6 +22,15 @@ menu imported into one shared catalog and live on two test branches.
   `IMPORT_AI_MAX_PAGES` tune it; the default prices of $3/$15 per million tokens should be checked
   against Anthropic's current price list).
 - **Master catalog per brand**; branches activate products instead of copying them.
+- **Catalog editing** in the dashboard: new dishes (Arabic and English names and descriptions,
+  master price, optional internal SKU and POS reference that guests never see), new and renamed
+  sections, a dish in several sections, section and dish order, and archive with restore instead of
+  delete. Archived dishes and sections leave branch menus on the next publish and come back where
+  they were; a section placing a dish that no longer exists blocks publishing. Routes:
+  `GET /api/brands/:id/catalog/editor`, `POST /api/brands/:id/products`, `PUT /api/products/:id/sections`,
+  `/api/products/:id/archive` and `/restore`, `POST /api/brands/:id/categories`,
+  `PUT /api/brands/:id/categories/order`, `PATCH /api/categories/:id` (+ `/archive`, `/restore`),
+  `PUT /api/categories/:id/products` (dish order), `DELETE /api/categories/:id/products/:productId`.
 - **Branch price overrides** (base price and per option) that survive master price changes and re-imports.
 - **Availability per branch**: available, sold out (label shown) or hidden.
 - **Publishing**: each publish writes an immutable snapshot to R2 and then moves the branch's
@@ -246,7 +255,8 @@ offers, previewing at a time and PDF import (that last step needs AI import swit
 `scripts/dashboard-bulk-e2e.cjs` covers bulk prices, dishes across branches, branch cloning, publishing
 branches together and approving several requests at once, and
 `scripts/dashboard-qr-e2e.cjs` covers table QR codes, printing and switching a lost card off, and
-`scripts/dashboard-photos-e2e.cjs` covers dish photo upload, focal point, the guest menu and removal. All need
+`scripts/dashboard-photos-e2e.cjs` covers dish photo upload, focal point, the guest menu and removal, and
+`scripts/dashboard-catalog-e2e.cjs` covers adding, placing, ordering, archiving and restoring dishes and sections. All need
 Playwright installed separately.
 
 `node scripts/guest-e2e.cjs <qr token>` walks the guest menu on a phone in a real browser (needs

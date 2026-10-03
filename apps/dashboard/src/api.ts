@@ -188,6 +188,19 @@ export interface Catalog {
   categories: { id: string; name: Localized; productIds: string[] }[];
 }
 
+/** The catalog as the editor sees it: archived dishes and sections, and internal references, included. */
+export interface EditorProduct extends Product {
+  /** Internal stock code and POS reference; never shown to guests. */
+  sku: string | null;
+  posRef: string | null;
+  archivedAt: string | null;
+}
+
+export interface EditorCatalog {
+  products: EditorProduct[];
+  categories: (Catalog["categories"][number] & { archivedAt: string | null })[];
+}
+
 export interface BranchProduct extends Product {
   active: boolean;
   availability: "available" | "sold_out" | "hidden" | null;
