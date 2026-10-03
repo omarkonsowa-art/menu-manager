@@ -46,6 +46,9 @@ export const mediaKeys = {
   variant: (brandId: string, id: string, width: number, f: PhotoFormat) => `media/${brandId}/${id}-${width}.${EXT[f]}`,
 };
 
+/** Every stored file of a photo: the original and each resized width. */
+export const photoFiles = (p: DishPhoto) => [mediaKeys.original(p.brandId, p.id, p.original), ...p.widths.map((w) => mediaKeys.variant(p.brandId, p.id, w, p.format))];
+
 /** The only file names the guest worker serves under /media/<brandId>/. */
 export const MEDIA_FILE = /^[0-9a-f]{32}(-\d{2,4})?\.(jpg|png|webp)$/;
 export const MEDIA_BRAND = /^[A-Za-z0-9_-]{1,64}$/;
