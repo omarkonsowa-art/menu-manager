@@ -16,6 +16,8 @@ export interface R2Like {
   head(key: string): Promise<unknown | null>;
   /** Used by the organization purge to remove published snapshots. Optional: stores without it keep them. */
   delete?(key: string): Promise<unknown>;
+  /** Used by the organization purge to find every photo file under a brand, including replaced ones. */
+  list?(options: { prefix: string; cursor?: string }): Promise<{ objects: { key: string }[]; truncated: boolean; cursor?: string }>;
 }
 
 export interface MenuStore {
