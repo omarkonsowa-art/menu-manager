@@ -67,9 +67,8 @@ binding = "SNAPSHOTS"
 bucket_name = "menu-snapshots-staging"
 jurisdiction = "eu"
 
-[[env.staging.analytics_engine_datasets]]
-binding = "MENUS_SERVED"
-dataset = "menus_served_staging"
+# No MENUS_SERVED count in the test setup: it needs Analytics Engine switched on for the account,
+# and the guest menu skips the count when the binding is missing.
 
 [env.production]
 name = "menu-guest"
