@@ -1,5 +1,5 @@
 {
-  "id": "8cbca681-14d6-4056-9fc9-b6dc08512f51",
+  "id": "6beae033-85cd-40c6-b164-08eccc6e173e",
   "prevId": "3e4e39c2-43b6-4bc9-a368-452c6a349cf5",
   "version": "7",
   "dialect": "postgresql",
@@ -925,18 +925,6 @@
           "notNull": true,
           "default": "'Africa/Cairo'"
         },
-        "phone": {
-          "name": "phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "whatsapp": {
-          "name": "whatsapp",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1062,19 +1050,6 @@
           "notNull": true,
           "default": 0
         },
-        "branch_picker": {
-          "name": "branch_picker",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "picker_token": {
-          "name": "picker_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1106,13 +1081,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "slug"
-          ]
-        },
-        "brands_picker_token_unique": {
-          "name": "brands_picker_token_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "picker_token"
           ]
         }
       },
@@ -1941,6 +1909,42 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "deletion_scheduled_for": {
+          "name": "deletion_scheduled_for",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deletion_requested_at": {
+          "name": "deletion_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deletion_requested_by": {
+          "name": "deletion_requested_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deletion_reason": {
+          "name": "deletion_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "purged_at": {
+          "name": "purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "purged_scope": {
+          "name": "purged_scope",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
