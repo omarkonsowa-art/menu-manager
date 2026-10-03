@@ -1,4 +1,5 @@
 import { isActive, schedulesOverlap, type Schedule } from "./schedule";
+import { fromPriceOptions } from "./pricing";
 import type { CatalogCategory, CatalogProduct, Localized, Minor, SnapshotOffer, SnapshotProduct } from "./types";
 
 /**
@@ -180,7 +181,7 @@ export function priceAt(product: SnapshotProduct, at: Date, tz: string): PriceNo
   let displayPrice: Minor | null = baseLowered ? base : product.displayPrice;
   let priceIsFrom = product.priceIsFrom;
   if (sizes && sizes.options.length) {
-    const prices = sizes.options.map((o) => optionPrices[o.id] ?? o.price);
+    const prices = fromPriceOptions(sizes).map((o) => optionPrices[o.id] ?? o.price);
     displayPrice = Math.min(...prices);
     priceIsFrom = prices.some((p) => p !== displayPrice);
   }

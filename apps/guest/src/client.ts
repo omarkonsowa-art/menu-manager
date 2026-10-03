@@ -12,6 +12,8 @@ import {
   dishTile,
   TILE_SIZES,
   esc,
+  groupNote,
+  groupTitle,
   kindOf,
   menusLine,
   optionPrice,
@@ -26,6 +28,8 @@ import {
   sectionsHTML,
   slidesHTML,
   selectionNames,
+  selectionProblem,
+  toggleOption,
   unitPrice,
   updatedText,
   type MenuData,
@@ -462,20 +466,23 @@ function openDish(pid: string, placementId?: string) {
     const groups = p.optionGroups
       .filter((g) => g.options.length)
       .map((g) => {
-        const title = pick(g.name, lang) || (g.kind === "size" ? ui.size : g.kind === "choice" ? ui.choose : ui.extras);
+        const title = pick(g.name, lang) || groupTitle(g, lang);
+        const note = groupNote(g, lang);
         const opts = g.options
           .map((o) => {
             const cur = optionPrice(o, now);
             const lowered = cur !== o.price;
             const fmt = (m: number) => (g.kind === "size" ? money(m) : `+ ${money(m)}`);
-            const price = g.kind === "size" || cur > 0 || lowered ? fmt(cur) : "";
+            const out = o.availability === "sold_out";
+            const price = out ? ui.soldOut : g.kind === "size" || cur > 0 || lowered ? fmt(cur) : "";
             const on = draft.sel[g.id]?.includes(o.id);
-            return `<button type="button" class="opt" data-g="${esc(g.id)}" data-o="${esc(o.id)}" aria-pressed="${!!on}">${esc(pick(o.name, lang))}${price ? ` <small>${lowered ? `<s>${esc(fmt(o.price))}</s> ` : ""}${esc(price)}</small>` : ""}</button>`;
+            return `<button type="button" class="opt" data-g="${esc(g.id)}" data-o="${esc(o.id)}" aria-pressed="${!!on}"${out && !on ? " disabled" : ""}>${esc(pick(o.name, lang))}${price ? ` <small>${lowered && !out ? `<s>${esc(fmt(o.price))}</s> ` : ""}${esc(price)}</small>` : ""}</button>`;
           })
           .join("");
-        return `<div class="group"><h4>${esc(title)}</h4><div class="opts">${opts}</div></div>`;
+        return `<div class="group"><h4>${esc(title)}${note ? ` <small>${esc(note)}</small>` : ""}</h4><div class="opts">${opts}</div></div>`;
       })
       .join("");
+    const missing = sold ? null : selectionProblem(p, draft.sel, lang);
     const desc = pick(p.description, lang);
     const sheet = openSheet(
       `<div class="grab"></div>
@@ -486,8 +493,8 @@ ${desc ? `<p class="desc">${esc(desc)}</p>` : ""}
 ${groups}
 <div class="row">
 <div class="stepper"><button type="button" data-q="-1" aria-label="${ui.less}">−</button><span>${draft.qty}</span><button type="button" data-q="1" aria-label="${ui.more}">+</button></div>
-<button type="button" class="primary" id="add" ${sold ? "disabled" : ""}>${sold ? ui.soldOutToday : PAD(18) + ui.add}</button>
-</div>`,
+<button type="button" class="primary" id="add" ${sold || missing ? "disabled" : ""}>${sold ? ui.soldOutToday : PAD(18) + ui.add}</button>
+</div>${missing ? `<p class="desc" role="status">${esc(missing)}</p>` : ""}`,
       "dish",
       again,
     );
@@ -497,9 +504,7 @@ ${groups}
       if (b.hasAttribute("data-close")) return closeSheet();
       if (b.dataset.g) {
         const g = p.optionGroups.find((x) => x.id === b.dataset.g)!;
-        const cur = draft.sel[g.id] ?? [];
-        const id = b.dataset.o!;
-        draft.sel[g.id] = g.kind === "extra" ? (cur.includes(id) ? cur.filter((x) => x !== id) : g.options.map((o) => o.id).filter((x) => x === id || cur.includes(x))) : [id];
+        draft.sel[g.id] = toggleOption(g, draft.sel[g.id] ?? [], b.dataset.o!);
         return redraw();
       }
       if (b.dataset.q) {
@@ -534,6 +539,8 @@ function quickAdd(btn: HTMLButtonElement, pid: string) {
   const p = data.products[pid];
   if (!p || p.availability === "sold_out") return;
   const line: OrderLine = { pid, qty: 1, sel: defaultSelection(p) };
+  // Dishes that need choices (two sides, a sauce…) open instead, so the guest picks them.
+  if (selectionProblem(p, line.sel, lang)) return openDish(pid, btn.closest<HTMLElement>(".dish")?.dataset.placementId);
   const same = order.find((l) => sameLine(l, line));
   if (same) same.qty = Math.min(99, same.qty + 1);
   else order.push(line);

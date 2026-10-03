@@ -185,6 +185,19 @@ legend { font-weight: 600; font-size: 0.85rem; padding: 0 4px; }
 .dish-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .price-input input { width: 96px; text-align: end; }
 .sizes { flex-basis: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; padding: 8px 0 4px; }
+.option-state { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; padding: 6px 0; border-top: 1px dashed var(--line); grid-column: 1 / -1; }
+.option-state .segmented button { min-height: 30px; padding: 4px 10px; }
+
+/* ----- sizes and extras editor ----- */
+.option-group { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.option-group legend { font-weight: 600; display: flex; align-items: center; gap: 8px; padding: 0 6px; }
+.row-end.inline { margin: 0; }
+.limits { display: flex; flex-wrap: wrap; gap: 12px; }
+.limits input { width: 90px; }
+.option-table input { width: 100%; min-width: 0; }
+.option-table input.price { width: 90px; text-align: end; }
+.option-table .actions { white-space: nowrap; }
+@media (max-width: 640px) { .option-table thead { display: none; } .option-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px 0; } .option-table td { border: 0; padding: 0; } }
 
 /* ----- publish ----- */
 .publish-grid { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; align-items: start; }

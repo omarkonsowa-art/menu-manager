@@ -5,6 +5,7 @@ import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { DishPhoto } from "./DishPhoto";
 import { Bilingual, Loading, Notice, money, parsePounds, toPounds, useAction, useLoad } from "../ui";
+import { DishOptions } from "./DishOptions";
 import { CatalogToolbar, DishActions, InternalRefsFields, OtherDishes, SectionActions, liveCatalog } from "./CatalogEditor";
 import { DishHoursButton, DishHoursNote } from "./DishHours";
 
@@ -20,6 +21,7 @@ export function Catalog() {
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [editing, setEditing] = useState<EditorProduct | null>(null);
+  const [optionsOf, setOptionsOf] = useState<Product | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   // Reload first, so the message never shows next to the catalog as it was before the change.
   const changed = async (msg: string) => {
@@ -109,6 +111,11 @@ export function Catalog() {
                           Edit
                         </button>
                       )}
+                      {(can("catalog.edit") || can("price.edit")) && (
+                        <button className="ghost" onClick={() => setOptionsOf(p)}>
+                          Sizes and extras
+                        </button>
+                      )}
                       <DishActions data={all} product={p} section={c} onChanged={changed} />
                     </td>
                   </tr>
@@ -118,6 +125,17 @@ export function Catalog() {
           </table>
         </section>
       ))}
+      {optionsOf && (
+        <DishOptions
+          product={optionsOf}
+          onClose={() => setOptionsOf(null)}
+          onSaved={async (msg) => {
+            setOptionsOf(null);
+            setSaved(msg);
+            await reload();
+          }}
+        />
+      )}
       <OtherDishes data={all} onChanged={changed} />
       {editing && (
         <EditProduct
@@ -214,7 +232,7 @@ function EditProduct({ product, onClose, onSaved, onPhoto }: { product: EditorPr
             <p className="muted">
               {sizeGroup.options.map((o) => `${o.name.en}: ${money(o.price)}`).join(" · ")}
             </p>
-            <small className="muted">Sizes carry the full price. Change them by re-importing the menu sheet for now.</small>
+            <small className="muted">Sizes carry the full price. Change them under Sizes and extras.</small>
           </div>
         ) : (
           <label className="narrow">

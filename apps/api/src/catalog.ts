@@ -16,7 +16,7 @@ import type {
 } from "@menu/core";
 import { schema, type Db } from "@menu/db";
 
-const { brands, branches, products, optionGroups, options, categories, placements, branchProducts, branchOptionPrices, menus, branchMenus, promotions, banners } = schema;
+const { brands, branches, products, optionGroups, options, categories, placements, branchProducts, branchOptionPrices, branchOptionAvailability, menus, branchMenus, promotions, banners } = schema;
 
 export function toBrandInfo(row: typeof brands.$inferSelect): BrandInfo {
   return {
@@ -83,6 +83,9 @@ export async function loadCatalogRows(db: Db, brandId: string): Promise<{ produc
         id: g.id,
         kind: g.kind,
         name: { en: g.nameEn, ar: g.nameAr },
+        // Left out when unset, so menus without limits are built exactly as before.
+        ...(g.minChoices != null ? { min: g.minChoices } : {}),
+        ...(g.maxChoices != null ? { max: g.maxChoices } : {}),
         options: (optionsByGroup.get(g.id) ?? []).map((o) => ({ id: o.id, name: { en: o.nameEn, ar: o.nameAr }, price: o.price })),
       })),
       sku: p.sku,
@@ -113,23 +116,32 @@ export async function loadBranchStates(db: Db, branchId: string): Promise<Branch
       .where(and(eq(branchProducts.branchId, branchId), isNull(products.archivedAt)))
   ).map((r) => r.bp);
   const optionPrices = await db.select().from(branchOptionPrices).where(eq(branchOptionPrices.branchId, branchId));
+  const optionStates = await db.select().from(branchOptionAvailability).where(eq(branchOptionAvailability.branchId, branchId));
   const optionToProduct = new Map<string, string>();
-  if (optionPrices.length) {
+  const optionIds = [...new Set([...optionPrices, ...optionStates].map((o) => o.optionId))];
+  if (optionIds.length) {
     const joined = await db
       .select({ optionId: options.id, productId: optionGroups.productId })
       .from(options)
       .innerJoin(optionGroups, eq(options.groupId, optionGroups.id))
-      .where(inArray(options.id, optionPrices.map((o) => o.optionId)));
+      .where(inArray(options.id, optionIds));
     for (const j of joined) optionToProduct.set(j.optionId, j.productId);
   }
-  return rows.map((r) => ({
-    productId: r.productId,
-    availability: r.availability,
-    priceOverride: r.priceOverride,
-    optionPriceOverrides: Object.fromEntries(
-      optionPrices.filter((o) => optionToProduct.get(o.optionId) === r.productId).map((o) => [o.optionId, o.price]),
-    ),
-  }));
+  return rows.map((r) => {
+    const optionAvailability = Object.fromEntries(
+      optionStates.filter((o) => optionToProduct.get(o.optionId) === r.productId).map((o) => [o.optionId, o.availability]),
+    );
+    return {
+      productId: r.productId,
+      availability: r.availability,
+      priceOverride: r.priceOverride,
+      optionPriceOverrides: Object.fromEntries(
+        optionPrices.filter((o) => optionToProduct.get(o.optionId) === r.productId).map((o) => [o.optionId, o.price]),
+      ),
+      // Only when something is sold out or hidden, so other dishes' sources stay as they were.
+      ...(Object.keys(optionAvailability).length ? { optionAvailability } : {}),
+    };
+  });
 }
 
 export async function getBranchWithBrand(db: Db, branchId: string) {

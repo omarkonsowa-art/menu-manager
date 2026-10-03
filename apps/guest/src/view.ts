@@ -1,4 +1,4 @@
-import { bannersAt, formatMoney, menuAt, photoSrc, photoSrcset, priceAt, type Banner, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
+import { bannersAt, formatMoney, groupLimits, limitsLabel, menuAt, photoSrc, photoSrcset, priceAt, type Banner, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
 
 /**
  * Markup shared by the server (first paint) and the browser (language switch, search, sheets),
@@ -43,6 +43,9 @@ export const UI = {
     emptyOrder: "Your order is empty",
     emptyOrderHint: "Tap + on any dish, or open it to choose options.",
     notToday: "Not available today",
+    required: "Required",
+    pickMore: (n: number, group: string) => `Choose ${n} more: ${group}`,
+    optionSoldOut: "A choice is sold out",
     notNow: "Not available now",
   },
   ar: {
@@ -82,6 +85,9 @@ export const UI = {
     emptyOrder: "طلبك فارغ",
     emptyOrderHint: "اضغط + على أي طبق، أو افتحه لاختيار التفاصيل.",
     notToday: "غير متاح اليوم",
+    required: "مطلوب",
+    pickMore: (n: number, group: string) => `اختر ${n} أيضًا: ${group}`,
+    optionSoldOut: "أحد الاختيارات نفد",
     notNow: "غير متاح الآن",
   },
 } as const;
@@ -296,13 +302,17 @@ export interface OrderLine {
   sel: Record<string, string[]>;
 }
 
-/** Default choices for a dish: the cheapest size, the first choice, no extras. */
+const open = (o: { availability?: "sold_out" }) => o.availability !== "sold_out";
+type Group = SnapshotProduct["optionGroups"][number];
+
+/** Default choices for a dish: the cheapest size and the first of a pick-one choice that guests can have now, no extras. */
 export function defaultSelection(p: SnapshotProduct): Record<string, string[]> {
   const sel: Record<string, string[]> = {};
   for (const g of p.optionGroups) {
-    if (!g.options.length) continue;
-    if (g.kind === "size") sel[g.id] = [g.options.reduce((a, b) => (b.price < a.price ? b : a)).id];
-    else if (g.kind === "choice") sel[g.id] = [g.options[0]!.id];
+    const avail = g.options.filter(open);
+    const { min, max } = groupLimits(g);
+    if (g.kind === "size") sel[g.id] = avail.length ? [avail.reduce((a, b) => (b.price < a.price ? b : a)).id] : [];
+    else if (min === 1 && max === 1 && avail.length) sel[g.id] = [avail[0]!.id];
     else sel[g.id] = [];
   }
   return sel;
@@ -318,10 +328,50 @@ export function reconcileLine(line: OrderLine, data: MenuData): OrderLine | null
   const defaults = defaultSelection(p);
   const sel: Record<string, string[]> = {};
   for (const g of p.optionGroups) {
-    const kept = (line.sel?.[g.id] ?? []).filter((id) => g.options.some((o) => o.id === id));
-    sel[g.id] = g.kind === "extra" ? kept : kept.length ? kept.slice(0, 1) : (defaults[g.id] ?? []);
+    const { max } = groupLimits(g);
+    const kept = (line.sel?.[g.id] ?? []).filter((id) => g.options.some((o) => o.id === id)).slice(0, max ?? undefined);
+    sel[g.id] = kept.length || max !== 1 ? kept : (defaults[g.id] ?? []);
   }
   return { pid: p.id, qty: Math.min(99, Math.floor(line.qty)), sel };
+}
+
+/**
+ * A tap on an option: in a pick-one group it replaces the pick (tapping it again clears an optional
+ * one); otherwise it toggles, and a tap past the group's maximum changes nothing. Sold-out options can't be picked.
+ */
+export function toggleOption(g: Group, cur: string[], id: string): string[] {
+  const o = g.options.find((x) => x.id === id);
+  if (!o) return cur;
+  const { min, max } = groupLimits(g);
+  if (cur.includes(id)) return max === 1 && min > 0 ? cur : cur.filter((x) => x !== id);
+  if (!open(o)) return cur;
+  if (max === 1) return [id];
+  if (max !== null && cur.length >= max) return cur;
+  return g.options.map((x) => x.id).filter((x) => x === id || cur.includes(x));
+}
+
+/** Why the selection can't go on the Order yet (a required group short, or a sold-out pick), or null. */
+export function selectionProblem(p: SnapshotProduct, sel: Record<string, string[]>, lang: Locale): string | null {
+  const ui = UI[lang];
+  for (const g of p.optionGroups) {
+    const picked = g.options.filter((o) => sel[g.id]?.includes(o.id));
+    if (picked.some((o) => !open(o))) return ui.optionSoldOut;
+    const { min } = groupLimits(g);
+    if (picked.length < min) {
+      if (g.options.filter(open).length < min) return ui.unavailable;
+      return ui.pickMore(min - picked.length, pick(g.name, lang) || groupTitle(g, lang));
+    }
+  }
+  return null;
+}
+
+export const groupTitle = (g: Group, lang: Locale) => (g.kind === "size" ? UI[lang].size : g.kind === "choice" ? UI[lang].choose : UI[lang].extras);
+
+/** The note beside a group's title: "Choose up to 3", and whether it is required. */
+export function groupNote(g: Group, lang: Locale): string {
+  const l = groupLimits(g);
+  if (g.kind === "size") return "";
+  return [limitsLabel(l, lang), l.min > 0 ? UI[lang].required : ""].filter(Boolean).join(" · ");
 }
 
 export const optionPrice = (o: { id: string; price: Minor }, now: PriceShown) => now.optionPrices[o.id] ?? o.price;
@@ -339,7 +389,7 @@ export function unitPrice(p: SnapshotProduct, sel: Record<string, string[]>, now
 }
 
 export function selectionNames(p: SnapshotProduct, sel: Record<string, string[]>, lang: Locale): string[] {
-  return p.optionGroups.flatMap((g) => g.options.filter((o) => sel[g.id]?.includes(o.id)).map((o) => pick(o.name, lang)));
+  return p.optionGroups.flatMap((g) => g.options.filter((o) => sel[g.id]?.includes(o.id)).map((o) => pick(o.name, lang) + (open(o) ? "" : ` (${UI[lang].soldOut})`)));
 }
 
 export const sameLine = (a: OrderLine, b: OrderLine) =>
