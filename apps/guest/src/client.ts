@@ -149,6 +149,9 @@ function qrmOf(d: HTMLElement) {
 /** How many of each dish are in the Order, on the dish photo, and the − beside Add (added here too). */
 function markSaved() {
   for (const d of $$(".dish")) {
+    // Analytics tells the same dish apart in each section it's placed in (see dishRow).
+    const cat = d.closest<HTMLElement>("[data-category-id]");
+    if (cat && !d.dataset.placementId) d.dataset.placementId = `${cat.dataset.categoryId}:${d.dataset.productId}`;
     if (!d.classList.contains("is-sold") && !$(".qadd", d)) {
       const row = $(".price-row", d);
       const acts = $(".acts", row) ?? row.appendChild(Object.assign(document.createElement("span"), { className: "acts" }));
