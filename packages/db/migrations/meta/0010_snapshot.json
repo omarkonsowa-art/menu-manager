@@ -1,5 +1,5 @@
 {
-  "id": "905cb254-14cf-4f3b-aea1-6ce3f4f8e0e9",
+  "id": "de800f4a-e3ad-4cc5-9ab9-1af315e484a5",
   "prevId": "2c08da44-643d-421a-9be0-8ff5064fd8a6",
   "version": "7",
   "dialect": "postgresql",
@@ -1670,6 +1670,38 @@
           "primaryKey": false,
           "notNull": true
         },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "suspended_at": {
+          "name": "suspended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "suspended_by": {
+          "name": "suspended_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "suspension_reason": {
+          "name": "suspension_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "suspension_hides_menu": {
+          "name": "suspension_hides_menu",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1806,20 +1838,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "badges": {
-          "name": "badges",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "dietary": {
-          "name": "dietary",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         },
         "import_key": {
           "name": "import_key",
