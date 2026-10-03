@@ -60,7 +60,7 @@ ANALYTICS = "off"
 
 [[env.staging.kv_namespaces]]
 binding = "MENU_KV"
-id = "REPLACE_WITH_STAGING_KV_NAMESPACE_ID"
+id = "77d991bbc2354b67a3293a1a4a712885"
 
 [[env.staging.r2_buckets]]
 binding = "SNAPSHOTS"

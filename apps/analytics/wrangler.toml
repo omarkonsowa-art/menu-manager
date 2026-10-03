@@ -25,7 +25,7 @@ crons = []
 
 [[env.staging.hyperdrive]]
 binding = "HYPERDRIVE"
-id = "REPLACE_WITH_STAGING_HYPERDRIVE_ID"
+id = "8a38193e6bd24d57b2b1737d23c1f47a"
 
 [env.production]
 name = "menu-analytics"
