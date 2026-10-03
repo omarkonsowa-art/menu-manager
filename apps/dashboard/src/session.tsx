@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { ApiError, api, get, type Me } from "./api";
+import { ApiError, SUPPORT_ENDED, api, get, setSupportOrg, type Me } from "./api";
 
 interface Session {
   me: Me | null;
@@ -18,7 +18,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const reload = useCallback(async () => {
     try {
-      setMe(await get<Me>("/auth/me"));
+      try {
+        setMe(await get<Me>("/auth/me"));
+      } catch (e) {
+        // Support access ended (expired or revoked): api() has left support mode and is heading to
+        // the console; load the admin's own session meanwhile.
+        if (!(e instanceof ApiError) || e.status !== 403 || e.body.code !== SUPPORT_ENDED) throw e;
+        setSupportOrg(null);
+        setMe(await get<Me>("/auth/me"));
+      }
     } catch (e) {
       if (!(e instanceof ApiError) || e.status !== 401) console.error(e);
       setMe(null);
@@ -32,6 +40,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [reload]);
 
   const signOut = useCallback(async () => {
+    setSupportOrg(null);
     await api("POST", "/auth/logout").catch(() => {});
     setMe(null);
   }, []);
