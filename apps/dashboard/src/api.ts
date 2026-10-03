@@ -153,6 +153,24 @@ export interface Publication {
 
 export type PublicationKind = "full" | "availability" | "design" | "rollback";
 
+/** A publish set for a later time; the draft it publishes was locked when it was scheduled. */
+export interface ScheduledRelease {
+  id: string;
+  branchId: string;
+  /** UTC instant. */
+  scheduledAt: string;
+  status: "scheduled" | "running" | "published" | "late_published" | "failed" | "cancelled";
+  reason: string;
+  publicationId: string | null;
+  approvalRequestId: string | null;
+  selfApproved: boolean;
+  scheduledBy: string;
+  scheduledByName: string | null;
+  ranAt: string | null;
+  createdAt: string;
+  canCancel: boolean;
+}
+
 /** One version in a branch's history, with what it changed from the one before. */
 export interface HistoryEntry {
   id: string;
