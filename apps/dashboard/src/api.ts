@@ -1,4 +1,4 @@
-import type { Badge, Dietary, Localized, MenuSnapshot } from "@menu/core";
+import type { Badge, Dietary, DishPhoto, Localized, MenuSnapshot } from "@menu/core";
 
 /** An API error with the server's plain-language message. */
 export class ApiError extends Error {
@@ -177,6 +177,7 @@ export interface Product {
   description: Localized;
   price: number | null;
   imageUrl: string | null;
+  photo?: DishPhoto;
   optionGroups: OptionGroup[];
   /** Missing when the merchant set none. */
   badges?: Badge[];

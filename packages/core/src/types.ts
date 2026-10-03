@@ -1,5 +1,6 @@
 import type { Badge, Dietary } from "./badges";
 import type { BrandDesign } from "./design";
+import type { DishPhoto } from "./media";
 import type { Schedule } from "./schedule";
 
 /** Text in both supported languages. Arabic may be missing on imported data. */
@@ -42,6 +43,8 @@ export interface CatalogProduct {
   description: Localized;
   price: Minor | null;
   imageUrl: string | null;
+  /** An uploaded photo (with its resized versions). Missing on products without one, and on data from before uploads. */
+  photo?: DishPhoto;
   optionGroups: CatalogOptionGroup[];
   /** Merchant-set badges. Missing when there are none (and on sources stored before badges existed). */
   badges?: Badge[];
@@ -137,6 +140,8 @@ export interface SnapshotProduct {
   priceIsFrom: boolean;
   availability: Exclude<Availability, "hidden">;
   imageUrl: string | null;
+  /** The exact uploaded photo this publication shows; files are immutable, so rollback brings back the same one. */
+  photo?: DishPhoto;
   optionGroups: SnapshotOptionGroup[];
   /** Badges for the card and detail view. Missing when there are none. */
   badges?: Badge[];

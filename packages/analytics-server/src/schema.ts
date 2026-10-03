@@ -112,6 +112,11 @@ const STATEMENTS = [
     sessions integer NOT NULL,
     PRIMARY KEY (day, branch_id, dimension, value)
   )`,
+  // Organizations deleted by the platform whose raw analytics have been removed (org-purge.ts).
+  `CREATE TABLE IF NOT EXISTS analytics_purged_org (
+    organization_id text PRIMARY KEY,
+    purged_at timestamptz NOT NULL
+  )`,
   // One row: when the rollup job last finished, shown as the figures' freshness.
   `CREATE TABLE IF NOT EXISTS analytics_rollup_run (
     id integer PRIMARY KEY,

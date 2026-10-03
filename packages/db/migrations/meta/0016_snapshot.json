@@ -1,5 +1,5 @@
 {
-  "id": "c45da3d8-a837-46e3-8f25-5c784d8d02b6",
+  "id": "48ed9949-f9f8-4baf-bde5-c8a209751fe5",
   "prevId": "6beae033-85cd-40c6-b164-08eccc6e173e",
   "version": "7",
   "dialect": "postgresql",
@@ -2083,19 +2083,11 @@
           "primaryKey": false,
           "notNull": false
         },
-        "badges": {
-          "name": "badges",
+        "photo": {
+          "name": "photo",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "dietary": {
-          "name": "dietary",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
+          "notNull": false
         },
         "schedule": {
           "name": "schedule",

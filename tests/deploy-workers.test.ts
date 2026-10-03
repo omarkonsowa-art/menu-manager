@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
+import { sql } from "drizzle-orm";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 import { PGlite } from "@electric-sql/pglite";
@@ -167,6 +168,25 @@ describe("the Workers as deployed", () => {
     const me = await dashboard.fetch(`${ADMIN}/api/auth/me`);
     expect(me.status).toBe(401);
   });
+
+  // Last: it deletes the seeded organization.
+  it("the API Worker's daily cron purges an organization whose deletion is due, and the every-minute one doesn't", async () => {
+    const { db, close } = await connectPostgres(url);
+    try {
+      await db.execute(sql`UPDATE organizations SET status = 'suspended', deletion_scheduled_for = now() - interval '1 minute'`);
+      const api = await mf.getWorker("menu-api");
+      await api.scheduled({ scheduledTime: new Date(), cron: "* * * * *" });
+      expect((await db.select().from(schema.organizations))[0]!.status).toBe("suspended");
+      await api.scheduled({ scheduledTime: new Date(), cron: "30 1 * * *" });
+      const [org] = await db.select().from(schema.organizations);
+      expect(org!.status).toBe("deleted");
+      expect(org!.purgedScope!.branchIds).toContain(seed.branchA.id);
+    } finally {
+      await close();
+    }
+    const guest = await mf.getWorker("menu-guest");
+    expect((await guest.fetch(`https://menu.test/m/${seed.branchA.qrToken}?lang=en`)).status).toBe(404);
+  }, 60_000);
 
   it("the bundled API fits the Workers free-plan size limit (3 MB compressed)", () => {
     expect(gzipSync(readFileSync(join(outDir, "worker.js"))).length).toBeLessThan(3 * 1024 * 1024);

@@ -50,7 +50,10 @@ Migrations only add; a bad one is fixed with a new migration, never by editing a
 
 **Timers.** The API Worker runs every minute (`crons` in `apps/api/wrangler.toml`) to publish
 scheduled releases that are due; repeat runs are safe. Without it, scheduled releases are saved but
-never go live. The analytics service's 5-minute rollup stays off until analytics is approved.
+never go live. Once a day (01:30 UTC) the same Worker purges organizations whose scheduled
+deletion has come. The analytics service's 5-minute rollup stays off until analytics is approved;
+when it runs, it also removes the raw analytics of purged organizations (events, IPs, quarantined
+payloads and search terms), once each.
 
 ## Not covered yet
 
