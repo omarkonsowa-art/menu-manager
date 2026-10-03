@@ -168,9 +168,9 @@ export function registerTeamRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const { user, created } = await findOrCreateMember(db, orgId, email, body.name ?? "");
     if (created) await audit(db, { ...actorOf(p), action: "create", entity: "user", entityId: user.id, after: publicUser(user) });
     const rows = await insertGrants(db, user.id, orgId, resolved, actorOf(p));
-    const invited = await sendInvite(db, deps, user, p.user.name || p.user.email);
+    const invite = await sendInvite(db, deps, user, p.user.name || p.user.email);
     await announceGrants(p, rows, resolved);
-    return c.json({ user: publicUser(user), invited }, created ? 201 : 200);
+    return c.json({ user: publicUser(user), invited: !!invite, ...invite }, created ? 201 : 200);
   });
 
   app.post("/team/members/:userId/grants", async (c) => {
@@ -207,7 +207,8 @@ export function registerTeamRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (!canAnywhere(p, "access.grant")) throw new HTTPException(403, { message: "You don't have permission for this (access.grant)" });
     const [user] = await db.select().from(users).where(and(eq(users.id, c.req.param("userId")), eq(users.organizationId, orgId)));
     if (!user) throw new HTTPException(404, { message: "Person not found" });
-    if (!(await sendInvite(db, deps, user, p.user.name || p.user.email))) throw new HTTPException(400, { message: "This person has already set a password" });
-    return c.json({ ok: true });
+    const invite = await sendInvite(db, deps, user, p.user.name || p.user.email);
+    if (!invite) throw new HTTPException(400, { message: "This person has already set a password" });
+    return c.json({ ok: true, ...invite });
   });
 }

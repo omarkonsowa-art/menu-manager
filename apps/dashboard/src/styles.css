@@ -192,6 +192,8 @@ legend { font-weight: 600; font-size: 0.85rem; padding: 0 4px; }
 .option-group { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .option-group legend { font-weight: 600; display: flex; align-items: center; gap: 8px; padding: 0 6px; }
 .row-end.inline { margin: 0; }
+.share-link { display: flex; gap: 8px; align-items: center; }
+.share-link input { flex: 1; min-width: 0; font-family: ui-monospace, monospace; font-size: 13px; }
 .limits { display: flex; flex-wrap: wrap; gap: 12px; }
 .limits input { width: 90px; }
 .option-table input { width: 100%; min-width: 0; }
