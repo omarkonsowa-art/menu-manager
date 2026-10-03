@@ -3,8 +3,9 @@ import { HTTPException } from "hono/http-exception";
 import { and, asc, eq, gt, inArray, isNull, ne, or } from "drizzle-orm";
 import { schema, type Db } from "@menu/db";
 import { keys } from "@menu/core";
-import { revokeAllSessions } from "../auth/sessions";
-import { ensureStarterRoles, findOrCreateMember, insertGrants, normalizeEmail, publicUser, resolveGrantInput, sendInvite } from "../accounts";
+import { issueEmailToken, RESET_MINUTES, revokeAllSessions } from "../auth/sessions";
+import { ensureStarterRoles, findOrCreateMember, insertGrants, linkUnlessEmailed, normalizeEmail, publicUser, resolveGrantInput, sendInvite } from "../accounts";
+import { resetEmail } from "../email/templates";
 import { createBrand, type BrandInput } from "../brands";
 import { audit } from "../audit";
 import { actorOf, platform, type ApiDeps, type AppEnv, type Ctx } from "../env";
@@ -338,9 +339,9 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       await setOwnerScope(tx, org.id, user.id, brandIds, by);
       if (override) await auditOwnerOverride(tx, p, org.id, user.id, "narrow");
     });
-    const invited = await sendInvite(db, deps, user, p.user.name || "The platform admin");
+    const invite = await sendInvite(db, deps, user, p.user.name || "The platform admin");
     if (!wasOwner) await notifyOwnerChange(db, deps, { orgId: org.id, userId: user.id, added: true, actor: p.user.id, actorName: p.user.name || p.user.email });
-    return c.json({ user: publicUser(user), invited }, created ? 201 : 200);
+    return c.json({ user: publicUser(user), invited: !!invite, ...invite }, created ? 201 : 200);
   });
 
   /** Change which brands an Owner is connected to. Empty or missing brandIds = all brands. */
@@ -394,8 +395,21 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.post("/platform/users/:userId/resend-invite", async (c) => {
     const p = platform(c);
     const user = await managedAccount(p, c.req.param("userId"));
-    if (!(await sendInvite(db, deps, user, p.user.name || "The platform admin"))) throw new HTTPException(400, { message: "This person has already set a password" });
-    return c.json({ ok: true });
+    const invite = await sendInvite(db, deps, user, p.user.name || "The platform admin");
+    if (!invite) throw new HTTPException(400, { message: "This person has already set a password" });
+    return c.json({ ok: true, ...invite });
+  });
+
+  /** Emails a password reset link to an Owner or admin who has already set a password. */
+  app.post("/platform/users/:userId/send-reset", async (c) => {
+    const p = platform(c);
+    const user = await managedAccount(p, c.req.param("userId"));
+    if (user.status !== "active") throw new HTTPException(400, { message: user.status === "invited" ? "This person hasn't set a password yet. Resend the invite instead." : "This account is disabled" });
+    const token = await issueEmailToken(db, user.id, "reset");
+    const link = `${deps.appBaseUrl}/reset-password?token=${token}`;
+    await deps.mailer.send(resetEmail({ to: user.email, link, expiresInMinutes: RESET_MINUTES }));
+    await audit(db, { ...actorOf(p), organizationId: user.organizationId, action: "password.reset_sent", entity: "user", entityId: user.id });
+    return c.json({ ok: true, ...linkUnlessEmailed(deps, link) });
   });
 
   app.post("/platform/users/:userId/disable", async (c) => {
@@ -461,8 +475,8 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await db.insert(users).values(row);
     const [user] = await db.select().from(users).where(eq(users.id, row.id));
     await audit(db, { ...actorOf(p), action: "create", entity: "platform_admin", entityId: row.id, after: publicUser(user!) });
-    await sendInvite(db, deps, user!, p.user.name || "The super admin");
-    return c.json(publicUser(user!), 201);
+    const invite = await sendInvite(db, deps, user!, p.user.name || "The super admin");
+    return c.json({ ...publicUser(user!), ...invite }, 201);
   });
 
   /** Removing an admin disables the account (it stays in the audit trail). */

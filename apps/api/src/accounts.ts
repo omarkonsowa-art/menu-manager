@@ -97,8 +97,11 @@ export async function insertGrants(db: Db, userId: string, orgId: string, list: 
   return rows;
 }
 
-/** Emails a fresh invitation link. Only for accounts that have not set a password yet. */
-export async function sendInvite(db: Db, deps: Pick<ApiDeps, "mailer" | "appBaseUrl">, user: UserRow, inviterName: string) {
+/**
+ * Emails a fresh invitation link. Only for accounts that have not set a password yet (false otherwise).
+ * When email isn't set up, the result carries the link so the admin can pass it on themselves.
+ */
+export async function sendInvite(db: Db, deps: Pick<ApiDeps, "mailer" | "appBaseUrl">, user: UserRow, inviterName: string): Promise<false | { link?: string }> {
   if (user.status !== "invited") return false;
   const token = await issueEmailToken(db, user.id, "invite");
   let orgName = "the platform";
@@ -111,11 +114,13 @@ export async function sendInvite(db: Db, deps: Pick<ApiDeps, "mailer" | "appBase
   } else if (user.platformRole === "super_admin") {
     roleNames = ["Super admin"];
   }
-  await deps.mailer.send(
-    inviteEmail({ to: user.email, inviterName, organizationName: orgName, roleNames, link: `${deps.appBaseUrl}/accept-invite?token=${token}`, expiresInDays: INVITE_DAYS }),
-  );
-  return true;
+  const link = `${deps.appBaseUrl}/accept-invite?token=${token}`;
+  await deps.mailer.send(inviteEmail({ to: user.email, inviterName, organizationName: orgName, roleNames, link, expiresInDays: INVITE_DAYS }));
+  return linkUnlessEmailed(deps, link);
 }
+
+/** The link itself, only when the mailer can't deliver it. */
+export const linkUnlessEmailed = (deps: Pick<ApiDeps, "mailer">, link: string) => (deps.mailer.delivers === false ? { link } : {});
 
 /** Public view of a user: never the password hash. */
 export const publicUser = (u: UserRow) => ({

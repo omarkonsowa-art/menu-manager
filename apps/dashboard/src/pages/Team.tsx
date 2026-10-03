@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { api, get, type ApprovalRule, type ChangeCategory, type Member, type Role, type SupportGrant } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
-import { CATEGORY_LABELS, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
+import { CATEGORY_LABELS, Loading, Notice, ShareLink, dateTime, linkOf, useAction, useLoad } from "../ui";
 
 type Tab = "people" | "roles" | "rules" | "support";
 
@@ -224,10 +224,12 @@ function People() {
   const roles = useLoad(() => get<Role[]>("/team/roles"), []);
   const [adding, setAdding] = useState<Member | "new" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [link, setLink] = useState<string | null>(null);
   const action = useAction();
 
   const removeGrant = async (m: Member, grantId: string, roleName: string) => {
     if (!confirm(`Remove ${roleName} from ${m.user.name || m.user.email}? It takes effect on their next click.`)) return;
+    setLink(null);
     if (await action.run(() => api("DELETE", `/team/grants/${grantId}`))) {
       setMessage("Access removed.");
       await members.reload();
@@ -235,7 +237,11 @@ function People() {
   };
 
   const resend = async (m: Member) => {
-    if (await action.run(() => api("POST", `/team/members/${m.user.id}/resend-invite`))) setMessage(`Invitation sent again to ${m.user.email}.`);
+    setLink(null);
+    const r = await action.run(() => api("POST", `/team/members/${m.user.id}/resend-invite`));
+    if (!r) return;
+    setLink(linkOf(r));
+    setMessage(linkOf(r) ? null : `Invitation sent again to ${m.user.email}.`);
   };
 
   if (members.error) return <Notice kind="error">{members.error}</Notice>;
@@ -244,6 +250,7 @@ function People() {
   return (
     <>
       <Notice kind="success">{message}</Notice>
+      <ShareLink link={link} />
       <Notice kind="error">{action.error}</Notice>
       <div className="row-end">
         <button className="primary" onClick={() => setAdding("new")}>
@@ -303,9 +310,10 @@ function People() {
           member={adding === "new" ? null : adding}
           roles={roles.data.filter((r) => !r.locked && !r.archivedAt)}
           onClose={() => setAdding(null)}
-          onDone={async (msg) => {
+          onDone={async (msg, shared) => {
             setAdding(null);
             setMessage(msg);
+            setLink(shared ?? null);
             await members.reload();
           }}
         />
@@ -314,7 +322,7 @@ function People() {
   );
 }
 
-function AddAccess({ member, roles, onClose, onDone }: { member: Member | null; roles: Role[]; onClose: () => void; onDone: (msg: string) => void }) {
+function AddAccess({ member, roles, onClose, onDone }: { member: Member | null; roles: Role[]; onClose: () => void; onDone: (msg: string, link?: string | null) => void }) {
   const { brands } = useOrg();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -331,8 +339,11 @@ function AddAccess({ member, roles, onClose, onDone }: { member: Member | null; 
     const grant = { roleId, scopeType, scopeId: scopeType === "organization" ? me!.user.organizationId! : scopeId, expiresAt: until ? new Date(`${until}T23:59:59`).toISOString() : null };
     const r = member
       ? await run(() => api("POST", `/team/members/${member.user.id}/grants`, { grants: [grant] }))
-      : await run(() => api<{ invited: boolean }>("POST", "/team/members", { email, name, grants: [grant] }));
-    if (r) onDone(member ? `Access given to ${member.user.name || member.user.email}.` : (r as { invited: boolean }).invited ? `Added ${email}. They've been emailed an invitation to set their password.` : `Access given to ${email}.`);
+      : await run(() => api<{ invited: boolean; link?: string }>("POST", "/team/members", { email, name, grants: [grant] }));
+    if (!r) return;
+    if (member) return onDone(`Access given to ${member.user.name || member.user.email}.`);
+    const added = r as { invited: boolean; link?: string };
+    onDone(!added.invited ? `Access given to ${email}.` : added.link ? `Added ${email}.` : `Added ${email}. They've been emailed an invitation to set their password.`, added.link);
   };
 
   return (

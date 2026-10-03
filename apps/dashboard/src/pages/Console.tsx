@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, api, get, setSupportOrg, takeSupportEnded, type Organization, type Owner, type SupportAccess, type User } from "../api";
 import { useSession } from "../session";
-import { Loading, Notice, dateTime, useAction, useLoad } from "../ui";
+import { Loading, Notice, ShareLink, dateTime, linkOf, useAction, useLoad } from "../ui";
 
 /**
  * Organizations whose Owners gave the signed-in admin temporary support access. Viewing switches this
@@ -123,6 +123,7 @@ export function OrganizationDetail() {
   const { data, error, reload } = useLoad(() => get<OrgDetail>(`/platform/organizations/${orgId}`), [orgId]);
   const [suspension, setSuspension] = useState({ reason: "", hideMenu: false });
   const [message, setMessage] = useState<string | null>(null);
+  const [link, setLink] = useState<string | null>(null);
   const action = useAction();
   const [owner, setOwner] = useState({ email: "", name: "", brandIds: [] as string[] });
   const [brand, setBrand] = useState({ nameEn: "", nameAr: "", slug: "" });
@@ -132,8 +133,12 @@ export function OrganizationDetail() {
 
   const act = async (fn: () => Promise<unknown>, msg: string) => {
     setMessage(null);
-    if (await action.run(fn)) {
-      setMessage(msg);
+    setLink(null);
+    const r = await action.run(fn);
+    if (r) {
+      const shared = linkOf(r);
+      setLink(shared);
+      if (!shared) setMessage(msg);
       await reload();
     }
   };
@@ -219,6 +224,7 @@ export function OrganizationDetail() {
         </div>
       </div>
       <Notice kind="success">{message}</Notice>
+      <ShareLink link={link} />
       <Notice kind="error">{action.error}</Notice>
       <section className="card stack">
         <h2>Access</h2>
@@ -282,6 +288,11 @@ export function OrganizationDetail() {
                     {o.user.status === "invited" && (
                       <button className="ghost" onClick={() => void act(() => api("POST", `/platform/users/${o.user.id}/resend-invite`), "Invitation sent again.")}>
                         Resend invite
+                      </button>
+                    )}
+                    {o.user.status === "active" && (
+                      <button className="ghost" onClick={() => void act(() => api("POST", `/platform/users/${o.user.id}/send-reset`), "Password reset link sent.")}>
+                        Send password reset
                       </button>
                     )}
                     <button className="ghost" onClick={() => void act(() => api("POST", `/platform/users/${o.user.id}/sign-out`), "Signed out on every device.")}>
@@ -454,12 +465,16 @@ export function Admins() {
   const { data, error, reload } = useLoad(() => get<User[]>("/platform/admins"), []);
   const [form, setForm] = useState({ email: "", name: "", platformRole: "platform_admin" as "platform_admin" | "super_admin" });
   const [message, setMessage] = useState<string | null>(null);
+  const [link, setLink] = useState<string | null>(null);
   const action = useAction();
 
   const add = async (e: FormEvent) => {
     e.preventDefault();
-    if (await action.run(() => api("POST", "/platform/admins", form))) {
-      setMessage(`${form.email} added and invited.`);
+    setLink(null);
+    const r = await action.run(() => api("POST", "/platform/admins", form));
+    if (r) {
+      setLink(linkOf(r));
+      setMessage(linkOf(r) ? `${form.email} added.` : `${form.email} added and invited.`);
       setForm({ email: "", name: "", platformRole: "platform_admin" });
       await reload();
     }
@@ -467,6 +482,7 @@ export function Admins() {
 
   const remove = async (u: User) => {
     if (!confirm(`Remove ${u.email}? Their account is disabled.`)) return;
+    setLink(null);
     if (await action.run(() => api("DELETE", `/platform/admins/${u.id}`))) {
       setMessage("Admin removed.");
       await reload();
@@ -482,6 +498,7 @@ export function Admins() {
         </div>
       </div>
       <Notice kind="success">{message}</Notice>
+      <ShareLink link={link} />
       <Notice kind="error">{error ?? action.error}</Notice>
       {!data ? (
         <Loading />

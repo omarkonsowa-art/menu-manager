@@ -69,6 +69,34 @@ export function Notice({ kind = "info", children }: { kind?: "info" | "error" | 
   );
 }
 
+/** The link an API answer carries when email isn't set up (invites and password resets), else null. */
+export const linkOf = (r: unknown): string | null => (r && typeof r === "object" && "link" in r && typeof r.link === "string" ? r.link : null);
+
+/** Shown instead of "we emailed them" while email isn't set up: the link to pass on by hand. */
+export function ShareLink({ link }: { link: string | null }) {
+  const [copied, setCopied] = useState(false);
+  if (!link) return null;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <div className="notice notice-warning stack" role="status">
+      <span>Email isn't set up yet, so nothing was sent. Copy this link and send it to them yourself. It works once.</span>
+      <div className="share-link">
+        <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label="Link to send" />
+        <button type="button" className="ghost" onClick={() => void copy()}>
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function Loading({ what }: { what?: string }) {
   return <p className="muted">Loading{what ? ` ${what}` : ""}…</p>;
 }

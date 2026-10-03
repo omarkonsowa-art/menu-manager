@@ -14,6 +14,11 @@ export interface EmailMessage {
 
 export interface Mailer {
   send(message: EmailMessage): Promise<void>;
+  /**
+   * False when messages never reach an inbox (no email provider set up, as on staging today). The API
+   * then hands invite and reset links back to the admin who asked, to pass on themselves.
+   */
+  readonly delivers?: boolean;
 }
 
 export class ResendMailer implements Mailer {
@@ -38,7 +43,11 @@ export class ResendMailer implements Mailer {
 /** Keeps every message in memory. Used by tests and local development. */
 export class MemoryMailer implements Mailer {
   readonly sent: EmailMessage[] = [];
-  constructor(private readonly log = false) {}
+  constructor(
+    private readonly log = false,
+    /** The console mailer (log on) delivers nothing; tests keep the default unless they test that. */
+    readonly delivers = !log,
+  ) {}
 
   async send(m: EmailMessage): Promise<void> {
     this.sent.push(m);
