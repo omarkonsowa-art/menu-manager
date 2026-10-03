@@ -23,6 +23,7 @@ import {
   type PriceShown,
   money as fmt,
   pick,
+  quickAddHTML,
   reconcileLine,
   sameLine,
   sectionsHTML,
@@ -143,9 +144,14 @@ function qrmOf(d: HTMLElement) {
   return rm;
 }
 
-/** How many of each dish are in the Order, on the dish photo, and the − beside Add. */
+/** How many of each dish are in the Order, on the dish photo, and the − beside Add (added here too). */
 function markSaved() {
   for (const d of $$(".dish")) {
+    if (!d.classList.contains("is-sold") && !$(".qadd", d)) {
+      const row = $(".price-row", d);
+      const acts = $(".acts", row) ?? row.appendChild(Object.assign(document.createElement("span"), { className: "acts" }));
+      acts.insertAdjacentHTML("beforeend", quickAddHTML(lang));
+    }
     const n = countOf(d.dataset.productId!);
     const tile = $(".tile", d);
     const mark = $(".saved-mark", tile);

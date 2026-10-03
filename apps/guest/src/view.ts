@@ -194,6 +194,12 @@ export const TORN = icon('<path d="M9 2v3M15 2v3M5 4h12v6.4l-2.3 1.4-2.2-1.6-2.4
 /** The + beside each dish's price (and the − once it is in the Order), drawn once in GLYPH_DEFS. */
 export const MINUS = '<svg aria-hidden="true"><use href="#i-minus"/></svg>';
 export const PLUS = '<svg aria-hidden="true"><use href="#i-plus"/></svg>';
+
+/**
+ * A dish's quick Add. The page script adds it to every dish that isn't sold out: it only works with
+ * the script anyway, and drawing it once per dish on the server cost over a kilobyte per page.
+ */
+export const quickAddHTML = (lang: Locale) => `<button type="button" class="qadd" aria-label="${UI[lang].quickAdd}">${PLUS}<span>${UI[lang].addShort}</span></button>`;
 export const SEARCH = icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', 18);
 export const TICK =
   '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
@@ -238,7 +244,6 @@ export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData,
   return `<div role="button" tabindex="0" class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${c.id}:${p.id}`)}"${promo}>` +
     `<div class="dish-text"><h3>${esc(pick(p.name, lang))}</h3>${desc ? `<p>${esc(desc)}</p>` : ""}` +
     `<div class="price-row"><div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div>` +
-    (sold ? "" : `<span class="acts"><button type="button" class="qadd" aria-label="${ui.quickAdd}">${PLUS}<span>${ui.addShort}</span></button></span>`) +
     `</div></div>` +
     dishTile(p, kindOf(c), "", { eager, sizes: data.brand.design?.layout.card === "grid" ? TILE_SIZES.grid : TILE_SIZES.list }) +
     `</div>`;

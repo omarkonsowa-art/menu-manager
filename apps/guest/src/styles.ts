@@ -105,6 +105,7 @@ main{padding:4px 16px 0}
 .price-row .price{min-width:0;margin-top:0}
 .price-row .price>span:not(.tag),.price-row .price>s{white-space:nowrap}
 .acts{display:inline-flex;align-items:center;gap:12px;flex:none;margin-inline-start:auto}
+.dish:not(.is-sold) .price-row{min-height:30px}
 .qadd{flex:none;display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;height:30px;padding:0;border:0;background:none;color:var(--add-ink);font-size:14.5px;font-weight:700;transition:transform .18s ease}
 .qadd svg,.qrm svg{width:15px;height:15px;transform:translateY(-1px)}
 .qrm{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;margin-inline-end:-6px;padding:0;border:0;background:none;color:var(--muted);transition:transform .18s ease}
