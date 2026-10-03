@@ -54,7 +54,14 @@ export function createApi(deps: ApiDeps) {
     const token = bearer ?? getCookie(c, SESSION_COOKIE) ?? null;
     const user = token ? await resolveSession(db, token) : null;
     c.set("sessionToken", user ? token : null);
-    c.set("principal", user ? { user, grants: user.kind === "merchant" ? await loadGrants(db, user.id) : [] } : null);
+    // A suspended organization's people keep their session (so the dashboard can explain why), but
+    // carry no grants: merchant() refuses them, and any check that bypasses it finds no capability.
+    const [org] =
+      user?.kind === "merchant" && user.organizationId
+        ? await db.select({ status: schema.organizations.status }).from(schema.organizations).where(eq(schema.organizations.id, user.organizationId))
+        : [];
+    const organizationSuspended = org?.status === "suspended";
+    c.set("principal", user ? { user, grants: user.kind === "merchant" && !organizationSuspended ? await loadGrants(db, user.id) : [], organizationSuspended } : null);
     await next();
   });
 

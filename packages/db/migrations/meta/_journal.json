@@ -71,6 +71,13 @@
       "when": 1790968944913,
       "tag": "0009_scheduled_releases",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1790996567455,
+      "tag": "0010_org_suspension",
+      "breakpoints": true
     }
   ]
 }
