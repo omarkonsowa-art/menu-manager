@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { get, type AuditEntry } from "../api";
 import { useOrg } from "../Shell";
+import { useSession } from "../session";
 import { Loading, Notice, dateTime, useLoad } from "../ui";
 
 interface Row extends AuditEntry {
@@ -25,6 +26,7 @@ const PAGE = 100;
 /** Activity log: who changed what and when, filtered to what the person may see. */
 export function Audit() {
   const { brands, branches } = useOrg();
+  const { me } = useSession();
   const [action, setAction] = useState("");
   const [place, setPlace] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
@@ -62,9 +64,12 @@ export function Audit() {
           <h1>Activity log</h1>
           <p className="muted">Every change, approval, publication and access change. Entries can't be edited or deleted.</p>
         </div>
-        <a className="button ghost" href={`/api/audit?${query()}&format=csv`}>
-          Download CSV
-        </a>
+        {/* Support may read the log but not export it. */}
+        {!me?.support && (
+          <a className="button ghost" href={`/api/audit?${query()}&format=csv`}>
+            Download CSV
+          </a>
+        )}
       </div>
       <div className="toolbar">
         <select value={action} onChange={(e) => setAction(e.target.value)} aria-label="Kind of activity">

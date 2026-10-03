@@ -21,10 +21,13 @@ import { registerAuditRoutes } from "./routes/audit";
 import { registerQrRoutes } from "./routes/qr";
 import { registerBulkRoutes } from "./routes/bulk";
 import { registerHistoryRoutes } from "./routes/history";
+import { registerNotificationRoutes } from "./routes/notifications";
 import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerOpsRoutes } from "./routes/ops";
 import { registerScheduleRoutes } from "./routes/schedules";
 import { registerDesignRoutes } from "./routes/design";
+import { registerSupportRoutes } from "./routes/support";
+import { READ_METHODS, SUPPORT_ENDED, SUPPORT_HEADER, SUPPORT_READ_ONLY, supportPrincipal } from "./support";
 import { registerScheduledReleaseRoutes } from "./routes/scheduled-releases";
 import { registerExportRoutes } from "./routes/export";
 import { menuAt, priceAt } from "@menu/core";
@@ -54,8 +57,46 @@ export function createApi(deps: ApiDeps) {
     const token = bearer ?? getCookie(c, SESSION_COOKIE) ?? null;
     const user = token ? await resolveSession(db, token) : null;
     c.set("sessionToken", user ? token : null);
-    c.set("principal", user ? { user, grants: user.kind === "merchant" ? await loadGrants(db, user.id) : [] } : null);
+    // Auth routes act on the admin's own account and session (sign out, change password), so they
+    // ignore the support header. /auth/me is the exception: it reads it to describe the support view.
+    const path = c.req.path.replace(/^\/api/, "");
+    const supportOrg = path.startsWith("/auth/") && path !== "/auth/me" ? undefined : c.req.header(SUPPORT_HEADER);
+    if (!user || user.kind !== "platform" || !supportOrg) {
+      // A suspended organization's people keep their session (so the dashboard can explain why), but
+      // carry no grants: merchant() refuses them, and any check that bypasses it finds no capability.
+      const [org] =
+        user?.kind === "merchant" && user.organizationId
+          ? await db.select({ status: schema.organizations.status }).from(schema.organizations).where(eq(schema.organizations.id, user.organizationId))
+          : [];
+      const organizationSuspended = org?.status === "suspended";
+      c.set("principal", user ? { user, grants: user.kind === "merchant" && !organizationSuspended ? await loadGrants(db, user.id) : [], organizationSuspended } : null);
+      return next();
+    }
+    // Support mode: the single choke point. Only reads get past here, whatever route they are for,
+    // so no route can let support change, approve or publish anything.
+    if (!READ_METHODS.has(c.req.method)) return c.json({ error: "Support access is read-only", code: SUPPORT_READ_ONLY }, 403);
+    const p = await supportPrincipal(db, user, supportOrg);
+    // A stable code, so the dashboard can tell "the grant is gone" from any other refusal and leave support mode.
+    if (!p) return c.json({ error: "You don't have support access to this organization, or it has ended", code: SUPPORT_ENDED }, 403);
+    c.set("principal", p);
     await next();
+    await audit(db, { ...actorOf(p), action: "support.read", entity: "organization", entityId: supportOrg, brandId: null, branchId: null, after: { method: c.req.method, path: c.req.path, status: c.res.status, grantIds: p.support!.grantIds } });
+  });
+
+  /**
+   * After any change a restaurant person makes, look for approvals it made stale and tell the
+   * author and approver (permissions plan, section 8). A failure here never fails the change itself.
+   */
+  let sweepStale: ((orgId: string, actor: string | null) => Promise<void>) | null = null;
+  app.use(async (c, next) => {
+    await next();
+    const p = c.get("principal");
+    if (c.req.method === "GET" || c.req.path.startsWith("/api/notifications") || c.res.status >= 400 || !sweepStale || p?.user.kind !== "merchant" || !p.user.organizationId) return;
+    try {
+      await sweepStale(p.user.organizationId, p.user.id);
+    } catch (e) {
+      console.error(`Checking approvals after a change failed: ${(e as Error).message}`);
+    }
   });
 
   app.onError((err, c) => {
@@ -68,7 +109,8 @@ export function createApi(deps: ApiDeps) {
   registerAuthRoutes(app, deps);
   registerPlatformRoutes(app, deps);
   registerTeamRoutes(app, deps);
-  registerApprovalRoutes(app, deps);
+  registerSupportRoutes(app, deps);
+  sweepStale = registerApprovalRoutes(app, deps).sweepStale;
   registerAuditRoutes(app, deps);
   registerQrRoutes(app, deps);
   registerAnalyticsRoutes(app, deps);
@@ -77,6 +119,7 @@ export function createApi(deps: ApiDeps) {
   registerDesignRoutes(app, deps);
   registerBulkRoutes(app, deps);
   registerHistoryRoutes(app, deps);
+  registerNotificationRoutes(app, deps);
   registerScheduledReleaseRoutes(app, deps);
   registerExportRoutes(app, deps);
 

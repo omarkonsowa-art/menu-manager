@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router";
-import { get, type Branch, type Brand } from "./api";
+import { get, setSupportOrg, type Branch, type Brand } from "./api";
 import { useSession } from "./session";
-import { Loading, Notice, useLoad } from "./ui";
+import { Loading, Notice, dateTime, useLoad } from "./ui";
+import { InboxLink } from "./pages/Notifications";
 
 interface Org {
   brands: Brand[];
@@ -33,6 +34,11 @@ function remembered(): { brandId?: string; branchId?: string } {
 export function RestaurantShell() {
   const { me, can, signOut } = useSession();
   const navigate = useNavigate();
+  /** A full reload, so nothing loaded for the organization stays on screen in the console. */
+  const exitSupport = () => {
+    setSupportOrg(null);
+    window.location.assign("/console");
+  };
   const location = useLocation();
   const params = useParams();
 
@@ -63,6 +69,17 @@ export function RestaurantShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [location.pathname]);
 
+  if (me?.organizationSuspended)
+    return (
+      <main className="page stack">
+        <Notice kind="error">Your organization's access has been suspended by the platform. Contact support to restore it.</Notice>
+        <p>
+          <button className="ghost" onClick={() => void signOut().then(() => navigate("/sign-in"))}>
+            Sign out
+          </button>
+        </p>
+      </main>
+    );
   if (error) return <main className="page"><Notice kind="error">{error}</Notice></main>;
   if (!data) return <main className="page"><Loading /></main>;
 
@@ -84,8 +101,17 @@ export function RestaurantShell() {
           </button>
           <span className="brand-mark">Menu Manager</span>
           <span className="spacer" />
+          <InboxLink />
           <span className="muted who">{me?.user.name || me?.user.email}</span>
         </header>
+        {me?.support && (
+          <div className="notice notice-warning support-banner" role="status">
+            Support view of <strong>{me.support.organizationName}</strong>, read-only until {dateTime(me.support.expiresAt)}. Changes are refused and every page you open is recorded in their activity log.{" "}
+            <button className="ghost" onClick={() => void exitSupport()}>
+              Back to the console
+            </button>
+          </div>
+        )}
         <nav id="sidebar" className={`sidebar${menuOpen ? " open" : ""}`} aria-label="Main">
           {brands.length > 0 && (
             <div className="place">
@@ -143,7 +169,7 @@ export function RestaurantShell() {
           {(can("access.grant") || can("roles.manage")) && <NavLink to="/team">Team</NavLink>}
           {can("analytics.view") && <NavLink to="/analytics">Analytics</NavLink>}
           {can("audit.view") && <NavLink to="/audit">Activity log</NavLink>}
-          <NavLink to="/account">Your account</NavLink>
+          {!me?.support && <NavLink to="/account">Your account</NavLink>}
           <button className="ghost signout" onClick={() => void signOut().then(() => navigate("/sign-in"))}>
             Sign out
           </button>
@@ -165,6 +191,7 @@ export function ConsoleShell() {
       <header className="topbar">
         <span className="brand-mark">Menu Manager · Platform console</span>
         <span className="spacer" />
+        <InboxLink />
         <span className="muted who">{me?.user.name || me?.user.email}</span>
       </header>
       <nav id="sidebar" className="sidebar" aria-label="Console">

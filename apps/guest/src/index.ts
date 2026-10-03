@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { keys, type Locale, type MenuSnapshot } from "@menu/core";
-import { PRIVACY_PLACEHOLDERS, renderMenu, renderNotFound, renderPrivacy, type PrivacyDetails } from "./render";
+import { PRIVACY_PLACEHOLDERS, renderMenu, renderNotFound, renderPrivacy, renderUnavailable, type PrivacyDetails } from "./render";
 import { COLLECTOR_JS } from "./collector.generated";
 import { acceptEvents, forwardToIngest, type IngestMessage } from "./analytics";
 import { SERVICE_WORKER } from "./sw";
@@ -69,12 +69,13 @@ function chooseLang(c: { req: { query(k: string): string | undefined; header(k: 
   return { lang: fallback, fromQuery: false };
 }
 
-async function loadMenu(env: Env, token: string): Promise<MenuSnapshot | null> {
+async function loadMenu(env: Env, token: string): Promise<{ snap: MenuSnapshot; hidden: boolean } | null> {
   const branchId = await env.MENU_KV.get(keys.qr(token));
   if (!branchId) return null;
-  const snapshotKey = await env.MENU_KV.get(keys.live(branchId));
+  const [snapshotKey, hidden] = await Promise.all([env.MENU_KV.get(keys.live(branchId)), env.MENU_KV.get(keys.hidden(branchId))]);
   if (!snapshotKey) return null;
-  return loadSnapshot(env, snapshotKey);
+  const snap = await loadSnapshot(env, snapshotKey);
+  return snap ? { snap, hidden: hidden !== null } : null;
 }
 
 async function loadSnapshot(env: Env, snapshotKey: string): Promise<MenuSnapshot | null> {
@@ -94,8 +95,10 @@ function cacheSeconds(expires: Date, now: Date) {
 /** The publication live for a QR link, read from KV alone (the live pointer names the snapshot). */
 async function livePublication(env: Env, token: string): Promise<string | null> {
   const branchId = await env.MENU_KV.get(keys.qr(token));
-  const snapshotKey = branchId ? await env.MENU_KV.get(keys.live(branchId)) : null;
-  if (!branchId || !snapshotKey) return null;
+  if (!branchId) return null;
+  // A suspended restaurant's menus are offline, so open pages are never told they're current.
+  const [snapshotKey, hidden] = await Promise.all([env.MENU_KV.get(keys.live(branchId)), env.MENU_KV.get(keys.hidden(branchId))]);
+  if (!snapshotKey || hidden !== null) return null;
   const prefix = keys.snapshot(branchId, "").slice(0, -".json".length);
   const pub = snapshotKey.startsWith(prefix) ? snapshotKey.slice(prefix.length, -".json".length) : "";
   return pub && keys.snapshot(branchId, pub) === snapshotKey ? pub : null;
@@ -113,7 +116,8 @@ app.get("/m/sw.js", (c) => {
 app.get("/m/:token", async (c) => {
   const token = c.req.param("token");
   const cookie = getCookie(c, LANG_COOKIE);
-  const snap = await loadMenu(c.env, token);
+  const found = await loadMenu(c.env, token);
+  const snap = found?.snap;
   const { lang, fromQuery } = chooseLang(c, cookie, snap?.brand.defaultLocale ?? "ar");
   if (fromQuery) setCookie(c, LANG_COOKIE, lang, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "Lax" });
   c.header("Content-Language", lang);
@@ -124,6 +128,8 @@ app.get("/m/:token", async (c) => {
   // never past the next moment a scheduled menu or offer switches, or the branch's day ends.
   c.header("Cache-Control", `public, max-age=0, s-maxage=${expires ? cacheSeconds(expires, now) : 60}`);
   if (!snap) return c.html(renderNotFound(lang), 404);
+  // The restaurant is suspended with its menus taken offline: say so under its own name.
+  if (found.hidden) return c.html(renderUnavailable(snap, lang), 503);
   c.header("X-Menu-Publication", snap.publicationId);
   // The service worker keeps this with its saved copy and won't show that copy offline after it.
   c.header("X-Menu-Expires", expires!.toISOString());
@@ -165,15 +171,16 @@ app.get("/m/:token/menu.json", async (c) => {
   // ?pub= names one immutable publication (the page asks for the one it was drawn from).
   if (pub !== undefined) {
     const branchId = /^[A-Za-z0-9_-]{1,64}$/.test(pub) ? await c.env.MENU_KV.get(keys.qr(c.req.param("token"))) : null;
-    const snap = branchId ? await loadSnapshot(c.env, keys.snapshot(branchId, pub)) : null;
+    const hidden = branchId ? (await c.env.MENU_KV.get(keys.hidden(branchId))) !== null : false;
+    const snap = branchId && !hidden ? await loadSnapshot(c.env, keys.snapshot(branchId, pub)) : null;
     if (!snap) return c.json({ error: "not found" }, 404);
     c.header("Cache-Control", "public, max-age=31536000, immutable");
     return c.json(menuData(snap));
   }
-  const snap = await loadMenu(c.env, c.req.param("token"));
-  if (!snap) return c.json({ error: "not found" }, 404);
+  const found = await loadMenu(c.env, c.req.param("token"));
+  if (!found || found.hidden) return c.json({ error: "not found" }, 404);
   c.header("Cache-Control", "public, max-age=0, s-maxage=60");
-  return c.json(snap);
+  return c.json(found.snap);
 });
 
 export default {

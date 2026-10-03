@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { api } from "../api";
+import { api, get, type NotificationPreference } from "../api";
 import { useSession } from "../session";
-import { Notice, dateTime, useAction } from "../ui";
+import { Loading, Notice, dateTime, useAction, useLoad } from "../ui";
 
 export function Account() {
   const { me } = useSession();
@@ -58,6 +58,43 @@ export function Account() {
           Change password
         </button>
       </form>
+      <EmailPreferences />
     </>
+  );
+}
+
+/** Which notifications also come by email. The inbox always gets everything, so nothing is ever missed. */
+function EmailPreferences() {
+  const { data, error, setData } = useLoad(() => get<NotificationPreference[]>("/notifications/preferences"), []);
+  const action = useAction();
+
+  const toggle = async (event: string, email: boolean) => {
+    const next = await action.run(() => api<NotificationPreference[]>("PUT", "/notifications/preferences", { email: { [event]: email } }));
+    if (next) setData(next);
+  };
+
+  return (
+    <section className="card narrow-form">
+      <h2>Email notifications</h2>
+      <p className="muted">Everything always appears in your inbox. Choose what also comes by email.</p>
+      <Notice kind="error">{error ?? action.error}</Notice>
+      {!data ? (
+        !error && <Loading what="your preferences" />
+      ) : (
+        <ul className="prefs">
+          {data.map((p) => (
+            <li key={p.event}>
+              <label>
+                <input type="checkbox" checked={p.email} disabled={action.busy} onChange={(e) => void toggle(p.event, e.target.checked)} />
+                <span>
+                  {p.label}
+                  <span className="block small muted">{p.description}</span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

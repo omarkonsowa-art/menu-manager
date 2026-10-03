@@ -19,6 +19,14 @@ const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull(
 export const organizations = pgTable("organizations", {
   id: id(),
   name: text("name").notNull(),
+  /** Suspended by the platform (PRD 18): every merchant user of the organization is refused until reactivated. */
+  status: text("status", { enum: ["active", "suspended"] }).notNull().default("active"),
+  suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+  /** Platform account that suspended it. */
+  suspendedBy: text("suspended_by"),
+  suspensionReason: text("suspension_reason"),
+  /** Whether the suspension decision also takes the public menu offline. The guest page reads this. */
+  suspensionHidesMenu: boolean("suspension_hides_menu").notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -436,6 +444,73 @@ export const approvalRequests = pgTable("approval_requests", {
   reason: text("reason").notNull().default(""),
   createdAt: createdAt(),
 });
+
+/**
+ * In-app inbox (permissions plan, section 8). Every notification lands here whatever the person's
+ * email preference, so the inbox is the reliable record of what they were told.
+ */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: id(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** Null for platform-level notices. */
+    organizationId: text("organization_id").references(() => organizations.id),
+    /** Event type, e.g. "approval.requested" or "access.granted". */
+    event: text("event").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    /** Path in the dashboard to open, e.g. /approvals/apr_… */
+    link: text("link"),
+    branchId: text("branch_id"),
+    /** What the notice is about (approval request, grant, publication...). */
+    entity: text("entity"),
+    entityId: text("entity_id"),
+    /** Who caused it, when it was a person. */
+    actor: text("actor"),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("notifications_user_time").on(t.userId, t.createdAt)],
+);
+
+/** Per-person email choice for one event type. No row means email is on; the inbox is always on. */
+export const notificationPreferences = pgTable(
+  "notification_preferences",
+  {
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    event: text("event").notNull(),
+    email: boolean("email").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.event] })],
+);
+
+/**
+ * Temporary, read-only access an Owner gives a platform admin to help with their organization
+ * (permissions plan, section 7). Always expires: 3 days by default, 14 at most (D7). The admin reads
+ * as themselves; nobody can act as a restaurant person.
+ */
+export const supportGrants = pgTable(
+  "support_grants",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    /** The platform account given access (users.kind = "platform"). */
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    scopeType: text("scope_type", { enum: ["organization", "brand", "branch"] }).notNull(),
+    /** Organization, brand or branch id, matching scopeType. */
+    scopeId: text("scope_id").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedBy: text("revoked_by"),
+    /** Why support was asked for; shown to the admin and kept in the log. */
+    note: text("note").notNull().default(""),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("support_grants_user").on(t.userId, t.organizationId)],
+);
 
 /**
  * A branch publish set for a later time (PRD section 10). The draft is locked when it is scheduled:

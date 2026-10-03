@@ -29,11 +29,16 @@ export interface ApiDeps {
 export type AppEnv = { Variables: { principal: Principal | null; sessionToken: string | null } };
 export type Ctx = Context<AppEnv>;
 
-/** The signed-in restaurant-side person. Platform accounts are refused: they only use the platform console. */
+/**
+ * The signed-in restaurant-side person. Platform accounts are refused (they only use the platform
+ * console) unless they read under a support grant, where the session middleware only lets GETs through.
+ */
 export function merchant(c: Ctx): Principal {
   const p = c.get("principal");
   if (!p) throw new HTTPException(401, { message: "Sign in first" });
+  if (p.support) return p;
   if (p.user.kind !== "merchant" || !p.user.organizationId) throw new HTTPException(403, { message: "Platform accounts can't change restaurant data" });
+  if (p.organizationSuspended) throw new HTTPException(403, { message: "Your organization's access has been suspended by the platform. Contact support to restore it." });
   return p;
 }
 
