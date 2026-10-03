@@ -103,8 +103,15 @@
     {
       "idx": 14,
       "version": "7",
-      "when": 1791035749039,
-      "tag": "0014_badges_dietary",
+      "when": 1791035732023,
+      "tag": "0014_catalog_editing",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1791037239690,
+      "tag": "0015_badges_dietary",
       "breakpoints": true
     }
   ]

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { getCookie } from "hono/cookie";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { loadBranchStates, loadCatalog, getBranchProduct } from "./catalog";
 import { acceptImport, createImportJob } from "./imports";
@@ -30,6 +30,7 @@ import { registerSupportRoutes } from "./routes/support";
 import { READ_METHODS, SUPPORT_ENDED, SUPPORT_HEADER, SUPPORT_READ_ONLY, supportPrincipal } from "./support";
 import { registerScheduledReleaseRoutes } from "./routes/scheduled-releases";
 import { registerExportRoutes } from "./routes/export";
+import { registerCatalogRoutes, internalRef } from "./routes/catalog";
 import { BADGES, DIETARY, cleanTags, menuAt, priceAt } from "@menu/core";
 
 export { DEFAULT_THEME } from "./brands";
@@ -122,6 +123,7 @@ export function createApi(deps: ApiDeps) {
   registerNotificationRoutes(app, deps);
   registerScheduledReleaseRoutes(app, deps);
   registerExportRoutes(app, deps);
+  registerCatalogRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 
@@ -221,15 +223,17 @@ export function createApi(deps: ApiDeps) {
     const p = merchant(c);
     const id = c.req.param("id");
     const t = await productTarget(db, p, id);
-    const body = await c.req.json<Partial<{ nameEn: string; nameAr: string; descriptionEn: string; descriptionAr: string; price: number | null; imageUrl: string | null; badges: string[]; dietary: string[] }>>();
+    const body = await c.req.json<Partial<{ nameEn: string; nameAr: string; descriptionEn: string; descriptionAr: string; price: number | null; imageUrl: string | null; sku: string | null; posRef: string | null; badges: string[]; dietary: string[] }>>();
     if ("price" in body && !isPrice(body.price)) throw new HTTPException(400, { message: "price must be a whole number of piastres, or null" });
+    if ("sku" in body) body.sku = internalRef(body.sku, "sku");
+    if ("posRef" in body) body.posRef = internalRef(body.posRef, "posRef");
     for (const [k, known] of [["badges", BADGES], ["dietary", DIETARY]] as const) {
       if (!(k in body)) continue;
       const clean = cleanTags(body[k], known);
       if (!clean || clean.length !== new Set(body[k]).size) throw new HTTPException(400, { message: `${k} must be a list of: ${known.join(", ")}` });
       body[k] = clean;
     }
-    const allowed = ["nameEn", "nameAr", "descriptionEn", "descriptionAr", "price", "imageUrl", "badges", "dietary"] as const;
+    const allowed = ["nameEn", "nameAr", "descriptionEn", "descriptionAr", "price", "imageUrl", "sku", "posRef", "badges", "dietary"] as const;
     const set = Object.fromEntries(allowed.filter((k) => k in body).map((k) => [k, body[k]]));
     demand(p, [...("price" in set ? (["price.edit"] as const) : []), ...(Object.keys(set).some((k) => k !== "price") ? (["catalog.edit"] as const) : [])], t);
     const [before] = await db.select().from(products).where(eq(products.id, id));
@@ -268,7 +272,7 @@ export function createApi(deps: ApiDeps) {
     const p = merchant(c);
     const t = await branchTarget(db, p, c.req.param("branchId"));
     demand(p, "branch.assign", t);
-    const all = await db.select({ id: products.id }).from(products).where(eq(products.brandId, t.brandId));
+    const all = await db.select({ id: products.id }).from(products).where(and(eq(products.brandId, t.brandId), isNull(products.archivedAt)));
     if (all.length) await db.insert(branchProducts).values(all.map((x) => ({ branchId: t.branchId, productId: x.id }))).onConflictDoNothing();
     await audit(db, { ...actorOf(p), action: "activate_all", entity: "branch", entityId: t.branchId, after: { count: all.length } });
     return c.json({ activated: all.length });

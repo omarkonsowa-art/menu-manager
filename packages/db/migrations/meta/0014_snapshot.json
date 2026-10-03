@@ -1,5 +1,5 @@
 {
-  "id": "b9191b88-3175-4ec6-8011-fc1a17ffbcd7",
+  "id": "3e4e39c2-43b6-4bc9-a368-452c6a349cf5",
   "prevId": "4ae55d12-7ec8-4959-964a-5037dfa361d2",
   "version": "7",
   "dialect": "postgresql",
@@ -1122,6 +1122,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -2041,20 +2047,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "badges": {
-          "name": "badges",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "dietary": {
-          "name": "dietary",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
         "schedule": {
           "name": "schedule",
           "type": "jsonb",
@@ -2064,6 +2056,24 @@
         "import_key": {
           "name": "import_key",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sku": {
+          "name": "sku",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pos_ref": {
+          "name": "pos_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

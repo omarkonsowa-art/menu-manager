@@ -393,3 +393,18 @@ a.button.primary { background: var(--accent); border-color: var(--accent); color
 /* catalog: a dish's badges and dietary tags */
 .dish-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
 .dish-tags .pill { margin: 0; }
+/* Catalog editor */
+.section-head { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 8px; }
+.section-head h2 { margin: 0; }
+.arrange-list { list-style: none; margin: 0; padding: 0; }
+.arrange-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.error-text { color: var(--danger); }
+.dish-actions { white-space: normal; }
+/* On phones each dish is a name and price line with its buttons underneath. */
+@media (max-width: 760px) {
+  .catalog-table thead { display: none; }
+  .catalog-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-bottom: 1px solid var(--line); }
+  .catalog-table td { border-bottom: 0; padding: 6px 4px; }
+  .catalog-table td:nth-child(3):not(.dish-actions) { display: none; }
+  .catalog-table .dish-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; }
+}
