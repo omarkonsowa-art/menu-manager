@@ -369,6 +369,19 @@ a.button.primary { background: var(--accent); border-color: var(--accent); color
 .trend-bar:hover { opacity: 1; }
 .trend-axis { stroke: var(--line); }
 .trend-label { font-size: 11px; fill: var(--muted); }
+/* Neutral colour either way: more failed searches going "up" is not good news. */
+.kpi-delta { margin: 0 0 4px; font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+.freshness { margin: 4px 0 12px; }
+.insights h2 { margin-top: 0; }
+.insights ul { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 6px; }
+.dist-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.dist-wide { grid-column: 1 / -1; }
+.dist-grid .card { margin-bottom: 0; }
+.dist-grid h3 { margin: 0 0 6px; font-size: 1rem; }
+.shares { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.shares li { display: grid; grid-template-columns: 7em 1fr auto; align-items: center; gap: 10px; }
+.share-bar { height: 8px; background: var(--pill); border-radius: 4px; overflow: hidden; }
+.share-bar span { display: block; height: 100%; background: var(--accent); opacity: 0.8; }
 @media (max-width: 760px) {
   .kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
   .kpis .card { padding: 10px 12px; }

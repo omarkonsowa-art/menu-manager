@@ -16,29 +16,41 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** Longest range one request may ask for. */
 const MAX_RANGE_DAYS = 400;
 
+const validRange = (from: string, to: string) =>
+  DAY.test(from) && DAY.test(to) && from <= to && Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) <= MAX_RANGE_DAYS * 86_400_000;
+
 function rangeOf(c: Context): q.Range | null {
   const today = localDay(Date.now());
   const to = c.req.query("to") ?? today;
   const from = c.req.query("from") ?? new Date(Date.parse(`${to}T00:00:00Z`) - 6 * 86_400_000).toISOString().slice(0, 10);
-  if (!DAY.test(from) || !DAY.test(to) || from > to) return null;
-  if (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > MAX_RANGE_DAYS * 86_400_000) return null;
-  return { from, to };
+  return validRange(from, to) ? { from, to } : null;
+}
+
+/** Optional period to compare with (`cmpFrom`/`cmpTo`, both or neither); undefined means the days just before. */
+function compareOf(c: Context): q.Range | undefined | null {
+  const from = c.req.query("cmpFrom");
+  const to = c.req.query("cmpTo");
+  if (from == null && to == null) return undefined;
+  return from != null && to != null && validRange(from, to) ? { from, to } : null;
 }
 
 /**
  * Read API for the analytics dashboards. Mount under the management API (e.g. at /api/analytics)
  * with an `authorize` that checks the person's grants.
  *
- *   GET /branches/:branchId/{summary,daily,dishes,categories,searches,promotions}?from=&to=
- *   GET /brands/:brandId/{summary,daily,branches,dishes,categories,searches,promotions}?from=&to=
- *   GET /platform/{summary,daily,brands,branches,dishes,searches}?from=&to=   (super admin, all restaurants)
+ *   GET /branches/:branchId/{summary,insights,distribution,daily,dishes,categories,searches,promotions}?from=&to=
+ *   GET /brands/:brandId/{summary,insights,distribution,daily,branches,dishes,categories,searches,promotions}?from=&to=
+ *   GET /platform/{summary,insights,distribution,daily,brands,branches,dishes,searches}?from=&to=   (super admin, all restaurants)
  *
- * Dates are local days (YYYY-MM-DD, Africa/Cairo), default the last 7 days.
+ * Dates are local days (YYYY-MM-DD, Africa/Cairo), default the last 7 days. summary and insights
+ * compare with the same number of days just before, or with `cmpFrom`/`cmpTo` when given.
  */
 export function analyticsReadRoutes(db: Db, authorize: Authorize) {
   const app = new Hono();
   const views = {
-    summary: q.summary,
+    summary: (d: Db, s: q.Scope, r: q.Range, o: q.CompareOptions) => q.summary(d, s, r, o),
+    insights: (d: Db, s: q.Scope, r: q.Range, o: q.CompareOptions) => q.insights(d, s, r, o),
+    distribution: q.distribution,
     branches: q.branches,
     dishes: (d: Db, s: q.Scope, r: q.Range) => q.dishes(d, s, r),
     categories: q.categories,
@@ -51,14 +63,15 @@ export function analyticsReadRoutes(db: Db, authorize: Authorize) {
     const view = c.req.param("view") as keyof typeof views;
     if (!allowed.includes(view)) return c.json({ error: "not found" }, 404);
     const range = rangeOf(c);
-    if (!range) return c.json({ error: "from and to must be YYYY-MM-DD, from <= to, at most 400 days apart" }, 400);
+    const compare = compareOf(c);
+    if (!range || compare === null) return c.json({ error: "from and to (and cmpFrom and cmpTo) must be YYYY-MM-DD, from <= to, at most 400 days apart" }, 400);
     const scope = scopeOf(c);
     if (!(await authorize(c, scope))) return c.json({ error: "not found" }, 404);
-    return c.json(await views[view](db, scope, range));
+    return c.json(await views[view](db, scope, range, { compare }));
   };
-  app.get("/branches/:branchId/:view", handle((c) => ({ branchId: c.req.param("branchId")! }), ["summary", "daily", "dishes", "categories", "searches", "promotions"]));
-  app.get("/brands/:brandId/:view", handle((c) => ({ brandId: c.req.param("brandId")! }), ["summary", "daily", "branches", "dishes", "categories", "searches", "promotions"]));
-  app.get("/platform/:view", handle(() => ({ all: true }), ["summary", "daily", "brands", "branches", "dishes", "searches"]));
+  app.get("/branches/:branchId/:view", handle((c) => ({ branchId: c.req.param("branchId")! }), ["summary", "insights", "distribution", "daily", "dishes", "categories", "searches", "promotions"]));
+  app.get("/brands/:brandId/:view", handle((c) => ({ brandId: c.req.param("brandId")! }), ["summary", "insights", "distribution", "daily", "branches", "dishes", "categories", "searches", "promotions"]));
+  app.get("/platform/:view", handle(() => ({ all: true }), ["summary", "insights", "distribution", "daily", "brands", "branches", "dishes", "searches"]));
   return app;
 }
 
