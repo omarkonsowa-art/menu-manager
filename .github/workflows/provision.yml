@@ -4,7 +4,8 @@ name: Create Cloudflare resources
 # bucket (EU) and the Hyperdrive config pointing at Neon, and prints their ids plus the account's
 # workers.dev subdomain. Those ids aren't secret: paste the summary in the project thread and they
 # get committed to the wrangler.toml files. Safe to re-run: anything that already exists is listed
-# instead of created. Nothing here deploys a Worker or makes anything public.
+# instead of created. It also creates the database tables (the same migrations Deploy runs, safe to
+# repeat). Nothing here deploys a Worker or makes anything public.
 # Needs the same GitHub environment secrets as Deploy: CLOUDFLARE_API_TOKEN (the "Edit Cloudflare
 # Workers" template plus Hyperdrive edit), CLOUDFLARE_ACCOUNT_ID and DATABASE_URL.
 on:
@@ -35,6 +36,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Create the database tables
+        run: npm run db:migrate
       - name: Create or find the resources
         run: |
           set -euo pipefail

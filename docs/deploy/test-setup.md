@@ -38,13 +38,15 @@ KV and R2.
    Workers"**, add the permission *Account → Hyperdrive → Edit*, limit it to this account. Copy the
    token and the **Account ID** (right side of the account home page).
 3. **Neon**: sign up at console.neon.tech (Free). New project `menu-manager-test`, Postgres 17,
-   region **AWS Europe Central 1 (Frankfurt)**. Connect → turn **off** "Connection pooling" → copy
+   region **AWS Europe Central 1 (Frankfurt)**, only the "Postgres database" service switched on
+   (no Object storage, Functions, AI gateway or Neon Auth). Skip Neon's CLI onboarding steps
+   (`neon link`, `neon.ts`, `neon deploy`): the app only needs the database. Connect → turn **off** "Connection pooling" → copy
    the connection string.
 4. **GitHub**: repository Settings → Environments → New environment **`staging`**. Add three
    secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `DATABASE_URL` (the Neon string). Never
    paste them in chat.
-5. **Actions → "Create Cloudflare resources" → Run workflow** (staging). It creates the KV
-   namespace, R2 bucket and Hyperdrive config and prints their ids. Paste that printed summary in the
+5. **Actions → "Create Cloudflare resources" → Run workflow** (staging). It creates the database
+   tables in Neon, then the KV namespace, R2 bucket and Hyperdrive config, and prints their ids. Paste that printed summary in the
    project thread (the ids aren't secret). Claude commits them into the `wrangler.toml` files.
 6. Say **go** in the project thread. Then **Actions → Deploy → Run workflow** (staging, migrate
    ticked, all Workers).
