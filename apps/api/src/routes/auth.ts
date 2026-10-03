@@ -66,6 +66,8 @@ export function registerAuthRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       grants: p.grants.map((g) => ({ id: g.id, roleId: g.roleId, roleName: g.roleName, scopeType: g.scopeType, scopeId: g.scopeId, expiresAt: g.expiresAt })),
       capabilities,
       support: p.support ? { orgId: p.support.orgId, organizationName: org?.name ?? "", expiresAt: new Date(Math.max(...p.grants.map((g) => g.expiresAt!.getTime()))) } : null,
+      // Lets the dashboard explain a suspension instead of showing an empty screen. The reason stays internal.
+      organizationSuspended: !!p.organizationSuspended,
     });
   });
 

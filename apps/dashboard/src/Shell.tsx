@@ -68,6 +68,17 @@ export function RestaurantShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [location.pathname]);
 
+  if (me?.organizationSuspended)
+    return (
+      <main className="page stack">
+        <Notice kind="error">Your organization's access has been suspended by the platform. Contact support to restore it.</Notice>
+        <p>
+          <button className="ghost" onClick={() => void signOut().then(() => navigate("/sign-in"))}>
+            Sign out
+          </button>
+        </p>
+      </main>
+    );
   if (error) return <main className="page"><Notice kind="error">{error}</Notice></main>;
   if (!data) return <main className="page"><Loading /></main>;
 

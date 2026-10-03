@@ -38,6 +38,7 @@ export function merchant(c: Ctx): Principal {
   if (!p) throw new HTTPException(401, { message: "Sign in first" });
   if (p.support) return p;
   if (p.user.kind !== "merchant" || !p.user.organizationId) throw new HTTPException(403, { message: "Platform accounts can't change restaurant data" });
+  if (p.organizationSuspended) throw new HTTPException(403, { message: "Your organization's access has been suspended by the platform. Contact support to restore it." });
   return p;
 }
 

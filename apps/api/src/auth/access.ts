@@ -29,13 +29,15 @@ export interface LoadedGrant {
 
 export interface Principal {
   user: UserRow;
-  /** Live grants; expired ones are already filtered out. Empty for platform accounts. */
+  /** Live grants; expired ones are already filtered out. Empty for platform accounts and while the organization is suspended. */
   grants: LoadedGrant[];
   /**
    * Set when a platform admin reads an organization under an Owner's support grant. `user` is still
    * the admin (with organizationId set to that organization) and `grants` hold only read capabilities.
    */
   support?: { orgId: string; grantIds: string[] };
+  /** The person's organization is suspended by the platform: merchant() refuses every request. */
+  organizationSuspended?: boolean;
 }
 
 /** Restaurant people, and platform admins reading under a support grant. */

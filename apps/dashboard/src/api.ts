@@ -108,6 +108,8 @@ export interface Me {
   user: User;
   grants: { id: string; roleId: string; roleName: string; scopeType: "organization" | "brand" | "branch"; scopeId: string; expiresAt: string | null }[];
   capabilities: string[];
+  /** The platform suspended this person's organization: every restaurant screen is refused. */
+  organizationSuspended?: boolean;
   /** Set while a platform admin views an organization read-only under a support grant. */
   support?: { orgId: string; organizationName: string; expiresAt: string } | null;
 }
@@ -485,6 +487,12 @@ export interface AuditEntry {
 export interface Organization {
   id: string;
   name: string;
+  status: "active" | "suspended";
+  suspendedAt: string | null;
+  suspendedBy: string | null;
+  suspensionReason: string | null;
+  /** The suspension also takes the public menu offline. */
+  suspensionHidesMenu: boolean;
   brands: { id: string; nameEn: string; nameAr: string; slug: string }[];
 }
 

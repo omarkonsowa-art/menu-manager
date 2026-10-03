@@ -61,7 +61,14 @@ export function createApi(deps: ApiDeps) {
     const path = c.req.path.replace(/^\/api/, "");
     const supportOrg = path.startsWith("/auth/") && path !== "/auth/me" ? undefined : c.req.header(SUPPORT_HEADER);
     if (!user || user.kind !== "platform" || !supportOrg) {
-      c.set("principal", user ? { user, grants: user.kind === "merchant" ? await loadGrants(db, user.id) : [] } : null);
+      // A suspended organization's people keep their session (so the dashboard can explain why), but
+      // carry no grants: merchant() refuses them, and any check that bypasses it finds no capability.
+      const [org] =
+        user?.kind === "merchant" && user.organizationId
+          ? await db.select({ status: schema.organizations.status }).from(schema.organizations).where(eq(schema.organizations.id, user.organizationId))
+          : [];
+      const organizationSuspended = org?.status === "suspended";
+      c.set("principal", user ? { user, grants: user.kind === "merchant" && !organizationSuspended ? await loadGrants(db, user.id) : [], organizationSuspended } : null);
       return next();
     }
     // Support mode: the single choke point. Only reads get past here, whatever route they are for,
