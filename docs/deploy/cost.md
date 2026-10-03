@@ -15,7 +15,7 @@ Running costs and reliability page is in use, it shows the real usage and cost p
 | Resend | Invitations and resets, far under the free 3,000 a month | $0 |
 | Claude API for PDF and photo imports | Capped at $1 a job and $20 per organization a month; a few imports a month expected | **$0–20**, usually a few dollars |
 | GitHub Actions | Deploys and tests; the uptime schedule stays off | $0 within the free minutes |
-| Domain and DNS | `thefoodgallery.biz` already owned; Cloudflare DNS is free | $0 |
+| Domain and DNS | `crumblabs.app` already owned; Cloudflare DNS is free | $0 |
 
 **Total: about $25–30 a month**, up to about $45 in a month with heavy AI imports.
 

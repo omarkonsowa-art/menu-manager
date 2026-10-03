@@ -23,7 +23,7 @@ Checked against the providers' published limits on 3 October 2026.
 | Analytics Engine | Free 100,000 data points/day | One per menu served | Yes |
 | Queues | Workers Paid includes 1M operations a month | About 3 operations per batch of guest events | Yes |
 | Neon Postgres | Free: 1 GB per project, 100 compute-hours a month, sleeps after 5 idle minutes, 6-hour restore window, Frankfurt available | Database well under 100 MB | Yes. The every-minute timer skips the database unless a release is due (it keeps the next due time in KV), so Neon can sleep |
-| Resend (email) | Free 3,000 emails/month, 100/day | Invitations and password resets | Yes, once the 3 DNS records for `thefoodgallery.biz` are added. Until then emails appear in the API's Workers Logs instead |
+| Resend (email) | Free 3,000 emails/month, 100/day | Invitations and password resets | Yes, once the 3 DNS records for `crumblabs.app` are added. Until then emails appear in the API's Workers Logs instead |
 | GitHub Actions | Private repos: 2,000 minutes/month free | About 5 minutes per deploy | Yes |
 
 Limits on the test setup: Neon's free restore window is 6 hours, not the 24-hour target. The
@@ -61,11 +61,12 @@ to add a step for it). Spreadsheet imports work without it.
 
 ## Addresses
 
-- Staff dashboard: `https://menu-dashboard-staging.<sub>.workers.dev`
-- Guest menus (QR links): `https://menu-guest-staging.<sub>.workers.dev/m/<token>`
+- Staff dashboard: `https://admin-test.crumblabs.app`
+- Guest menus (QR links): `https://menu-test.crumblabs.app/m/<token>`
 
-`<sub>` is the account's workers.dev subdomain, printed by step 5. Moving to
-`admin.`/`menu.thefoodgallery.biz` later is the production environment (see the go-live checklist).
+These need the `crumblabs.app` zone on the same Cloudflare account (Omar, 3 October 2026). The
+workers.dev addresses (`menu-dashboard-staging.<sub>.workers.dev`, `menu-guest-staging.<sub>.workers.dev`)
+keep working. `admin.`/`menu.crumblabs.app` are kept for production (see the go-live checklist).
 
 ## Switching analytics on (done for staging)
 

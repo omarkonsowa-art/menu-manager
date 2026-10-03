@@ -23,10 +23,10 @@ name = "menu-api-staging"
 crons = ["* * * * *", "30 1 * * *"]
 
 [env.staging.vars]
-# The staging dashboard and guest menu run on workers.dev (see their wrangler.toml).
-APP_BASE_URL = "https://menu-dashboard-staging.omarkonsowa.workers.dev"
-GUEST_BASE_URL = "https://menu-guest-staging.omarkonsowa.workers.dev"
-EMAIL_FROM = "Menu Manager (staging) <no-reply@thefoodgallery.biz>"
+# The staging dashboard and guest menu on crumblabs.app (their workers.dev addresses keep working too).
+APP_BASE_URL = "https://admin-test.crumblabs.app"
+GUEST_BASE_URL = "https://menu-test.crumblabs.app"
+EMAIL_FROM = "Menu Manager (staging) <no-reply@crumblabs.app>"
 
 [[env.staging.hyperdrive]]
 binding = "HYPERDRIVE"
@@ -51,9 +51,9 @@ name = "menu-api"
 crons = ["* * * * *", "30 1 * * *"]
 
 [env.production.vars]
-APP_BASE_URL = "https://admin.thefoodgallery.biz"
-GUEST_BASE_URL = "https://menu.thefoodgallery.biz"
-EMAIL_FROM = "Menu Manager <no-reply@thefoodgallery.biz>"
+APP_BASE_URL = "https://admin.crumblabs.app"
+GUEST_BASE_URL = "https://menu.crumblabs.app"
+EMAIL_FROM = "Menu Manager <no-reply@crumblabs.app>"
 
 [[env.production.hyperdrive]]
 binding = "HYPERDRIVE"

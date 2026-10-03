@@ -50,7 +50,7 @@ grows: roughly 25 rows per menu visit. Keep an eye on storage in Neon's dashboar
 Once, after the first production migration:
 
 ```sh
-DATABASE_URL="<production direct URL>" APP_BASE_URL="https://admin.thefoodgallery.biz" \
+DATABASE_URL="<production direct URL>" APP_BASE_URL="https://admin.crumblabs.app" \
   npm run admin:create -- omar@example.com "Omar Konsowa"
 ```
 

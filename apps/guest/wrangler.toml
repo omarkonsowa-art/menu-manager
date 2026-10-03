@@ -49,11 +49,12 @@ service = "menu-analytics"
 # needs the menu-analytics queue and the analytics Worker created, then the same queue and
 # INGEST bindings as above added under this environment (see docs/deploy/go-live.md).
 
-# Staging is the cheap test setup: it runs on the free workers.dev address, so the domain's DNS
-# doesn't have to move to Cloudflare. <sub> is the account's workers.dev subdomain (Workers → Overview).
+# Staging is the cheap test setup, on menu-test.crumblabs.app (the crumblabs.app zone is on
+# Cloudflare) and still on its workers.dev address.
 [env.staging]
 name = "menu-guest-staging"
 workers_dev = true
+routes = [{ pattern = "menu-test.crumblabs.app", custom_domain = true }]
 
 # Guest analytics is on in the test setup (Omar, 2026-10-03); production stays off.
 [env.staging.vars]
@@ -89,7 +90,7 @@ service = "menu-analytics-staging"
 
 [env.production]
 name = "menu-guest"
-routes = [{ pattern = "menu.thefoodgallery.biz", custom_domain = true }]
+routes = [{ pattern = "menu.crumblabs.app", custom_domain = true }]
 
 [env.production.vars]
 ANALYTICS = "off"

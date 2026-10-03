@@ -13,7 +13,7 @@ Each line needs the named person's say-so. Nothing is switched on by default.
 
 ## Accounts and DNS
 - [ ] Cloudflare account, Neon project and GitHub environments set up (README, "First-time setup").
-- [ ] `thefoodgallery.biz` (or the chosen domain) on Cloudflare, with `menu.` and `admin.` (and the
+- [ ] `crumblabs.app` (or the chosen domain) on Cloudflare, with `menu.` and `admin.` (and the
       `-staging` pair) attached as Worker custom domains.
 - [ ] Resend domain verified: the 3 DNS records (DKIM, SPF, MX for bounces) added and showing
       "Verified"; `RESEND_API_KEY` set. Send one test invitation to Omar on staging.
