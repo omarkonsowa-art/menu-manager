@@ -17,6 +17,7 @@
     "admin:create": "tsx scripts/create-admin.ts",
     "dashboard": "npm run dev -w @menu/dashboard",
     "build:dashboard": "npm run build -w @menu/dashboard",
+    "db:migrate": "tsx scripts/db-migrate.ts",
     "build:collector": "tsx scripts/build-collector.ts",
     "test:perf": "vitest run --config vitest.perf.config.ts"
   },

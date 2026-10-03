@@ -453,6 +453,32 @@ export const approvalRequests = pgTable("approval_requests", {
 });
 
 /**
+ * Temporary, read-only access an Owner gives a platform admin to help with their organization
+ * (permissions plan, section 7). Always expires: 3 days by default, 14 at most (D7). The admin reads
+ * as themselves; nobody can act as a restaurant person.
+ */
+export const supportGrants = pgTable(
+  "support_grants",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    /** The platform account given access (users.kind = "platform"). */
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    scopeType: text("scope_type", { enum: ["organization", "brand", "branch"] }).notNull(),
+    /** Organization, brand or branch id, matching scopeType. */
+    scopeId: text("scope_id").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedBy: text("revoked_by"),
+    /** Why support was asked for; shown to the admin and kept in the log. */
+    note: text("note").notNull().default(""),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("support_grants_user").on(t.userId, t.organizationId)],
+);
+
+/**
  * A branch publish set for a later time (PRD section 10). The draft is locked when it is scheduled:
  * `source` is exactly what goes live, so edits made afterwards stay in the draft for a later publish.
  * Permissions, the approval and the menu's problems are checked again when it runs.

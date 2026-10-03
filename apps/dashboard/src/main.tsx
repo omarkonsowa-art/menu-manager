@@ -66,7 +66,8 @@ function App() {
     );
   }
 
-  if (me.user.kind === "platform") {
+  // A platform admin viewing an organization under support access gets the restaurant screens, read-only.
+  if (me.user.kind === "platform" && !me.support) {
     return (
       <Routes>
         {publicRoutes}
