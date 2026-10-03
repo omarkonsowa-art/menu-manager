@@ -102,6 +102,8 @@ export const products = pgTable("products", {
   badges: jsonb("badges").$type<string[]>().notNull().default([]),
   /** Dietary attributes the merchant set, e.g. vegetarian (see DIETARY in @menu/core). Never inferred. */
   dietary: jsonb("dietary").$type<string[]>().notNull().default([]),
+  /** When the dish is offered (see @menu/core schedule.ts), for every branch in its own timezone. Null = always. */
+  schedule: jsonb("schedule"),
   /** Stable key from the import source, so re-imports update rather than duplicate. */
   importKey: text("import_key"),
   createdAt: createdAt(),

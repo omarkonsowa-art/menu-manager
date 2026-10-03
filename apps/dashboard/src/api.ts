@@ -181,6 +181,8 @@ export interface Product {
   /** Missing when the merchant set none. */
   badges?: Badge[];
   dietary?: Dietary[];
+  /** When the dish is offered, in each branch's local time. Missing = always. */
+  schedule?: Schedule | null;
 }
 
 export interface Catalog {

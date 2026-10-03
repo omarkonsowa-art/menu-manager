@@ -74,6 +74,8 @@ export async function loadCatalog(db: Db, brandId: string): Promise<{ products: 
       })),
       // Only when set, so sources (and approval hashes) of dishes without them stay as they were.
       ...tagsOf(p),
+      // Only dishes with hours carry the key, so sources stored before dish schedules compare equal.
+      ...(p.schedule ? { schedule: p.schedule as Schedule } : {}),
     })),
     categories: categoryRows.map((c) => ({
       id: c.id,

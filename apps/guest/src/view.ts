@@ -44,6 +44,7 @@ export const UI = {
     emptyOrderHint: "Tap + on any dish, or open it to choose options.",
     notToday: "Not available today",
     dietFilter: "Show only",
+    notNow: "Not available now",
   },
   ar: {
     search: "ابحث عن طبق، مثل كفتة أو ملوخية",
@@ -83,6 +84,7 @@ export const UI = {
     emptyOrderHint: "اضغط + على أي طبق، أو افتحه لاختيار التفاصيل.",
     notToday: "غير متاح اليوم",
     dietFilter: "اعرض فقط",
+    notNow: "غير متاح الآن",
   },
 } as const;
 
@@ -110,6 +112,12 @@ export interface MenuView {
   timezone: string;
 }
 export const viewAt = (data: MenuData, at: Date): MenuView => menuAt(data, at);
+
+/**
+ * Dishes on the Order that the menu isn't offering at this moment (outside their hours, or their
+ * section's menu is off). They stay on the Order, marked, and drop out of the estimate.
+ */
+export const offNow = (data: MenuData, at: Date) => new Set(viewAt(data, at).unavailable.map((u) => u.id));
 
 /** A dish's prices at one moment, offers included (priceAt from @menu/core). */
 export interface PriceShown {
