@@ -1,7 +1,7 @@
 import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { schema, type Db } from "@menu/db";
 import { scopeCovers, type Target } from "./auth/access";
-import type { EmailMessage } from "./email/mailer";
+import type { EmailMessage, Mailer } from "./email/mailer";
 import { notificationEmail } from "./email/templates";
 import type { ApiDeps } from "./env";
 import { newId } from "./ids";
@@ -29,6 +29,9 @@ export const isNotificationEvent = (x: unknown): x is NotificationEvent => typeo
 
 type Recipient = { id: string; email: string; name: string };
 
+/** What notify() needs from the app: no mailer means inbox only. */
+export type NotifyDeps = { mailer?: Mailer; appBaseUrl?: string };
+
 export interface NotifyInput {
   recipients: Iterable<string>;
   event: NotificationEvent;
@@ -51,9 +54,9 @@ export interface NotifyInput {
  * Tells people about an event: one inbox row each, always, then an email to those who haven't
  * switched this event's email off. Only active accounts get email: invited people receive their
  * invitation instead, and disabled ones nothing at all. A failing email never undoes the inbox row
- * or the action that caused it.
+ * or the action that caused it. Without a mailer, only the inbox rows are written.
  */
-export async function notify(db: Db, deps: Pick<ApiDeps, "mailer" | "appBaseUrl">, n: NotifyInput): Promise<{ notified: string[]; emailed: string[] }> {
+export async function notify(db: Db, deps: NotifyDeps, n: NotifyInput): Promise<{ notified: string[]; emailed: string[] }> {
   const ids = [...new Set(n.recipients)].filter((id) => id && id !== n.actor);
   if (!ids.length) return { notified: [], emailed: [] };
   const people = (await db.select().from(users).where(inArray(users.id, ids))).filter(
@@ -77,6 +80,8 @@ export async function notify(db: Db, deps: Pick<ApiDeps, "mailer" | "appBaseUrl"
     })),
   );
 
+  if (!deps.mailer) return { notified: people.map((u) => u.id), emailed: [] };
+  const mailer = deps.mailer;
   const active = people.filter((u) => u.status === "active");
   const off = active.length
     ? new Set(
@@ -86,11 +91,11 @@ export async function notify(db: Db, deps: Pick<ApiDeps, "mailer" | "appBaseUrl"
       )
     : new Set<string>();
   const emailed: string[] = [];
-  const link = `${deps.appBaseUrl}${n.link ?? "/notifications"}`;
+  const link = `${deps.appBaseUrl ?? ""}${n.link ?? "/notifications"}`;
   for (const u of active.filter((x) => !off.has(x.id))) {
     const message = n.email ? n.email(u) : notificationEmail({ to: u.email, tag: n.event.replace(".", "_"), title: n.title, body: n.body ?? "", link });
     try {
-      await deps.mailer.send(message);
+      await mailer.send(message);
       emailed.push(u.id);
     } catch (e) {
       console.error(`Notification email to ${u.email} failed: ${(e as Error).message}`);
@@ -151,7 +156,7 @@ export async function grantScopeTarget(db: Db, orgId: string, scopeType: "organi
   return { orgId };
 }
 
-type Deps = Pick<ApiDeps, "mailer" | "appBaseUrl">;
+type Deps = NotifyDeps;
 type GrantLike = { id: string; userId: string; organizationId: string; scopeType: "organization" | "brand" | "branch"; scopeId: string; expiresAt?: Date | null };
 
 /** Access given or removed: the Owners covering that scope, plus the person affected (plan section 8). */
@@ -197,7 +202,7 @@ export async function notifyOwnerChange(db: Db, deps: Deps, opts: { orgId: strin
   });
 }
 
-/* ----- events with no code path yet: ready for the work that adds them ----- */
+/* ----- publish failures, expiring access (no daily job calls it yet) and support access ----- */
 
 /**
  * A publish or scheduled release didn't go live (plan section 5 rule 5, section 8): tell the

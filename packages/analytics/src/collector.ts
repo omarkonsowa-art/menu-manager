@@ -176,8 +176,10 @@ export function startCollector(opts: CollectorOptions): CollectorApi {
     clearTimeout(timers.get(el));
     timers.delete(el);
   };
+  /** The offer a banner shows: `data-promotion-id`, or the menu's offer banners' `data-go-promo`. */
+  const bannerPromo = (el: HTMLElement) => el.dataset.promotionId ?? el.dataset.goPromo;
   /** Dish cards count once per dish; promotion banners once per promotion. */
-  const exposureKey = (el: HTMLElement) => (el.dataset.productId ? `i:${el.dataset.productId}` : `p:${el.dataset.promotionId}`);
+  const exposureKey = (el: HTMLElement) => (el.dataset.productId ? `i:${el.dataset.productId}` : `p:${bannerPromo(el)}`);
   const startTimer = (el: Element) => {
     const card = el as HTMLElement;
     const key = exposureKey(card);
@@ -188,7 +190,8 @@ export function startCollector(opts: CollectorOptions): CollectorApi {
         timers.delete(el);
         if (exposurePaused() || !qualifying.get(el) || seen.has(key)) return;
         remember(key);
-        const promo = card.dataset.promotionId ? { promotion_id: card.dataset.promotionId } : {};
+        const promoId = card.dataset.productId ? card.dataset.promotionId : bannerPromo(card);
+        const promo = promoId ? { promotion_id: promoId } : {};
         if (card.dataset.productId) emit("item_impression", { product_id: card.dataset.productId, placement_id: card.dataset.placementId, ...promo });
         else emit("promotion_impression", promo);
       }, RULES_V1.impressionMs),
@@ -208,7 +211,7 @@ export function startCollector(opts: CollectorOptions): CollectorApi {
     { threshold: [0, 0.25, 0.5, 0.75, 1] },
   );
   // Cards and banners in the page, not the copies inside an open dish or Order sheet.
-  const EXPOSABLE = "[data-product-id], [data-promotion-id]:not([data-product-id])";
+  const EXPOSABLE = "[data-product-id], [data-promotion-id]:not([data-product-id]), [data-go-promo]:not([data-product-id])";
   const exposable = (root: Element | Document) =>
     [...(root instanceof Element && root.matches(EXPOSABLE) ? [root] : []), ...root.querySelectorAll(EXPOSABLE)].filter((el) => !el.closest('[role="dialog"]'));
   exposable(document).forEach((el) => io.observe(el));
