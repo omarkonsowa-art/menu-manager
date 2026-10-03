@@ -218,12 +218,16 @@ describe("checks when a release runs", () => {
   });
 
   it("fails when the approval it relied on no longer holds", async () => {
-    const { branchId, req, at, r } = await approvedRelease("sched-bm5@local.test", 72200);
+    const { branchId, mgr, req, at, r } = await approvedRelease("sched-bm5@local.test", 72200);
     await dbHandle.db.update(schema.approvalRequests).set({ status: "stale" }).where(eq(schema.approvalRequests.id, req.id));
     const [ran] = (await runDueReleases(dbHandle.db, store, at)).filter((x) => x.id === r.id);
     expect(ran!.status).toBe("failed");
     expect(ran!.reason).toMatch(/approval it relied on no longer applies \(it is now stale\)/);
     expect(livePrice(branchId, dishes[1]!.id)).toBe(dishes[1]!.price);
+    // The scheduler also finds it in their inbox.
+    const inbox = await dbHandle.db.select().from(schema.notifications).where(and(eq(schema.notifications.userId, mgr.userId), eq(schema.notifications.event, "release.failed")));
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0]!.body).toMatch(/no longer applies/);
   });
 
   it("fails when the approver lost the right to approve", async () => {

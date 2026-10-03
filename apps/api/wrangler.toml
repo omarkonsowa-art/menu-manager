@@ -23,18 +23,18 @@ crons = ["* * * * *"]
 
 [env.staging.vars]
 # The staging dashboard and guest menu run on workers.dev (see their wrangler.toml).
-APP_BASE_URL = "https://menu-dashboard-staging.REPLACE_WITH_WORKERS_SUBDOMAIN.workers.dev"
-GUEST_BASE_URL = "https://menu-guest-staging.REPLACE_WITH_WORKERS_SUBDOMAIN.workers.dev"
+APP_BASE_URL = "https://menu-dashboard-staging.omarkonsowa.workers.dev"
+GUEST_BASE_URL = "https://menu-guest-staging.omarkonsowa.workers.dev"
 EMAIL_FROM = "Menu Manager (staging) <no-reply@thefoodgallery.biz>"
 
 [[env.staging.hyperdrive]]
 binding = "HYPERDRIVE"
-id = "REPLACE_WITH_STAGING_HYPERDRIVE_ID"
+id = "8a38193e6bd24d57b2b1737d23c1f47a"
 
 # The same KV and R2 the staging guest Worker reads: publishing writes straight into them.
 [[env.staging.kv_namespaces]]
 binding = "MENU_KV"
-id = "REPLACE_WITH_STAGING_KV_NAMESPACE_ID"
+id = "77d991bbc2354b67a3293a1a4a712885"
 
 [[env.staging.r2_buckets]]
 binding = "SNAPSHOTS"

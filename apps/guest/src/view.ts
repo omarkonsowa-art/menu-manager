@@ -15,7 +15,7 @@ export const UI = {
     unavailable: "This dish isn't available right now.",
     notFound: "This menu is not available.",
     updated: "Menu updated",
-    offline: "Offline · showing the saved menu",
+    offline: (time: string) => `Offline — last updated at ${time}; confirm prices and availability with staff`,
     language: "Language: English",
     clear: "Clear search",
     close: "Close",
@@ -43,6 +43,7 @@ export const UI = {
     emptyOrder: "Your order is empty",
     emptyOrderHint: "Tap + on any dish, or open it to choose options.",
     notToday: "Not available today",
+    notNow: "Not available now",
   },
   ar: {
     search: "ابحث عن طبق، مثل كفتة أو ملوخية",
@@ -53,7 +54,7 @@ export const UI = {
     unavailable: "هذا الطبق غير متاح حالياً.",
     notFound: "هذه القائمة غير متاحة.",
     updated: "آخر تحديث للمنيو",
-    offline: "غير متصل · يعرض المنيو المحفوظ",
+    offline: (time: string) => `غير متصل — آخر تحديث الساعة ${time}؛ يرجى تأكيد الأسعار والتوافر مع فريق المطعم`,
     language: "اللغة: عربي",
     clear: "مسح البحث",
     close: "إغلاق",
@@ -81,6 +82,7 @@ export const UI = {
     emptyOrder: "طلبك فارغ",
     emptyOrderHint: "اضغط + على أي طبق، أو افتحه لاختيار التفاصيل.",
     notToday: "غير متاح اليوم",
+    notNow: "غير متاح الآن",
   },
 } as const;
 
@@ -108,6 +110,12 @@ export interface MenuView {
   timezone: string;
 }
 export const viewAt = (data: MenuData, at: Date): MenuView => menuAt(data, at);
+
+/**
+ * Dishes on the Order that the menu isn't offering at this moment (outside their hours, or their
+ * section's menu is off). They stay on the Order, marked, and drop out of the estimate.
+ */
+export const offNow = (data: MenuData, at: Date) => new Set(viewAt(data, at).unavailable.map((u) => u.id));
 
 /** A dish's prices at one moment, offers included (priceAt from @menu/core). */
 export interface PriceShown {

@@ -277,7 +277,7 @@ describe("guest page", () => {
     const sw = await guest.mf.dispatchFetch("http://menu.local/m/sw.js");
     expect(sw.status).toBe(200);
     expect(sw.headers.get("content-type")).toContain("javascript");
-    expect(await sw.text()).toContain("menu-pages-v1");
+    expect(await sw.text()).toContain("menu-pages-v2");
   });
 
   it("follows the phone's light or dark setting", async () => {

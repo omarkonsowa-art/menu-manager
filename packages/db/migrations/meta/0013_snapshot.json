@@ -1,5 +1,5 @@
 {
-  "id": "fa464f69-2623-43ea-b2d2-865c0f041de6",
+  "id": "4ae55d12-7ec8-4959-964a-5037dfa361d2",
   "prevId": "6c363b06-863c-4913-a300-eab9147e79b5",
   "version": "7",
   "dialect": "postgresql",
@@ -1122,12 +1122,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -2047,27 +2041,15 @@
           "primaryKey": false,
           "notNull": false
         },
+        "schedule": {
+          "name": "schedule",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "import_key": {
           "name": "import_key",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sku": {
-          "name": "sku",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pos_ref": {
-          "name": "pos_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

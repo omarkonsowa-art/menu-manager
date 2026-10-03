@@ -8,6 +8,7 @@ import { publishBranch, rollbackSource } from "./publish";
 import { audit } from "./audit";
 import { actorOf } from "./env";
 import { scheduledReleaseEmail } from "./email/templates";
+import { notifyPublishFailed } from "./notify";
 import type { Mailer } from "./email/mailer";
 import type { MenuStore } from "./store";
 
@@ -145,6 +146,15 @@ async function activate(db: Db, store: MenuStore, r: ScheduledRelease, now: Date
           link: `${run.appBaseUrl ?? ""}/branches/${r.branchId}/publish`,
         }),
       );
+    }
+  }
+  // A release that didn't go out also lands in the inbox of the scheduler and the Owners covering the
+  // branch. Inbox only: the scheduler already has the email above, and Owners needn't get one too.
+  if (outcome.status === "failed" && b) {
+    try {
+      await notifyPublishFailed(db, { appBaseUrl: run.appBaseUrl }, { orgId: r.organizationId, brandId: b.brandId, branchId: r.branchId, publisherId: r.scheduledBy, reason: outcome.reason, scheduled: true });
+    } catch (e) {
+      console.error("scheduled release: inbox notice failed", e);
     }
   }
   return outcome;

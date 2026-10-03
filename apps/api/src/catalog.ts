@@ -86,6 +86,8 @@ export async function loadCatalogRows(db: Db, brandId: string): Promise<{ produc
       sku: p.sku,
       posRef: p.posRef,
       archivedAt: p.archivedAt,
+      // Only dishes with hours carry the key, so sources stored before dish schedules compare equal.
+      ...(p.schedule ? { schedule: p.schedule as Schedule } : {}),
     })),
     categories: categoryRows.map((c) => ({
       id: c.id,

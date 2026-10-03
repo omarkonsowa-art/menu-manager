@@ -27,6 +27,11 @@ export function localDay(t: number, tz = REPORTING_TZ): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
 }
 
+/** Local hour (0-23) of an instant in `tz`. */
+export function localHour(t: number, tz = REPORTING_TZ): number {
+  return Number(new Intl.DateTimeFormat("en-GB", { timeZone: tz, hourCycle: "h23", hour: "2-digit" }).format(new Date(t)));
+}
+
 /** Days from `from` to `to` inclusive. */
 export function daysBetween(from: string, to: string): string[] {
   const out: string[] = [];
