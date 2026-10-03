@@ -3,6 +3,7 @@ import type { Db } from "@menu/db";
 import * as q from "./queries";
 import { ingest, purgeOldIps, type IngestMessage } from "./ingest";
 import { rollupDay } from "./rollup";
+import { applyRetention, retentionCutoff } from "./retention";
 import { localDay } from "./time";
 
 /**
@@ -78,7 +79,7 @@ export function analyticsReadRoutes(db: Db, authorize: Authorize) {
  * Internal endpoints, called only by the guest worker's queue consumer and the scheduler,
  * authenticated with a shared token:
  *   POST /ingest   body: IngestMessage[]
- *   POST /rollup   body: { day?: "YYYY-MM-DD" }  (default today and yesterday)
+ *   POST /rollup   body: { day?: "YYYY-MM-DD" }  (default today and yesterday), then the retention clean-up
  */
 export function analyticsInternalRoutes(db: Db, token: string) {
   const app = new Hono();
@@ -99,10 +100,22 @@ export function analyticsInternalRoutes(db: Db, token: string) {
   });
   app.post("/rollup", async (c) => {
     const body = await c.req.json<{ day?: string }>().catch(() => ({}) as { day?: string });
-    const days = body.day && DAY.test(body.day) ? [body.day] : [localDay(Date.now() - 86_400_000), localDay(Date.now())];
-    for (const d of days) await rollupDay(db, d);
-    await purgeOldIps(db);
-    return c.json({ days });
+    const day = body.day && DAY.test(body.day) ? body.day : undefined;
+    // Raw events before the cutoff may be gone, and rebuilding from them would shrink the rollup.
+    if (day && day < retentionCutoff()) return c.json({ error: "that day is past raw-event retention; its rollup is final" }, 400);
+    return c.json(await runRollup(db, { day }));
   });
   return app;
+}
+
+/**
+ * The scheduled job (every 5 minutes): rebuild today's and yesterday's rollups (or one given day),
+ * then drop IP addresses past 30 days and raw events past 24 months.
+ */
+export async function runRollup(db: Db, { day, now = Date.now() }: { day?: string; now?: number } = {}) {
+  const days = day ? [day] : [localDay(now - 86_400_000), localDay(now)];
+  for (const d of days) await rollupDay(db, d);
+  await purgeOldIps(db, now);
+  const retention = await applyRetention(db, now);
+  return { days, retention };
 }
