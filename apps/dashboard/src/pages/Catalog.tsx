@@ -5,6 +5,7 @@ import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { DishPhoto } from "./DishPhoto";
 import { Bilingual, Loading, Notice, money, parsePounds, toPounds, useAction, useLoad } from "../ui";
+import { DishHoursButton, DishHoursNote } from "./DishHours";
 
 /** Brand master catalog: one row per product, shared by every branch. */
 export function Catalog() {
@@ -83,12 +84,14 @@ export function Catalog() {
                     <td>
                       <Bilingual en={p.name.en} ar={p.name.ar} />
                       {others.length > 0 && <small className="muted block">Also in {others.join(", ")}</small>}
+                      <DishHoursNote product={p} />
                     </td>
                     <td className="num">{priceLabel(p)}</td>
                     <td>
                       <small className="muted">{p.optionGroups.map((g) => `${g.name.en}: ${g.options.length}`).join(" · ") || "—"}</small>
                     </td>
                     <td className="actions">
+                      <DishHoursButton product={p} onSaved={(msg) => { setSaved(msg); void reload(); }} />
                       {(can("catalog.edit") || can("price.edit")) && (
                         <button className="ghost" onClick={() => setEditing(p)}>
                           Edit

@@ -53,6 +53,7 @@ export function resolveBranchProduct(
     imageUrl: product.imageUrl,
     ...(product.photo ? { photo: product.photo } : {}),
     optionGroups,
+    ...(product.schedule ? { schedule: product.schedule } : {}),
   };
 }
 

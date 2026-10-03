@@ -1,5 +1,5 @@
 {
-  "id": "3881dd6e-dc3b-4d02-abb9-1c90ef9005c1",
+  "id": "4ae55d12-7ec8-4959-964a-5037dfa361d2",
   "prevId": "6c363b06-863c-4913-a300-eab9147e79b5",
   "version": "7",
   "dialect": "postgresql",
@@ -2041,8 +2041,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "photo": {
-          "name": "photo",
+        "schedule": {
+          "name": "schedule",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false

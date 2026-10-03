@@ -45,6 +45,8 @@ export interface CatalogProduct {
   /** An uploaded photo (with its resized versions). Missing on products without one, and on data from before uploads. */
   photo?: DishPhoto;
   optionGroups: CatalogOptionGroup[];
+  /** When the dish is offered, set once for the brand and read in each branch's timezone. Missing = always. */
+  schedule?: Schedule | null;
 }
 
 export interface CatalogCategory {
@@ -141,6 +143,8 @@ export interface SnapshotProduct {
    * the first offer that is on at that moment. Prices here are final; nothing stacks.
    */
   offers?: SnapshotOffer[];
+  /** When the dish is offered (breakfast-only, a seasonal week…). Missing = whenever its section is on. */
+  schedule?: Schedule;
 }
 
 export interface SnapshotOffer {
@@ -176,7 +180,7 @@ export interface MenuSnapshot {
   categories: SnapshotCategory[];
   products: Record<string, SnapshotProduct>;
   /**
-   * Products the branch offers but is not showing right now (hidden; later also out of schedule).
+   * Products the branch offers but is not showing right now (hidden; dishes outside their own hours are added at view time).
    * Never rendered as dishes: search uses it to tell "not available now" from "not on the menu".
    */
   unavailable: { id: string; name: Localized }[];

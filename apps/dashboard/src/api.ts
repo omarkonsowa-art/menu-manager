@@ -179,6 +179,8 @@ export interface Product {
   imageUrl: string | null;
   photo?: DishPhoto;
   optionGroups: OptionGroup[];
+  /** When the dish is offered, in each branch's local time. Missing = always. */
+  schedule?: Schedule | null;
 }
 
 export interface Catalog {

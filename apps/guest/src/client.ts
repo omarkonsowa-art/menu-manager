@@ -17,6 +17,7 @@ import {
   optionPrice,
   priceShown,
   viewAt,
+  offNow,
   type PriceShown,
   money as fmt,
   pick,
@@ -585,22 +586,25 @@ $("#main").addEventListener("keydown", (e) => {
 });
 
 /** The Order as a guest check. An estimate only: nothing is sent anywhere. */
-const orderTotal = () =>
-  order.reduce((a, l) => {
+const orderTotal = () => {
+  const off = offNow(data, new Date());
+  return order.reduce((a, l) => {
     const p = data.products[l.pid]!;
-    return p.availability === "sold_out" ? a : a + unitPrice(p, l.sel, priceNow(p)) * l.qty;
+    return p.availability === "sold_out" || off.has(l.pid) ? a : a + unitPrice(p, l.sel, priceNow(p)) * l.qty;
   }, 0);
+};
 let orderBusy = false;
 function openOrder(confirming = false, again = false) {
   const ui = t();
+  const off = offNow(data, new Date());
   const rows = order
     .map((l, i) => {
       const p = data.products[l.pid] as SnapshotProduct;
-      const sold = p.availability === "sold_out";
+      const sold = p.availability === "sold_out" || off.has(l.pid);
       const det = selectionNames(p, l.sel, lang);
       return `<div class="line${sold ? " gone" : ""}">
 <span class="q">${l.qty}×</span>
-<div style="min-width:0"><h3>${esc(pick(p.name, lang))}</h3>${det.length ? `<div class="det">${det.map(esc).join(" · ")}</div>` : ""}${sold ? `<div class="det"><span class="tag sold">${ui.notToday}</span></div>` : ""}</div>
+<div style="min-width:0"><h3>${esc(pick(p.name, lang))}</h3>${det.length ? `<div class="det">${det.map(esc).join(" · ")}</div>` : ""}${sold ? `<div class="det"><span class="tag sold">${p.availability === "sold_out" ? ui.notToday : ui.notNow}</span></div>` : ""}</div>
 <span class="amt">${p.displayPrice === null ? "" : esc(money(unitPrice(p, l.sel, priceNow(p)) * l.qty))}</span>
 <div class="ctrls"><div class="stepper"><button type="button" data-i="${i}" data-d="-1" aria-label="${ui.less}">−</button><span>${l.qty}</span><button type="button" data-i="${i}" data-d="1" aria-label="${ui.more}">+</button></div><button type="button" class="rm" data-rm="${i}" aria-label="${ui.remove}">${TORN}<span>${ui.remove}</span></button></div>
 </div>`;

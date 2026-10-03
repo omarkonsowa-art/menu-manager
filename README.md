@@ -70,6 +70,11 @@ menu imported into one shared catalog and live on two test branches.
   ranges plus weekly hours, read in the branch's timezone (`Africa/Cairo` by default, daylight
   saving included) as `[start, end)`. Routes: `/api/brands/:id/menus`, `/api/menus/:id`,
   `/api/branches/:id/menus/:menuId`, `PATCH /api/branches/:id` for the timezone.
+- **Dish hours**: a single dish can have its own schedule from the same engine (breakfast-only
+  foul, an Eid week), set once on the master catalog with `PUT /api/products/:id/schedule` and read
+  in each branch's timezone. Outside its hours the dish leaves its sections (search says "not
+  available now"), the page refreshes at the boundary, and a dish already on the guest's Order is
+  marked "Not available now" and left out of the estimate instead of disappearing.
 - **Promotions**: fixed price, percentage off or amount off, aimed at dishes, whole sections
   (each dish counted once) or single sizes/extras, for chosen branches or all of them, with a
   schedule from the same engine (happy hour is just weekly hours). One offer wins per price, by
@@ -144,7 +149,7 @@ menu imported into one shared catalog and live on two test branches.
   the exact photo it was published with, so history and going back show the right one.
 
 - **Staff dashboard** (`apps/dashboard`, React + Vite): sign-in, invitations and password resets;
-  brand catalog and master prices; each branch's dishes, branch prices (including size prices) and
+  brand catalog and master prices, with hours per dish; each branch's dishes, branch prices (including size prices) and
   sold out / hidden, usable on a phone; brand menus (such as Breakfast) and each branch's menus,
   hours and time zone; offers with branches, targets, priority and schedule; menu import from Excel,
   or from PDFs and photos read by Claude with the cost shown before reading; preview and publish
@@ -196,7 +201,7 @@ menu imported into one shared catalog and live on two test branches.
   `npx tsx scripts/demo-analytics.ts` plus `npm run dashboard` shows them with 30 days of made-up visits.
 
 
-Not built yet: schedules on single dishes, scheduled releases.
+Not built yet: scheduled releases.
 
 ## Layout
 
