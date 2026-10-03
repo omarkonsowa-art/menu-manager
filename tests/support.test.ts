@@ -87,6 +87,17 @@ describe("opening support", () => {
     const log = await accounts.owner<Entry[]>("GET", "/audit?action=support.open");
     expect(log[0]?.entityId).toBe(g.id);
   });
+
+  it("tells the organization's other Owners in their inbox, not the Owner who opened it", async () => {
+    await accounts.admin("POST", `/platform/organizations/${accounts.orgId}/owners`, { email: "owner2@local.test", name: "Owner Two" });
+    const [o2] = await dbHandle.db.select().from(schema.users).where(eq(schema.users.email, "owner2@local.test"));
+    const g = await accounts.owner<Grant>("POST", "/team/support", { email: "helper@platform.test", note: "Second opinion" });
+    const rows = await dbHandle.db.select().from(schema.notifications).where(eq(schema.notifications.entityId, g.id));
+    expect(rows.map((r) => [r.userId, r.event])).toEqual([[o2!.id, "support.opened"]]);
+    expect(rows[0]!.title).toMatch(/Support access opened/);
+    // Leave the helper with the one grant the later tests expect.
+    await accounts.owner("POST", `/team/support/${g.id}/revoke`);
+  });
 });
 
 describe("reading under support", () => {
