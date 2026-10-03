@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
-import { api, get, type Organization, type Owner, type User } from "../api";
+import { ApiError, api, get, type Organization, type Owner, type User } from "../api";
 import { useSession } from "../session";
 import { Loading, Notice, useAction, useLoad } from "../ui";
 
@@ -34,7 +34,9 @@ export function Organizations() {
           {data.map((o) => (
             <li key={o.id} className="card">
               <Link to={`/console/organizations/${o.id}`} className="request-link">
-                <strong>{o.name}</strong>
+                <strong>
+                  {o.name} {o.status === "suspended" && <span className="pill warn">Suspended</span>}
+                </strong>
                 <span className="muted">{o.brands.map((b) => b.nameEn).join(", ") || "No brands yet"}</span>
               </Link>
             </li>
@@ -56,16 +58,18 @@ export function Organizations() {
   );
 }
 
-interface OrgDetail {
-  id: string;
-  name: string;
+interface OrgDetail extends Omit<Organization, "brands"> {
+  suspendedByName: string | null;
   brands: { id: string; nameEn: string; nameAr: string; slug: string; branches: { id: string; nameEn: string }[] }[];
   owners: Owner[];
 }
 
 export function OrganizationDetail() {
   const { orgId } = useParams();
+  const { me } = useSession();
+  const isSuper = me?.user.platformRole === "super_admin";
   const { data, error, reload } = useLoad(() => get<OrgDetail>(`/platform/organizations/${orgId}`), [orgId]);
+  const [suspension, setSuspension] = useState({ reason: "", hideMenu: false });
   const [message, setMessage] = useState<string | null>(null);
   const action = useAction();
   const [owner, setOwner] = useState({ email: "", name: "", brandIds: [] as string[] });
@@ -80,6 +84,37 @@ export function OrganizationDetail() {
       setMessage(msg);
       await reload();
     }
+  };
+
+  /**
+   * Removing or disabling the last Owner of all brands is refused. A super admin is shown the reason and
+   * may confirm an override, which the server records in the audit log.
+   */
+  const ownerAct = (method: string, path: string, msg: string) =>
+    act(async () => {
+      try {
+        return await api(method, path);
+      } catch (e) {
+        if (isSuper && e instanceof ApiError && e.status === 409 && confirm(`${e.message}\n\nOverride and do it anyway? The organization will have no Owner of all brands.`)) {
+          return await api(method, path, { force: true });
+        }
+        throw e;
+      }
+    }, msg);
+
+  const suspend = (e: FormEvent) => {
+    e.preventDefault();
+    if (!confirm(`Suspend ${data.name}? Everyone in this organization loses dashboard access until it is reactivated.`)) return;
+    void act(() => api("POST", `/platform/organizations/${orgId}/suspend`, suspension), "Organization suspended. Its people are refused from their next request.").then(() =>
+      setSuspension({ reason: "", hideMenu: false }),
+    );
+  };
+
+  const reactivate = (e: FormEvent) => {
+    e.preventDefault();
+    void act(() => api("POST", `/platform/organizations/${orgId}/reactivate`, { reason: suspension.reason }), "Organization reactivated. Its people have access again.").then(() =>
+      setSuspension({ reason: "", hideMenu: false }),
+    );
   };
 
   const addOwner = (e: FormEvent) => {
@@ -103,11 +138,51 @@ export function OrganizationDetail() {
           <p>
             <Link to="/console">← Organizations</Link>
           </p>
-          <h1>{data.name}</h1>
+          <h1>
+            {data.name} {data.status === "suspended" && <span className="pill warn">Suspended</span>}
+          </h1>
         </div>
       </div>
       <Notice kind="success">{message}</Notice>
       <Notice kind="error">{action.error}</Notice>
+      <section className="card stack">
+        <h2>Access</h2>
+        {data.status === "suspended" ? (
+          <>
+            <Notice kind="warning">
+              Suspended{data.suspendedAt ? ` on ${new Date(data.suspendedAt).toLocaleString()}` : ""}
+              {data.suspendedByName ? ` by ${data.suspendedByName}` : ""}. Reason: {data.suspensionReason}
+            </Notice>
+            <p className="muted">
+              Public menu: {data.suspensionHidesMenu ? "to be taken offline (the guest menu doesn't act on this yet)" : "stays online"}. Nobody in this organization can use the dashboard.
+            </p>
+            <form className="stack" onSubmit={reactivate}>
+              <label>
+                Reason for reactivating
+                <textarea value={suspension.reason} onChange={(e) => setSuspension({ ...suspension, reason: e.target.value })} required rows={2} />
+              </label>
+              <button className="primary" disabled={action.busy}>
+                Reactivate organization
+              </button>
+            </form>
+          </>
+        ) : (
+          <form className="stack" onSubmit={suspend}>
+            <p className="muted">Active. Suspending refuses every person in this organization from their next request; their sessions come back if you reactivate.</p>
+            <label>
+              Reason for suspending
+              <textarea value={suspension.reason} onChange={(e) => setSuspension({ ...suspension, reason: e.target.value })} required rows={2} />
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={suspension.hideMenu} onChange={(e) => setSuspension({ ...suspension, hideMenu: e.target.checked })} />
+              Also take the public menu offline
+            </label>
+            <button className="danger" disabled={action.busy}>
+              Suspend organization
+            </button>
+          </form>
+        )}
+      </section>
       <section className="card">
         <h2>Owners</h2>
         {data.owners.length === 0 ? (
@@ -137,11 +212,11 @@ export function OrganizationDetail() {
                         Enable
                       </button>
                     ) : (
-                      <button className="ghost danger" onClick={() => confirm(`Disable ${o.user.email}?`) && void act(() => api("POST", `/platform/users/${o.user.id}/disable`), "Account disabled.")}>
+                      <button className="ghost danger" onClick={() => confirm(`Disable ${o.user.email}?`) && void ownerAct("POST", `/platform/users/${o.user.id}/disable`, "Account disabled.")}>
                         Disable
                       </button>
                     )}
-                    <button className="ghost danger" onClick={() => confirm(`Remove Owner access from ${o.user.email}?`) && void act(() => api("DELETE", `/platform/organizations/${orgId}/owners/${o.user.id}`), "Owner access removed.")}>
+                    <button className="ghost danger" onClick={() => confirm(`Remove Owner access from ${o.user.email}?`) && void ownerAct("DELETE", `/platform/organizations/${orgId}/owners/${o.user.id}`, "Owner access removed.")}>
                       Remove
                     </button>
                   </td>

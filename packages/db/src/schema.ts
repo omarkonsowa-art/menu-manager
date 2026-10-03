@@ -19,6 +19,14 @@ const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull(
 export const organizations = pgTable("organizations", {
   id: id(),
   name: text("name").notNull(),
+  /** Suspended by the platform (PRD 18): every merchant user of the organization is refused until reactivated. */
+  status: text("status", { enum: ["active", "suspended"] }).notNull().default("active"),
+  suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+  /** Platform account that suspended it. */
+  suspendedBy: text("suspended_by"),
+  suspensionReason: text("suspension_reason"),
+  /** Whether the suspension decision also takes the public menu offline. The guest page reads this. */
+  suspensionHidesMenu: boolean("suspension_hides_menu").notNull().default(false),
   createdAt: createdAt(),
 });
 
