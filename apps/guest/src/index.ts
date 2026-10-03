@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { keys, type Locale, type MenuSnapshot } from "@menu/core";
-import { renderMenu, renderNotFound, renderPrivacy } from "./render";
+import { PRIVACY_PLACEHOLDERS, renderMenu, renderNotFound, renderPrivacy, type PrivacyDetails } from "./render";
 import { COLLECTOR_JS } from "./collector.generated";
 import { acceptEvents, forwardToIngest, type IngestMessage } from "./analytics";
 import { SERVICE_WORKER } from "./sw";
@@ -27,9 +27,24 @@ export interface Env {
   INGEST?: Fetcher;
   INGEST_URL?: string;
   INGEST_TOKEN?: string;
+  /** Privacy notice details (see PrivacyDetails); the notice shows placeholders until they're set. */
+  PRIVACY_CONTROLLER_EN?: string;
+  PRIVACY_CONTROLLER_AR?: string;
+  PRIVACY_EMAIL?: string;
+  PRIVACY_PROVIDERS_EN?: string;
+  PRIVACY_PROVIDERS_AR?: string;
 }
 
 const analyticsOn = (env: Env) => env.ANALYTICS === "on";
+
+const privacyDetails = (env: Env): PrivacyDetails => {
+  const d = PRIVACY_PLACEHOLDERS;
+  return {
+    controller: { en: env.PRIVACY_CONTROLLER_EN || d.controller.en, ar: env.PRIVACY_CONTROLLER_AR || d.controller.ar },
+    email: env.PRIVACY_EMAIL || d.email,
+    providers: { en: env.PRIVACY_PROVIDERS_EN || d.providers.en, ar: env.PRIVACY_PROVIDERS_AR || d.providers.ar },
+  };
+};
 
 /**
  * Guest menu worker. It reads only published data (KV pointers + R2 snapshots) and never
@@ -123,7 +138,7 @@ app.get("/m/:token", async (c) => {
 app.get("/m/:token/privacy", (c) => {
   const q = c.req.query("lang");
   const lang: Locale = q === "en" || q === "ar" ? q : (getCookie(c, LANG_COOKIE) as Locale | undefined) ?? "ar";
-  return c.html(renderPrivacy(lang === "en" ? "en" : "ar", c.req.param("token")));
+  return c.html(renderPrivacy(lang === "en" ? "en" : "ar", c.req.param("token"), privacyDetails(c.env)));
 });
 
 app.get("/a/c.js", (c) => {

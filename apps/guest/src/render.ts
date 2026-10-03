@@ -106,7 +106,14 @@ const PRIVACY = {
     intro: "You can browse this menu without an account, and we never ask for your name, phone number or email. To keep the menu working well and learn which dishes guests are interested in, we measure how the menu is used.",
     collect: ["A random browser id kept on your phone for up to 180 days. It is not linked to your name, number or any account.", "Which categories and dishes you open, what you search for, which offers you tap, what you add to your Order list (the dish only), your language, and how long the menu is actively open.", "Whether you use a phone, tablet or computer.", "Your IP address, used for approximate city and to protect the service. It is kept apart from menu activity and deleted after 30 days."],
     notCollect: "Your notes in your Order list stay on your phone and are never sent to us or the kitchen. We do not use your precise location, and we do not sell your information or use it for advertising. These figures describe browsing only; they never record an order or a purchase.",
-    keep: "Menu activity is kept for 24 months, then only totals that cannot identify a browser.",
+    keep: "Menu activity is kept for 24 months, then only totals that cannot identify a browser. IP addresses are kept separately, with restricted access, for 30 days.",
+    whoTitle: "Who is responsible",
+    who: "This menu's restaurant is run by {controller}, which decides how this information is used. Its hosting providers store it on its behalf: {providers}.",
+    choicesTitle: "Your choices",
+    choices: "Measurement is optional. Switching it off below stops this browser being measured and forgets its browser id on this phone; the menu works the same either way.",
+    requests: "To ask what we hold about this browser, or to delete it, email {email} and include the browser id below. Because we never know who you are, this id is the only way to find your browser's activity.",
+    browserId: "Browser id:",
+    noBrowserId: "none on this phone",
     switchLabel: "Measure this browser",
     on: "Measurement is on for this browser.",
     off: "Measurement is off for this browser. The menu works exactly the same.",
@@ -118,7 +125,14 @@ const PRIVACY = {
     intro: "يمكنك تصفح هذا المنيو دون إنشاء حساب، ولا نطلب منك أبدًا اسمك أو رقم هاتفك أو بريدك الإلكتروني. لكي يعمل المنيو بشكل جيد ولنعرف الأطباق التي تهم ضيوفنا، نقيس طريقة استخدام المنيو.",
     collect: ["معرّف عشوائي للمتصفح يُحفظ على هاتفك لمدة أقصاها 180 يومًا، ولا يرتبط باسمك أو رقمك أو أي حساب.", "الأقسام والأطباق التي تفتحها، وما تبحث عنه، والعروض التي تضغط عليها، وما تضيفه إلى «طلبي» (اسم الطبق فقط)، واللغة، والمدة التي يكون فيها المنيو مفتوحًا وقيد الاستخدام.", "هل تستخدم هاتفًا أم جهازًا لوحيًا أم كمبيوتر.", "عنوان IP لتقدير مدينتك التقريبية ولحماية الخدمة، ويُحفظ منفصلًا عن نشاط التصفح ويُحذف بعد 30 يومًا."],
     notCollect: "ملاحظاتك في «طلبي» تبقى على هاتفك ولا تُرسل إلينا أو إلى المطبخ أبدًا. لا نستخدم موقعك الدقيق، ولا نبيع معلوماتك ولا نستخدمها للإعلانات. هذه الأرقام تصف التصفح فقط، ولا تسجّل أي طلب أو عملية شراء.",
-    keep: "نحتفظ بنشاط التصفح لمدة 24 شهرًا، ثم نحتفظ بالإجماليات فقط بشكل لا يمكن من خلاله تحديد أي متصفح.",
+    keep: "نحتفظ بنشاط التصفح لمدة 24 شهرًا، ثم نحتفظ بالإجماليات فقط بشكل لا يمكن من خلاله تحديد أي متصفح. ونحتفظ بعناوين IP منفصلة، مع صلاحيات وصول محدودة، لمدة 30 يومًا.",
+    whoTitle: "الجهة المسؤولة",
+    who: "يدير مطعم هذا المنيو {controller}، وهي الجهة التي تقرر كيفية استخدام هذه المعلومات. ويخزّنها مزوّدو الاستضافة نيابةً عنها: {providers}.",
+    choicesTitle: "خياراتك",
+    choices: "القياس اختياري. إيقافه أدناه يوقف قياس هذا المتصفح ويحذف معرّفه من هاتفك، ويعمل المنيو بالطريقة نفسها في الحالتين.",
+    requests: "لمعرفة ما نحتفظ به عن هذا المتصفح أو لحذفه، راسلنا على {email} مع ذكر معرّف المتصفح أدناه. لأننا لا نعرف هويتك أبدًا، فهذا المعرّف هو الطريقة الوحيدة للعثور على نشاط متصفحك.",
+    browserId: "معرّف المتصفح:",
+    noBrowserId: "لا يوجد على هذا الهاتف",
     switchLabel: "قياس هذا المتصفح",
     on: "القياس مفعّل لهذا المتصفح.",
     off: "القياس متوقف لهذا المتصفح، وسيعمل المنيو كما هو تمامًا.",
@@ -126,13 +140,32 @@ const PRIVACY = {
   },
 } as const;
 
+/**
+ * Who answers for the data. Not decided yet: set PRIVACY_CONTROLLER_EN/_AR, PRIVACY_EMAIL and
+ * PRIVACY_PROVIDERS_EN/_AR on the guest Worker once Omar and the lawyer confirm them. Until then
+ * the notice shows these bracketed placeholders, so it can't be mistaken for final text.
+ */
+export interface PrivacyDetails {
+  controller: Record<Locale, string>;
+  email: string;
+  providers: Record<Locale, string>;
+}
+export const PRIVACY_PLACEHOLDERS: PrivacyDetails = {
+  controller: { en: "[COMPANY NAME — to be confirmed]", ar: "[اسم الشركة — قيد التأكيد]" },
+  email: "[PRIVACY EMAIL — to be confirmed]",
+  providers: { en: "[HOSTING PROVIDERS AND LOCATION — to be confirmed]", ar: "[مزوّدو الاستضافة وموقعها — قيد التأكيد]" },
+};
+
 /** Privacy notice with the "stop measuring this browser" switch (stored only on the guest's phone). */
-export function renderPrivacy(lang: Locale, token: string): string {
+export function renderPrivacy(lang: Locale, token: string, details: PrivacyDetails = PRIVACY_PLACEHOLDERS): string {
   const t = PRIVACY[lang];
+  const fill = (s: string) =>
+    esc(s).replace("{controller}", `<strong>${esc(details.controller[lang])}</strong>`).replace("{providers}", esc(details.providers[lang]))
+      .replace("{email}", `<a href="mailto:${esc(details.email)}">${esc(details.email)}</a>`);
   return `<!doctype html>
 <html lang="${lang}" dir="${lang === "ar" ? "rtl" : "ltr"}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${t.title}</title>
-<style>body{margin:0 auto;max-width:640px;padding:24px 16px;font:16px/1.6 system-ui,sans-serif;color:#1c1917;background:#fafaf9}h1{font-size:1.4rem}label{display:flex;gap:10px;align-items:center;font-weight:600;padding:12px;border:1px solid #d6d3d1;border-radius:10px;background:#fff}input{width:20px;height:20px}#state{color:#57534e}</style>
+<style>body{margin:0 auto;max-width:640px;padding:24px 16px;font:16px/1.6 system-ui,sans-serif;color:#1c1917;background:#fafaf9}h1{font-size:1.4rem}h2{font-size:1.1rem;margin-top:1.6em}a{color:inherit}code{font-size:.85em;word-break:break-all}@media (prefers-color-scheme:dark){body{color:#e7e5e4;background:#1c1917}label{border-color:#44403c;background:#292524}#state{color:#a8a29e}}label{display:flex;gap:10px;align-items:center;font-weight:600;padding:12px;border:1px solid #d6d3d1;border-radius:10px;background:#fff}input{width:20px;height:20px}#state{color:#57534e}</style>
 </head>
 <body>
 <h1>${t.title}</h1>
@@ -140,13 +173,20 @@ export function renderPrivacy(lang: Locale, token: string): string {
 <ul>${t.collect.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
 <p>${esc(t.notCollect)}</p>
 <p>${esc(t.keep)}</p>
+<h2>${t.whoTitle}</h2>
+<p>${fill(t.who)}</p>
+<h2>${t.choicesTitle}</h2>
+<p>${esc(t.choices)}</p>
 <label><input type="checkbox" id="measure"> ${t.switchLabel}</label>
 <p id="state" role="status"></p>
+<p>${fill(t.requests)}</p>
+<p>${t.browserId} <code id="vid" dir="ltr"></code></p>
 <p><a href="/m/${esc(token)}?lang=${lang}">${t.back}</a></p>
 <script>
 (()=>{const box=document.getElementById('measure'),st=document.getElementById('state');
 const get=()=>{try{return localStorage.getItem('menu_measure')!=='off'}catch{return false}};
-const show=()=>{box.checked=get();st.textContent=box.checked?${JSON.stringify(t.on)}:${JSON.stringify(t.off)}};
+const vid=()=>{try{return localStorage.getItem('menu_vid')}catch{return null}};
+const show=()=>{box.checked=get();st.textContent=box.checked?${JSON.stringify(t.on)}:${JSON.stringify(t.off)};document.getElementById('vid').textContent=vid()||${JSON.stringify(t.noBrowserId)}};
 box.addEventListener('change',()=>{try{if(box.checked)localStorage.removeItem('menu_measure');else{localStorage.setItem('menu_measure','off');localStorage.removeItem('menu_vid')}}catch{}show()});show()})();
 </script>
 </body>

@@ -64,6 +64,13 @@
       "when": 1790965111367,
       "tag": "0008_qr_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1790968944913,
+      "tag": "0009_scheduled_releases",
+      "breakpoints": true
     }
   ]
 }
