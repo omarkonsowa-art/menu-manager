@@ -19,7 +19,7 @@ on:
       workers:
         description: Which Workers
         type: choice
-        options: [all, api-and-dashboard, guest]
+        options: [all, api-and-dashboard, guest, analytics]  # analytics is never part of "all": it ships when analytics is switched on
         default: all
 
 concurrency:
@@ -45,7 +45,10 @@ jobs:
       - run: npm test
       - name: Refuse placeholder ids
         run: |
-          for app in guest api dashboard; do
+          case "${{ inputs.workers }}" in
+            analytics) apps="analytics" ;; guest) apps="guest" ;; api-and-dashboard) apps="api dashboard" ;; *) apps="guest api dashboard" ;;
+          esac
+          for app in $apps; do
             out=$(npx wrangler deploy --dry-run -c apps/$app/wrangler.toml --env "$TARGET" 2>&1)
             if echo "$out" | grep -q REPLACE_WITH; then
               echo "::error::apps/$app/wrangler.toml still has REPLACE_WITH… ids for $TARGET"; exit 1
@@ -58,13 +61,16 @@ jobs:
         run: npm run db:migrate
       # The API goes first: the dashboard's service binding needs it to exist.
       - name: Deploy the API
-        if: inputs.workers != 'guest'
+        if: inputs.workers == 'all' || inputs.workers == 'api-and-dashboard'
         run: npx wrangler deploy -c apps/api/wrangler.toml --env "$TARGET"
       - name: Deploy the dashboard
-        if: inputs.workers != 'guest'
+        if: inputs.workers == 'all' || inputs.workers == 'api-and-dashboard'
         run: |
           npm run build:dashboard
           npx wrangler deploy -c apps/dashboard/wrangler.toml --env "$TARGET"
       - name: Deploy the guest menu
-        if: inputs.workers != 'api-and-dashboard'
+        if: inputs.workers == 'all' || inputs.workers == 'guest'
         run: npx wrangler deploy -c apps/guest/wrangler.toml --env "$TARGET"
+      - name: Deploy the analytics service
+        if: inputs.workers == 'analytics'
+        run: npx wrangler deploy -c apps/analytics/wrangler.toml --env "$TARGET"

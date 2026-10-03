@@ -46,12 +46,17 @@ order. Production waits for Omar's approval in GitHub before it starts. Rolling 
 workflow on the previous commit, or `npx wrangler rollback --env production -c apps/<app>/wrangler.toml`.
 Migrations only add; a bad one is fixed with a new migration, never by editing an applied one.
 
+**Timers.** The API Worker runs every minute (`crons` in `apps/api/wrangler.toml`) to publish
+scheduled releases that are due; repeat runs are safe. Without it, scheduled releases are saved but
+never go live. The analytics service's 5-minute rollup stays off until analytics is approved.
+
 ## Not covered yet
 
-- Analytics: the guest menu deploys with `ANALYTICS = "off"` in both environments, so no queue or
-  analytics service is needed yet. The analytics service (`apps/analytics`) has no Worker entry
-  point or cron trigger yet; that, the `menu-analytics` queue and the guest's queue and `INGEST`
-  bindings per environment get added before analytics is switched on.
+- Analytics: the guest menu deploys with `ANALYTICS = "off"` in both environments, so nothing
+  analytics-related is deployed by "all". The analytics service (`apps/analytics/wrangler.toml`,
+  Worker `menu-analytics`) ships separately with the Deploy workflow's "analytics" choice; its
+  5-minute cron, the `menu-analytics` queue and the guest's queue and `INGEST` bindings are added
+  when analytics is switched on (go-live checklist).
 - Dish photos (Cloudflare Images or R2) are not built yet.
 
 See also: [backups and recovery](backups.md), [go-live checklist](go-live.md) and [pilot running cost](cost.md).

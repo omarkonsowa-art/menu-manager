@@ -12,6 +12,10 @@ workers_dev = false
 [env.staging]
 name = "menu-api-staging"
 
+# Scheduled releases: publish what is due, every minute (repeat runs are safe).
+[env.staging.triggers]
+crons = ["* * * * *"]
+
 [env.staging.vars]
 APP_BASE_URL = "https://admin-staging.thefoodgallery.biz"
 GUEST_BASE_URL = "https://menu-staging.thefoodgallery.biz"
@@ -33,6 +37,10 @@ jurisdiction = "eu"
 
 [env.production]
 name = "menu-api"
+
+# Scheduled releases: publish what is due, every minute (repeat runs are safe).
+[env.production.triggers]
+crons = ["* * * * *"]
 
 [env.production.vars]
 APP_BASE_URL = "https://admin.thefoodgallery.biz"

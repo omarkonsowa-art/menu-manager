@@ -62,7 +62,7 @@ beforeAll(async () => {
         compatibilityFlags: ["nodejs_compat"],
         hyperdrives: { HYPERDRIVE: url },
         ...shared,
-        bindings: { APP_BASE_URL: ADMIN, GUEST_BASE_URL: "https://menu.test", EMAIL_FROM: "Menu <no-reply@menu.test>", RESEND_API_KEY: "re_test" },
+        bindings: { APP_BASE_URL: ADMIN, GUEST_BASE_URL: "https://menu.test", EMAIL_FROM: "Menu <no-reply@menu.test>", RESEND_API_KEY: "re_test", INTERNAL_TOKEN: "cron-secret" },
         // Resend's API: record the message instead of sending it.
         outboundService: async (req: Request) => {
           if (new URL(req.url).host !== "api.resend.com") return new Response("blocked", { status: 599 });
@@ -95,6 +95,9 @@ const viaDashboard = {
   },
 } as unknown as Hono<any>;
 
+let owner: Awaited<ReturnType<typeof seedAccounts>>["owner"];
+let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+
 describe("the Workers as deployed", () => {
   it("migrations apply to a real Postgres and re-running them changes nothing", async () => {
     await migratePostgres(url);
@@ -108,9 +111,9 @@ describe("the Workers as deployed", () => {
 
   it("signs in, imports the spreadsheet, publishes, and the guest Worker serves the published menu", async () => {
     const { db, close } = await connectPostgres(url);
-    let seed;
     try {
       const accounts = await seedAccounts(viaDashboard, db, mailer);
+      owner = accounts.owner;
       seed = await seedSeekhMashwy(accounts.owner, "tests/seekh-mashwy-test-prices.xlsx");
     } finally {
       await close();
@@ -125,6 +128,32 @@ describe("the Workers as deployed", () => {
     expect(html).toContain('id="menu-meta"');
     expect(html).toContain("data-product-id");
   }, 120_000);
+
+  it("the API Worker's cron publishes a scheduled release once it is due", async () => {
+    const branchId = seed.branchA.id;
+    const [dish] = (await owner<{ id: string; price: number | null; optionGroups: { kind: string }[] }[]>("GET", `/branches/${branchId}/products`)).filter(
+      (p) => p.price != null && !p.optionGroups.some((g) => g.kind === "size"),
+    );
+    await owner("PUT", `/branches/${branchId}/products/${dish!.id}`, { priceOverride: 98700 });
+    const at = new Date(Date.now() + 3_600_000);
+    await owner("POST", `/branches/${branchId}/schedule-publish`, { at: at.toISOString() });
+    const livePrice = async () => {
+      const guest = await mf.getWorker("menu-guest");
+      return (await guest.fetch(`https://menu.test/m/${seed.branchA.qrToken}?lang=en`)).text();
+    };
+    expect(await livePrice()).not.toContain("987");
+
+    const api = await mf.getWorker("menu-api");
+    await api.scheduled({ scheduledTime: new Date(at.getTime() - 60_000), cron: "* * * * *" });
+    expect(await livePrice()).not.toContain("987");
+    await api.scheduled({ scheduledTime: at, cron: "* * * * *" });
+    expect(await livePrice()).toContain("987");
+
+    // The same run by hand needs the internal token.
+    expect((await viaDashboard.request("/api/internal/scheduled-releases/run", { method: "POST" })).status).toBe(401);
+    const run = await viaDashboard.request("/api/internal/scheduled-releases/run", { method: "POST", headers: { authorization: "Bearer cron-secret" } });
+    expect(await run.json()).toEqual({ ran: 0, results: [] });
+  }, 60_000);
 
   it("the dashboard Worker serves the app for every other path", async () => {
     const dashboard = await mf.getWorker("menu-dashboard");

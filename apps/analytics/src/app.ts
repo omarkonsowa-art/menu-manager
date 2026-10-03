@@ -6,18 +6,20 @@ export interface AnalyticsServiceDeps {
   db: Db;
   /** Shared with the guest worker's queue consumer and the scheduler. */
   ingestToken: string;
-  /** Who may read which scope. Until sign-in (PR #2) lands this service must stay private. */
-  authorize: Authorize;
+  /**
+   * Who may read which scope. Omit to leave the read API off: on Cloudflare the dashboard reads
+   * analytics through the management API, which mounts the same routes behind sign-in.
+   */
+  authorize?: Authorize;
 }
 
 /**
- * Analytics service: ingest and rollups (internal, token-protected) plus the dashboard read API.
- * Runs on Node locally; on Cloudflare it is a Worker with a Postgres connection, a cron trigger
- * calling /internal/rollup every 5 minutes, and a service binding from the guest worker.
+ * Analytics service: ingest and rollups (internal, token-protected), plus the read API when
+ * `authorize` is given (local development). On Cloudflare it is the Worker in ./worker.ts.
  */
 export function createAnalyticsService({ db, ingestToken, authorize }: AnalyticsServiceDeps) {
   const app = new Hono();
   app.route("/internal", analyticsInternalRoutes(db, ingestToken));
-  app.route("/analytics", analyticsReadRoutes(db, authorize));
+  if (authorize) app.route("/analytics", analyticsReadRoutes(db, authorize));
   return app;
 }

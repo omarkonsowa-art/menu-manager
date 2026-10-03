@@ -2,6 +2,7 @@ import { Client } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { schema, type Db } from "@menu/db";
 import { createApi } from "./app";
+import { runDueReleases } from "./scheduled-releases";
 import { mailerFromEnv } from "./email/mailer";
 import { aiImportFromEnv } from "./ai-import";
 import type { MenuStore } from "./store";
@@ -10,7 +11,7 @@ import type { MenuStore } from "./store";
  * Cloudflare Workers entry for the management API (apps/api/wrangler.toml).
  * Postgres is Neon in Frankfurt, reached through Hyperdrive, which keeps the connections warm,
  * so each request opens a cheap client and closes it when the response is done.
- * Secrets (RESEND_API_KEY, ANTHROPIC_API_KEY, OPS_TOKEN) are set with `wrangler secret put`, never in the file.
+ * Secrets (RESEND_API_KEY, ANTHROPIC_API_KEY, OPS_TOKEN, INTERNAL_TOKEN) are set with `wrangler secret put`, never in the file.
  */
 export interface Env {
   HYPERDRIVE: Hyperdrive;
@@ -23,19 +24,30 @@ export interface Env {
   ANTHROPIC_API_KEY?: string;
   /** The uptime checker's bearer token; unset means /api/ops/* answers 404. */
   OPS_TOKEN?: string;
+  /** Bearer token for POST /api/internal/scheduled-releases/run (the cron calls the code directly). */
+  INTERNAL_TOKEN?: string;
   [key: string]: unknown;
 }
 
 const strings = (env: Env) =>
   Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === "string"));
 
+/** One Postgres client per invocation, through Hyperdrive; closed once the work is done. */
+async function withDb<T>(env: Env, ctx: ExecutionContext, work: (db: Db, store: MenuStore) => Promise<T>): Promise<T> {
+  const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+  await client.connect();
+  try {
+    const db = drizzle(client, { schema }) as unknown as Db;
+    const store: MenuStore = { kv: env.MENU_KV, r2: env.SNAPSHOTS as unknown as MenuStore["r2"] };
+    return await work(db, store);
+  } finally {
+    ctx.waitUntil(client.end());
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
-    await client.connect();
-    try {
-      const db = drizzle(client, { schema }) as unknown as Db;
-      const store: MenuStore = { kv: env.MENU_KV, r2: env.SNAPSHOTS as unknown as MenuStore["r2"] };
+    return withDb(env, ctx, (db, store) => {
       const api = createApi({
         db,
         store,
@@ -45,10 +57,16 @@ export default {
         ai: aiImportFromEnv(strings(env)),
         secureCookies: true,
         opsToken: env.OPS_TOKEN,
+        internalToken: env.INTERNAL_TOKEN,
       });
-      return await api.fetch(request, env, ctx);
-    } finally {
-      ctx.waitUntil(client.end());
-    }
+      return Promise.resolve(api.fetch(request, env, ctx));
+    });
+  },
+
+  /** Every minute: publish the scheduled releases that are due. Repeat runs are safe. */
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    await withDb(env, ctx, (db, store) =>
+      runDueReleases(db, store, new Date(controller.scheduledTime), { mailer: mailerFromEnv(env), appBaseUrl: env.APP_BASE_URL }),
+    );
   },
 };

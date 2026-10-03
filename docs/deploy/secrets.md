@@ -45,11 +45,13 @@ None needed. Sign-in sessions, invitations and reset links are random 32-byte to
 SHA-256 is stored in the database, so there is no signing key to set or rotate. Signing everyone
 out is `UPDATE sessions SET revoked_at = now()`.
 
-## Analytics and uptime
+## Analytics, uptime and scheduled releases
 
 | Name | Worker | What |
 | --- | --- | --- |
 | `INGEST_TOKEN` | guest and analytics service, once analytics is switched on | Shared random string the queue consumer sends to the ingest endpoint |
 | `OPS_TOKEN` | API, and the uptime workflow's GitHub secret | Bearer token for the uptime checker; unset means those endpoints don't exist. The checker's `OPS_API` is `https://admin.thefoodgallery.biz/api` (the dashboard forwards `/api` to the API) |
+
+| `INTERNAL_TOKEN` | API | Bearer token for running scheduled releases by hand (`POST /api/internal/scheduled-releases/run`). Optional: the every-minute cron calls the code directly, and unset means the endpoint refuses every call |
 
 Generate random values with `openssl rand -base64 32`.
