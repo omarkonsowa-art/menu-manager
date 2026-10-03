@@ -1,6 +1,6 @@
 import { fontsUrl, type BrandDesign, type Locale, type MenuSnapshot } from "@menu/core";
 import { cssFor } from "./styles";
-import { GLYPH_DEFS, PAD, SEARCH, UI, bannersHTML, chipsHTML, esc, layoutClass, menuData, menusLine, pick, scheduleMeta, sectionsHTML, updatedText, viewAt } from "./view";
+import { GLYPH_DEFS, PAD, SEARCH, UI, bannersHTML, chipsHTML, dietChipsHTML, esc, layoutClass, menuData, menusLine, pick, scheduleMeta, sectionsHTML, updatedText, viewAt } from "./view";
 
 /** The browser script, bundled from src/client.ts at build time (see apps/guest/build.ts). */
 declare const __CLIENT_JS__: string | undefined;
@@ -76,6 +76,7 @@ ${logo ? "" : SKEWER}
 ${bannersHTML(data, lang, at, view.timezone)}
 <div class="nav">
 <label class="search">${SEARCH}<input id="q" type="search" autocomplete="off" placeholder="${ui.search}" aria-label="${ui.search}"><button type="button" class="clear" id="clear" hidden aria-label="${ui.clear}">✕</button></label>
+<div class="diets" id="diets">${dietChipsHTML(data, lang, view)}</div>
 <div class="chips" id="chips">${chipsHTML(data, lang, view)}</div>
 </div>
 <main id="main" data-menu="/m/${esc(token)}/menu.json?pub=${esc(snap.publicationId)}" class="${layoutClass(data)}">${sectionsHTML(data, lang, view, at)}</main>

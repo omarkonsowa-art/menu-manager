@@ -1,3 +1,4 @@
+import type { Badge, Dietary } from "./badges";
 import type { BrandDesign } from "./design";
 import type { Schedule } from "./schedule";
 
@@ -42,6 +43,10 @@ export interface CatalogProduct {
   price: Minor | null;
   imageUrl: string | null;
   optionGroups: CatalogOptionGroup[];
+  /** Merchant-set badges. Missing when there are none (and on sources stored before badges existed). */
+  badges?: Badge[];
+  /** Merchant-set dietary attributes, never inferred. Missing when there are none. */
+  dietary?: Dietary[];
 }
 
 export interface CatalogCategory {
@@ -131,6 +136,10 @@ export interface SnapshotProduct {
   availability: Exclude<Availability, "hidden">;
   imageUrl: string | null;
   optionGroups: SnapshotOptionGroup[];
+  /** Badges for the card and detail view. Missing when there are none. */
+  badges?: Badge[];
+  /** Dietary attributes, for the tags and the guest's filter chips. Missing when there are none. */
+  dietary?: Dietary[];
   /**
    * Offers worked out at publish time, highest priority first. The guest page picks, for each price,
    * the first offer that is on at that moment. Prices here are final; nothing stacks.

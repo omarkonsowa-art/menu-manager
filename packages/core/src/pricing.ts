@@ -52,6 +52,8 @@ export function resolveBranchProduct(
     availability: state.availability,
     imageUrl: product.imageUrl,
     optionGroups,
+    ...(product.badges?.length ? { badges: product.badges } : {}),
+    ...(product.dietary?.length ? { dietary: product.dietary } : {}),
   };
 }
 

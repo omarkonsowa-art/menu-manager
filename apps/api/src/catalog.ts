@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
-import { defaultDesign, resolveDesign, type Banner, type BrandDesign, type DesignDraft } from "@menu/core";
+import { BADGES, DIETARY, cleanTags, defaultDesign, resolveDesign,type Banner, type BrandDesign, type DesignDraft } from "@menu/core";
 import type {
   BranchInfo,
   BranchMenu,
@@ -31,6 +31,13 @@ export function toBrandInfo(row: typeof brands.$inferSelect): BrandInfo {
 
 export function toBranchInfo(row: typeof branches.$inferSelect): BranchInfo {
   return { id: row.id, slug: row.slug, name: { en: row.nameEn, ar: row.nameAr }, timezone: row.timezone };
+}
+
+/** A product row's badges and dietary attributes, each only when the merchant set some. */
+export function tagsOf(row: { badges: string[]; dietary: string[] }): Pick<CatalogProduct, "badges" | "dietary"> {
+  const badges = cleanTags(row.badges, BADGES) ?? [];
+  const dietary = cleanTags(row.dietary, DIETARY) ?? [];
+  return { ...(badges.length ? { badges } : {}), ...(dietary.length ? { dietary } : {}) };
 }
 
 /** The brand's master catalog: every product with its options, and every category with its placements. */
@@ -65,6 +72,8 @@ export async function loadCatalog(db: Db, brandId: string): Promise<{ products: 
         name: { en: g.nameEn, ar: g.nameAr },
         options: (optionsByGroup.get(g.id) ?? []).map((o) => ({ id: o.id, name: { en: o.nameEn, ar: o.nameAr }, price: o.price })),
       })),
+      // Only when set, so sources (and approval hashes) of dishes without them stay as they were.
+      ...tagsOf(p),
     })),
     categories: categoryRows.map((c) => ({
       id: c.id,

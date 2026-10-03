@@ -3,6 +3,7 @@ import { useParams } from "react-router";
 import { api, get, type Catalog as CatalogData, type Product } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
+import { DishTags } from "./DishTags";
 import { Bilingual, Loading, Notice, money, parsePounds, toPounds, useAction, useLoad } from "../ui";
 
 /** Brand master catalog: one row per product, shared by every branch. */
@@ -82,6 +83,7 @@ export function Catalog() {
                     <td>
                       <Bilingual en={p.name.en} ar={p.name.ar} />
                       {others.length > 0 && <small className="muted block">Also in {others.join(", ")}</small>}
+                      <DishTags product={p} onSaved={async (msg) => { setSaved(msg); await reload(); }} />
                     </td>
                     <td className="num">{priceLabel(p)}</td>
                     <td>

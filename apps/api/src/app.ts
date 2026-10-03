@@ -27,7 +27,7 @@ import { registerScheduleRoutes } from "./routes/schedules";
 import { registerDesignRoutes } from "./routes/design";
 import { registerScheduledReleaseRoutes } from "./routes/scheduled-releases";
 import { registerExportRoutes } from "./routes/export";
-import { menuAt, priceAt } from "@menu/core";
+import { BADGES, DIETARY, cleanTags, menuAt, priceAt } from "@menu/core";
 
 export { DEFAULT_THEME } from "./brands";
 export type { ApiDeps } from "./env";
@@ -178,9 +178,15 @@ export function createApi(deps: ApiDeps) {
     const p = merchant(c);
     const id = c.req.param("id");
     const t = await productTarget(db, p, id);
-    const body = await c.req.json<Partial<{ nameEn: string; nameAr: string; descriptionEn: string; descriptionAr: string; price: number | null; imageUrl: string | null }>>();
+    const body = await c.req.json<Partial<{ nameEn: string; nameAr: string; descriptionEn: string; descriptionAr: string; price: number | null; imageUrl: string | null; badges: string[]; dietary: string[] }>>();
     if ("price" in body && !isPrice(body.price)) throw new HTTPException(400, { message: "price must be a whole number of piastres, or null" });
-    const allowed = ["nameEn", "nameAr", "descriptionEn", "descriptionAr", "price", "imageUrl"] as const;
+    for (const [k, known] of [["badges", BADGES], ["dietary", DIETARY]] as const) {
+      if (!(k in body)) continue;
+      const clean = cleanTags(body[k], known);
+      if (!clean || clean.length !== new Set(body[k]).size) throw new HTTPException(400, { message: `${k} must be a list of: ${known.join(", ")}` });
+      body[k] = clean;
+    }
+    const allowed = ["nameEn", "nameAr", "descriptionEn", "descriptionAr", "price", "imageUrl", "badges", "dietary"] as const;
     const set = Object.fromEntries(allowed.filter((k) => k in body).map((k) => [k, body[k]]));
     demand(p, [...("price" in set ? (["price.edit"] as const) : []), ...(Object.keys(set).some((k) => k !== "price") ? (["catalog.edit"] as const) : [])], t);
     const [before] = await db.select().from(products).where(eq(products.id, id));

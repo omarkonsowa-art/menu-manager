@@ -90,6 +90,10 @@ export const products = pgTable("products", {
   /** Master price in minor units. Null = no price yet (import flags it). */
   price: integer("price"),
   imageUrl: text("image_url"),
+  /** Badges the merchant set: new, bestseller, spicy (see BADGES in @menu/core). */
+  badges: jsonb("badges").$type<string[]>().notNull().default([]),
+  /** Dietary attributes the merchant set, e.g. vegetarian (see DIETARY in @menu/core). Never inferred. */
+  dietary: jsonb("dietary").$type<string[]>().notNull().default([]),
   /** Stable key from the import source, so re-imports update rather than duplicate. */
   importKey: text("import_key"),
   createdAt: createdAt(),

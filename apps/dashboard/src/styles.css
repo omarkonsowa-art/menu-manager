@@ -358,3 +358,7 @@ a.button.primary { background: var(--accent); border-color: var(--accent); color
   .kpi .small { display: none; }
 }
 .table-scroll { overflow-x: auto; }
+
+/* catalog: a dish's badges and dietary tags */
+.dish-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
+.dish-tags .pill { margin: 0; }

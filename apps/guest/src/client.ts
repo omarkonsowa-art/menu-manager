@@ -1,4 +1,4 @@
-import type { Locale, SnapshotCategory, SnapshotProduct } from "@menu/core";
+import type { Dietary, Locale, SnapshotCategory, SnapshotProduct } from "@menu/core";
 import {
   PAD,
   MINUS,
@@ -8,6 +8,7 @@ import {
   UI,
   bannersNow,
   chipsHTML,
+  dietChipsHTML,
   defaultSelection,
   dishTile,
   esc,
@@ -22,6 +23,7 @@ import {
   reconcileLine,
   sameLine,
   sectionsHTML,
+  tagsHTML,
   slidesHTML,
   selectionNames,
   unitPrice,
@@ -210,6 +212,7 @@ function renderMain() {
   const view = viewAt(data, at);
   $("#main").innerHTML = sectionsHTML(data, lang, view, at);
   $("#chips").innerHTML = chipsHTML(data, lang, view);
+  $("#diets").innerHTML = dietChipsHTML(data, lang, view, diets);
   $("#menus").innerHTML = menusLine(view, lang);
   markSaved();
   applySearch();
@@ -220,6 +223,8 @@ function renderMain() {
 /* ---------- search: filters the dishes in place ---------- */
 
 let query = "";
+/** Dietary chips the guest turned on: a dish shows only when it carries all of them. */
+const diets = new Set<Dietary>();
 function applySearch() {
   const q = query.toLowerCase();
   let any = false;
@@ -227,20 +232,20 @@ function applySearch() {
     let n = 0;
     for (const d of $$(".dish", sec)) {
       const p = data.products[d.dataset.productId!]!;
-      const hit = !q || [p.name.en, p.name.ar, p.description.en, p.description.ar].some((s) => s.toLowerCase().includes(q));
+      const hit = (!q || [p.name.en, p.name.ar, p.description.en, p.description.ar].some((s) => s.toLowerCase().includes(q))) && [...diets].every((x) => p.dietary?.includes(x));
       d.hidden = !hit;
       if (hit) n++;
     }
     sec.hidden = n === 0;
     if (n) any = true;
   }
-  $("#chips").hidden = !!q;
+  $("#chips").hidden = !!q || diets.size > 0;
   const empty = $("#empty");
   empty.hidden = any;
   if (!any)
-    empty.innerHTML = unavailable.some((n) => n.includes(q))
+    empty.innerHTML = q && unavailable.some((n) => n.includes(q))
       ? `<strong>${t().unavailable}</strong>`
-      : `<strong>${t().noResults} “${esc(query)}”</strong>${t().noResultsHint}`;
+      : q ? `<strong>${t().noResults} “${esc(query)}”</strong>${t().noResultsHint}` : `<strong>${t().noResults}</strong>`;
 }
 const q = $<HTMLInputElement>("#q");
 q.addEventListener("input", () =>
@@ -258,6 +263,18 @@ $("#clear").addEventListener("click", () => {
   applySearch();
   spy();
 });
+
+$("#diets").addEventListener("click", (e) =>
+  withData(() => {
+    const b = (e.target as Element).closest<HTMLElement>(".diet-chip");
+    if (!b) return;
+    const d = b.dataset.diet as Dietary;
+    if (!diets.delete(d)) diets.add(d);
+    b.setAttribute("aria-pressed", String(diets.has(d)));
+    applySearch();
+    if (!diets.size) spy();
+  }),
+);
 
 /* ---------- category bar: highlight follows the section nearest the top ---------- */
 
@@ -279,7 +296,7 @@ function setActiveCat(id: string) {
   chips.scrollBy({ left: a.left + a.width / 2 - (b.left + b.width / 2), behavior: reduced() || instantChips ? "auto" : "smooth" });
 }
 function spy() {
-  if (query || Date.now() < spyLockUntil) return;
+  if (query || diets.size || Date.now() < spyLockUntil) return;
   const line = $(".nav").getBoundingClientRect().bottom + 16;
   const secs = $$("#main .cat");
   if (!secs.length) return;
@@ -463,7 +480,7 @@ function openDish(pid: string, placementId?: string) {
       `<div class="grab"></div>
 <div class="sheet-head"><h2>${esc(pick(p.name, lang))}</h2><button type="button" class="x" data-close aria-label="${ui.close}">✕</button></div>
 ${dishTile(p, cat ? kindOf(cat) : "glass", " hero-tile")}
-<div class="price" style="font-size:17px">${now.displayPrice === null ? "" : `<span>${esc(money(unitPrice(p, draft.sel, now)))}</span>`}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div>
+<div class="price" style="font-size:17px">${now.displayPrice === null ? "" : `<span>${esc(money(unitPrice(p, draft.sel, now)))}</span>`}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}${tagsHTML(p, lang)}</div>
 ${desc ? `<p class="desc">${esc(desc)}</p>` : ""}
 ${groups}
 <div class="row">
