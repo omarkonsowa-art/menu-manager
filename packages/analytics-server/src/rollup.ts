@@ -2,9 +2,12 @@ import { sql } from "drizzle-orm";
 import type { Db } from "@menu/db";
 import { computeMetrics, RULES_V1, type AnalyticsEvent } from "@menu/analytics";
 import { rowsOf } from "./schema";
-import { dayRange, REPORTING_TZ } from "./time";
+import { dayRange, localHour, REPORTING_TZ } from "./time";
 
 const shift = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** "ar", "en", ... from a page's lang attribute; "unknown" when missing. */
+const languageOf = (locale: string | undefined) => (/^[a-z]{2,3}/i.exec(locale ?? "")?.[0] ?? "unknown").toLowerCase();
 
 /** Raw events of one branch in one local day, as the collector sent them. */
 export async function loadDayEvents(db: Db, branchId: string, day: string, tz = REPORTING_TZ): Promise<AnalyticsEvent[]> {
@@ -42,7 +45,7 @@ export async function rollupDay(db: Db, day: string, tz = REPORTING_TZ): Promise
           AND received_at >= ${new Date(start).toISOString()} AND received_at < ${new Date(end).toISOString()}`),
     );
     const activeMs = Object.values(m.engagedMsBySession).reduce((a, b) => a + b, 0);
-    for (const table of ["analytics_daily_branch", "analytics_daily_dish", "analytics_daily_category", "analytics_daily_search", "analytics_daily_promotion"]) {
+    for (const table of ["analytics_daily_branch", "analytics_daily_dish", "analytics_daily_category", "analytics_daily_search", "analytics_daily_promotion", "analytics_daily_breakdown"]) {
       await db.execute(sql`DELETE FROM ${sql.raw(table)} WHERE day = ${day} AND branch_id = ${branch_id}`);
     }
     await db.execute(sql`
@@ -64,6 +67,31 @@ export async function rollupDay(db: Db, day: string, tz = REPORTING_TZ): Promise
     for (const [p, r] of Object.entries(m.promotions)) {
       await db.execute(sql`INSERT INTO analytics_daily_promotion VALUES (${day}, ${branch_id}, ${p}, ${r.exposedSessions}, ${r.engagedSessions}, ${r.clicks})`);
     }
+    // Device class is set by the edge on the stored row, not in the event the collector sent.
+    const devices = new Map(
+      rowsOf<{ session_id: string; device: string }>(
+        await db.execute(sql`
+          SELECT session_id, max(device_class) device FROM analytics_event
+          WHERE occurred_on BETWEEN ${shift(day, -1)} AND ${shift(day, 1)} AND branch_id = ${branch_id}
+            AND occurred_at >= ${new Date(start).toISOString()} AND occurred_at < ${new Date(end).toISOString()}
+            AND device_class IS NOT NULL
+          GROUP BY session_id`),
+      ).map((r) => [r.session_id, r.device]),
+    );
+    const breakdown = new Map<string, number>();
+    const add = (dimension: string, value: string) => breakdown.set(`${dimension}|${value}`, (breakdown.get(`${dimension}|${value}`) ?? 0) + 1);
+    for (const [session, s] of Object.entries(m.sessionStarts)) {
+      add("hour", String(localHour(s.at, tz)));
+      add("language", languageOf(s.locale));
+      add("device", devices.get(session) ?? "unknown");
+    }
+    for (const [k, sessions] of breakdown) {
+      const [dimension, value] = k.split("|") as [string, string];
+      await db.execute(sql`INSERT INTO analytics_daily_breakdown VALUES (${day}, ${branch_id}, ${dimension}, ${value}, ${sessions})`);
+    }
   }
+  await db.execute(sql`
+    INSERT INTO analytics_rollup_run (id, finished_at, day) VALUES (1, ${new Date().toISOString()}, ${day})
+    ON CONFLICT (id) DO UPDATE SET finished_at = excluded.finished_at, day = excluded.day`);
   return { branches: branches.length };
 }
