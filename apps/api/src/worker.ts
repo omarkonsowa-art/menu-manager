@@ -4,6 +4,7 @@ import { schema, type Db } from "@menu/db";
 import { createApi } from "./app";
 import { releasesMayBeDue, rememberNextRelease } from "./release-timer";
 import { runDueReleases } from "./scheduled-releases";
+import { runDueDeletions } from "./org-deletion";
 import { mailerFromEnv } from "./email/mailer";
 import { aiImportFromEnv } from "./ai-import";
 import type { MenuStore } from "./store";
@@ -34,6 +35,9 @@ const strings = (env: Env) =>
   Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === "string"));
 
 /** One Postgres client per invocation, through Hyperdrive; closed once the work is done. */
+/** Must match the daily entry in apps/api/wrangler.toml `crons`. */
+const DELETIONS_CRON = "30 1 * * *";
+
 async function withDb<T>(env: Env, ctx: ExecutionContext, work: (db: Db, store: MenuStore) => Promise<T>): Promise<T> {
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   await client.connect();
@@ -64,8 +68,16 @@ export default {
     });
   },
 
-  /** Every minute: publish the scheduled releases that are due. Repeat runs are safe. */
+  /**
+   * Every minute: publish the scheduled releases that are due. Once a day (DELETIONS_CRON): purge
+   * the organizations whose scheduled deletion has come. Repeat runs of either are safe.
+   */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (controller.cron === DELETIONS_CRON) {
+      const purged = await withDb(env, ctx, (db, store) => runDueDeletions(db, store, new Date(controller.scheduledTime)));
+      if (purged.length) console.log("organizations purged", JSON.stringify(purged));
+      return;
+    }
     const now = new Date(controller.scheduledTime);
     if (!(await releasesMayBeDue(env.MENU_KV, now))) return;
     await withDb(env, ctx, async (db, store) => {

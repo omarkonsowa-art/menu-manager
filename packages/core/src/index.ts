@@ -5,3 +5,4 @@ export * from "./promotions";
 export * from "./design";
 export * from "./snapshot";
 export * from "./options";
+export * from "./media";

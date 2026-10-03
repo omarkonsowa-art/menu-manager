@@ -118,6 +118,8 @@ export const products = pgTable("products", {
   /** Master price in minor units. Null = no price yet (import flags it). */
   price: integer("price"),
   imageUrl: text("image_url"),
+  /** Uploaded photo (DishPhoto from @menu/core): its files in R2 and focal point. imageUrl then holds its medium size. */
+  photo: jsonb("photo"),
   /** When the dish is offered (see @menu/core schedule.ts), for every branch in its own timezone. Null = always. */
   schedule: jsonb("schedule"),
   /** Stable key from the import source, so re-imports update rather than duplicate. */

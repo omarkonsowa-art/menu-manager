@@ -17,9 +17,10 @@ enabled = true
 [env.staging]
 name = "menu-api-staging"
 
-# Scheduled releases: publish what is due, every minute (repeat runs are safe).
+# Every minute: publish scheduled releases that are due. Daily at 01:30 UTC: purge organizations
+# whose scheduled deletion has come (DELETIONS_CRON in src/worker.ts). Repeat runs are safe.
 [env.staging.triggers]
-crons = ["* * * * *"]
+crons = ["* * * * *", "30 1 * * *"]
 
 [env.staging.vars]
 # The staging dashboard and guest menu run on workers.dev (see their wrangler.toml).
@@ -44,9 +45,10 @@ jurisdiction = "eu"
 [env.production]
 name = "menu-api"
 
-# Scheduled releases: publish what is due, every minute (repeat runs are safe).
+# Every minute: publish scheduled releases that are due. Daily at 01:30 UTC: purge organizations
+# whose scheduled deletion has come (DELETIONS_CRON in src/worker.ts). Repeat runs are safe.
 [env.production.triggers]
-crons = ["* * * * *"]
+crons = ["* * * * *", "30 1 * * *"]
 
 [env.production.vars]
 APP_BASE_URL = "https://admin.thefoodgallery.biz"
