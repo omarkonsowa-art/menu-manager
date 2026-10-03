@@ -20,8 +20,9 @@ crons = []
 [env.staging]
 name = "menu-analytics-staging"
 
+# On in the test setup, where guest analytics is switched on (Omar, 2026-10-03).
 [env.staging.triggers]
-crons = []
+crons = ["*/5 * * * *"]
 
 [[env.staging.hyperdrive]]
 binding = "HYPERDRIVE"

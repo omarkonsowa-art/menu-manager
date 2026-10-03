@@ -55,8 +55,9 @@ service = "menu-analytics"
 name = "menu-guest-staging"
 workers_dev = true
 
+# Guest analytics is on in the test setup (Omar, 2026-10-03); production stays off.
 [env.staging.vars]
-ANALYTICS = "off"
+ANALYTICS = "on"
 
 [[env.staging.kv_namespaces]]
 binding = "MENU_KV"
@@ -67,8 +68,24 @@ binding = "SNAPSHOTS"
 bucket_name = "menu-snapshots-staging"
 jurisdiction = "eu"
 
-# No MENUS_SERVED count in the test setup: it needs Analytics Engine switched on for the account,
-# and the guest menu skips the count when the binding is missing.
+[[env.staging.analytics_engine_datasets]]
+binding = "MENUS_SERVED"
+dataset = "menus_served_staging"
+
+# The queue is created by Deploy's "analytics" choice, which also deploys the analytics service
+# first (the INGEST binding needs it) and sets INGEST_TOKEN on both Workers.
+[[env.staging.queues.producers]]
+binding = "ANALYTICS_QUEUE"
+queue = "menu-analytics-staging"
+
+[[env.staging.queues.consumers]]
+queue = "menu-analytics-staging"
+max_batch_size = 100
+max_batch_timeout = 5
+
+[[env.staging.services]]
+binding = "INGEST"
+service = "menu-analytics-staging"
 
 [env.production]
 name = "menu-guest"

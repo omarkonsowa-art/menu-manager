@@ -223,9 +223,14 @@ menu imported into one shared catalog and live on two test branches.
   guests choose a branch, and never sits in front of branch or table codes; and guests can heart
   dishes into a Favorites chip kept on their phone per brand (`apps/guest/src/favorites.ts`).
   `scripts/guest-extras-e2e.cjs` walks through all four.
+- **Badges and dietary tags** (dashboard, **Catalog and master prices**, "Add tags" on a dish): new,
+  bestseller and spicy badges plus vegetarian and vegan, set by hand on the master dish (never
+  guessed, no allergen claims, no calories). They show on the guest's dish card and dish sheet in
+  both languages, and the guest page offers "Show only" chips for the dietary tags on the menu,
+  working together with search. `scripts/dashboard-badges-e2e.cjs` walks through it.
 
 
-Not built yet: scheduled releases.
+Not built yet: scheduled releases, badges scheduled or scoped by branch.
 
 ## Layout
 

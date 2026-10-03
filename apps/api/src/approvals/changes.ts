@@ -70,6 +70,9 @@ const content = (p: CatalogProduct) => ({
   groups: p.optionGroups.map((g) => ({ id: g.id, kind: g.kind, name: g.name, min: g.min ?? null, max: g.max ?? null, options: g.options.map((o) => ({ id: o.id, name: o.name })) })),
 });
 
+/** Badges and dietary attributes, missing and empty alike. */
+const tags = (p: CatalogProduct) => [p.badges ?? [], p.dietary ?? []];
+
 /**
  * What changed between the live menu and the draft, limited to what this branch's guests would see.
  * With no live baseline (first publish, or a publication from before changes were tracked), every
@@ -190,6 +193,7 @@ function diffProduct(out: Change[], lp: CatalogProduct, p: CatalogProduct, befor
     out.push({ category: "price.branch", text: `${name}: branch price ${before.priceOverride == null ? `master (${money(p.price)})` : money(before.priceOverride)} → ${s.priceOverride == null ? `master (${money(p.price)})` : money(s.priceOverride)}`, productId: p.id });
   }
   if (!same(content(lp), content(p))) out.push({ category: "catalog", text: `${name}: name, description, image or options changed`, productId: p.id });
+  if (!same(tags(lp), tags(p))) out.push({ category: "catalog", text: `${name}: badges or dietary tags changed`, productId: p.id });
   if (!same(lp.schedule ?? null, p.schedule ?? null)) out.push({ category: "menu", text: `${name}: ${p.schedule ? "hours set or changed" : "hours removed, now always on"}`, productId: p.id });
   if (before.availability !== s.availability) out.push({ category: "availability", text: `${name}: ${before.availability.replace("_", " ")} → ${s.availability.replace("_", " ")}`, productId: p.id });
   for (const g of p.optionGroups) for (const o of g.options) {

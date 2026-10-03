@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
-import { defaultDesign, resolveDesign, type Banner, type BrandDesign, type DesignDraft } from "@menu/core";
+import { BADGES, DIETARY, cleanTags, defaultDesign, resolveDesign,type Banner, type BrandDesign, type DesignDraft } from "@menu/core";
 import type {
   BranchInfo,
   BranchMenu,
@@ -33,6 +33,13 @@ export function toBrandInfo(row: typeof brands.$inferSelect): BrandInfo {
 export function toBranchInfo(row: typeof branches.$inferSelect): BranchInfo {
   const contact = { ...(row.phone ? { phone: row.phone } : {}), ...(row.whatsapp ? { whatsapp: row.whatsapp } : {}) };
   return { id: row.id, slug: row.slug, name: { en: row.nameEn, ar: row.nameAr }, timezone: row.timezone, ...(row.phone || row.whatsapp ? { contact } : {}) };
+}
+
+/** A product row's badges and dietary attributes, each only when the merchant set some. */
+export function tagsOf(row: { badges: string[]; dietary: string[] }): Pick<CatalogProduct, "badges" | "dietary"> {
+  const badges = cleanTags(row.badges, BADGES) ?? [];
+  const dietary = cleanTags(row.dietary, DIETARY) ?? [];
+  return { ...(badges.length ? { badges } : {}), ...(dietary.length ? { dietary } : {}) };
 }
 
 /**
@@ -89,6 +96,8 @@ export async function loadCatalogRows(db: Db, brandId: string): Promise<{ produc
         ...(g.maxChoices != null ? { max: g.maxChoices } : {}),
         options: (optionsByGroup.get(g.id) ?? []).map((o) => ({ id: o.id, name: { en: o.nameEn, ar: o.nameAr }, price: o.price })),
       })),
+      // Only when set, so sources (and approval hashes) of dishes without them stay as they were.
+      ...tagsOf(p),
       sku: p.sku,
       posRef: p.posRef,
       archivedAt: p.archivedAt,

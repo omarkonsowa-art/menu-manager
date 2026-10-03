@@ -60,6 +60,8 @@ export function resolveBranchProduct(
     imageUrl: product.imageUrl,
     ...(product.photo ? { photo: product.photo } : {}),
     optionGroups,
+    ...(product.badges?.length ? { badges: product.badges } : {}),
+    ...(product.dietary?.length ? { dietary: product.dietary } : {}),
     ...(product.schedule ? { schedule: product.schedule } : {}),
   };
 }

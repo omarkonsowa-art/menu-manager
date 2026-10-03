@@ -104,8 +104,13 @@ describe("the analytics Worker as deployed", () => {
     expect(await count("analytics_daily_branch")).toBe(2);
   });
 
-  it("the cron stays off until analytics is switched on", () => {
+  it("the cron runs only where the guest menu has analytics switched on (staging)", () => {
     const toml = readFileSync("apps/analytics/wrangler.toml", "utf8");
-    expect(toml.match(/^crons = \[\]$/gm)).toHaveLength(3);
+    const guest = readFileSync("apps/guest/wrangler.toml", "utf8");
+    const section = (text: string, name: string) => text.split(`[${name}]`)[1]?.split(/^\[/m)[0] ?? "";
+    expect(section(toml, "env.staging.triggers")).toContain('crons = ["*/5 * * * *"]');
+    expect(section(toml, "env.production.triggers")).toContain("crons = []");
+    expect(section(guest, "env.staging.vars")).toContain('ANALYTICS = "on"');
+    expect(section(guest, "env.production.vars")).toContain('ANALYTICS = "off"');
   });
 });

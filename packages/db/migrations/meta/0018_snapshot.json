@@ -1,5 +1,5 @@
 {
-  "id": "d3ba37f0-fe63-40ab-afbb-496d37d8cf0c",
+  "id": "d5173cae-3afc-4b2e-be8d-fd9826f3666f",
   "prevId": "09702cad-68db-4fa1-978f-66cffc42a643",
   "version": "7",
   "dialect": "postgresql",
@@ -998,18 +998,6 @@
           "notNull": true,
           "default": "'Africa/Cairo'"
         },
-        "phone": {
-          "name": "phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "whatsapp": {
-          "name": "whatsapp",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1135,19 +1123,6 @@
           "notNull": true,
           "default": 0
         },
-        "branch_picker": {
-          "name": "branch_picker",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "picker_token": {
-          "name": "picker_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1179,13 +1154,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "slug"
-          ]
-        },
-        "brands_picker_token_unique": {
-          "name": "brands_picker_token_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "picker_token"
           ]
         }
       },
@@ -2199,6 +2167,20 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "badges": {
+          "name": "badges",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "dietary": {
+          "name": "dietary",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "photo": {
           "name": "photo",
