@@ -22,6 +22,7 @@ export const NOTIFICATION_EVENTS = {
   "access.removed": { label: "Access removed", description: "Your access, or someone's in your part of the organization, was removed." },
   "access.expiring": { label: "Access expiring", description: "Access with an end date is about to end." },
   "support.opened": { label: "Support access opened", description: "Temporary support access was opened for your organization." },
+  "org.deletion_scheduled": { label: "Organization deletion scheduled", description: "The platform scheduled your organization, and all its data, for permanent deletion." },
 } as const;
 
 export type NotificationEvent = keyof typeof NOTIFICATION_EVENTS;
@@ -250,5 +251,24 @@ export async function notifySupportAccessOpened(db: Db, deps: Deps, opts: { orgI
     entity: "support_grant",
     entityId: opts.entityId,
     actor: opts.openedBy,
+  });
+}
+
+/**
+ * A super admin scheduled the organization's deletion: every Owner is told when everything will be
+ * removed, so they can contact the platform before then. The platform's reason stays internal.
+ */
+export async function notifyDeletionScheduled(db: Db, deps: Deps, opts: { orgId: string; orgName: string; scheduledFor: Date; actor: string }) {
+  const when = opts.scheduledFor.toISOString().slice(0, 16).replace("T", " ");
+  return notify(db, deps, {
+    recipients: await ownersOfOrg(db, opts.orgId),
+    event: "org.deletion_scheduled",
+    organizationId: opts.orgId,
+    title: `${opts.orgName} is scheduled for permanent deletion on ${when} UTC`,
+    body: "The platform scheduled this organization for deletion. On that date its brands, branches, menus, history, team accounts and audit log are removed for good. Contact the platform before then if this is a mistake or you need a copy of your data.",
+    link: "/notifications",
+    entity: "organization",
+    entityId: opts.orgId,
+    actor: opts.actor,
   });
 }
