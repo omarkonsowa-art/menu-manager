@@ -41,6 +41,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Chromium for the analytics accuracy tests (scripted guests), as in CI.
+      - run: npx playwright-core install --with-deps chromium
       - run: npm run typecheck
       - run: npm test
       - name: Refuse placeholder ids
@@ -48,8 +50,11 @@ jobs:
           case "${{ inputs.workers }}" in
             analytics) apps="analytics" ;; guest) apps="guest" ;; api-and-dashboard) apps="api dashboard" ;; *) apps="guest api dashboard" ;;
           esac
+          # The dashboard's dry run needs its built files.
+          case " $apps " in *" dashboard "*) npm run build:dashboard ;; esac
           for app in $apps; do
-            out=$(npx wrangler deploy --dry-run -c apps/$app/wrangler.toml --env "$TARGET" 2>&1)
+            out=$(npx wrangler deploy --dry-run -c apps/$app/wrangler.toml --env "$TARGET" 2>&1) \
+              || { echo "$out"; echo "::error::wrangler could not read apps/$app/wrangler.toml for $TARGET"; exit 1; }
             if echo "$out" | grep -q REPLACE_WITH; then
               echo "::error::apps/$app/wrangler.toml still has REPLACE_WITH… ids for $TARGET"; exit 1
             fi
