@@ -31,9 +31,17 @@ export interface Principal {
   user: UserRow;
   /** Live grants; expired ones are already filtered out. Empty for platform accounts and while the organization is suspended. */
   grants: LoadedGrant[];
+  /**
+   * Set when a platform admin reads an organization under an Owner's support grant. `user` is still
+   * the admin (with organizationId set to that organization) and `grants` hold only read capabilities.
+   */
+  support?: { orgId: string; grantIds: string[] };
   /** The person's organization is suspended by the platform: merchant() refuses every request. */
   organizationSuspended?: boolean;
 }
+
+/** Restaurant people, and platform admins reading under a support grant. */
+const actsInOrg = (p: Principal) => p.user.kind === "merchant" || !!p.support;
 
 /**
  * Capabilities a branch grant may use on its brand as a whole. The plan lets branch people read the
@@ -69,7 +77,7 @@ export function scopeCovers(g: Pick<LoadedGrant, "scopeType" | "scopeId">, t: Ta
 }
 
 export function can(p: Principal, cap: Capability, t: Target): boolean {
-  if (p.user.kind !== "merchant" || p.user.organizationId !== t.orgId) return false;
+  if (!actsInOrg(p) || p.user.organizationId !== t.orgId) return false;
   return p.grants.some(
     (g) =>
       g.capabilities.includes(cap) &&
@@ -85,7 +93,7 @@ export function demand(p: Principal, caps: Capability | Capability[], t: Target)
 
 /** True if the person can use the capability anywhere inside the organization (used to show or hide whole screens). */
 export function canAnywhere(p: Principal, cap: Capability): boolean {
-  return p.user.kind === "merchant" && p.grants.some((g) => g.capabilities.includes(cap));
+  return actsInOrg(p) && p.grants.some((g) => g.capabilities.includes(cap));
 }
 
 const notFound = (what: string) => new HTTPException(404, { message: `${what} not found` });

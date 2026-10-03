@@ -25,6 +25,8 @@ import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerOpsRoutes } from "./routes/ops";
 import { registerScheduleRoutes } from "./routes/schedules";
 import { registerDesignRoutes } from "./routes/design";
+import { registerSupportRoutes } from "./routes/support";
+import { READ_METHODS, SUPPORT_ENDED, SUPPORT_HEADER, SUPPORT_READ_ONLY, supportPrincipal } from "./support";
 import { registerScheduledReleaseRoutes } from "./routes/scheduled-releases";
 import { registerExportRoutes } from "./routes/export";
 import { menuAt, priceAt } from "@menu/core";
@@ -54,15 +56,30 @@ export function createApi(deps: ApiDeps) {
     const token = bearer ?? getCookie(c, SESSION_COOKIE) ?? null;
     const user = token ? await resolveSession(db, token) : null;
     c.set("sessionToken", user ? token : null);
-    // A suspended organization's people keep their session (so the dashboard can explain why), but
-    // carry no grants: merchant() refuses them, and any check that bypasses it finds no capability.
-    const [org] =
-      user?.kind === "merchant" && user.organizationId
-        ? await db.select({ status: schema.organizations.status }).from(schema.organizations).where(eq(schema.organizations.id, user.organizationId))
-        : [];
-    const organizationSuspended = org?.status === "suspended";
-    c.set("principal", user ? { user, grants: user.kind === "merchant" && !organizationSuspended ? await loadGrants(db, user.id) : [], organizationSuspended } : null);
+    // Auth routes act on the admin's own account and session (sign out, change password), so they
+    // ignore the support header. /auth/me is the exception: it reads it to describe the support view.
+    const path = c.req.path.replace(/^\/api/, "");
+    const supportOrg = path.startsWith("/auth/") && path !== "/auth/me" ? undefined : c.req.header(SUPPORT_HEADER);
+    if (!user || user.kind !== "platform" || !supportOrg) {
+      // A suspended organization's people keep their session (so the dashboard can explain why), but
+      // carry no grants: merchant() refuses them, and any check that bypasses it finds no capability.
+      const [org] =
+        user?.kind === "merchant" && user.organizationId
+          ? await db.select({ status: schema.organizations.status }).from(schema.organizations).where(eq(schema.organizations.id, user.organizationId))
+          : [];
+      const organizationSuspended = org?.status === "suspended";
+      c.set("principal", user ? { user, grants: user.kind === "merchant" && !organizationSuspended ? await loadGrants(db, user.id) : [], organizationSuspended } : null);
+      return next();
+    }
+    // Support mode: the single choke point. Only reads get past here, whatever route they are for,
+    // so no route can let support change, approve or publish anything.
+    if (!READ_METHODS.has(c.req.method)) return c.json({ error: "Support access is read-only", code: SUPPORT_READ_ONLY }, 403);
+    const p = await supportPrincipal(db, user, supportOrg);
+    // A stable code, so the dashboard can tell "the grant is gone" from any other refusal and leave support mode.
+    if (!p) return c.json({ error: "You don't have support access to this organization, or it has ended", code: SUPPORT_ENDED }, 403);
+    c.set("principal", p);
     await next();
+    await audit(db, { ...actorOf(p), action: "support.read", entity: "organization", entityId: supportOrg, brandId: null, branchId: null, after: { method: c.req.method, path: c.req.path, status: c.res.status, grantIds: p.support!.grantIds } });
   });
 
   app.onError((err, c) => {
@@ -75,6 +92,7 @@ export function createApi(deps: ApiDeps) {
   registerAuthRoutes(app, deps);
   registerPlatformRoutes(app, deps);
   registerTeamRoutes(app, deps);
+  registerSupportRoutes(app, deps);
   registerApprovalRoutes(app, deps);
   registerAuditRoutes(app, deps);
   registerQrRoutes(app, deps);

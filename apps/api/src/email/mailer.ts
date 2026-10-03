@@ -21,7 +21,8 @@ export class ResendMailer implements Mailer {
     private readonly apiKey: string,
     /** Verified sender, e.g. "Menu <no-reply@menus.example.com>". */
     private readonly from: string,
-    private readonly fetchImpl: typeof fetch = fetch,
+    // Wrapped: Workers reject a bare `fetch` called as a method ("Illegal invocation").
+    private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init),
   ) {}
 
   async send(m: EmailMessage): Promise<void> {

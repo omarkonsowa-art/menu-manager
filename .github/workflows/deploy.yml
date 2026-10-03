@@ -1,0 +1,76 @@
+name: Deploy
+# Runs only when someone presses "Run workflow" (Actions → Deploy). Nothing deploys on push or merge.
+# Needs, per GitHub environment (staging, production): secrets CLOUDFLARE_API_TOKEN,
+# CLOUDFLARE_ACCOUNT_ID and DATABASE_URL (Neon's direct URL, only used for migrations).
+# Give the production environment a required reviewer so a deploy waits for Omar's approval.
+# See docs/deploy/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+      migrate:
+        description: Apply database migrations first
+        type: boolean
+        default: true
+      workers:
+        description: Which Workers
+        type: choice
+        options: [all, api-and-dashboard, guest, analytics]  # analytics is never part of "all": it ships when analytics is switched on
+        default: all
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TARGET: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Refuse placeholder ids
+        run: |
+          case "${{ inputs.workers }}" in
+            analytics) apps="analytics" ;; guest) apps="guest" ;; api-and-dashboard) apps="api dashboard" ;; *) apps="guest api dashboard" ;;
+          esac
+          for app in $apps; do
+            out=$(npx wrangler deploy --dry-run -c apps/$app/wrangler.toml --env "$TARGET" 2>&1)
+            if echo "$out" | grep -q REPLACE_WITH; then
+              echo "::error::apps/$app/wrangler.toml still has REPLACE_WITH… ids for $TARGET"; exit 1
+            fi
+          done
+      - name: Migrate the database
+        if: inputs.migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run db:migrate
+      # The API goes first: the dashboard's service binding needs it to exist.
+      - name: Deploy the API
+        if: inputs.workers == 'all' || inputs.workers == 'api-and-dashboard'
+        run: npx wrangler deploy -c apps/api/wrangler.toml --env "$TARGET"
+      - name: Deploy the dashboard
+        if: inputs.workers == 'all' || inputs.workers == 'api-and-dashboard'
+        run: |
+          npm run build:dashboard
+          npx wrangler deploy -c apps/dashboard/wrangler.toml --env "$TARGET"
+      - name: Deploy the guest menu
+        if: inputs.workers == 'all' || inputs.workers == 'guest'
+        run: npx wrangler deploy -c apps/guest/wrangler.toml --env "$TARGET"
+      - name: Deploy the analytics service
+        if: inputs.workers == 'analytics'
+        run: npx wrangler deploy -c apps/analytics/wrangler.toml --env "$TARGET"
