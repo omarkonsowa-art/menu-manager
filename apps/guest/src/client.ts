@@ -147,6 +147,9 @@ function qrmOf(d: HTMLElement) {
 /** How many of each dish are in the Order, on the dish photo, and the − beside Add. */
 function markSaved() {
   for (const d of $$(".dish")) {
+    // Analytics tells the same dish apart in each section it's placed in (see dishRow).
+    const cat = d.closest<HTMLElement>("[data-category-id]");
+    if (cat && !d.dataset.placementId) d.dataset.placementId = `${cat.dataset.categoryId}:${d.dataset.productId}`;
     const n = countOf(d.dataset.productId!);
     const tile = $(".tile", d);
     const mark = $(".saved-mark", tile);

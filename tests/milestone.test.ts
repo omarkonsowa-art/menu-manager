@@ -211,12 +211,14 @@ describe("analytics hooks", () => {
     const meta = JSON.parse(html.match(/<script type="application\/json" id="menu-meta">([^<]*)<\/script>/)![1]!);
     expect(meta).toEqual({ publicationId: res.headers.get("x-menu-publication"), branchId: seed.branchB.id, brandId: seed.brandId, qrId: seed.branchB.qrToken });
     expect(html).toMatch(/<section id="(cat_[a-z0-9]+)" class="cat" data-category-id="\1">/);
-    // A dish placed in two categories: one product id, two placement ids.
-    const ids = [...html.matchAll(/data-product-id="([^"]+)" data-placement-id="([^"]+)"/g)];
-    const byProduct = Map.groupBy(ids, (m) => m[1]);
+    // A dish placed in two categories: one product id, in two sections. The page script gives each
+    // its placement id (section id:product id), so the server doesn't repeat the product ids.
+    expect(html).not.toContain("data-placement-id=");
+    const placements = html.split('<section id="').slice(1).flatMap((sec) => [...sec.matchAll(/data-product-id="([^"]+)"/g)].map((m) => `${sec.slice(0, sec.indexOf('"'))}:${m[1]}`));
+    const byProduct = Map.groupBy(placements, (pl) => pl.split(":")[1]);
     const shared = [...byProduct.values()].find((v) => v.length > 1)!;
-    expect(new Set(shared.map((m) => m[2])).size).toBe(shared.length);
-    for (const m of shared) expect(m[2]).toMatch(new RegExp(`^cat_[a-z0-9]+:${m[1]}$`));
+    expect(new Set(shared).size).toBe(shared.length);
+    for (const pl of shared) expect(pl).toMatch(/^cat_[a-z0-9]+:prd_[a-z0-9]+$/);
   });
 
   it("lists hidden dishes for search only, without rendering them", async () => {

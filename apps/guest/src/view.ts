@@ -214,7 +214,9 @@ export function dishTile(p: SnapshotProduct, kind: Glyph, extraClass = "", opts:
 }
 
 /**
- * One dish row. data-product-id / data-placement-id are analytics hooks: keep them stable.
+ * One dish row. data-product-id is an analytics hook: keep it stable. Its data-placement-id
+ * (section id:product id) is added by the page script, since repeating every product id on the
+ * server cost about 2 KB per page.
  * The row is a div with role=button because it holds the quick-add button (buttons can't nest).
  */
 export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData, lang: Locale, now: PriceShown, eager = false): string {
@@ -222,7 +224,7 @@ export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData,
   const promo = now.promotionIds.length ? ` data-promotion-id="${esc(now.promotionIds.join(" "))}"` : "";
   const sold = p.availability === "sold_out";
   const desc = pick(p.description, lang);
-  return `<div role="button" tabindex="0" class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${c.id}:${p.id}`)}"${promo}>` +
+  return `<div role="button" tabindex="0" class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}"${promo}>` +
     `<div class="dish-text"><h3>${esc(pick(p.name, lang))}</h3>${desc ? `<p>${esc(desc)}</p>` : ""}` +
     `<div class="price-row"><div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}${tagsHTML(p, lang)}</div>` +
     (sold ? "" : `<span class="acts"><button type="button" class="qadd" aria-label="${ui.quickAdd}">${PLUS}<span>${ui.addShort}</span></button></span>`) +
