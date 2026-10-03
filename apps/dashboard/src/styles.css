@@ -226,6 +226,23 @@ legend { font-weight: 600; font-size: 0.85rem; padding: 0 4px; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
 .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; }
 .tabs button.on { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; }
+/* ----- inbox ----- */
+.inbox-link { display: inline-flex; align-items: center; gap: 6px; color: var(--text); text-decoration: none; padding: 6px 10px; border-radius: 8px; min-height: 36px; }
+.inbox-link:hover { background: var(--hover); }
+.inbox-link.active { background: var(--accent-soft); color: var(--accent); }
+.inbox-count { background: var(--accent); color: var(--on-accent); font-size: 0.72rem; font-weight: 700; border-radius: 999px; padding: 1px 7px; min-width: 20px; text-align: center; }
+.inbox-list { list-style: none; margin: 0; padding: 0; }
+.inbox-item { display: flex; align-items: flex-start; gap: 10px; padding: 0; margin-bottom: 8px; }
+.inbox-item.unread { border-inline-start: 3px solid var(--accent); }
+.inbox-open { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: start; border: 0; background: none; padding: 12px 16px; border-radius: var(--radius); }
+.inbox-item.unread .inbox-title { font-weight: 600; }
+.inbox-body { white-space: pre-line; overflow-wrap: anywhere; }
+.inbox-item > .link { margin: 12px 12px 0 0; flex: none; }
+.prefs { list-style: none; margin: 0; padding: 0; }
+.prefs li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.prefs li:last-child { border-bottom: 0; }
+.prefs label { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; }
+.prefs input { width: auto; margin-top: 3px; }
 .cap-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
 
 /* ----- dialogs ----- */
@@ -247,6 +264,7 @@ legend { font-weight: 600; font-size: 0.85rem; padding: 0 4px; }
   .shell { grid-template-columns: 1fr; }
   .menu-toggle { display: inline-flex; }
   .who { display: none; }
+  .inbox-label { display: none; }
   .sidebar { display: none; position: fixed; inset: 57px 0 0 0; z-index: 10; overflow-y: auto; border: 0; }
   .sidebar.open { display: flex; }
   .page { padding: 16px 16px 48px; }
