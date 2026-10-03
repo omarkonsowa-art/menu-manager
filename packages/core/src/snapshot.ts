@@ -1,3 +1,4 @@
+import { optionGroupProblems } from "./options";
 import { resolveBranchProduct } from "./pricing";
 import { promotionConflicts, promotionProblems, resolveOffers, type PromotionInput, type PromotionWarning } from "./promotions";
 import { DEFAULT_TIMEZONE, isActive, isValidTimezone, nextChangeOf, scheduleProblems } from "./schedule";
@@ -82,6 +83,18 @@ export function checkSource(input: Omit<SnapshotInput, "publicationId" | "publis
   const promotions = input.promotions ?? [];
   for (const p of promotions) for (const x of [...promotionProblems(p), ...scheduleProblems(p.schedule)]) problems.push(`Promotion "${p.name.en || p.name.ar}": ${x}`);
   for (const c of promotionConflicts(promotions, input.products, input.categories)) problems.push(c.text);
+  // Sizes and option limits of every dish the branch shows. Hidden options don't count as offered;
+  // sold-out ones do, since selling out is temporary and goes live on its own.
+  const states = new Map(input.branchStates.map((s) => [s.productId, s]));
+  for (const p of input.products) {
+    const state = states.get(p.id);
+    if (!state || state.availability === "hidden") continue;
+    for (const g of p.optionGroups) {
+      const offered = g.options.filter((o) => state.optionAvailability?.[o.id] !== "hidden").length;
+      if (!g.options.length) continue;
+      for (const x of optionGroupProblems(g, offered)) problems.push(`${p.name.en || p.name.ar}, ${x}`);
+    }
+  }
   const draft = buildSnapshot({ ...input, publicationId: "check", publishedAt: new Date(0).toISOString() });
   const { warnings } = resolveOffers(
     Object.fromEntries(Object.entries(draft.products).map(([k, v]) => [k, { ...v, offers: undefined }])),

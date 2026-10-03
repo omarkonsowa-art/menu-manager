@@ -4,6 +4,7 @@ import { api, get, type Catalog as CatalogData, type Product } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Bilingual, Loading, Notice, money, parsePounds, toPounds, useAction, useLoad } from "../ui";
+import { DishOptions } from "./DishOptions";
 
 /** Brand master catalog: one row per product, shared by every branch. */
 export function Catalog() {
@@ -15,6 +16,7 @@ export function Catalog() {
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [editing, setEditing] = useState<Product | null>(null);
+  const [optionsOf, setOptionsOf] = useState<Product | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
   const placements = useMemo(() => {
@@ -93,6 +95,11 @@ export function Catalog() {
                           Edit
                         </button>
                       )}
+                      {(can("catalog.edit") || can("price.edit")) && (
+                        <button className="ghost" onClick={() => setOptionsOf(p)}>
+                          Sizes and extras
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
@@ -101,6 +108,17 @@ export function Catalog() {
           </table>
         </section>
       ))}
+      {optionsOf && (
+        <DishOptions
+          product={optionsOf}
+          onClose={() => setOptionsOf(null)}
+          onSaved={async (msg) => {
+            setOptionsOf(null);
+            setSaved(msg);
+            await reload();
+          }}
+        />
+      )}
       {editing && (
         <EditProduct
           product={editing}
@@ -189,7 +207,7 @@ function EditProduct({ product, onClose, onSaved }: { product: Product; onClose:
             <p className="muted">
               {sizeGroup.options.map((o) => `${o.name.en}: ${money(o.price)}`).join(" · ")}
             </p>
-            <small className="muted">Sizes carry the full price. Change them by re-importing the menu sheet for now.</small>
+            <small className="muted">Sizes carry the full price. Change them under Sizes and extras.</small>
           </div>
         ) : (
           <label className="narrow">

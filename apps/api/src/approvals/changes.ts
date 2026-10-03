@@ -50,7 +50,7 @@ export async function buildSource(db: Db, branchId: string): Promise<MenuSource 
  */
 export async function approvalHash(source: MenuSource): Promise<string> {
   const { branchStates, ...rest } = source;
-  return sha256(stableStringify({ ...rest, branchStates: branchStates.map(({ availability: _, ...s }) => s) }));
+  return sha256(stableStringify({ ...rest, branchStates: branchStates.map(({ availability: _, optionAvailability: __, ...s }) => s) }));
 }
 
 const money = (minor: number | null | undefined) => (minor == null ? "no price" : (minor / 100).toFixed(minor % 100 ? 2 : 0));
@@ -65,7 +65,7 @@ const content = (p: CatalogProduct) => ({
   name: p.name,
   description: p.description,
   imageUrl: p.imageUrl,
-  groups: p.optionGroups.map((g) => ({ id: g.id, kind: g.kind, name: g.name, options: g.options.map((o) => ({ id: o.id, name: o.name })) })),
+  groups: p.optionGroups.map((g) => ({ id: g.id, kind: g.kind, name: g.name, min: g.min ?? null, max: g.max ?? null, options: g.options.map((o) => ({ id: o.id, name: o.name })) })),
 });
 
 /**
@@ -189,6 +189,11 @@ function diffProduct(out: Change[], lp: CatalogProduct, p: CatalogProduct, befor
   }
   if (!same(content(lp), content(p))) out.push({ category: "catalog", text: `${name}: name, description, image or options changed`, productId: p.id });
   if (before.availability !== s.availability) out.push({ category: "availability", text: `${name}: ${before.availability.replace("_", " ")} → ${s.availability.replace("_", " ")}`, productId: p.id });
+  for (const g of p.optionGroups) for (const o of g.options) {
+    const was = before.optionAvailability?.[o.id] ?? "available";
+    const now = s.optionAvailability?.[o.id] ?? "available";
+    if (was !== now) out.push({ category: "availability", text: `${name}, ${nameOf(o.name)}: ${was.replace("_", " ")} → ${now.replace("_", " ")}`, productId: p.id });
+  }
 }
 
 const dedupe = (list: Change[]) => {

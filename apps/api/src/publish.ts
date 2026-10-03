@@ -1,8 +1,8 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { buildSnapshot, keys, type BrandDesign, type MenuSnapshot } from "@menu/core";
+import { buildSnapshot, keys, type BranchProductState, type BrandDesign, type MenuSnapshot } from "@menu/core";
 import { schema, type Db } from "@menu/db";
 import { loadBranchStates } from "./catalog";
-import { buildSource, type MenuSource } from "./approvals/changes";
+import { buildSource, stableStringify, type MenuSource } from "./approvals/changes";
 import { newId, sha256 } from "./ids";
 import { audit, type AuditActor } from "./audit";
 import type { MenuStore } from "./store";
@@ -99,20 +99,23 @@ export async function publishBranch(db: Db, store: MenuStore, branchId: string, 
 }
 
 /**
- * Sold-out release: the live menu with only the current availability applied, so nothing else
+ * Sold-out release: the live menu with only the current availability (of dishes and of their
+ * sizes and extras) applied, so nothing else
  * waiting in the draft (a price change pending approval, say) goes live with it. Returns null
  * when the branch has never been published or nothing changed.
  */
 export async function publishAvailability(db: Db, store: MenuStore, branchId: string, by: AuditActor): Promise<PublishResult | null> {
   const live = await livePublication(db, branchId);
   if (!live?.source) return null;
-  const current = new Map((await loadBranchStates(db, branchId)).map((s) => [s.productId, s.availability]));
+  const current = new Map((await loadBranchStates(db, branchId)).map((s) => [s.productId, s]));
   let changed = false;
   const branchStates = live.source.branchStates.map((s) => {
     const now = current.get(s.productId);
-    if (!now || now === s.availability) return s;
+    if (!now) return s;
+    const next = withAvailabilityOf(s, now);
+    if (stableStringify(next) === stableStringify(s)) return s;
     changed = true;
-    return { ...s, availability: now };
+    return next;
   });
   if (!changed) return null;
   return publishBranch(db, store, branchId, by, { source: { ...live.source, branchStates }, kind: "availability" });
@@ -143,8 +146,14 @@ export async function publicationOf(db: Db, branchId: string, publicationId: str
  * dish's sold-out state as it is now (a rollback must not bring back yesterday's sold-outs).
  */
 export async function rollbackSource(db: Db, branchId: string, target: MenuSource): Promise<MenuSource> {
-  const now = new Map((await loadBranchStates(db, branchId)).map((s) => [s.productId, s.availability]));
-  return { ...target, branchStates: target.branchStates.map((s) => ({ ...s, availability: now.get(s.productId) ?? s.availability })) };
+  const now = new Map((await loadBranchStates(db, branchId)).map((s) => [s.productId, s]));
+  return { ...target, branchStates: target.branchStates.map((s) => { const n = now.get(s.productId); return n ? withAvailabilityOf(s, n) : s; }) };
+}
+
+/** A branch state with the dish's and its options' sold-out/hidden state taken from another (the current one). */
+function withAvailabilityOf(s: BranchProductState, now: BranchProductState): BranchProductState {
+  const { optionAvailability: _, ...rest } = s;
+  return { ...rest, availability: now.availability, ...(now.optionAvailability ? { optionAvailability: now.optionAvailability } : {}) };
 }
 
 /**
