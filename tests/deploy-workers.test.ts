@@ -141,13 +141,18 @@ describe("the Workers as deployed", () => {
       const guest = await mf.getWorker("menu-guest");
       return (await guest.fetch(`https://menu.test/m/${seed.branchA.qrToken}?lang=en`)).text();
     };
-    expect(await livePrice()).not.toContain("987");
+    expect(await livePrice()).not.toContain("EGP 987<");
 
     const api = await mf.getWorker("menu-api");
+    const kv = await mf.getKVNamespace("MENU_KV", "menu-api");
+    expect(await kv.get("scheduled-releases:next")).toBeNull(); // scheduling forgot it
     await api.scheduled({ scheduledTime: new Date(at.getTime() - 60_000), cron: "* * * * *" });
-    expect(await livePrice()).not.toContain("987");
+    expect(await livePrice()).not.toContain("EGP 987<");
+    // Remembered, so the minutes until then don't touch the database.
+    expect(await kv.get("scheduled-releases:next")).toBe(at.toISOString());
     await api.scheduled({ scheduledTime: at, cron: "* * * * *" });
-    expect(await livePrice()).toContain("987");
+    expect(await livePrice()).toContain("EGP 987<");
+    expect(await kv.get("scheduled-releases:next")).toBe("none");
 
     // The same run by hand needs the internal token.
     expect((await viaDashboard.request("/api/internal/scheduled-releases/run", { method: "POST" })).status).toBe(401);

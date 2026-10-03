@@ -9,6 +9,11 @@ compatibility_date = "2026-09-01"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = false
 
+# Workers Logs, so emails the API would have sent (while there is no Resend key) and errors can be
+# read in the Cloudflare dashboard (Workers → menu-api → Logs). Visible to account members only.
+[observability]
+enabled = true
+
 [env.staging]
 name = "menu-api-staging"
 
@@ -17,8 +22,9 @@ name = "menu-api-staging"
 crons = ["* * * * *"]
 
 [env.staging.vars]
-APP_BASE_URL = "https://admin-staging.thefoodgallery.biz"
-GUEST_BASE_URL = "https://menu-staging.thefoodgallery.biz"
+# The staging dashboard and guest menu run on workers.dev (see their wrangler.toml).
+APP_BASE_URL = "https://menu-dashboard-staging.REPLACE_WITH_WORKERS_SUBDOMAIN.workers.dev"
+GUEST_BASE_URL = "https://menu-guest-staging.REPLACE_WITH_WORKERS_SUBDOMAIN.workers.dev"
 EMAIL_FROM = "Menu Manager (staging) <no-reply@thefoodgallery.biz>"
 
 [[env.staging.hyperdrive]]

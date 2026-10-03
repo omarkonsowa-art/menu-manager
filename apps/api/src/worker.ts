@@ -2,6 +2,7 @@ import { Client } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { schema, type Db } from "@menu/db";
 import { createApi } from "./app";
+import { releasesMayBeDue, rememberNextRelease } from "./release-timer";
 import { runDueReleases } from "./scheduled-releases";
 import { mailerFromEnv } from "./email/mailer";
 import { aiImportFromEnv } from "./ai-import";
@@ -65,8 +66,11 @@ export default {
 
   /** Every minute: publish the scheduled releases that are due. Repeat runs are safe. */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    await withDb(env, ctx, (db, store) =>
-      runDueReleases(db, store, new Date(controller.scheduledTime), { mailer: mailerFromEnv(env), appBaseUrl: env.APP_BASE_URL }),
-    );
+    const now = new Date(controller.scheduledTime);
+    if (!(await releasesMayBeDue(env.MENU_KV, now))) return;
+    await withDb(env, ctx, async (db, store) => {
+      await runDueReleases(db, store, now, { mailer: mailerFromEnv(env), appBaseUrl: env.APP_BASE_URL });
+      await rememberNextRelease(db, store.kv);
+    });
   },
 };

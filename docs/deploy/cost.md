@@ -1,5 +1,8 @@
 # Pilot running cost
 
+**Test setup (now): $5 a month.** Workers Paid only; Neon free plan; see [test-setup.md](test-setup.md).
+The figures below are for the pilot at full traffic.
+
 Rough monthly figure for the pilot at **125,000 menu visits a month** (1.5 million a year), from
 list prices as remembered on 2 October 2026. Verify before quoting; prices change. Once the
 Running costs and reliability page is in use, it shows the real usage and cost per branch.

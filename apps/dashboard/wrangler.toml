@@ -12,9 +12,11 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
+# Staging is the cheap test setup: it runs on the free workers.dev address, so the domain's DNS
+# doesn't have to move to Cloudflare. <sub> is the account's workers.dev subdomain (Workers → Overview).
 [env.staging]
 name = "menu-dashboard-staging"
-routes = [{ pattern = "admin-staging.thefoodgallery.biz", custom_domain = true }]
+workers_dev = true
 services = [{ binding = "API", service = "menu-api-staging" }]
 
 [env.production]

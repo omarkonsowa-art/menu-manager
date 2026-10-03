@@ -13,8 +13,10 @@ tooling, ready for when Omar approves going live. Deploys only ever start by han
 | Database | Neon Postgres, Frankfurt (`aws-eu-central-1`), reached through Cloudflare Hyperdrive | none | [database.md](database.md) |
 | Email | Resend, EU region, sender `no-reply@thefoodgallery.biz` | none | [secrets.md](secrets.md) |
 
-Staging is the same with `-staging` names and `menu-staging.` / `admin-staging.` addresses, its own
-KV, R2 bucket, Hyperdrive and Neon branch, so nothing in staging touches real menus.
+Staging is the same with `-staging` names, its own KV, R2 bucket, Hyperdrive and Neon database, so
+nothing in staging touches real menus. It is also the **cheap test setup** (Omar, 2026-10-03: "the
+cheapest option, just to test"): it runs on free `*.workers.dev` addresses, so no domain or DNS
+change is needed. Step by step, with what fits the free plans: [test-setup.md](test-setup.md).
 
 `tests/deploy-workers.test.ts` runs the API Worker exactly as `wrangler deploy` bundles it, in the
 Workers runtime, against Postgres over a real connection through a Hyperdrive binding: it migrates,

@@ -49,9 +49,11 @@ service = "menu-analytics"
 # needs the menu-analytics queue and the analytics Worker created, then the same queue and
 # INGEST bindings as above added under this environment (see docs/deploy/go-live.md).
 
+# Staging is the cheap test setup: it runs on the free workers.dev address, so the domain's DNS
+# doesn't have to move to Cloudflare. <sub> is the account's workers.dev subdomain (Workers → Overview).
 [env.staging]
 name = "menu-guest-staging"
-routes = [{ pattern = "menu-staging.thefoodgallery.biz", custom_domain = true }]
+workers_dev = true
 
 [env.staging.vars]
 ANALYTICS = "off"
