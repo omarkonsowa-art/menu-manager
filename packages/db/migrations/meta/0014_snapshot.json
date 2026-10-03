@@ -1,5 +1,5 @@
 {
-  "id": "b2d7b8bc-2e34-4a80-a0d6-1e4d441bc41c",
+  "id": "3e4e39c2-43b6-4bc9-a368-452c6a349cf5",
   "prevId": "4ae55d12-7ec8-4959-964a-5037dfa361d2",
   "version": "7",
   "dialect": "postgresql",
@@ -1122,6 +1122,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -1904,42 +1910,6 @@
           "notNull": true,
           "default": false
         },
-        "deletion_scheduled_for": {
-          "name": "deletion_scheduled_for",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deletion_requested_at": {
-          "name": "deletion_requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deletion_requested_by": {
-          "name": "deletion_requested_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deletion_reason": {
-          "name": "deletion_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "purged_at": {
-          "name": "purged_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "purged_scope": {
-          "name": "purged_scope",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2086,6 +2056,24 @@
         "import_key": {
           "name": "import_key",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sku": {
+          "name": "sku",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pos_ref": {
+          "name": "pos_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
