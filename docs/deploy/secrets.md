@@ -8,16 +8,16 @@ the value. Staging and production get different values.
 
 | Name | Worker | What it is | Who provides it | If missing |
 | --- | --- | --- | --- | --- |
-| `RESEND_API_KEY` | API | Resend key with "sending access" for `thefoodgallery.biz` only | Omar creates it in Resend once the domain is verified | Invitations and password resets aren't emailed (the API logs them instead) |
+| `RESEND_API_KEY` | API | Resend key with "sending access" for `crumblabs.app` only | Omar creates it in Resend once the domain is verified | Invitations and password resets aren't emailed (the API logs them instead) |
 | `ANTHROPIC_API_KEY` | API | Claude API key for reading menu PDFs and photos | Omar | PDF and photo imports are refused; spreadsheet imports still work |
 
 ## Worker settings (not secret, in `wrangler.toml` under `[env.*.vars]`)
 
 | Name | Worker | Value |
 | --- | --- | --- |
-| `APP_BASE_URL` | API | `https://admin.thefoodgallery.biz` (links in emails) |
-| `GUEST_BASE_URL` | API | `https://menu.thefoodgallery.biz` (QR links) |
-| `EMAIL_FROM` | API | `Menu Manager <no-reply@thefoodgallery.biz>` |
+| `APP_BASE_URL` | API | `https://admin.crumblabs.app` (links in emails) |
+| `GUEST_BASE_URL` | API | `https://menu.crumblabs.app` (QR links) |
+| `EMAIL_FROM` | API | `Menu Manager <no-reply@crumblabs.app>` |
 | `IMPORT_AI_*` | API | Optional AI import limits (model, prices, $1 per job, $20 per organization a month, 3 jobs per branch a month); defaults in `apps/api/src/ai-import.ts` |
 
 ## Bindings (ids in `wrangler.toml`, not secret)
@@ -50,7 +50,7 @@ out is `UPDATE sessions SET revoked_at = now()`.
 | Name | Worker | What |
 | --- | --- | --- |
 | `INGEST_TOKEN` | guest and analytics service, once analytics is switched on | Shared random string the queue consumer sends to the ingest endpoint |
-| `OPS_TOKEN` | API, and the uptime workflow's GitHub secret | Bearer token for the uptime checker; unset means those endpoints don't exist. The checker's `OPS_API` is `https://admin.thefoodgallery.biz/api` (the dashboard forwards `/api` to the API) |
+| `OPS_TOKEN` | API, and the uptime workflow's GitHub secret | Bearer token for the uptime checker; unset means those endpoints don't exist. The checker's `OPS_API` is `https://admin.crumblabs.app/api` (the dashboard forwards `/api` to the API) |
 
 | `INTERNAL_TOKEN` | API | Bearer token for running scheduled releases by hand (`POST /api/internal/scheduled-releases/run`). Optional: the every-minute cron calls the code directly, and unset means the endpoint refuses every call |
 

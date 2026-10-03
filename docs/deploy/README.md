@@ -7,11 +7,11 @@ tooling, ready for when Omar approves going live. Deploys only ever start by han
 
 | Piece | Runs on | Address (proposed) | Config |
 | --- | --- | --- | --- |
-| Guest menu | Cloudflare Worker `menu-guest`, reads KV + R2 only | `menu.thefoodgallery.biz/m/:token` | `apps/guest/wrangler.toml` |
-| Staff dashboard | Cloudflare Worker `menu-dashboard`, static files from `apps/dashboard/dist` | `admin.thefoodgallery.biz` | `apps/dashboard/wrangler.toml` |
-| Management API | Cloudflare Worker `menu-api`, no public route; the dashboard forwards `/api/*` to it | `admin.thefoodgallery.biz/api` | `apps/api/wrangler.toml` |
+| Guest menu | Cloudflare Worker `menu-guest`, reads KV + R2 only | `menu.crumblabs.app/m/:token` | `apps/guest/wrangler.toml` |
+| Staff dashboard | Cloudflare Worker `menu-dashboard`, static files from `apps/dashboard/dist` | `admin.crumblabs.app` | `apps/dashboard/wrangler.toml` |
+| Management API | Cloudflare Worker `menu-api`, no public route; the dashboard forwards `/api/*` to it | `admin.crumblabs.app/api` | `apps/api/wrangler.toml` |
 | Database | Neon Postgres, Frankfurt (`aws-eu-central-1`), reached through Cloudflare Hyperdrive | none | [database.md](database.md) |
-| Email | Resend, EU region, sender `no-reply@thefoodgallery.biz` | none | [secrets.md](secrets.md) |
+| Email | Resend, EU region, sender `no-reply@crumblabs.app` | none | [secrets.md](secrets.md) |
 
 Staging is the same with `-staging` names, its own KV, R2 bucket, Hyperdrive and Neon database, so
 nothing in staging touches real menus. It is also the **cheap test setup** (Omar, 2026-10-03: "the
@@ -24,7 +24,7 @@ signs in, imports the test spreadsheet, publishes, and checks the guest Worker s
 
 ## First-time setup (once, by whoever holds the accounts)
 
-1. **Cloudflare**: create the account, add `thefoodgallery.biz` as a zone (or delegate only the
+1. **Cloudflare**: create the account, add `crumblabs.app` as a zone (or delegate only the
    subdomains), take the Workers paid plan.
 2. Create, for staging and for production:
    - a KV namespace: `npx wrangler kv namespace create menu-kv-staging` (and `menu-kv`);
