@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { renderMenu } from "@menu/guest/src/render";
-import { ApiError, api, get, type ChangeCategory, type DraftPreview, type PendingChanges, type Publication, type QrCode } from "../api";
+import { ApiError, api, get, type ChangeCategory, type DraftPreview, type PendingChanges, type Publication, type QrCode, type ScheduledRelease } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
@@ -26,6 +26,9 @@ export function Publish() {
   }, [branchId, when]);
   const history = useLoad(() => get<Publication[]>(`/branches/${branchId}/publications`), [branchId]);
   const qr = useLoad(() => get<QrCode[]>(`/branches/${branchId}/qr`), [branchId]);
+  const scheduled = useLoad(() => get<ScheduledRelease[]>(`/branches/${branchId}/scheduled-releases`), [branchId]);
+  // "Schedule for later": a wall-clock time in Cairo, such as "2026-10-09T09:00"; sent as UTC.
+  const [later, setLater] = useState<string | null>(null);
   const [lang, setLang] = useState<"ar" | "en">("ar");
   const [note, setNote] = useState("");
   const [result, setResult] = useState<string | null>(null);
@@ -41,7 +44,7 @@ export function Publish() {
   );
 
   const refresh = async () => {
-    await Promise.all([changes.reload(), preview.reload(), history.reload()]);
+    await Promise.all([changes.reload(), preview.reload(), history.reload(), scheduled.reload()]);
   };
 
   const publish = async () => {
@@ -58,6 +61,30 @@ export function Publish() {
         setError("These changes need someone else's approval before they can go live. Ask for approval below.");
         await changes.reload();
       } else setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const schedule = async () => {
+    setResult(null);
+    if (!later) return setError("Pick a date and time first.");
+    try {
+      const at = zonedToUtc(later, SCHEDULE_TZ);
+      await api("POST", `/branches/${branchId}/schedule-publish`, { at: at.toISOString() });
+      setResult(`Scheduled for ${cairoTime(at.toISOString())} (Cairo time). Edits you make from now on stay in the draft and don't go out with it.`);
+      setLater(null);
+      await scheduled.reload();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body.problems)) setError("Fix the problems listed under the changes before scheduling.");
+      else if (e instanceof ApiError && e.status === 409) setError("These changes need someone else's approval before they can be scheduled. Ask for approval below.");
+      else setError(e instanceof Error ? e.message : String(e));
+      await changes.reload();
+    }
+  };
+
+  const cancelRelease = async (id: string) => {
+    if (await run(() => api("POST", `/scheduled-releases/${id}/cancel`))) {
+      setResult("Scheduled release cancelled.");
+      await scheduled.reload();
     }
   };
 
@@ -150,13 +177,65 @@ export function Publish() {
                   </div>
                 )}
                 {can("publish") && (
-                  <button className="primary" disabled={busy || problems.length > 0} onClick={() => void publish()}>
-                    Publish to guests
-                  </button>
+                  <div className="row-end">
+                    <button className="primary" disabled={busy || problems.length > 0} onClick={() => void publish()}>
+                      Publish to guests
+                    </button>
+                    {later === null && (
+                      <button disabled={busy || problems.length > 0} onClick={() => setLater("")}>
+                        Schedule for later
+                      </button>
+                    )}
+                  </div>
+                )}
+                {can("publish") && later !== null && (
+                  <div className="stack">
+                    <label>
+                      Go live at (Cairo time)
+                      <input type="datetime-local" value={later} min={cairoInputNow()} onChange={(e) => setLater(e.target.value)} />
+                    </label>
+                    <p className="muted small">The menu is locked as it is now. Edits made after scheduling stay in the draft for a later publish.</p>
+                    <div className="row-end">
+                      <button className="primary" disabled={busy || !later || problems.length > 0} onClick={() => void schedule()}>
+                        Schedule
+                      </button>
+                      <button className="ghost" onClick={() => setLater(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
                 )}
               </>
             )}
           </section>
+
+          {(scheduled.data?.length ?? 0) > 0 && (
+            <section className="card">
+              <h2>Scheduled releases</h2>
+              <p className="muted small">Times are Cairo time. Permissions, approvals and the menu are checked again just before each goes live.</p>
+              <table className="table">
+                <tbody>
+                  {scheduled.data!.slice(0, 10).map((r) => (
+                    <tr key={r.id}>
+                      <td>{cairoTime(r.scheduledAt)}</td>
+                      <td>
+                        <span className={`pill ${RELEASE_STATUS[r.status].tone}`}>{RELEASE_STATUS[r.status].label}</span>
+                        {r.reason && <div className="muted small">{r.reason}</div>}
+                        {r.scheduledByName && <div className="muted small">Scheduled by {r.scheduledByName}</div>}
+                      </td>
+                      <td className="actions">
+                        {r.canCancel && (
+                          <button className="ghost" disabled={busy} onClick={() => void cancelRelease(r.id)}>
+                            Cancel
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
 
           <section className="card">
             <div className="preview-head">
@@ -242,6 +321,30 @@ export function Publish() {
       </div>
     </>
   );
+}
+
+/** Scheduled releases are picked and shown in Cairo time (all pilot branches are in Egypt) and stored in UTC. */
+const SCHEDULE_TZ = "Africa/Cairo";
+
+const RELEASE_STATUS: Record<ScheduledRelease["status"], { label: string; tone: string }> = {
+  scheduled: { label: "Scheduled", tone: "" },
+  running: { label: "Going live", tone: "" },
+  published: { label: "Published", tone: "ok" },
+  late_published: { label: "Published late", tone: "warn" },
+  failed: { label: "Didn't go live", tone: "warn" },
+  cancelled: { label: "Cancelled", tone: "" },
+};
+
+const cairoTime = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: SCHEDULE_TZ, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/** Now in Cairo as a datetime-local value, so the picker doesn't offer past times. */
+function cairoInputNow(): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: SCHEDULE_TZ, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+      .formatToParts(new Date())
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
 
 /** A wall-clock time in a time zone ("2026-10-09T09:00" in Africa/Cairo) as an instant. */
