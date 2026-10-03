@@ -1,3 +1,4 @@
+import type { Badge, Dietary } from "./badges";
 import type { BrandDesign } from "./design";
 import type { DishPhoto } from "./media";
 import type { Schedule } from "./schedule";
@@ -49,6 +50,10 @@ export interface CatalogProduct {
   /** An uploaded photo (with its resized versions). Missing on products without one, and on data from before uploads. */
   photo?: DishPhoto;
   optionGroups: CatalogOptionGroup[];
+  /** Merchant-set badges. Missing when there are none (and on sources stored before badges existed). */
+  badges?: Badge[];
+  /** Merchant-set dietary attributes, never inferred. Missing when there are none. */
+  dietary?: Dietary[];
   /** When the dish is offered, set once for the brand and read in each branch's timezone. Missing = always. */
   schedule?: Schedule | null;
 }
@@ -149,6 +154,10 @@ export interface SnapshotProduct {
   /** The exact uploaded photo this publication shows; files are immutable, so rollback brings back the same one. */
   photo?: DishPhoto;
   optionGroups: SnapshotOptionGroup[];
+  /** Badges for the card and detail view. Missing when there are none. */
+  badges?: Badge[];
+  /** Dietary attributes, for the tags and the guest's filter chips. Missing when there are none. */
+  dietary?: Dietary[];
   /**
    * Offers worked out at publish time, highest priority first. The guest page picks, for each price,
    * the first offer that is on at that moment. Prices here are final; nothing stacks.

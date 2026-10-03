@@ -1,4 +1,4 @@
-import { bannersAt, formatMoney, groupLimits, limitsLabel, menuAt, photoSrc, photoSrcset, priceAt, type Banner, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
+import { BADGE_LABELS, DIETARY_LABELS, bannersAt, dietaryOnMenu, formatMoney, groupLimits, limitsLabel, menuAt, photoSrc, photoSrcset, priceAt, type Banner, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
 
 /**
  * Markup shared by the server (first paint) and the browser (language switch, search, sheets),
@@ -43,6 +43,7 @@ export const UI = {
     emptyOrder: "Your order is empty",
     emptyOrderHint: "Tap + on any dish, or open it to choose options.",
     notToday: "Not available today",
+    dietFilter: "Show only",
     required: "Required",
     pickMore: (n: number, group: string) => `Choose ${n} more: ${group}`,
     optionSoldOut: "A choice is sold out",
@@ -85,6 +86,7 @@ export const UI = {
     emptyOrder: "طلبك فارغ",
     emptyOrderHint: "اضغط + على أي طبق، أو افتحه لاختيار التفاصيل.",
     notToday: "غير متاح اليوم",
+    dietFilter: "اعرض فقط",
     required: "مطلوب",
     pickMore: (n: number, group: string) => `اختر ${n} أيضًا: ${group}`,
     optionSoldOut: "أحد الاختيارات نفد",
@@ -187,6 +189,11 @@ export function priceHTML(now: PriceShown, data: MenuData, lang: Locale): string
   return `${from}${was}<span${was ? ' class="now"' : ""}>${esc(money(now.displayPrice, data, lang))}</span>`;
 }
 
+/** The dish's badges, then its dietary tags: only what the merchant set, in both languages. */
+export const tagsHTML = (p: SnapshotProduct, lang: Locale) =>
+  (p.badges ?? []).map((b) => `<span class="tag b-${b}">${esc(pick(BADGE_LABELS[b], lang))}</span>`).join("") +
+  (p.dietary ?? []).map((d) => `<span class="tag diet">${esc(pick(DIETARY_LABELS[d], lang))}</span>`).join("");
+
 /** Photo display widths for the browser to choose a file by: list tile, grid card, dish sheet. */
 export const TILE_SIZES = { list: "92px", grid: "(max-width:480px) 50vw,240px", hero: "(max-width:480px) 100vw,480px" };
 /** Dishes near the top of the page whose photos load straight away; the rest load as guests scroll. */
@@ -217,7 +224,7 @@ export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData,
   const desc = pick(p.description, lang);
   return `<div role="button" tabindex="0" class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}" data-placement-id="${esc(`${c.id}:${p.id}`)}"${promo}>` +
     `<div class="dish-text"><h3>${esc(pick(p.name, lang))}</h3>${desc ? `<p>${esc(desc)}</p>` : ""}` +
-    `<div class="price-row"><div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}</div>` +
+    `<div class="price-row"><div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}${tagsHTML(p, lang)}</div>` +
     (sold ? "" : `<span class="acts"><button type="button" class="qadd" aria-label="${ui.quickAdd}">${PLUS}<span>${ui.addShort}</span></button></span>`) +
     `</div></div>` +
     dishTile(p, kindOf(c), "", { eager, sizes: data.brand.design?.layout.card === "grid" ? TILE_SIZES.grid : TILE_SIZES.list }) +
@@ -278,6 +285,18 @@ export function chipsHTML(data: MenuData, lang: Locale, view: MenuView): string 
     .filter((c) => c.productIds.some((id) => data.products[id]))
     .map((c) => `<button type="button" class="chip" data-cat="${esc(c.id)}">${esc(pick(c.name, lang))}</button>`)
     .join("");
+}
+
+/**
+ * Filter chips for the dietary attributes that dishes on now carry. Nothing when no dish has one,
+ * so a menu without dietary tags looks exactly as before. `on` keeps the guest's picks across a redraw.
+ */
+export function dietChipsHTML(data: MenuData, lang: Locale, view: MenuView, on: ReadonlySet<string> = new Set()): string {
+  const shown = dietaryOnMenu(view.categories.flatMap((c) => c.productIds.map((id) => data.products[id]).filter((p): p is SnapshotProduct => !!p)));
+  return shown.length
+    ? `<span class="lbl">${UI[lang].dietFilter}</span>` +
+        shown.map((d) => `<button type="button" class="diet-chip" data-diet="${d}" aria-pressed="${on.has(d)}">${esc(pick(DIETARY_LABELS[d], lang))}</button>`).join("")
+    : "";
 }
 
 /** The names of the menus on now (e.g. Breakfast), when the branch has scheduled menus. */

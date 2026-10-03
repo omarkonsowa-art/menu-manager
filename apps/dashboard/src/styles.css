@@ -402,6 +402,10 @@ a.button.primary { background: var(--accent); border-color: var(--accent); color
   .kpi .small { display: none; }
 }
 .table-scroll { overflow-x: auto; }
+
+/* catalog: a dish's badges and dietary tags */
+.dish-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
+.dish-tags .pill { margin: 0; }
 /* Catalog editor */
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 8px; }
 .section-head h2 { margin: 0; }

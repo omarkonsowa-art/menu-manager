@@ -285,7 +285,7 @@ export function registerBulkRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
         let id = existing.get(key);
         if (!id) {
           id = newId("prd");
-          await db.insert(products).values({ id, brandId: t.brandId!, nameEn: src.name.en, nameAr: src.name.ar, descriptionEn: src.description.en, descriptionAr: src.description.ar, price: src.price, imageUrl: src.imageUrl, photo: src.photo ?? null, importKey: key });
+          await db.insert(products).values({ id, brandId: t.brandId!, nameEn: src.name.en, nameAr: src.name.ar, descriptionEn: src.description.en, descriptionAr: src.description.ar, price: src.price, imageUrl: src.imageUrl, photo: src.photo ?? null, badges: src.badges ?? [], dietary: src.dietary ?? [], importKey: key });
           for (const [gi, g] of src.optionGroups.entries()) {
             const groupId = newId("grp");
             await db.insert(optionGroups).values({ id: groupId, productId: id, kind: g.kind, nameEn: g.name.en, nameAr: g.name.ar, sort: gi });

@@ -45,7 +45,7 @@ export const TOKENS = `${COLORS}${MOTION}`;
 const brandTokens = (design: BrandDesign) => `${designCss(design)}:root{--add-ink:color-mix(in srgb,var(--gold-fill) 60%,var(--ember))}`;
 
 /** The page's whole stylesheet: the brand's design when it has one, the mockup's otherwise. */
-export const cssFor = (design?: BrandDesign) => (design ? `${brandTokens(design)}${MOTION}${BASE}` : CSS);
+export const cssFor = (design?: BrandDesign) => (design ? `${brandTokens(design)}${SHARED}` : CSS);
 
 const BASE = `
 *{box-sizing:border-box}
@@ -119,6 +119,13 @@ main{padding:4px 16px 0}
 .price .from{color:var(--muted);font-weight:400;font-size:12.5px}
 .tag{font-size:11px;font-weight:700;padding:2px 7px;border-radius:5px;background:var(--ember-soft);color:var(--ember);letter-spacing:.02em}
 .tag.sold{background:var(--line);color:var(--sold)}
+.tag.b-spicy{background:color-mix(in srgb,#C2410C 14%,var(--surface));color:color-mix(in srgb,#C2410C 80%,var(--ink))}
+.tag.diet{background:none;color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
+.diets{display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 16px 0;font-size:12.5px}
+.diets:empty{display:none}
+.diets .lbl{color:var(--muted);flex:none}
+.diet-chip{flex:none;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:3px 11px;font:inherit;font-weight:600}
+.diet-chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .dish.is-sold h3,.dish.is-sold .price{color:var(--sold)}
 .dish.is-sold .tile{filter:grayscale(1);opacity:.55}
 .tile{width:92px;height:92px;border-radius:12px;background:radial-gradient(120% 90% at 30% 20%,var(--tile-b),var(--tile-a));display:grid;place-items:center;color:var(--tile-glyph);position:relative;max-width:100%;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -14px 22px rgba(0,0,0,.28),0 2px 3px rgba(0,0,0,.12),0 10px 18px -8px rgba(0,0,0,.45)}
@@ -269,4 +276,12 @@ html:not(.js) .dots span.on{background:var(--ember)}
 .cover h2{position:relative;z-index:1;color:#FFF;margin:0}
 @media (prefers-reduced-motion:reduce){.dots .pill{transition:none}.dish.glow{animation:none}}
 `;
-export const CSS = `${TOKENS}${BASE}`;
+/** Comments and line breaks taken out once, at startup: about half a kilobyte off every page. */
+const tidy = (css: string) =>
+  css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/([{};,])\s*\n\s*/g, "$1")
+    .replace(/[ \t]*\n\s*/g, "\n");
+
+export const CSS = tidy(`${TOKENS}${BASE}`);
+const SHARED = tidy(`${MOTION}${BASE}`);
