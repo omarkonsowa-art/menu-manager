@@ -199,7 +199,7 @@ Not built yet: scheduled releases, images.
 | Path | What |
 | --- | --- |
 | `packages/core` | Shared types, pricing engine, snapshot builder |
-| `packages/db` | Drizzle schema and migrations (Postgres; PGlite locally, Neon later) |
+| `packages/db` | Drizzle schema and migrations (Postgres; PGlite locally, Neon in production via `npm run db:migrate`) |
 | `packages/importer` | Spreadsheet reader and import preview |
 | `packages/analytics` | Measurement rules v1, guest-side collector, reporting rules (`computeMetrics`) |
 | `packages/ops` | Cost model, availability maths, uptime checker, capacity plan |
@@ -252,4 +252,4 @@ printed to the console; set `RESEND_API_KEY` and `EMAIL_FROM` to send real ones 
 
 ## Not yet set up
 
-Cloudflare (Workers, KV, R2), Neon, an Anthropic API key (for PDF and photo imports) and Resend accounts (Resend needs a verified sending domain). `apps/guest/wrangler.toml` has placeholder ids.
+Cloudflare (Workers, KV, R2, Hyperdrive), Neon, an Anthropic API key (for PDF and photo imports) and Resend accounts (Resend needs a verified sending domain). The Wrangler configs for the guest menu, API and dashboard have placeholder ids. How to set it all up, the secrets list, the database runbook, the go-live checklist and the pilot's running cost are in [docs/deploy](docs/deploy/README.md); deploys only run by hand from Actions → Deploy.

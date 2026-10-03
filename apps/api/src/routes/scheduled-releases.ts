@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { schema } from "@menu/db";
+import { forgetNextRelease } from "../release-timer";
 import { branchTarget, can, demand, type Principal } from "../auth/access";
 import { blockedBody, chosenBranches, planPublish, type BranchTarget, type PublishPlan } from "../approvals/plan";
 import { runDueReleases } from "../scheduled-releases";
@@ -43,6 +44,7 @@ export function registerScheduledReleaseRoutes(app: Hono<AppEnv>, deps: ApiDeps)
       scheduledBy: p.user.id,
     };
     await db.insert(scheduledReleases).values(row);
+    await forgetNextRelease(store.kv);
     await audit(db, {
       ...actorOf(p),
       action: "scheduled_release.create",

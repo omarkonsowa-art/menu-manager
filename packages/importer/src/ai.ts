@@ -52,7 +52,8 @@ export class RetryableError extends Error {}
 export class AnthropicClient implements ExtractionClient {
   constructor(
     private apiKey: string,
-    private fetchImpl: typeof fetch = fetch,
+    // Wrapped: Workers reject a bare `fetch` called as a method ("Illegal invocation").
+    private fetchImpl: typeof fetch = (input, init) => fetch(input, init),
     private baseUrl = "https://api.anthropic.com",
   ) {}
 

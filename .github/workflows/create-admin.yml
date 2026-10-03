@@ -1,0 +1,45 @@
+name: Create the first super admin
+
+# Run once per environment, by hand, after the first deploy. Creates the super admin account and
+# prints a one-time link (valid 7 days) to set its password in this run's summary; it is also
+# emailed when the API's Resend key is set. The repository is private, so only its members see it.
+# Needs DATABASE_URL on the environment.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment
+        type: choice
+        options: [staging, production]
+        default: staging
+      email:
+        description: Super admin's email
+        required: true
+      name:
+        description: Super admin's name
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Create the account
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+          EMAIL: ${{ inputs.email }}
+          NAME: ${{ inputs.name }}
+        run: |
+          test -n "$APP_BASE_URL" || { echo "::error::Set the APP_BASE_URL variable on the ${{ inputs.environment }} environment (the dashboard's address)"; exit 1; }
+          npm run -s admin:create -- "$EMAIL" "$NAME" | tee out.txt
+          { echo "### Super admin created"; echo; tail -n 1 out.txt; } >> "$GITHUB_STEP_SUMMARY"

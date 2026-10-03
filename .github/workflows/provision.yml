@@ -1,0 +1,73 @@
+name: Create Cloudflare resources
+
+# Run once per environment, by hand, before the first deploy. Creates the KV namespace, the R2
+# bucket (EU) and the Hyperdrive config pointing at Neon, and prints their ids plus the account's
+# workers.dev subdomain. Those ids aren't secret: paste the summary in the project thread and they
+# get committed to the wrangler.toml files. Safe to re-run: anything that already exists is listed
+# instead of created. It also creates the database tables (the same migrations Deploy runs, safe to
+# repeat). Nothing here deploys a Worker or makes anything public.
+# Needs the same GitHub environment secrets as Deploy: CLOUDFLARE_API_TOKEN (the "Edit Cloudflare
+# Workers" template plus Hyperdrive edit), CLOUDFLARE_ACCOUNT_ID and DATABASE_URL.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
+
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SUFFIX: ${{ inputs.environment == 'production' && '' || '-staging' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Create the database tables
+        run: npm run db:migrate
+      - name: Create or find the resources
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" && test -n "$DATABASE_URL" \
+            || { echo "::error::Set CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and DATABASE_URL on the ${{ inputs.environment }} environment"; exit 1; }
+          api() { curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID$1" "${@:2}"; }
+
+          kv_title="menu-kv$SUFFIX"
+          kv_id=$(api "/storage/kv/namespaces?per_page=100" | jq -r --arg t "$kv_title" '.result[] | select(.title==$t) | .id' | head -1)
+          [ -n "$kv_id" ] || kv_id=$(api "/storage/kv/namespaces" -X POST -d "{\"title\":\"$kv_title\"}" | jq -r .result.id)
+
+          bucket="menu-snapshots$SUFFIX"
+          npx wrangler r2 bucket create "$bucket" --jurisdiction eu 2>&1 | tee r2.log || grep -qi "already exists" r2.log
+
+          hd_name="menu-db$SUFFIX"
+          hd_id=$(api "/hyperdrive/configs" | jq -r --arg n "$hd_name" '.result[] | select(.name==$n) | .id' | head -1)
+          if [ -z "$hd_id" ]; then
+            # Neon's direct URL → Hyperdrive's origin (the password goes to Cloudflare, never into the log).
+            origin=$(node -e 'const u=new URL(process.env.DATABASE_URL);console.log(JSON.stringify({scheme:"postgres",host:u.hostname,port:Number(u.port||5432),database:u.pathname.slice(1),user:decodeURIComponent(u.username),password:decodeURIComponent(u.password)}))')
+            hd_id=$(api "/hyperdrive/configs" -X POST -d "{\"name\":\"$hd_name\",\"origin\":$origin}" | jq -r .result.id)
+          fi
+
+          sub=$(api "/workers/subdomain" | jq -r .result.subdomain)
+
+          {
+            echo "### ${{ inputs.environment }}: ids for wrangler.toml"
+            echo '```'
+            echo "KV namespace ($kv_title):  $kv_id"
+            echo "R2 bucket (EU):            $bucket"
+            echo "Hyperdrive ($hd_name):     $hd_id"
+            echo "workers.dev subdomain:     $sub"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

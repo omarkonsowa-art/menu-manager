@@ -74,6 +74,8 @@ export function registerAuditRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.get("/audit", async (c) => {
     const p = merchant(c);
     const orgId = p.user.organizationId!;
+    // Support may read the log on screen, but not take a bulk copy of it.
+    if (p.support && c.req.query("format") === "csv") throw new HTTPException(403, { message: "Support access can't export the audit log" });
     if (!canAnywhere(p, "audit.view")) throw new HTTPException(403, { message: "You don't have permission for this (audit.view)" });
     const held = p.grants.filter((g) => g.capabilities.includes("audit.view"));
     const scope: SQL[] = [eq(auditLog.organizationId, orgId)];
