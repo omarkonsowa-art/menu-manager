@@ -101,6 +101,9 @@ describe("guest worker", () => {
     const before = Date.now();
     const res = await guest.mf.dispatchFetch(`http://menu.local/m/${seed.branchA.qrToken}?lang=en`);
     expect(res.status).toBe(200);
+    // Kept out of search engines (PRD 12), on menus and error pages alike.
+    expect(res.headers.get("x-robots-tag")).toBe("noindex");
+    expect((await guest.mf.dispatchFetch("http://menu.local/m/doesnotexist")).headers.get("x-robots-tag")).toBe("noindex");
     const expires = Date.parse(res.headers.get("x-menu-expires")!);
     expect(expires).toBeGreaterThan(before);
     expect(expires).toBeLessThanOrEqual(nextLocalMidnight(new Date(), CAIRO).getTime());

@@ -104,6 +104,17 @@ async function livePublication(env: Env, token: string): Promise<string | null> 
   return pub && keys.snapshot(branchId, pub) === snapshotKey ? pub : null;
 }
 
+// PRD 12: indexing is off by default. Search engines may still find a menu link, but won't list it.
+app.use("*", async (c, next) => {
+  await next();
+  try {
+    c.res.headers.set("X-Robots-Tag", "noindex");
+  } catch {
+    c.res = new Response(c.res.body, c.res);
+    c.res.headers.set("X-Robots-Tag", "noindex");
+  }
+});
+
 app.get("/healthz", (c) => c.text("ok"));
 
 // Registered before /m/:token so it isn't read as a QR token.
