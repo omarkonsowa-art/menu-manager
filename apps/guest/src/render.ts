@@ -24,7 +24,7 @@ const FONTS = "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wgh
 /** The skewer under the wordmark: a placeholder brand mark until the logo arrives. */
 const SKEWER = `<svg class="skewer" viewBox="0 0 320 18" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="9" x2="320" y2="9" stroke="var(--char-muted)" stroke-width="1.5"/><circle cx="312" cy="9" r="4" fill="none" stroke="var(--char-muted)" stroke-width="1.5"/><rect x="24" y="2" width="34" height="14" rx="7" fill="var(--ember)"/><rect x="64" y="3" width="26" height="12" rx="6" fill="var(--on-char)" opacity=".85"/><rect x="96" y="2" width="34" height="14" rx="7" fill="var(--ember)"/><rect x="136" y="3" width="26" height="12" rx="6" fill="var(--on-char)" opacity=".85"/><rect x="168" y="2" width="34" height="14" rx="7" fill="var(--ember)"/></svg>`;
 
-const HUMP = `<svg class="hump" viewBox="0 0 132 44" aria-hidden="true"><path d="M0 16C34 16 36 0 66 0S98 16 132 16V44H0Z" fill="var(--gold-fill)"/></svg>`;
+const HUMP = `<svg class="hump" viewBox="0 0 112 30" aria-hidden="true"><path d="M0 16C29 16 31 0 56 0S83 16 112 16V30H0Z" fill="var(--gold-fill)"/></svg>`;
 
 /**
  * The whole menu in one language, readable before (or without) the script. The script then
