@@ -132,6 +132,8 @@ const cairoToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Afr
 const shiftDay = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 const shortDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const n = (v: number) => v.toLocaleString("en-GB");
+/** "1 visit", "2 visits". */
+const visits = (v: number) => `${n(v)} ${v === 1 ? "visit" : "visits"}`;
 
 /** A rate, or the reason there isn't one: rates on fewer than 30 observations are not shown. */
 function Rate({ value }: { value: number | null }) {
@@ -272,7 +274,7 @@ function SummaryCards({ s, versus }: { s: Summary; versus: string }) {
       <div className="kpis">
         <Kpi label="Menu visits" value={n(s.sessions)} delta={<Delta c={c.sessions} versus={versus} />} hint="Times the menu was opened (a visit ends after 30 idle minutes or at midnight)" />
         <Kpi label="Browsers" value={n(s.uniqueBrowsers.count)} delta={<Delta c={c.uniqueBrowsers} versus={versus} />} hint={s.uniqueBrowsers.note} />
-        <Kpi label="Visits with interest" value={<Rate value={s.engagedRate} />} delta={<Delta c={c.engagedSessions} versus={versus} of="Visits" />} hint={`${n(s.engagedSessions)} visits opened a dish, searched or used the Order list`} />
+        <Kpi label="Visits with interest" value={<Rate value={s.engagedRate} />} delta={<Delta c={c.engagedSessions} versus={versus} of="Visits" />} hint={`${visits(s.engagedSessions)} opened a dish, searched or used the Order list`} />
         <Kpi label="Typical time with the menu" value={s.medianEngagedSeconds == null ? <span className="muted">No data</span> : `${s.medianEngagedSeconds} s`} hint="Median active time per visit" />
         <Kpi label="Dish views" value={n(s.dishViews)} delta={<Delta c={c.dishViews} versus={versus} />} hint={`Opened on purpose; ${n(s.quickCloses)} closed within a second are not counted`} />
         <Kpi label="Opened after seeing" value={<Rate value={s.viewRate} />} hint={`Dish views out of ${n(s.dishSeen)} dishes seen`} />
@@ -311,7 +313,7 @@ function Insights({ items, name, versus }: { items: Insight[]; name: (id: string
       case "zero_result_search":
         return (
           <>
-            <strong>Guests looked for “{i.query}”</strong> and found nothing {n(i.failedSearches)} {i.failedSearches === 1 ? "time" : "times"} ({n(i.sessions)} visits
+            <strong>Guests looked for “{i.query}”</strong> and found nothing {n(i.failedSearches)} {i.failedSearches === 1 ? "time" : "times"} ({visits(i.sessions)}
             {i.notAvailableNow ? `; ${n(i.notAvailableNow)} were for something not available at that time` : "; it is not on the menu"}).
           </>
         );
@@ -325,10 +327,10 @@ function Insights({ items, name, versus }: { items: Insight[]; name: (id: string
       case "order_list":
         return (
           <>
-            <strong>{n(i.sessions)} visits added dishes to the Order list</strong>
-            {i.ratePct != null && ` (${i.ratePct}% of ${n(i.visits)} visits)`}
+            <strong>{visits(i.sessions)} added dishes to the Order list</strong>
+            {i.ratePct != null && ` (${i.ratePct}% of ${visits(i.visits)})`}
             {i.changePct != null ? `, ${i.changePct >= 0 ? "up" : "down"} ${Math.abs(i.changePct)}% from ${n(i.previousSessions)} ${versus}` : `; ${n(i.previousSessions)} ${versus}`}.
-            {i.topProductId && ` Added most: ${name(i.topProductId) || "a removed dish"} (${n(i.topProductAdds)} visits).`}{" "}
+            {i.topProductId && ` Added most: ${name(i.topProductId) || "a removed dish"} (${visits(i.topProductAdds)}).`}{" "}
             <span className="muted">A reminder on the guest's phone, not an order.</span>
           </>
         );
@@ -418,7 +420,7 @@ function When({ d }: { d: Distribution }) {
           <h3>By hour of day</h3>
           <Bars
             label={`Visits by hour of day, ${tz}`}
-            rows={d.byHour.map((h) => ({ key: String(h.hour), label: String(h.hour).padStart(2, "0"), value: h.sessions, title: `${String(h.hour).padStart(2, "0")}:00–${String(h.hour).padStart(2, "0")}:59: ${n(h.sessions)} visits` }))}
+            rows={d.byHour.map((h) => ({ key: String(h.hour), label: String(h.hour).padStart(2, "0"), value: h.sessions, title: `${String(h.hour).padStart(2, "0")}:00–${String(h.hour).padStart(2, "0")}:59: ${visits(h.sessions)}` }))}
           />
         </div>
         <div className="card">
@@ -429,7 +431,7 @@ function When({ d }: { d: Distribution }) {
             rows={[6, 7, 1, 2, 3, 4, 5].map((wd) => {
               const r = d.byWeekday.find((x) => x.weekday === wd)!;
               const avg = r.days ? Math.round(r.sessions / r.days) : 0;
-              return { key: String(wd), label: WEEKDAYS[wd - 1]!, value: avg, title: `${WEEKDAYS[wd - 1]}: ${n(avg)} visits a day on average (${n(r.sessions)} over ${r.days} days)` };
+              return { key: String(wd), label: WEEKDAYS[wd - 1]!, value: avg, title: `${WEEKDAYS[wd - 1]}: ${visits(avg)} a day on average (${visits(r.sessions)} over ${r.days} days)` };
             })}
           />
         </div>
