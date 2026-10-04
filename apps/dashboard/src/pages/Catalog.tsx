@@ -195,7 +195,10 @@ function EditProduct({ product, onClose, onSaved, onPhoto }: { product: EditorPr
       if (price !== product.price) body.price = price;
     }
     if (!Object.keys(body).length) return onClose();
-    if (await run(() => api("PATCH", `/products/${product.id}`, body))) {
+    // What each changed field held when this dialog opened, so the server can refuse a stale save.
+    const start: Record<string, unknown> = { nameEn: product.name.en, nameAr: product.name.ar, descriptionEn: product.description.en, descriptionAr: product.description.ar, sku: product.sku ?? null, posRef: product.posRef ?? null, price: product.price };
+    const was = Object.fromEntries(Object.keys(body).map((k) => [k, start[k]]));
+    if (await run(() => api("PATCH", `/products/${product.id}`, { ...body, was }))) {
       onSaved(
         "price" in body
           ? `Saved "${form.nameEn}". The new master price reaches guests after each branch publishes it, and price changes need approval first.`

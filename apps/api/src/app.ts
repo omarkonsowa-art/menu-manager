@@ -224,7 +224,11 @@ export function createApi(deps: ApiDeps) {
     return c.json(await loadCatalog(db, t.brandId!));
   });
 
-  /** Edit master product content or price. Every branch picks it up on its next publish. */
+  const FIELD_LABEL = { nameEn: "English name", nameAr: "Arabic name", descriptionEn: "English description", descriptionAr: "Arabic description", price: "price", imageUrl: "image", sku: "SKU", posRef: "POS reference", badges: "badges", dietary: "dietary tags" } as const;
+  /**
+   * Edit master product content or price. Every branch picks it up on its next publish.
+   * Send `was` with the values the editor started from to have stale saves refused (409).
+   */
   app.patch("/products/:id", async (c) => {
     const p = merchant(c);
     const id = c.req.param("id");
@@ -244,6 +248,15 @@ export function createApi(deps: ApiDeps) {
     demand(p, [...("price" in set ? (["price.edit"] as const) : []), ...(Object.keys(set).some((k) => k !== "price") ? (["catalog.edit"] as const) : [])], t);
     const [before] = await db.select().from(products).where(eq(products.id, id));
     if (!before) throw notFound("Product");
+    // PRD 10: no silent last-write-wins. `was` holds each field as the editor first saw it; if
+    // someone else has changed that field since, refuse rather than overwrite their edit.
+    const was = (body as { was?: Record<string, unknown> }).was;
+    if (was && typeof was === "object") {
+      const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      const moved = allowed.filter((k) => k in set && k in was && !same(before[k], was[k]));
+      if (moved.length)
+        throw new HTTPException(409, { message: `Someone else changed this dish's ${moved.map((k) => FIELD_LABEL[k]).join(", ")} after you opened it. Close it, reopen to see their change, then apply yours again.` });
+    }
     // A typed-in image link replaces an uploaded photo.
     await db.update(products).set({ ...set, ...("imageUrl" in set ? { photo: null } : {}), updatedAt: new Date() }).where(eq(products.id, id));
     await audit(db, { ...actorOf(p), action: "update", entity: "product", entityId: id, before, after: set });
