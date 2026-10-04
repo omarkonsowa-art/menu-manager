@@ -5,8 +5,6 @@ name: Load a test menu (staging)
 # A brand without branches gets a "Test branch" with its QR code. Re-running updates in place.
 # Never touches production: the environment is fixed to staging.
 on:
-  push:
-    branches: [claude/project-thread-p07t3z-test-menu]  # one-off first run before this file is on main; removed in the next commit
   workflow_dispatch:
     inputs:
       brand:
