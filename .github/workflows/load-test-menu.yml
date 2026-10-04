@@ -5,6 +5,8 @@ name: Load a test menu (staging)
 # A brand without branches gets a "Test branch" with its QR code. Re-running updates in place.
 # Never touches production: the environment is fixed to staging.
 on:
+  push:
+    branches: [claude/project-thread-p07t3z-test-menu]  # one-off first run before this file is on main; removed in the next commit
   workflow_dispatch:
     inputs:
       brand:
@@ -34,8 +36,8 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          BRAND_SLUG: ${{ inputs.brand }}
-          MENU_FILE: ${{ inputs.file }}
+          BRAND_SLUG: ${{ inputs.brand || 'seekh-mashwy' }}
+          MENU_FILE: ${{ inputs.file || 'tests/seekh-mashwy-test-prices.xlsx' }}
         run: |
           set -euo pipefail
           # The staging KV namespace and R2 bucket the guest menu reads, and its address, from wrangler.toml.
