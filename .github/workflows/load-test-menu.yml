@@ -1,0 +1,48 @@
+name: Load a test menu (staging)
+
+# Hand-run. Imports a menu spreadsheet into a brand on the STAGING test setup and publishes every
+# branch of that brand, the same steps an Owner takes in the dashboard (scripts/load-test-menu.ts).
+# A brand without branches gets a "Test branch" with its QR code. Re-running updates in place.
+# Never touches production: the environment is fixed to staging.
+on:
+  workflow_dispatch:
+    inputs:
+      brand:
+        description: The brand's short web name
+        default: seekh-mashwy
+      file:
+        description: Spreadsheet in the repository
+        default: tests/seekh-mashwy-test-prices.xlsx
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Load and publish
+        env:
+          TARGET: staging
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BRAND_SLUG: ${{ inputs.brand || 'seekh-mashwy' }}
+          MENU_FILE: ${{ inputs.file || 'tests/seekh-mashwy-test-prices.xlsx' }}
+        run: |
+          set -euo pipefail
+          # The staging KV namespace and R2 bucket the guest menu reads, and its address, from wrangler.toml.
+          section() { awk -v s="$2" '$0==s{f=1;next} /^\[/{f=0} f' "$1"; }
+          export KV_NAMESPACE_ID=$(section apps/guest/wrangler.toml '[[env.staging.kv_namespaces]]' | awk -F'"' '/^id/{print $2;exit}')
+          export R2_BUCKET=$(section apps/guest/wrangler.toml '[[env.staging.r2_buckets]]' | awk -F'"' '/^bucket_name/{print $2;exit}')
+          export R2_JURISDICTION=$(section apps/guest/wrangler.toml '[[env.staging.r2_buckets]]' | awk -F'"' '/^jurisdiction/{print $2;exit}')
+          export GUEST_BASE_URL=$(section apps/api/wrangler.toml '[env.staging.vars]' | awk -F'"' '/^GUEST_BASE_URL/{print $2;exit}')
+          test -n "$KV_NAMESPACE_ID" && test -n "$R2_BUCKET" && test -n "$GUEST_BASE_URL"
+          npx tsx scripts/load-test-menu.ts | tee -a "$GITHUB_STEP_SUMMARY"
