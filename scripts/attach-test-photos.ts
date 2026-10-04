@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { and, eq, isNull, ne } from "drizzle-orm";
-import { PHOTO_LIMITS, variantWidths } from "@menu/core";
+import { detectFrame, PHOTO_LIMITS, variantWidths } from "@menu/core";
 import { schema, type Db } from "@menu/db";
 import { connectPostgres } from "@menu/db/postgres";
 import { publishBranch } from "../apps/api/src/publish";
@@ -13,7 +13,8 @@ import { cloudflareStore } from "./load-test-menu";
 /**
  * Puts dish photos on a brand's dishes on the STAGING test setup and publishes every branch, the
  * same way an Owner does with "Upload photo" in the dashboard: the original plus 320, 640 and
- * 1280 px WebP copies, checked and stored by the API's own savePhoto, focal point centred. It
+ * 1280 px WebP copies, checked and stored by the API's own savePhoto, with the plate framed
+ * automatically (detectFrame). It
  * refuses anything but staging.
  *
  * PHOTOS_DIR holds the photos and a photos.json: [{ "file": "x.jpg", "dish": "<English dish name>" }].
@@ -45,7 +46,10 @@ export async function photoFiles(sharp: Sharp, input: Buffer) {
     const h = Math.round((w * upright.info.height) / upright.info.width);
     variants.set(w, new Uint8Array(await sharp(upright.data).resize(w, h, { fit: "fill" }).webp({ quality: 80 }).toBuffer()));
   }
-  return { original: new Uint8Array(original) as Uint8Array<ArrayBuffer>, variants, shrunk: !fits };
+  // Find the plate on a small copy, as the dashboard does when a photo is uploaded.
+  const small = await sharp(upright.data).resize(200).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { frame, bg } = detectFrame(small.data, small.info.width, small.info.height);
+  return { original: new Uint8Array(original) as Uint8Array<ArrayBuffer>, variants, shrunk: !fits, frame, bg };
 }
 
 export async function attachPhotos(db: Db, store: MenuStore, sharp: Sharp, opts: { brandSlug: string; dir: string; log?: (s: string) => void }) {
@@ -79,9 +83,9 @@ export async function attachPhotos(db: Db, store: MenuStore, sharp: Sharp, opts:
     }
     try {
       const files = await photoFiles(sharp, readFileSync(join(opts.dir, file)));
-      const photo = await savePhoto(db, store, { productId: matches[0]!.id, brandId: brand.id, original: files.original, variants: files.variants, focal: null }, by);
+      const photo = await savePhoto(db, store, { productId: matches[0]!.id, brandId: brand.id, original: files.original, variants: files.variants, focal: null, frame: files.frame, bg: files.bg }, by);
       added++;
-      log(`${dish} ← ${file} (${photo.width}×${photo.height}${files.shrunk ? ", original made smaller to fit the limits" : ""})`);
+      log(`${dish} ← ${file} (${photo.width}×${photo.height}${photo.frame ? `, framed ${photo.frame.w}×${photo.frame.h}%` : ", fills the frame"}${files.shrunk ? ", original made smaller to fit the limits" : ""})`);
     } catch (e) {
       problems.push(`${file}: ${(e as Error).message}`);
     }

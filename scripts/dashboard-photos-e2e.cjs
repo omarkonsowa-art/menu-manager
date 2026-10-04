@@ -1,5 +1,6 @@
 // Browser walk-through of dish photos: refusing a file that isn't a photo, uploading one (resized in
-// the browser), choosing its focal point, publishing, seeing it on the guest menu, and removing it.
+// the browser), choosing its focal point, publishing, seeing it on the guest menu, framing a studio
+// photo to show the whole dish, and removing it.
 // Needs Playwright (not a project dependency) and a freshly seeded local stack:
 // `npm run seed`, `npm run dev`, `npm run dashboard`, then `node scripts/dashboard-photos-e2e.cjs`.
 const { chromium } = require(process.env.PLAYWRIGHT ?? 'playwright');
@@ -23,6 +24,18 @@ const errors = [];
     return r.json();
   }, [method, path, body]);
   let brandId, branchId, dish, menuUrl;
+
+  // A studio shot: a small plate on a plain white background, as most menu photos are.
+  const studio = async () => Buffer.from(await page.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 2400; c.height = 1600;
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 2400, 1600);
+    g.fillStyle = '#c9c4bd'; g.beginPath(); g.ellipse(1300, 900, 520, 360, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#9a4a1f'; g.beginPath(); g.ellipse(1300, 880, 360, 230, 0, 0, Math.PI * 2); g.fill();
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.9));
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  }));
 
   // A real 2400×1600 JPEG drawn in the browser: a plate on a table, off-centre so the focal point matters.
   const photo = async () => Buffer.from(await page.evaluate(async () => {
@@ -73,8 +86,8 @@ const errors = [];
     const img = page.locator('[data-testid=dish-photo] img').first();
     const box = await img.boundingBox();
     await page.mouse.click(box.x + box.width * 0.71, box.y + box.height * 0.5);
-    await page.click('button:has-text("Save focal point")');
-    await page.waitForSelector('.notice-success >> text=Focal point saved');
+    await page.click('button:has-text("Save framing")');
+    await page.waitForSelector('.notice-success >> text=Framing saved');
     const p = (await call('GET', `/brands/${brandId}/catalog`)).products.find((x) => x.name.en === dish).photo;
     if (Math.abs(p.focal.x - 71) > 2 || Math.abs(p.focal.y - 50) > 2) throw new Error(JSON.stringify(p.focal));
     await page.screenshot({ path: `${shots}/02-focal-point.png` });
@@ -111,6 +124,32 @@ const errors = [];
     await g.waitForSelector('.dish h3');
     if (!(await g.locator('.dish .tile').first().locator('svg').count())) throw new Error('no glyph under the photo');
     await g.screenshot({ path: `${shots}/06-photo-blocked.png` });
+    await g.close();
+  });
+
+  await step('frames a studio photo to show the whole dish, and lets staff zoom it', async () => {
+    await page.setInputFiles('[data-testid=dish-photo] input[type=file]', { name: 'studio.jpg', mimeType: 'image/jpeg', buffer: await studio() });
+    await page.waitForSelector('.notice-success >> text=framed to show the whole dish');
+    await page.waitForSelector('[data-testid=frame-box]');
+    let p = (await call('GET', `/brands/${brandId}/catalog`)).products.find((x) => x.name.en === dish).photo;
+    if (!p.frame || p.bg !== '#ffffff' || p.frame.x < 25 || p.frame.x > 32 || p.frame.w > 50) throw new Error(JSON.stringify(p));
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=dish-photo] img')].every((i) => i.complete && i.naturalWidth > 0));
+    await page.screenshot({ path: `${shots}/08-framed.png` });
+    await page.click('button:has-text("Zoom out")');
+    await page.click('button:has-text("Save framing")');
+    await page.waitForSelector('.notice-success >> text=Framing saved');
+    const before = p.frame;
+    p = (await call('GET', `/brands/${brandId}/catalog`)).products.find((x) => x.name.en === dish).photo;
+    if (!(p.frame.w > before.w)) throw new Error(JSON.stringify([before, p.frame]));
+    await call('POST', `/branches/${branchId}/publish`);
+    const g = await ctx.newPage();
+    await g.setViewportSize({ width: 390, height: 844 });
+    await g.goto(`${menuUrl}?lang=en`);
+    const img = g.locator('.dish .tile img').first();
+    await img.waitFor();
+    if ((await img.getAttribute('class')) !== 'fr' || !/--pbg:#ffffff/.test(await img.getAttribute('style'))) throw new Error('not framed');
+    await g.waitForFunction(() => { const i = document.querySelector('.dish .tile img'); return i.complete && i.naturalWidth > 0; });
+    await g.screenshot({ path: `${shots}/09-guest-framed.png` });
     await g.close();
   });
 

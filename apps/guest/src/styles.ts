@@ -1,4 +1,4 @@
-import { designCss, type BrandDesign } from "@menu/core";
+import { designCss, PHOTO_FRAME_CSS, type BrandDesign } from "@menu/core";
 
 /**
  * Guest menu styles, ported from the approved mockup (design/guest-menu-mockup.template.html).
@@ -296,5 +296,5 @@ const tidy = (css: string) =>
     .replace(/([{};,])\s*\n\s*/g, "$1")
     .replace(/[ \t]*\n\s*/g, "\n");
 
-export const CSS = tidy(`${TOKENS}${BASE}`);
-const SHARED = tidy(`${MOTION}${BASE}`);
+export const CSS = tidy(`${TOKENS}${BASE}${PHOTO_FRAME_CSS}`);
+const SHARED = tidy(`${MOTION}${BASE}${PHOTO_FRAME_CSS}`);

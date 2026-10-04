@@ -1,4 +1,4 @@
-import { BADGE_LABELS, DIETARY_LABELS, bannersAt, dietaryOnMenu, formatMoney, groupLimits, limitsLabel, menuAt, photoSrc, photoSrcset, priceAt, type Banner, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
+import { BADGE_LABELS, DIETARY_LABELS, bannersAt, dietaryOnMenu, formatMoney, groupLimits, limitsLabel, menuAt, photoFrameVars, photoSrc, photoSrcset, photoZoom, priceAt, type Banner, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
 
 /**
  * Markup shared by the server (first paint) and the browser (language switch, search, sheets),
@@ -231,8 +231,13 @@ const EAGER_DISHES = 4;
 export function dishTile(p: SnapshotProduct, kind: Glyph, extraClass = "", opts: { eager?: boolean; sizes?: string } = {}): string {
   const ph = p.photo;
   const lazy = opts.eager ? "" : ' loading="lazy"';
+  const framed = ph ? photoFrameVars(ph) : null;
+  const look = framed ? ` class="fr" style="${esc(framed)}"` : ph?.focal ? ` style="object-position:${Number(ph.focal.x)}% ${Number(ph.focal.y)}%"` : "";
+  // A framed photo is drawn larger than its tile, so ask for a file that much wider.
+  const zoom = ph ? photoZoom(ph) : 1;
+  const sizes = (opts.sizes ?? TILE_SIZES.list).replace(/(\d+)(px|vw)/g, (_, n: string, u: string) => `${Math.round(Number(n) * zoom)}${u}`);
   const art = ph
-    ? `<img src="${esc(photoSrc(ph))}" srcset="${esc(photoSrcset(ph))}" sizes="${opts.sizes ?? TILE_SIZES.list}" width="${Number(ph.width)}" height="${Number(ph.height)}" alt=""${lazy} decoding="async"${ph.focal ? ` style="object-position:${Number(ph.focal.x)}% ${Number(ph.focal.y)}%"` : ""}>`
+    ? `<img src="${esc(photoSrc(ph))}" srcset="${esc(photoSrcset(ph))}" sizes="${sizes}" width="${Number(ph.width)}" height="${Number(ph.height)}" alt=""${lazy} decoding="async"${look}>`
     : p.imageUrl ? `<img src="${esc(p.imageUrl)}" alt=""${lazy} decoding="async">` : "";
   return `<div class="tile${extraClass}">${glyph(kind)}${art}</div>`;
 }

@@ -23,6 +23,21 @@ export interface DishPhoto {
   height: number;
   /** Point to keep in view when the photo is cropped, in percent from the top-left. Null = centre. */
   focal: { x: number; y: number } | null;
+  /**
+   * The part of the photo to show whole in every frame (the plate), in percent of the upright
+   * photo. Set, the photo is scaled so this box fits each frame and the rest is filled with `bg`;
+   * unset (older photos, or "Fill the frame"), the photo covers the frame around `focal`.
+   */
+  frame?: PhotoFrame | null;
+  /** The photo's plain background colour, "#rrggbb", used to fill around a framed photo. */
+  bg?: string | null;
+}
+
+export interface PhotoFrame {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export const PHOTO_LIMITS = { bytes: 10 * 1024 * 1024, pixels: 25_000_000 };
@@ -156,4 +171,101 @@ export function parseFocal(v: unknown): { x: number; y: number } | null | undefi
   const { x, y } = v as Record<string, unknown>;
   const pct = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100;
   return pct(x) && pct(y) ? { x: Math.round(x as number), y: Math.round(y as number) } : undefined;
+}
+
+/** A frame box in whole percent inside the photo, or null for none; undefined when it isn't one. */
+export function parseFrame(v: unknown): PhotoFrame | null | undefined {
+  if (v === null) return null;
+  if (!v || typeof v !== "object") return undefined;
+  const { x, y, w, h } = v as Record<string, unknown>;
+  const num = (n: unknown) => typeof n === "number" && Number.isFinite(n);
+  if (![x, y, w, h].every(num)) return undefined;
+  const f = { x: Math.round(x as number), y: Math.round(y as number), w: Math.round(w as number), h: Math.round(h as number) };
+  if (f.x < 0 || f.y < 0 || f.w < 5 || f.h < 5 || f.x + f.w > 100 || f.y + f.h > 100) return undefined;
+  return f;
+}
+
+/** "#rrggbb", or null; undefined when it isn't a colour. */
+export function parseBg(v: unknown): string | null | undefined {
+  if (v === null) return null;
+  return typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : undefined;
+}
+
+/**
+ * Find the dish in a studio-style photo: the colour around the edges is the background, and the
+ * box holding everything clearly different from it is the dish (with a little room around it).
+ * Works on a small RGBA copy of the upright photo (about 200 px wide is plenty). Returns no frame
+ * when the edges aren't one plain colour (a table scene, say), or when the dish already fills the
+ * photo, so such photos keep covering the frame as before.
+ */
+export function detectFrame(rgba: Uint8Array | Uint8ClampedArray, width: number, height: number): { frame: PhotoFrame | null; bg: string | null } {
+  const at = (x: number, y: number) => (y * width + x) * 4;
+  const ring = Math.max(1, Math.round(Math.min(width, height) * 0.02));
+  const edge: number[][] = [];
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      if (x >= ring && x < width - ring && y >= ring && y < height - ring) continue;
+      const i = at(x, y);
+      edge.push([rgba[i]!, rgba[i + 1]!, rgba[i + 2]!]);
+    }
+  const median = (c: number) => edge.map((p) => p[c]!).sort((a, b) => a - b)[edge.length >> 1]!;
+  const bgRgb = [median(0), median(1), median(2)];
+  const diff = (r: number, g: number, b: number) => Math.max(Math.abs(r - bgRgb[0]!), Math.abs(g - bgRgb[1]!), Math.abs(b - bgRgb[2]!));
+  const plain = edge.filter((p) => diff(p[0]!, p[1]!, p[2]!) <= 24).length / edge.length;
+  if (plain < 0.85) return { frame: null, bg: null };
+  const bg = "#" + bgRgb.map((c) => c.toString(16).padStart(2, "0")).join("");
+
+  const rows = new Array<number>(height).fill(0);
+  const cols = new Array<number>(width).fill(0);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const i = at(x, y);
+      if (diff(rgba[i]!, rgba[i + 1]!, rgba[i + 2]!) > 40) {
+        rows[y]!++;
+        cols[x]!++;
+      }
+    }
+  // A row or column belongs to the dish when a few of its pixels do, so specks and noise don't stretch the box.
+  const span = (counts: number[], across: number) => {
+    const min = Math.max(2, across * 0.015);
+    const first = counts.findIndex((n) => n >= min);
+    if (first < 0) return null;
+    let last = counts.length - 1;
+    while (counts[last]! < min) last--;
+    return [first, last + 1] as const;
+  };
+  const sx = span(cols, height);
+  const sy = span(rows, width);
+  if (!sx || !sy) return { frame: null, bg };
+  const pad = 0.03;
+  const x0 = Math.max(0, sx[0] / width - pad), x1 = Math.min(1, sx[1] / width + pad);
+  const y0 = Math.max(0, sy[0] / height - pad), y1 = Math.min(1, sy[1] / height + pad);
+  if (x1 - x0 > 0.95 && y1 - y0 > 0.95) return { frame: null, bg };
+  const x = Math.floor(x0 * 100), y = Math.floor(y0 * 100);
+  return { frame: { x, y, w: Math.ceil(x1 * 100) - x, h: Math.ceil(y1 * 100) - y }, bg };
+}
+
+/**
+ * How a framed photo sits in any frame: scaled so the frame box fits (with a little room, and at
+ * most 2.5 times the size that would cover the frame), centred on the box, without leaving empty
+ * space it doesn't have to; the photo's background fills the rest. One rule for every frame shape
+ * (list tile, card, dish page), using the frame's own size (container units). The guest page and
+ * the dashboard preview both use it, with the photo's numbers from photoFrameVars.
+ */
+export const PHOTO_FRAME_CSS = `.tile,.pv{container-type:size}
+@supports (width:1cqw){img.fr{object-fit:fill;inset:auto;max-width:none;--iw:min(90cqw/var(--fw),90cqh*var(--fa)/var(--fh),250cqw,250cqh*var(--fa));--ih:calc(var(--iw)/var(--fa));width:var(--iw);height:var(--ih);left:clamp(min(100cqw - var(--iw),(100cqw - var(--iw))/2),50cqw - var(--cx)*var(--iw),max(0px,(100cqw - var(--iw))/2));top:clamp(min(100cqh - var(--ih),(100cqh - var(--ih))/2),50cqh - var(--cy)*var(--ih),max(0px,(100cqh - var(--ih))/2));box-shadow:0 0 0 100vmax var(--pbg)}}`;
+
+const r3 = (n: number) => String(Math.round(n * 1000) / 1000).replace(/^0\./, ".");
+
+/** The numbers PHOTO_FRAME_CSS needs for this photo, as a style attribute value; null when the photo isn't framed. */
+export function photoFrameVars(p: Pick<DishPhoto, "frame" | "bg" | "width" | "height">): string | null {
+  const f = p.frame;
+  if (!f || !p.bg || !p.width || !p.height) return null;
+  return `--cx:${r3((f.x + f.w / 2) / 100)};--cy:${r3((f.y + f.h / 2) / 100)};--fw:${r3(f.w / 100)};--fh:${r3(f.h / 100)};--fa:${r3(p.width / p.height)};--pbg:${p.bg}`;
+}
+
+/** Roughly how much a framed photo is enlarged in its frame, so `sizes` can ask for a sharp enough file. */
+export function photoZoom(p: Pick<DishPhoto, "frame">): number {
+  const f = p.frame;
+  return f ? Math.min(2.5, Math.max(1, 90 / Math.max(f.w, f.h))) : 1;
 }

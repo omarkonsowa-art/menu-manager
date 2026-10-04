@@ -2,15 +2,13 @@ name: Attach test photos (staging)
 
 # Puts the dish photos in test-photos/<brand>/ (listed in its photos.json) on that brand's dishes on
 # the STAGING test setup and publishes every branch (scripts/attach-test-photos.ts). Staging only.
+# Hand-run, from the branch that holds the photos (photos aren't kept on main).
 on:
   workflow_dispatch:
     inputs:
       brand:
         description: The brand's short web name
         default: seekh-mashwy
-  push:
-    branches: [claude/seekh-mashwy-photos-kg0ad5]
-    paths: [test-photos/**]
 
 permissions:
   contents: read
