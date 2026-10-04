@@ -1,5 +1,6 @@
 import { isActive, type Schedule } from "./schedule";
 import type { Localized } from "./types";
+import { LOGO_PATH } from "./media";
 
 /**
  * Brand visual design (PRD section 8, permissions plan D8: branding is set per brand).
@@ -304,7 +305,7 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
   if (!["none", "soft", "deep"].includes(b.shadow)) problems.push("shadow must be none, soft or deep");
   const bg = b.background;
   if (!bg || !["plain", "paper", "image"].includes(bg.kind) || (bg.kind === "image" && !HTTPS.test(bg.imageUrl))) problems.push("background must be plain, paper, or an image with an https imageUrl");
-  if (b.logoUrl !== null && !HTTPS.test(String(b.logoUrl))) problems.push("logoUrl must be an https URL or null");
+  if (b.logoUrl !== null && !HTTPS.test(String(b.logoUrl)) && !LOGO_PATH.test(String(b.logoUrl))) problems.push("logoUrl must be an https URL, an uploaded logo, or null");
   if (l?.header === "logo" && !b.logoUrl) warnings.push("The logo header has no logo yet; the brand name shows instead");
   for (const [id, url] of Object.entries(b.sectionCovers ?? {})) if (!HTTPS.test(url)) problems.push(`Section cover for ${id} must be an https URL`);
   for (const [k, v] of Object.entries(b.social ?? {})) {

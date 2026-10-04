@@ -59,6 +59,8 @@ routes = [{ pattern = "menu-test.crumblabs.app", custom_domain = true }]
 # Guest analytics is on in the test setup (Omar, 2026-10-03); production stays off.
 [env.staging.vars]
 ANALYTICS = "on"
+# Privacy contact on the notice (Omar, 2026-10-04).
+PRIVACY_EMAIL = "omarkonsowa@crumblabs.app"
 
 [[env.staging.kv_namespaces]]
 binding = "MENU_KV"
@@ -94,6 +96,7 @@ routes = [{ pattern = "menu.crumblabs.app", custom_domain = true }]
 
 [env.production.vars]
 ANALYTICS = "off"
+PRIVACY_EMAIL = "omarkonsowa@crumblabs.app"
 
 [[env.production.kv_namespaces]]
 binding = "MENU_KV"

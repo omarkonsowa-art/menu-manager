@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { renderMenu } from "../apps/guest/src/render";
+import { setBrandLogo } from "../scripts/set-brand-logo";
 import { localToInstant, TEMPLATES, type BrandDesign, type MenuSnapshot } from "@menu/core";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
@@ -170,6 +173,48 @@ describe("releasing the design", () => {
     await owner("POST", `/brands/${seed.brandId}/design/release`, { branchIds: [seed.branchA.id] });
     expect(liveDesign(seed.branchA.id).branding.radius).toBe(6);
     expect((await raw("owner", "POST", `/brands/${seed.brandId}/design/release`, { branchIds: ["brn_missing"] })).status).toBe(404);
+  });
+});
+
+describe("the brand logo", () => {
+  const logo = readFileSync(fileURLToPath(new URL("../brand-assets/seekh-mashwy/logo.png", import.meta.url)));
+  const upload = (who: string, bytes: Uint8Array, name = "logo.png") => {
+    const form = new FormData();
+    form.append("logo", new File([bytes], name));
+    return api.request(`/api/brands/${seed.brandId}/logo`, { method: "POST", headers: { authorization: `Bearer ${tokens[who]}` }, body: form });
+  };
+
+  it("uploads, checked from its bytes, by people with branding.edit only", async () => {
+    expect((await upload("branch@local.test", logo)).status).toBe(403);
+    expect((await upload("owner", new TextEncoder().encode("<svg onload=alert(1)>"), "logo.png")).status).toBe(400);
+    const res = await upload("owner", logo);
+    expect(res.status).toBe(201);
+    const { logoUrl } = (await res.json()) as { logoUrl: string };
+    expect(logoUrl).toMatch(new RegExp(`^/media/${seed.brandId}/[0-9a-f]{32}\\.png$`));
+    expect(store.r2Keys()).toContain(logoUrl.slice(1));
+  });
+
+  it("shows in the guest menu header once the design is released", async () => {
+    const { logoUrl } = (await (await upload("owner", logo)).json()) as { logoUrl: string };
+    const d = await design();
+    await owner("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, layout: { header: "logo" }, branding: { logoUrl } });
+    await owner("POST", `/brands/${seed.brandId}/design/release`, {});
+    expect(liveDesign(seed.branchA.id).branding.logoUrl).toBe(logoUrl);
+    expect(renderMenu(live(seed.branchA.id), "ar", "qr")).toContain(`src="${logoUrl}"`);
+    // Anything else on our own site is still refused.
+    const again = await design();
+    expect((await raw("owner", "PATCH", `/brands/${seed.brandId}/design`, { revision: again.revision, branding: { logoUrl: "/m/elsewhere.png" } })).status).toBe(400);
+  });
+
+  it("can be loaded on the test setup by the staging logo script, keeping the colors", async () => {
+    const colors = (await design()).design.branding.colors;
+    const lines: string[] = [];
+    await setBrandLogo(dbHandle.db, store, { brandSlug: "Seekh Mashwy", file: new Uint8Array(logo), log: (l) => lines.push(l) });
+    const d = await design();
+    expect(d.design.layout.header).toBe("logo");
+    expect(d.design.branding.colors).toEqual(colors);
+    expect(liveDesign(seed.branchB.id).branding.logoUrl).toBe(d.design.branding.logoUrl);
+    expect(lines[0]).toContain(d.design.branding.logoUrl);
   });
 });
 
