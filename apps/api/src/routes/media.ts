@@ -2,8 +2,9 @@ import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { eq } from "drizzle-orm";
 import { checkPhotoFiles, contentTypeOf, MEDIA_BRAND, MEDIA_FILE, mediaKeys, parseFocal, PHOTO_LIMITS, photoSrc, type DishPhoto } from "@menu/core";
-import { schema } from "@menu/db";
-import { audit } from "../audit";
+import { schema, type Db } from "@menu/db";
+import type { MenuStore } from "../store";
+import { audit, type AuditActor } from "../audit";
 import { brandTarget, demand, productTarget } from "../auth/access";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
 
@@ -15,6 +16,35 @@ const IMMUTABLE = "public, max-age=31536000, immutable";
 async function hashOf(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+}
+
+/**
+ * Check a photo's files, store them in R2 and put the photo on the dish: the upload route's work,
+ * shared with scripts that attach photos the same way. Throws a 400 when the files don't pass.
+ */
+export async function savePhoto(
+  db: Db,
+  store: MenuStore,
+  input: { productId: string; brandId: string; original: Uint8Array<ArrayBuffer>; variants: Map<number, Uint8Array>; focal: DishPhoto["focal"] },
+  by: AuditActor,
+): Promise<DishPhoto> {
+  const { productId: id, brandId, original: bytes, variants, focal } = input;
+  const checked = checkPhotoFiles(bytes, variants);
+  if (!checked.ok) throw bad(checked.problems.join(". "));
+  const photo: DishPhoto = { id: await hashOf(bytes), brandId, original: checked.original, format: checked.format, widths: checked.widths, width: checked.width, height: checked.height, focal };
+  // Keys are named by the original's hash: an existing file is the same photo, and is left as it is so cached copies stay right.
+  const put = async (key: string, data: Uint8Array, type: string) => {
+    if (!(await store.r2.head(key))) await store.r2.put(key, data, { httpMetadata: { contentType: type, cacheControl: IMMUTABLE } });
+  };
+  await put(mediaKeys.original(brandId, photo.id, photo.original), bytes, contentTypeOf(photo.original));
+  for (const w of photo.widths) await put(mediaKeys.variant(brandId, photo.id, w, photo.format), variants.get(w)!, contentTypeOf(photo.format));
+
+  const [before] = await db.select().from(products).where(eq(products.id, id));
+  if (!before) throw new HTTPException(404, { message: "Product not found" });
+  const set = { photo, imageUrl: photoSrc(photo) };
+  await db.update(products).set({ ...set, updatedAt: new Date() }).where(eq(products.id, id));
+  await audit(db, { ...by, action: "photo.upload", entity: "product", entityId: id, before: { photo: before.photo, imageUrl: before.imageUrl }, after: set });
+  return photo;
 }
 
 /**
@@ -51,23 +81,9 @@ export function registerMediaRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       if (m && v instanceof File) variants.set(Number(m[1]), new Uint8Array(await v.arrayBuffer()));
     }
     const bytes = new Uint8Array(await original.arrayBuffer());
-    const checked = checkPhotoFiles(bytes, variants);
-    if (!checked.ok) throw bad(checked.problems.join(". "));
     const focal = form.has("focalX") ? parseFocal({ x: Number(form.get("focalX")), y: Number(form.get("focalY")) }) : null;
     if (focal === undefined) throw bad("The focal point must be two numbers from 0 to 100");
-
-    const photo: DishPhoto = { id: await hashOf(bytes), brandId: t.brandId, original: checked.original, format: checked.format, widths: checked.widths, width: checked.width, height: checked.height, focal };
-    // Keys are named by the original's hash: an existing file is the same photo, and is left as it is so cached copies stay right.
-    const put = async (key: string, data: Uint8Array, type: string) => {
-      if (!(await store.r2.head(key))) await store.r2.put(key, data, { httpMetadata: { contentType: type, cacheControl: IMMUTABLE } });
-    };
-    await put(mediaKeys.original(t.brandId, photo.id, photo.original), bytes, contentTypeOf(photo.original));
-    for (const w of photo.widths) await put(mediaKeys.variant(t.brandId, photo.id, w, photo.format), variants.get(w)!, contentTypeOf(photo.format));
-
-    const before = await loadProduct(id);
-    const set = { photo, imageUrl: photoSrc(photo) };
-    await db.update(products).set({ ...set, updatedAt: new Date() }).where(eq(products.id, id));
-    await audit(db, { ...actorOf(p), action: "photo.upload", entity: "product", entityId: id, before: { photo: before.photo, imageUrl: before.imageUrl }, after: set });
+    const photo = await savePhoto(db, store, { productId: id, brandId: t.brandId, original: bytes, variants, focal }, actorOf(p));
     return c.json(photo, 201);
   });
 
