@@ -177,8 +177,8 @@ describe("releasing the design", () => {
 });
 
 describe("the brand logo", () => {
-  const logo = readFileSync(fileURLToPath(new URL("../brand-assets/seekh-mashwy/logo.png", import.meta.url)));
-  const upload = (who: string, bytes: Uint8Array, name = "logo.png") => {
+  const logo = new Uint8Array(readFileSync(fileURLToPath(new URL("../brand-assets/seekh-mashwy/logo.png", import.meta.url))));
+  const upload = (who: string, bytes: Uint8Array<ArrayBuffer>, name = "logo.png") => {
     const form = new FormData();
     form.append("logo", new File([bytes], name));
     return api.request(`/api/brands/${seed.brandId}/logo`, { method: "POST", headers: { authorization: `Bearer ${tokens[who]}` }, body: form });
