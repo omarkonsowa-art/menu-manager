@@ -1,0 +1,392 @@
+[
+ {
+  "file": "appetizers-hawawshi.jpg",
+  "dish": "Hawawshi",
+  "source": "appetizers/hawawshi.jpg"
+ },
+ {
+  "file": "appetizers-kebda-eskandarani.jpg",
+  "dish": "Alexandrian Liver",
+  "source": "appetizers/kebda eskandarani.jpg"
+ },
+ {
+  "file": "appetizers-kebdet-ferakh.jpg",
+  "dish": "Chicken Liver",
+  "source": "appetizers/kebdet ferakh.jpg"
+ },
+ {
+  "file": "appetizers-keshk-chicken.jpg",
+  "dish": "Chicken Keshk",
+  "source": "appetizers/keshk chicken.jpg"
+ },
+ {
+  "file": "appetizers-kobeba.jpg",
+  "dish": "Kibbeh",
+  "source": "appetizers/kobeba.jpg"
+ },
+ {
+  "file": "appetizers-mahashi-meshakela.jpg",
+  "dish": "Mixed Stuffed Vegetable Platter",
+  "source": "appetizers/mahashi meshakela.jpg"
+ },
+ {
+  "file": "appetizers-mahshi-koronb.jpg",
+  "dish": "Rice-Stuffed Cabbage",
+  "source": "appetizers/mahshi koronb.jpg"
+ },
+ {
+  "file": "appetizers-mokabelat-meshakela.jpg",
+  "dish": "Mixed Appetizers Platter",
+  "source": "appetizers/mokabelat meshakela.jpg"
+ },
+ {
+  "file": "appetizers-molokheya.jpg",
+  "dish": "Plain Molokheya",
+  "source": "appetizers/molokheya.jpg"
+ },
+ {
+  "file": "appetizers-mombar.jpg",
+  "dish": "Mombar",
+  "source": "appetizers/mombar.jpg"
+ },
+ {
+  "file": "appetizers-ro2a2-lahm.jpg",
+  "dish": "Rokak with Minced Meat",
+  "source": "appetizers/ro2a2 lahm.jpg"
+ },
+ {
+  "file": "appetizers-roz-kebad.jpg",
+  "dish": "Rice with Chicken Liver & Kidneys",
+  "source": "appetizers/roz kebad.jpg"
+ },
+ {
+  "file": "appetizers-sambousak-gebna.jpg",
+  "dish": "Cheese Sambousek",
+  "source": "appetizers/sambousak gebna.jpg"
+ },
+ {
+  "file": "appetizers-sambousak-lahm.jpg",
+  "dish": "Beef Sambousek",
+  "source": "appetizers/sambousak lahm.jpg"
+ },
+ {
+  "file": "appetizers-sogo2-sharki.jpg",
+  "dish": "Oriental Soujouk",
+  "source": "appetizers/sogo2 sharki.jpg"
+ },
+ {
+  "file": "appetizers-wara2-3enab.jpg",
+  "dish": "Rice-Stuffed Vine Leaves",
+  "source": "appetizers/wara2 3enab.jpg"
+ },
+ {
+  "file": "fata-fatet-moza-betelo.jpg",
+  "dish": "Fattah with Beef Shank",
+  "source": "fata/fatet moza betelo.jpg"
+ },
+ {
+  "file": "fata-fatet-moza-dani.jpg",
+  "dish": "Fattah with Lamb Shank",
+  "source": "fata/fatet moza dani.jpg"
+ },
+ {
+  "file": "grills-per-kg-3er2-fletto.jpg",
+  "dish": "Beef Fillet (1/3KG)",
+  "source": "grills per KG/3er2 fletto.jpeg"
+ },
+ {
+  "file": "grills-per-kg-kebda-mashwya.jpg",
+  "dish": "Grilled Beef Liver (1/3 KG)",
+  "source": "grills per KG/kebda mashwya.jpg"
+ },
+ {
+  "file": "grills-per-kg-kofta.jpg",
+  "dish": "Beef Kofta (1/3KG)",
+  "source": "grills per KG/kofta.jpg"
+ },
+ {
+  "file": "grills-per-kg-meshakel-dani.jpg",
+  "dish": "Lamb Kebab & Kofta (1/3KG)",
+  "source": "grills per KG/meshakel dani.jpg"
+ },
+ {
+  "file": "grills-per-kg-shish-tawouk.jpg",
+  "dish": "Shish Tawouk (1/3KG)",
+  "source": "grills per KG/shish tawouk.jpg"
+ },
+ {
+  "file": "grills-per-kg-tarb.jpg",
+  "dish": "Tarb Kofta (1/3KG)",
+  "source": "grills per KG/tarb.jpg"
+ },
+ {
+  "file": "main-dishes-2-seman-mashwy.jpg",
+  "dish": "2 Grilled Quails",
+  "source": "main dishes/2 seman mashwy.jpg"
+ },
+ {
+  "file": "main-dishes-chicken-fillet-mashwy.jpg",
+  "dish": "Grilled Chicken Fillet",
+  "source": "main dishes/chicken fillet mashwy.jpg"
+ },
+ {
+  "file": "main-dishes-ferakh-mesahab.jpg",
+  "dish": "Boneless Grilled Half Chicken",
+  "source": "main dishes/ferakh mesahab.jpg"
+ },
+ {
+  "file": "main-dishes-ferakh-roll-mashwya.jpg",
+  "dish": "Stuffed Chicken Rolls",
+  "source": "main dishes/ferakh roll mashwya.jpg"
+ },
+ {
+  "file": "main-dishes-fokhara-ferakh.jpg",
+  "dish": "Chicken Clay Pot",
+  "source": "main dishes/fokhara ferakh.jpg"
+ },
+ {
+  "file": "main-dishes-fokhara-lahm.jpg",
+  "dish": "Meat Clay Pot",
+  "source": "main dishes/fokhara lahm.jpg"
+ },
+ {
+  "file": "main-dishes-hamam-mahshi.jpg",
+  "dish": "Stuffed Pigeon",
+  "source": "main dishes/hamam mahshi.jpg"
+ },
+ {
+  "file": "main-dishes-kabab-betelo.jpg",
+  "dish": "Beef Kebab",
+  "source": "main dishes/kabab betelo.jpg"
+ },
+ {
+  "file": "main-dishes-kebda-betelo-mashwi.jpg",
+  "dish": "Grilled Beef Liver",
+  "source": "main dishes/kebda betelo mashwi.jpg"
+ },
+ {
+  "file": "main-dishes-kofta-lahm.jpg",
+  "dish": "Beef Kofta",
+  "source": "main dishes/kofta lahm.jpg"
+ },
+ {
+  "file": "main-dishes-koftet-ferakh.jpg",
+  "dish": "Chicken Kofta",
+  "source": "main dishes/koftet ferakh.jpg"
+ },
+ {
+  "file": "main-dishes-mix-grill.jpg",
+  "dish": "Mixed Grill",
+  "source": "main dishes/mix grill.jpg"
+ },
+ {
+  "file": "main-dishes-molokheya-araneb.jpg",
+  "dish": "Half Rabbit with Molokheya",
+  "source": "main dishes/molokheya araneb.jpg"
+ },
+ {
+  "file": "main-dishes-molokheya-bat.jpg",
+  "dish": "Half Duck with Molokheya",
+  "source": "main dishes/molokheya bat.jpg"
+ },
+ {
+  "file": "main-dishes-molokheya-ferakh.jpg",
+  "dish": "Half Fried Chicken with Molokheya",
+  "source": "main dishes/molokheya ferakh.jpg"
+ },
+ {
+  "file": "main-dishes-molokheya-ferakh.jpg",
+  "dish": "Whole Fried Chicken with Molokheya",
+  "source": "main dishes/molokheya ferakh.jpg"
+ },
+ {
+  "file": "main-dishes-molokheya-lahm.jpg",
+  "dish": "Veal with Molokheya",
+  "source": "main dishes/molokheya lahm.jpg"
+ },
+ {
+  "file": "main-dishes-reyash-betelo.jpg",
+  "dish": "Beef Chops",
+  "source": "main dishes/reyash betelo.jpg"
+ },
+ {
+  "file": "main-dishes-reyash-dani.jpg",
+  "dish": "Lamb Chops",
+  "source": "main dishes/reyash dani.jpg"
+ },
+ {
+  "file": "main-dishes-shish-tawouk.jpg",
+  "dish": "Shish Tawouk",
+  "source": "main dishes/shish tawouk.jpg"
+ },
+ {
+  "file": "main-dishes-tarb.jpg",
+  "dish": "Tarb Kofta",
+  "source": "main dishes/tarb.jpg"
+ },
+ {
+  "file": "salads-baba-ghanush.jpg",
+  "dish": "Baba Ghanoush",
+  "source": "salads/baba ghanush.jpg"
+ },
+ {
+  "file": "salads-batata-7ara.jpg",
+  "dish": "Spicy Potatoes",
+  "source": "salads/batata 7ara.jpg"
+ },
+ {
+  "file": "salads-bazengan-mekhalel.jpg",
+  "dish": "Pickled Eggplants",
+  "source": "salads/bazengan mekhalel.jpg"
+ },
+ {
+  "file": "salads-fatoush.jpg",
+  "dish": "Fattouch Salad",
+  "source": "salads/fatoush.jpg"
+ },
+ {
+  "file": "salads-humus-with-meat.jpg",
+  "dish": "Hummus with Meat",
+  "source": "salads/humus with meat.jpg"
+ },
+ {
+  "file": "salads-humus.jpg",
+  "dish": "Hummus",
+  "source": "salads/humus.jpg"
+ },
+ {
+  "file": "salads-mekhalel.jpg",
+  "dish": "Pickles",
+  "source": "salads/mekhalel.jpg"
+ },
+ {
+  "file": "salads-salata-baladi.jpg",
+  "dish": "Oriental Green Salad",
+  "source": "salads/salata baladi.jpg"
+ },
+ {
+  "file": "salads-salata-gargir-mashrum.jpg",
+  "dish": "Arugula Mushroom Salad",
+  "source": "salads/salata gargir mashrum.jpg"
+ },
+ {
+  "file": "salads-taboula.jpg",
+  "dish": "Tabbouleh Salad",
+  "source": "salads/taboula.jpg"
+ },
+ {
+  "file": "salads-tahina.jpg",
+  "dish": "Tahini",
+  "source": "salads/tahina.jpg"
+ },
+ {
+  "file": "salads-tomeya.jpg",
+  "dish": "Garlic Dip",
+  "source": "salads/tomeya.jpg"
+ },
+ {
+  "file": "salads-zabadi.jpg",
+  "dish": "Yoghurt with Cucumber & Mint",
+  "source": "salads/zabadi.jpg"
+ },
+ {
+  "file": "soup-crema.jpg",
+  "dish": "Cream Soup",
+  "source": "soup/crema.jpg"
+ },
+ {
+  "file": "soup-soup-3ads.jpg",
+  "dish": "Lentil Soup",
+  "source": "soup/soup 3ads.jpg"
+ },
+ {
+  "file": "soup-soup-kaware3.jpg",
+  "dish": "Kawarea Soup",
+  "source": "soup/soup kaware3.jpg"
+ },
+ {
+  "file": "soup-soup-khodar.jpg",
+  "dish": "Vegetable Soup",
+  "source": "soup/soup khodar.jpg"
+ },
+ {
+  "file": "soup-soup-lesan-asfour.jpg",
+  "dish": "Orzo Soup",
+  "source": "soup/soup lesan asfour.jpg"
+ },
+ {
+  "file": "tajin-kofta-bel-laban.jpg",
+  "dish": "Kofta with Yoghurt",
+  "source": "tajin/kofta bel laban.png"
+ },
+ {
+  "file": "tajin-mesaka3a-bechamel.jpg",
+  "dish": "Moussaka Tagine",
+  "source": "tajin/mesaka3a bechamel.jpg"
+ },
+ {
+  "file": "tajin-tagen-khodar-sada.jpg",
+  "dish": "Mixed Vegetable Tagine",
+  "source": "tajin/tagen khodar sada.jpg"
+ },
+ {
+  "file": "tajin-tagen-makarona-forn.jpg",
+  "dish": "Oven Baked Pasta",
+  "source": "tajin/tagen makarona forn.jpg"
+ },
+ {
+  "file": "tajin-tajen-ferakh-batates.jpg",
+  "dish": "Chicken & Potatoes Tagine",
+  "source": "tajin/tajen ferakh batates.jpg"
+ },
+ {
+  "file": "tajin-tajin-3akawi.jpg",
+  "dish": "Oxtail Tagine",
+  "source": "tajin/tajin 3akawi.jpg"
+ },
+ {
+  "file": "tajin-tajin-bamia-lahm.jpg",
+  "dish": "Okra & Veal Tagine",
+  "source": "tajin/tajin bamia lahm.jpg"
+ },
+ {
+  "file": "tajin-tajin-batates-lahm.jpg",
+  "dish": "Veal & Potatoes Tagine",
+  "source": "tajin/tajin batates lahm.jpg"
+ },
+ {
+  "file": "tajin-tajin-kousa-beshamel.jpg",
+  "dish": "Zucchini Tagine",
+  "source": "tajin/tajin kousa beshamel.jpg"
+ },
+ {
+  "file": "tajin-tajin-lesan-asfour-lahma.jpg",
+  "dish": "Orzo & Meat Tagine",
+  "source": "tajin/tajin lesan asfour lahma.jpg"
+ },
+ {
+  "file": "tajin-tajin-me3amar-hamam.jpg",
+  "dish": "Meammar Rice with Pigeon",
+  "source": "tajin/tajin me3amar hamam.jpg"
+ },
+ {
+  "file": "tajin-tajin-me3amar-lahm.jpg",
+  "dish": "Meammar Rice with Beef",
+  "source": "tajin/tajin me3amar lahm.jpg"
+ },
+ {
+  "file": "tajin-tajin-me3amar-seman.jpg",
+  "dish": "Meammar Rice with Quail",
+  "source": "tajin/tajin me3amar seman.jpg"
+ },
+ {
+  "file": "tajin-tajin-roz-me3amar-sada.jpg",
+  "dish": "Plain Meammar Rice",
+  "source": "tajin/tajin roz me3amar sada.jpg"
+ },
+ {
+  "file": "tajin-tajin-torli-lahm.jpg",
+  "dish": "Veal & Torli Tagine",
+  "source": "tajin/tajin torli lahm.jpg"
+ }
+]
