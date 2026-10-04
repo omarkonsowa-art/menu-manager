@@ -1,0 +1,42 @@
+name: Set brand logo (staging)
+
+# Puts brand-assets/<brand>/logo.png on that brand's menus on the STAGING test setup and releases
+# the design to every branch (scripts/set-brand-logo.ts). Staging only, hand-run. Restaurants do
+# the same from the dashboard's Design screen; this is for loading a logo Omar sent in chat.
+on:
+  workflow_dispatch:
+    inputs:
+      brand:
+        description: The brand's short web name
+        default: seekh-mashwy
+
+permissions:
+  contents: read
+
+jobs:
+  logo:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Set the logo and release
+        env:
+          TARGET: staging
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BRAND_SLUG: ${{ inputs.brand || 'seekh-mashwy' }}
+          LOGO_FILE: brand-assets/${{ inputs.brand || 'seekh-mashwy' }}/logo.png
+        run: |
+          set -euo pipefail
+          section() { awk -v s="$2" '$0==s{f=1;next} /^\[/{f=0} f' "$1"; }
+          export KV_NAMESPACE_ID=$(section apps/guest/wrangler.toml '[[env.staging.kv_namespaces]]' | awk -F'"' '/^id/{print $2;exit}')
+          export R2_BUCKET=$(section apps/guest/wrangler.toml '[[env.staging.r2_buckets]]' | awk -F'"' '/^bucket_name/{print $2;exit}')
+          export R2_JURISDICTION=$(section apps/guest/wrangler.toml '[[env.staging.r2_buckets]]' | awk -F'"' '/^jurisdiction/{print $2;exit}')
+          test -n "$KV_NAMESPACE_ID" && test -n "$R2_BUCKET"
+          npx tsx scripts/set-brand-logo.ts | tee -a "$GITHUB_STEP_SUMMARY"

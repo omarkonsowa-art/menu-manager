@@ -68,6 +68,13 @@ export const photoFiles = (p: DishPhoto) => [mediaKeys.original(p.brandId, p.id,
 export const MEDIA_FILE = /^[0-9a-f]{32}(-\d{2,4})?\.(jpg|png|webp)$/;
 export const MEDIA_BRAND = /^[A-Za-z0-9_-]{1,64}$/;
 
+/** A brand logo is shown small in the menu header, so one modest file is enough. */
+export const LOGO_LIMITS = { bytes: 2 * 1024 * 1024, side: 4000 };
+
+/** Path of an uploaded logo on the guest site (the dashboard shows it through /api). */
+export const logoPath = (brandId: string, id: string, f: PhotoFormat) => `/media/${brandId}/${id}.${EXT[f]}`;
+export const LOGO_PATH = /^\/media\/[A-Za-z0-9_-]{1,64}\/[0-9a-f]{32}\.(jpg|png|webp)$/;
+
 /** Path of one resized file on the guest site. */
 export const photoUrl = (p: DishPhoto, width: number) => `/${mediaKeys.variant(p.brandId, p.id, width, p.format)}`;
 

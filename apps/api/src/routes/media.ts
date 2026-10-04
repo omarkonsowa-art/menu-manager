@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { eq } from "drizzle-orm";
-import { checkPhotoFiles, contentTypeOf, MEDIA_BRAND, MEDIA_FILE, mediaKeys, parseBg, parseFocal, parseFrame, PHOTO_LIMITS, photoSrc, type DishPhoto } from "@menu/core";
+import { checkPhotoFiles, contentTypeOf, LOGO_LIMITS, logoPath, MEDIA_BRAND, MEDIA_FILE, mediaKeys, parseBg, parseFocal, parseFrame, PHOTO_LIMITS, photoSrc, sniffImage, type DishPhoto } from "@menu/core";
 import { schema, type Db } from "@menu/db";
 import type { MenuStore } from "../store";
 import { audit, type AuditActor } from "../audit";
@@ -63,6 +63,22 @@ export async function savePhoto(
   await db.update(products).set({ ...set, updatedAt: new Date() }).where(eq(products.id, id));
   await audit(db, { ...by, action: "photo.upload", entity: "product", entityId: id, before: { photo: before.photo, imageUrl: before.imageUrl }, after: set });
   return photo;
+}
+
+/**
+ * Store a brand logo and return its path on the guest site, for branding.logoUrl. The file is
+ * checked from its bytes and named by its hash, so it is never overwritten and earlier
+ * publications keep the logo they were published with. Setting logoUrl is left to the design draft.
+ */
+export async function saveLogo(store: MenuStore, brandId: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  if (bytes.length > LOGO_LIMITS.bytes) throw new HTTPException(413, { message: "The logo is larger than 2 MB" });
+  const img = sniffImage(bytes);
+  if (!img) throw new HTTPException(400, { message: "The logo must be a PNG, JPG or WebP image" });
+  if (img.width > LOGO_LIMITS.side || img.height > LOGO_LIMITS.side) throw new HTTPException(400, { message: `The logo must be at most ${LOGO_LIMITS.side} px on each side` });
+  const id = await hashOf(bytes);
+  const key = mediaKeys.original(brandId, id, img.format);
+  if (!(await store.r2.head(key))) await store.r2.put(key, bytes, { httpMetadata: { contentType: contentTypeOf(img.format), cacheControl: IMMUTABLE } });
+  return logoPath(brandId, id, img.format);
 }
 
 /**
@@ -145,6 +161,19 @@ export function registerMediaRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await db.update(products).set({ photo: null, imageUrl: null, updatedAt: new Date() }).where(eq(products.id, id));
     await audit(db, { ...actorOf(p), action: "photo.remove", entity: "product", entityId: id, before: { photo: before.photo, imageUrl: before.imageUrl }, after: { photo: null, imageUrl: null } });
     return c.json({ ok: true });
+  });
+
+  /** Upload a brand logo (form field "logo"). Answers { logoUrl } to put in the design draft. */
+  app.post("/brands/:brandId/logo", async (c) => {
+    const p = merchant(c);
+    const t = await brandTarget(db, p, c.req.param("brandId"));
+    demand(p, "branding.edit", t);
+    if (Number(c.req.header("content-length") ?? 0) > LOGO_LIMITS.bytes * 1.1) throw new HTTPException(413, { message: "The logo is larger than 2 MB" });
+    const file = (await c.req.formData()).get("logo");
+    if (!(file instanceof File)) throw bad("Upload the logo in the 'logo' field");
+    const logoUrl = await saveLogo(store, t.brandId!, new Uint8Array(await file.arrayBuffer()));
+    await audit(db, { ...actorOf(p), action: "logo.upload", entity: "brand", entityId: t.brandId!, after: { logoUrl } });
+    return c.json({ logoUrl }, 201);
   });
 
   /** The dashboard shows photos through the API (the guest worker serves them to guests). */

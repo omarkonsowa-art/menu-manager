@@ -282,7 +282,24 @@ export function Design() {
             <div className="grid-2">
               <label>
                 Logo image link (https)
-                <input type="url" value={draft.branding.logoUrl ?? ""} onChange={(e) => setBranding({ logoUrl: e.target.value.trim() || null })} placeholder="https://…" />
+                <input type="url" value={draft.branding.logoUrl?.startsWith("/media/") ? "" : (draft.branding.logoUrl ?? "")} onChange={(e) => setBranding({ logoUrl: e.target.value.trim() || null })} placeholder={draft.branding.logoUrl?.startsWith("/media/") ? "Uploaded logo" : "https://…"} />
+              </label>
+              <label>
+                Or upload the logo (PNG, JPG or WebP, up to 2 MB)
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={busy}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    const form = new FormData();
+                    form.append("logo", file);
+                    const r = await run(() => api<{ logoUrl: string }>("POST", `/brands/${brandId}/logo`, form));
+                    if (r) setDraft({ ...draft, layout: { ...draft.layout, header: "logo" }, branding: { ...draft.branding, logoUrl: r.logoUrl } });
+                  }}
+                />
               </label>
               <label>
                 Page background
@@ -386,7 +403,7 @@ function ThemePreview({ draft, scheme, lang, brandName }: { draft: DesignDraft; 
     <div className="phone">
       <div className={`theme theme-${L.card} sections-${L.sections}${draft.branding.background.kind === "paper" ? " paper" : ""}`} style={tokens as CSSProperties} dir={lang === "ar" ? "rtl" : "ltr"} lang={lang}>
         <header className="t-head">
-          {L.header === "logo" && draft.branding.logoUrl ? <img src={draft.branding.logoUrl} alt="" /> : <strong className="t-display">{name}</strong>}
+          {L.header === "logo" && draft.branding.logoUrl ? <img src={logoSrc(draft.branding.logoUrl)} alt="" /> : <strong className="t-display">{name}</strong>}
           <small>{t.branch}</small>
         </header>
         {L.banner !== "none" && (
@@ -427,6 +444,9 @@ function ThemePreview({ draft, scheme, lang, brandName }: { draft: DesignDraft; 
 }
 
 /** Send the saved design to branches now, without the rest of their drafts. */
+/** An uploaded logo lives on the guest site; the dashboard reads the same file through the API. */
+const logoSrc = (url: string) => (url.startsWith("/media/") ? `/api${url}` : url);
+
 function Release({ brandId, state, dirty, onDone }: { brandId: string; state: DesignState; dirty: boolean; onDone: () => void }) {
   const { can } = useSession();
   const { branches } = useOrg();
