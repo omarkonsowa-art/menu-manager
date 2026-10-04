@@ -399,7 +399,7 @@ if (track()) {
     if (!b) return;
     if (b.dataset.goCat) return $<HTMLElement>(`.chip[data-cat="${CSS.escape(b.dataset.goCat)}"]`)?.click();
     if (!b.dataset.goPromo) return;
-    measure()?.promotionClicked(b.dataset.goPromo);
+    measure()?.promotionClicked(b.dataset.goPromo, { tapped: e.isTrusted });
     // An offer: bring its first dish into view and light up every dish it covers.
     const dishes = $$(`#main .dish[data-promotion-id~="${CSS.escape(b.dataset.goPromo)}"]`).filter((d) => !d.closest("[hidden]"));
     if (!dishes.length) return;
@@ -423,11 +423,11 @@ if (track()) {
 
 /** The analytics collector, when the menu loaded it (only while analytics is switched on). */
 type Measure = {
-  detailOpened(productId: string, placementId?: string): boolean;
+  detailOpened(productId: string, placementId?: string, opts?: { tapped?: boolean }): boolean;
   detailClosed(): void;
   listChanged(productId: string, quantityDelta: number): void;
   listOpened(): void;
-  promotionClicked(promotionId: string): boolean;
+  promotionClicked(promotionId: string, opts?: { tapped?: boolean }): boolean;
 };
 const measure = () => (window as unknown as { __menuAnalytics?: Measure }).__menuAnalytics;
 
@@ -480,10 +480,11 @@ document.addEventListener("keydown", (e) => {
 });
 
 /** A dish: pick size and options, choose how many, add it to the Order. */
-function openDish(pid: string, placementId?: string) {
+/** `tapped`: opened by the guest's own tap or key press (the handler's event.isTrusted). */
+function openDish(pid: string, placementId: string | undefined, tapped: boolean) {
   const p = data.products[pid];
   if (!p) return;
-  measure()?.detailOpened(pid, placementId);
+  measure()?.detailOpened(pid, placementId, { tapped });
   const cat = categoryOf(pid);
   const draft: OrderLine = { pid, qty: 1, sel: defaultSelection(p) };
   const sold = p.availability === "sold_out";
@@ -562,12 +563,12 @@ ${groups}
   draw(false);
 }
 /** The + on a dish: adds the cheapest size and first choices, without opening the dish. */
-function quickAdd(btn: HTMLButtonElement, pid: string) {
+function quickAdd(btn: HTMLButtonElement, pid: string, tapped: boolean) {
   const p = data.products[pid];
   if (!p || p.availability === "sold_out") return;
   const line: OrderLine = { pid, qty: 1, sel: defaultSelection(p) };
   // Dishes that need choices (two sides, a sauce…) open instead, so the guest picks them.
-  if (selectionProblem(p, line.sel, lang)) return openDish(pid, btn.closest<HTMLElement>(".dish")?.dataset.placementId);
+  if (selectionProblem(p, line.sel, lang)) return openDish(pid, btn.closest<HTMLElement>(".dish")?.dataset.placementId, tapped);
   const same = order.find((l) => sameLine(l, line));
   if (same) same.qty = Math.min(99, same.qty + 1);
   else order.push(line);
@@ -609,13 +610,15 @@ $("#main").addEventListener("click", (e) => {
   if (!d) return;
   const q = (e.target as Element).closest<HTMLButtonElement>(".qadd");
   const r = (e.target as Element).closest<HTMLButtonElement>(".qrm");
-  withData(() => (q ? quickAdd(q, d.dataset.productId!) : r ? quickRemove(r, d.dataset.productId!) : openDish(d.dataset.productId!, d.dataset.placementId)));
+  // The menu data may still be loading; the tap that asked is still the guest's own.
+  const tapped = e.isTrusted;
+  withData(() => (q ? quickAdd(q, d.dataset.productId!, tapped) : r ? quickRemove(r, d.dataset.productId!) : openDish(d.dataset.productId!, d.dataset.placementId, tapped)));
 });
 $("#main").addEventListener("keydown", (e) => {
   const d = e.target as HTMLElement;
   if ((e.key === "Enter" || e.key === " ") && d.classList.contains("dish")) {
     e.preventDefault();
-    withData(() => openDish(d.dataset.productId!, d.dataset.placementId));
+    withData(() => openDish(d.dataset.productId!, d.dataset.placementId, e.isTrusted));
   }
 });
 
