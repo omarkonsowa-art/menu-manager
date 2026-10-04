@@ -208,12 +208,42 @@ describe("guest menu in Chromium", () => {
     expect(text).toContain("أعد الاتصال بالإنترنت لعرض منيو اليوم وأسعاره.");
     expect(await page.locator("[data-product-id]").count()).toBe(0);
     // The Order is still on the phone for when the menu is back.
-    expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("menu-order:") && JSON.parse(localStorage.getItem(k)!).length === 1))).toBe(true);
+    expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("menu-order:") && JSON.parse(localStorage.getItem(k)!).lines.length === 1))).toBe(true);
 
     // Coming back online reloads the menu by itself.
     await context.setOffline(false);
     await page.locator("#main [data-product-id]").first().waitFor();
     expect(await page.locator("#main [data-product-id]").count()).toBeGreaterThan(10);
     expect(await badge()).toBe("1");
+  });
+
+  it("drops the Order at the branch's midnight", async () => {
+    await page.goto(menuUrl());
+    await page.locator("#main [data-product-id]").first().waitFor();
+    expect(await badge()).toBe("1");
+    // As if it were saved yesterday: its midnight has passed.
+    await page.evaluate(() => {
+      const k = Object.keys(localStorage).find((x) => x.startsWith("menu-order:"))!;
+      localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)!), until: Date.now() - 1000 }));
+    });
+    await page.reload();
+    await page.locator("#main [data-product-id]").first().waitFor();
+    await expect.poll(() => page.locator("#orderbtn .badge").count()).toBe(0);
+    expect(await page.evaluate(() => Object.keys(localStorage).some((x) => x.startsWith("menu-order:")))).toBe(false);
+  });
+
+  it("finds Arabic dishes whatever alef, taa marbuta or tashkeel the guest types", async () => {
+    await page.goto(menuUrl());
+    await page.locator("#main [data-product-id]").first().waitFor();
+    const { id, typed } = await page.evaluate(async () => {
+      const d = (await (await fetch(document.getElementById("main")!.dataset.menu!)).json()) as { products: Record<string, { name: { ar: string } }> };
+      const [id, p] = Object.entries(d.products).find(([, p]) => /[اةي]/.test(p.name.ar))!;
+      const word = p.name.ar.split(" ").find((w) => /[اةي]/.test(w))!;
+      // أ for ا, ه for ة, ى for ي, and a fatha after the first letter.
+      return { id, typed: word.replace("ا", "أ").replace("ة", "ه").replace("ي", "ى").replace(/^(.)/, "$1\u064E") };
+    });
+    await page.locator("#q").fill(typed);
+    await expect.poll(() => page.locator(`#main .dish[data-product-id="${id}"]:not([hidden])`).count()).toBeGreaterThan(0);
+    await page.locator("#q").fill("");
   });
 });

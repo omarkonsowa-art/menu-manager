@@ -119,6 +119,17 @@ describe("catalog editor", () => {
     expect(await status("owner", "PATCH", `/products/${dishId}`, { sku: "x".repeat(65) })).toBe(400);
   });
 
+  it("refuses a stale save instead of overwriting someone else's edit (AC08)", async () => {
+    const opened = (await editor()).products.find((x) => x.id === dishId)!;
+    // Someone else saves a new price after this editor opened the dish...
+    await owner("PATCH", `/products/${dishId}`, { price: (opened.price ?? 0) + 500, was: { price: opened.price } });
+    // ...so a save that started from the old price is refused, and theirs stays.
+    expect(await status("owner", "PATCH", `/products/${dishId}`, { price: (opened.price ?? 0) + 900, was: { price: opened.price } })).toBe(409);
+    expect((await editor()).products.find((x) => x.id === dishId)!.price).toBe((opened.price ?? 0) + 500);
+    // A field nobody else touched still saves.
+    expect(await status("owner", "PATCH", `/products/${dishId}`, { sku: "FIL-003", was: { sku: opened.sku } })).toBe(200);
+  });
+
   it("renames and reorders sections, and reorders dishes inside a section", async () => {
     await owner("PATCH", `/categories/${sectionId}`, { nameEn: "Best sellers" });
     const before = (await editor()).categories.filter((c) => !c.archivedAt).map((c) => c.id);

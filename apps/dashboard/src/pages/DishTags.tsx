@@ -48,7 +48,7 @@ function EditTags({ product, onClose, onSaved }: { product: Product; onClose: ()
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (await run(() => api("PATCH", `/products/${product.id}`, { badges, dietary }))) {
+    if (await run(() => api("PATCH", `/products/${product.id}`, { badges, dietary, was: { badges: product.badges ?? [], dietary: product.dietary ?? [] } }))) {
       onSaved(`Saved tags for "${product.name.en}". Guests see them after each branch publishes.`);
     }
   };

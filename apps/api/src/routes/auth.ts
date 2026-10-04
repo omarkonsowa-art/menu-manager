@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { deleteCookie, setCookie } from "hono/cookie";
-import { eq } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { canAnywhere } from "../auth/access";
 import { CAPABILITIES, type Capability } from "../auth/capabilities";
@@ -12,7 +12,11 @@ import { normalizeEmail, publicUser, sendInvite } from "../accounts";
 import { audit } from "../audit";
 import type { ApiDeps, AppEnv, Ctx } from "../env";
 
-const { users } = schema;
+const { auditLog, users } = schema;
+
+/** Wrong passwords allowed per account in LOCK_MINUTES before sign-in pauses for it (PRD 16: rate limits). */
+export const MAX_FAILED_LOGINS = 10;
+export const LOCK_MINUTES = 15;
 
 /** Sign-in, sign-out, invitations and password resets. Shared by restaurant people and platform admins. */
 export function registerAuthRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
@@ -31,10 +35,26 @@ export function registerAuthRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     }
   };
 
+  /** Wrong passwords in the last LOCK_MINUTES, counted from the audit log since the last sign-in or new password. */
+  const recentFailures = async (userId: string) => {
+    let since = new Date(Date.now() - LOCK_MINUTES * 60_000);
+    const [fresh] = await db
+      .select({ at: auditLog.createdAt })
+      .from(auditLog)
+      .where(and(eq(auditLog.entityId, userId), inArray(auditLog.action, ["auth.login", "auth.password_reset", "auth.password_changed", "auth.invite_accepted"]), gt(auditLog.createdAt, since)))
+      .orderBy(desc(auditLog.createdAt))
+      .limit(1);
+    if (fresh) since = fresh.at;
+    const [row] = await db.select({ n: count() }).from(auditLog).where(and(eq(auditLog.entityId, userId), eq(auditLog.action, "auth.login_failed"), gt(auditLog.createdAt, since)));
+    return row?.n ?? 0;
+  };
+
   app.post("/auth/login", async (c) => {
     const { email, password } = await body<{ email?: string; password?: string }>(c);
     const e = typeof email === "string" ? email.trim().toLowerCase() : "";
     const [user] = e ? await db.select().from(users).where(eq(users.email, e)) : [];
+    if (user && (await recentFailures(user.id)) >= MAX_FAILED_LOGINS)
+      throw new HTTPException(429, { message: `Too many wrong passwords for this account. Wait ${LOCK_MINUTES} minutes, or use "Forgot password" to set a new one.` });
     // Always run the hash so a missing account takes as long as a wrong password.
     const ok = await verifyPassword(String(password ?? ""), user?.passwordHash);
     if (!user || !ok || user.status !== "active") {

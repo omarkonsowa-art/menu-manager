@@ -38,8 +38,9 @@ import {
   type MenuData,
   type OrderLine,
 } from "./view";
+import { normalizeQuery } from "@menu/analytics/src/normalize";
 import "./favorites";
-import { menuExpiry } from "./freshness";
+import { menuExpiry, nextLocalMidnight } from "./freshness";
 
 /*
  * Guest menu in the browser. The server already drew the menu; this adds the Order (طلبي),
@@ -53,7 +54,7 @@ const root = document.documentElement;
 root.classList.add("js");
 
 const meta: { branchId: string; publicationId: string; qrId: string } = JSON.parse($("#menu-meta").textContent!);
-let unavailable: string[] = JSON.parse($("#menu-unavailable").textContent!);
+let unavailable: string[] = (JSON.parse($("#menu-unavailable").textContent!) as string[]).map(normalizeQuery);
 /**
  * Both languages of the menu, fetched right after the page shows so the first paint stays
  * small. It is the exact publication this page was drawn from, cached as immutable.
@@ -103,15 +104,31 @@ const store = {
     }
   },
 };
+/**
+ * The Order lasts until the branch's next midnight (PRD section 7), so yesterday's choices never
+ * greet tomorrow's guest. Saved as { until, lines }; a bare list is the older format, kept as is.
+ */
+type SavedOrder = { until: number; lines: OrderLine[] };
+const keepOrder = () => {
+  const now = new Date();
+  store.set(ORDER_KEY, { until: nextLocalMidnight(now, data ? viewAt(data, now).timezone : "Africa/Cairo").getTime(), lines: order } satisfies SavedOrder);
+};
 /** Saved lines, fitted to the current menu once it has loaded. */
 const loadOrder = () => {
-  const saved = store.get<OrderLine[]>(ORDER_KEY, []);
-  const lines = Array.isArray(saved) ? saved : [];
+  const saved = store.get<SavedOrder | OrderLine[] | null>(ORDER_KEY, null);
+  const expired = !!saved && !Array.isArray(saved) && !(Date.now() < saved.until);
+  if (expired)
+    try {
+      localStorage.removeItem(ORDER_KEY);
+    } catch {
+      /* storage blocked: nothing was kept anyway */
+    }
+  const lines = expired || !saved ? [] : Array.isArray(saved) ? saved : Array.isArray(saved.lines) ? saved.lines : [];
   return data ? lines.map((l) => reconcileLine(l, data)).filter((l): l is OrderLine => !!l) : lines.filter((l) => l && typeof l.pid === "string" && l.qty >= 1);
 };
 let order = loadOrder();
 const saveOrder = () => {
-  store.set(ORDER_KEY, order);
+  keepOrder();
   renderOrderButton();
   markSaved();
 };
@@ -122,6 +139,15 @@ addEventListener("storage", (e) => {
   renderOrderButton();
   markSaved();
   if (scrim.dataset.kind === "order" && !closing) openOrder(false, true);
+});
+
+// A page left open past the branch's midnight drops its Order when the guest comes back to it.
+document.addEventListener("visibilitychange", () => {
+  const saved = store.get<SavedOrder | OrderLine[] | null>(ORDER_KEY, null);
+  if (document.visibilityState !== "visible" || !saved || Array.isArray(saved) || Date.now() < saved.until) return;
+  order = loadOrder();
+  renderOrderButton();
+  markSaved();
 });
 
 /* ---------- chrome ---------- */
@@ -251,13 +277,14 @@ let query = "";
 /** Dietary chips the guest turned on: a dish shows only when it carries all of them. */
 const diets = new Set<Dietary>();
 function applySearch() {
-  const q = query.toLowerCase();
+  // أ/إ/آ, ة/ه, ى/ي and tashkeel all match each other; the menu text itself is shown unchanged.
+  const q = normalizeQuery(query);
   let any = false;
   for (const sec of $$("#main .cat")) {
     let n = 0;
     for (const d of $$(".dish", sec)) {
       const p = data.products[d.dataset.productId!]!;
-      const hit = (!q || [p.name.en, p.name.ar, p.description.en, p.description.ar].some((s) => s.toLowerCase().includes(q))) && [...diets].every((x) => p.dietary?.includes(x));
+      const hit = (!q || [p.name.en, p.name.ar, p.description.en, p.description.ar].some((s) => normalizeQuery(s).includes(q))) && [...diets].every((x) => p.dietary?.includes(x));
       d.hidden = !hit;
       if (hit) n++;
     }
@@ -572,7 +599,7 @@ function quickAdd(btn: HTMLButtonElement, pid: string, tapped: boolean) {
   const same = order.find((l) => sameLine(l, line));
   if (same) same.qty = Math.min(99, same.qty + 1);
   else order.push(line);
-  store.set(ORDER_KEY, order);
+  keepOrder();
   renderOrderButton();
   measure()?.listChanged(pid, 1);
   rollCount(btn.closest<HTMLElement>(".dish")!, true);
@@ -594,7 +621,7 @@ function quickRemove(btn: HTMLButtonElement, pid: string) {
   const k = order.map((l) => l.pid).lastIndexOf(pid);
   if (k < 0) return;
   if (--order[k]!.qty < 1) order.splice(k, 1);
-  store.set(ORDER_KEY, order);
+  keepOrder();
   renderOrderButton();
   measure()?.listChanged(pid, -1);
   rollCount(btn.closest<HTMLElement>(".dish")!, false);
@@ -1100,7 +1127,7 @@ async function applyPublication(publicationId: string): Promise<boolean> {
   meta.publicationId = publicationId;
   $("#menu-meta").textContent = JSON.stringify({ ...JSON.parse($("#menu-meta").textContent!), publicationId });
   $("#main").dataset.menu = url;
-  unavailable = viewAt(data, new Date()).unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase());
+  unavailable = viewAt(data, new Date()).unavailable.map((u) => normalizeQuery(`${u.name.en} ${u.name.ar}`));
   order = loadOrder();
   renderChrome();
   renderMain();
