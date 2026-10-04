@@ -53,7 +53,7 @@ const BASE = `
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.5;-webkit-tap-highlight-color:transparent}
 button{font:inherit;color:inherit;cursor:pointer}
 :focus-visible{outline:2px solid var(--ember);outline-offset:2px}
-.app{max-width:480px;margin-inline:auto;min-height:100vh;background:var(--bg);padding-bottom:80px;position:relative}
+.app{max-width:480px;margin-inline:auto;min-height:100vh;background:var(--bg);padding-bottom:68px;position:relative}
 @media (min-width:520px){.app{box-shadow:0 0 0 1px var(--line)}}
 
 .notice{background:repeating-linear-gradient(-45deg,var(--ember-soft) 0 10px,transparent 10px 20px),var(--bg);font-size:12px;padding:6px 16px;text-align:center;border-bottom:1px solid var(--line)}
@@ -153,15 +153,16 @@ body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.
 .foot{padding:28px 16px 8px;font-size:12px;color:var(--muted);display:grid;gap:4px;text-align:center}
 .offline{display:inline-flex;justify-self:center;gap:6px;align-items:center;background:var(--ember-soft);color:var(--ember);border-radius:999px;padding:3px 10px;font-weight:600}
 
-/* bottom bar: a slim gold strip with the Order button raised above the page */
-.tabbar{position:fixed;bottom:0;left:0;right:0;z-index:7;pointer-events:none;filter:drop-shadow(0 -2px 6px rgba(0,0,0,.14))}
-.tabbar .bar{display:grid;grid-template-columns:1fr 132px 1fr;align-items:end}
-.tabbar .side{height:28px;background:var(--gold-fill)}
-.tabbar .hump{display:block;width:132px;height:44px}
+/* bottom bar: a slim gold strip with the Order button raised above the page. The shadow sits on the
+   strip, not the whole bar, so iOS Safari doesn't clip the button's own shadow to the filter's box. */
+.tabbar{position:fixed;bottom:0;left:0;right:0;z-index:7;pointer-events:none}
+.tabbar .bar{display:grid;grid-template-columns:1fr 112px 1fr;align-items:end;filter:drop-shadow(0 -1px 3px rgba(0,0,0,.12))}
+.tabbar .side{height:14px;background:var(--gold-fill)}
+.tabbar .hump{display:block;width:112px;height:30px}
 .tabbar .safe{height:env(safe-area-inset-bottom,0px);background:var(--gold-fill)}
-.orderbtn{pointer-events:auto;position:absolute;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:54px;height:54px;border-radius:50%;border:0;background:var(--gold-fill);color:var(--on-gold-fill);display:grid;place-items:center;box-shadow:0 0 0 1px rgba(0,0,0,.08),0 2px 4px rgba(0,0,0,.18),0 6px 16px rgba(0,0,0,.28);transition:transform calc(var(--sheet-ms) * 1ms) var(--sheet-ease)}
+.orderbtn{pointer-events:auto;position:absolute;left:50%;bottom:calc(5px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:46px;height:46px;border-radius:50%;border:0;background:var(--gold-fill);color:var(--on-gold-fill);display:grid;place-items:center;box-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.16),0 3px 8px rgba(0,0,0,.2);transition:transform calc(var(--sheet-ms) * 1ms) var(--sheet-ease)}
 .orderbtn.small{transform:translateX(-50%) scale(.74)}
-.orderbtn svg{width:26px;height:26px}
+.orderbtn svg{width:22px;height:22px}
 .orderbtn .badge{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--surface);color:var(--ink);font-size:11.5px;font-weight:700;display:grid;place-items:center;box-shadow:0 0 0 2px var(--gold-fill),0 1px 3px rgba(0,0,0,.3);transition:transform .6s cubic-bezier(.34,1.4,.64,1),opacity .4s}
 .orderbtn.small .badge{transform:scale(0);opacity:0;transition:transform .45s cubic-bezier(.5,0,.75,0),opacity .45s}
 .orderbtn.bump svg{animation:bump .35s ease-out}
@@ -227,11 +228,11 @@ body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.
 .ghost{border:1px solid var(--line);background:none;border-radius:12px;padding:12px 14px;font-weight:600}
 .hint{font-size:12px;color:var(--muted);margin-top:10px;text-align:center}
 /* solid down to the bar, so the check never shows below it */
-.order-foot{position:sticky;bottom:0;z-index:1;background:var(--surface);padding-top:10px;margin-top:4px;padding-bottom:calc(44px + env(safe-area-inset-bottom,0px))}
+.order-foot{position:sticky;bottom:0;z-index:1;background:var(--surface);padding-top:10px;margin-top:4px;padding-bottom:calc(30px + env(safe-area-inset-bottom,0px))}
 .order-foot button{transition:transform .15s ease,filter .15s ease}
 .order-foot button:active{transform:scale(.96);filter:brightness(.94)}
-.scrim.under .sheet>.empty{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
-.notched{--notch:radial-gradient(circle 27px at 50% calc(100% + 7px),transparent 26px,#000 27px);-webkit-mask:var(--notch);mask:var(--notch)}
+.scrim.under .sheet>.empty{padding-bottom:calc(70px + env(safe-area-inset-bottom,0px))}
+.notched{--notch:radial-gradient(circle 24px at 50% calc(100% + 2px),transparent 23px,#000 24px);-webkit-mask:var(--notch);mask:var(--notch)}
 .notch-wrap{display:block;filter:drop-shadow(0 0 .6px rgba(0,0,0,.35)) drop-shadow(0 3px 6px rgba(0,0,0,.14))}
 .order-foot .ghost.notched{width:100%;padding:12px 14px 26px;border:0;background:var(--ember-soft);color:var(--ink)}
 .confirm{padding:12px 12px 28px;border-radius:12px;background:var(--ember-soft);display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-size:14px}
