@@ -1,9 +1,10 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { eq } from "drizzle-orm";
-import { checkPhotoFiles, contentTypeOf, MEDIA_BRAND, MEDIA_FILE, mediaKeys, parseFocal, PHOTO_LIMITS, photoSrc, type DishPhoto } from "@menu/core";
-import { schema } from "@menu/db";
-import { audit } from "../audit";
+import { checkPhotoFiles, contentTypeOf, MEDIA_BRAND, MEDIA_FILE, mediaKeys, parseBg, parseFocal, parseFrame, PHOTO_LIMITS, photoSrc, type DishPhoto } from "@menu/core";
+import { schema, type Db } from "@menu/db";
+import type { MenuStore } from "../store";
+import { audit, type AuditActor } from "../audit";
 import { brandTarget, demand, productTarget } from "../auth/access";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
 
@@ -15,6 +16,53 @@ const IMMUTABLE = "public, max-age=31536000, immutable";
 async function hashOf(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+}
+
+const jsonField = (v: string): unknown => {
+  try {
+    return JSON.parse(v);
+  } catch {
+    return undefined;
+  }
+};
+
+/** A frame box with its background colour, both or neither: a frame can't be drawn without the colour around it. */
+function readFraming(v: { frame: unknown; bg: unknown }): { frame: DishPhoto["frame"]; bg: DishPhoto["bg"] } {
+  const frame = parseFrame(v.frame);
+  if (frame === undefined) throw bad("frame must be { x, y, w, h } in percent inside the photo, or null");
+  const bg = parseBg(v.bg);
+  if (bg === undefined) throw bad('bg must be a colour like "#ffffff", or null');
+  if (frame && !bg) throw bad("A frame needs the photo's background colour (bg)");
+  return { frame, bg };
+}
+
+/**
+ * Check a photo's files, store them in R2 and put the photo on the dish: the upload route's work,
+ * shared with scripts that attach photos the same way. Throws a 400 when the files don't pass.
+ */
+export async function savePhoto(
+  db: Db,
+  store: MenuStore,
+  input: { productId: string; brandId: string; original: Uint8Array<ArrayBuffer>; variants: Map<number, Uint8Array>; focal: DishPhoto["focal"]; frame?: DishPhoto["frame"]; bg?: DishPhoto["bg"] },
+  by: AuditActor,
+): Promise<DishPhoto> {
+  const { productId: id, brandId, original: bytes, variants, focal, frame = null, bg = null } = input;
+  const checked = checkPhotoFiles(bytes, variants);
+  if (!checked.ok) throw bad(checked.problems.join(". "));
+  const photo: DishPhoto = { id: await hashOf(bytes), brandId, original: checked.original, format: checked.format, widths: checked.widths, width: checked.width, height: checked.height, focal, ...(frame && bg ? { frame, bg } : {}) };
+  // Keys are named by the original's hash: an existing file is the same photo, and is left as it is so cached copies stay right.
+  const put = async (key: string, data: Uint8Array, type: string) => {
+    if (!(await store.r2.head(key))) await store.r2.put(key, data, { httpMetadata: { contentType: type, cacheControl: IMMUTABLE } });
+  };
+  await put(mediaKeys.original(brandId, photo.id, photo.original), bytes, contentTypeOf(photo.original));
+  for (const w of photo.widths) await put(mediaKeys.variant(brandId, photo.id, w, photo.format), variants.get(w)!, contentTypeOf(photo.format));
+
+  const [before] = await db.select().from(products).where(eq(products.id, id));
+  if (!before) throw new HTTPException(404, { message: "Product not found" });
+  const set = { photo, imageUrl: photoSrc(photo) };
+  await db.update(products).set({ ...set, updatedAt: new Date() }).where(eq(products.id, id));
+  await audit(db, { ...by, action: "photo.upload", entity: "product", entityId: id, before: { photo: before.photo, imageUrl: before.imageUrl }, after: set });
+  return photo;
 }
 
 /**
@@ -51,38 +99,40 @@ export function registerMediaRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       if (m && v instanceof File) variants.set(Number(m[1]), new Uint8Array(await v.arrayBuffer()));
     }
     const bytes = new Uint8Array(await original.arrayBuffer());
-    const checked = checkPhotoFiles(bytes, variants);
-    if (!checked.ok) throw bad(checked.problems.join(". "));
     const focal = form.has("focalX") ? parseFocal({ x: Number(form.get("focalX")), y: Number(form.get("focalY")) }) : null;
     if (focal === undefined) throw bad("The focal point must be two numbers from 0 to 100");
-
-    const photo: DishPhoto = { id: await hashOf(bytes), brandId: t.brandId, original: checked.original, format: checked.format, widths: checked.widths, width: checked.width, height: checked.height, focal };
-    // Keys are named by the original's hash: an existing file is the same photo, and is left as it is so cached copies stay right.
-    const put = async (key: string, data: Uint8Array, type: string) => {
-      if (!(await store.r2.head(key))) await store.r2.put(key, data, { httpMetadata: { contentType: type, cacheControl: IMMUTABLE } });
-    };
-    await put(mediaKeys.original(t.brandId, photo.id, photo.original), bytes, contentTypeOf(photo.original));
-    for (const w of photo.widths) await put(mediaKeys.variant(t.brandId, photo.id, w, photo.format), variants.get(w)!, contentTypeOf(photo.format));
-
-    const before = await loadProduct(id);
-    const set = { photo, imageUrl: photoSrc(photo) };
-    await db.update(products).set({ ...set, updatedAt: new Date() }).where(eq(products.id, id));
-    await audit(db, { ...actorOf(p), action: "photo.upload", entity: "product", entityId: id, before: { photo: before.photo, imageUrl: before.imageUrl }, after: set });
+    const { frame, bg } = readFraming({ frame: form.has("frame") ? jsonField(String(form.get("frame"))) : null, bg: form.has("bg") ? String(form.get("bg")) : null });
+    const photo = await savePhoto(db, store, { productId: id, brandId: t.brandId, original: bytes, variants, focal, frame, bg }, actorOf(p));
     return c.json(photo, 201);
   });
 
-  /** Move the focal point (or send null to centre it). */
+  /**
+   * Change how the photo is framed: the focal point (null centres it), and/or the frame box with
+   * its background colour (frame null goes back to filling the frame). Keys left out stay as they are.
+   */
   app.patch("/products/:id/photo", async (c) => {
     const p = merchant(c);
     const id = c.req.param("id");
     demand(p, "catalog.edit", await productTarget(db, p, id));
-    const focal = parseFocal((await c.req.json<{ focal?: unknown }>()).focal);
-    if (focal === undefined) throw bad("focal must be { x, y } in percent from 0 to 100, or null");
+    const body = await c.req.json<{ focal?: unknown; frame?: unknown; bg?: unknown }>();
     const before = await loadProduct(id);
     if (!before.photo) throw new HTTPException(404, { message: "This dish has no uploaded photo" });
-    const photo = { ...(before.photo as DishPhoto), focal };
+    const old = before.photo as DishPhoto;
+    const photo: DishPhoto = { ...old };
+    if ("focal" in body) {
+      const focal = parseFocal(body.focal);
+      if (focal === undefined) throw bad("focal must be { x, y } in percent from 0 to 100, or null");
+      photo.focal = focal;
+    }
+    if ("frame" in body) {
+      const { frame, bg } = readFraming({ frame: body.frame, bg: "bg" in body ? body.bg : (old.bg ?? null) });
+      photo.frame = frame;
+      photo.bg = bg;
+    }
     await db.update(products).set({ photo, updatedAt: new Date() }).where(eq(products.id, id));
-    await audit(db, { ...actorOf(p), action: "photo.focal", entity: "product", entityId: id, before: { focal: (before.photo as DishPhoto).focal }, after: { focal } });
+    const changed = (k: keyof DishPhoto) => JSON.stringify(old[k] ?? null) !== JSON.stringify(photo[k] ?? null);
+    const keys = (["focal", "frame", "bg"] as const).filter(changed);
+    await audit(db, { ...actorOf(p), action: keys.length === 1 && keys[0] === "focal" ? "photo.focal" : "photo.frame", entity: "product", entityId: id, before: Object.fromEntries(keys.map((k) => [k, old[k] ?? null])), after: Object.fromEntries(keys.map((k) => [k, photo[k] ?? null])) });
     return c.json(photo);
   });
 

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
 import { createLocalDb } from "@menu/db/local";
-import { checkPhotoFiles, sniffImage, variantWidths, type DishPhoto, type MenuSnapshot } from "@menu/core";
+import { checkPhotoFiles, detectFrame, parseFrame, photoFrameVars, sniffImage, variantWidths, type DishPhoto, type MenuSnapshot } from "@menu/core";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
 import { startGuest } from "../scripts/local-env";
@@ -210,6 +210,22 @@ describe("dish photos end to end", () => {
     expect((await live(seed.branchA.id)).products[dishId]!.photo).toEqual(photo);
   });
 
+  it("saves the framing sent with an upload, and changes it later without touching the files", async () => {
+    const res = await raw(ownerToken, "POST", `/products/${dishId}/photo`, uploadOf(jpeg(3000, 2000), 3000, 2000, (f) => { f.append("frame", JSON.stringify({ x: 10, y: 20, w: 60, h: 50 })); f.append("bg", "#FFFFFF"); }));
+    expect(res.status).toBe(201);
+    const framed = (await res.json()) as DishPhoto;
+    expect(framed).toMatchObject({ frame: { x: 10, y: 20, w: 60, h: 50 }, bg: "#ffffff" });
+    // A box outside the photo, or one without the colour around it, is refused.
+    expect((await raw(ownerToken, "PATCH", `/products/${dishId}/photo`, { frame: { x: 60, y: 0, w: 50, h: 50 } })).status).toBe(400);
+    expect((await raw(ownerToken, "PATCH", `/products/${dishId}/photo`, { frame: { x: 0, y: 0, w: 50, h: 50 }, bg: null })).status).toBe(400);
+    const moved = (await (await raw(ownerToken, "PATCH", `/products/${dishId}/photo`, { frame: { x: 0, y: 0, w: 80, h: 80 } })).json()) as DishPhoto;
+    expect(moved).toMatchObject({ id: framed.id, widths: framed.widths, frame: { x: 0, y: 0, w: 80, h: 80 }, bg: "#ffffff" });
+    // Back to filling the frame; the focal point is its own setting.
+    const filled = (await (await raw(ownerToken, "PATCH", `/products/${dishId}/photo`, { frame: null, focal: { x: 30, y: 40 } })).json()) as DishPhoto;
+    expect(filled).toMatchObject({ frame: null, focal: { x: 30, y: 40 } });
+    expect((await raw(ownerToken, "POST", `/products/${dishId}/photo`, uploadOf(jpeg(3000, 2000), 3000, 2000, (f) => f.append("frame", "{nope")))).status).toBe(400);
+  });
+
   it("keeps other organizations out", async () => {
     const org = await admin<{ id: string }>("POST", "/platform/organizations", { name: "Other Org" });
     await admin("POST", `/platform/organizations/${org.id}/owners`, { email: "other-owner@local.test", name: "Other" });
@@ -243,5 +259,62 @@ describe("guest page with photos", () => {
     expect(imgs.every((i) => i.includes('width="1280" height="960"') && i.includes('sizes="92px"'))).toBe(true);
     // The glyph stays under the photo, so a missing photo still leaves a drawn tile.
     expect(html).toMatch(/<div class="tile"><svg aria-hidden="true"><use href="#g-flame"\/><\/svg><img /);
+  });
+});
+
+describe("framing the dish", () => {
+  /** A w×h picture on a plain background with a darker "plate" in the given box (pixels). */
+  const picture = (w: number, h: number, plate: { x: number; y: number; w: number; h: number } | null, bg = [250, 250, 250], noisy = false) => {
+    const px = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const on = plate && x >= plate.x && x < plate.x + plate.w && y >= plate.y && y < plate.y + plate.h;
+        const c = noisy ? [(x * 37) % 256, (y * 53) % 256, ((x + y) * 11) % 256] : on ? [120, 70, 40] : bg;
+        px.set([c[0]!, c[1]!, c[2]!, 255], i);
+      }
+    return px;
+  };
+
+  it("finds the plate on a plain background, with a little room around it", () => {
+    const { frame, bg } = detectFrame(picture(200, 133, { x: 60, y: 40, w: 80, h: 50 }), 200, 133);
+    expect(bg).toBe("#fafafa");
+    expect(frame).toEqual({ x: 27, y: 27, w: 46, h: 44 });
+  });
+
+  it("leaves photos alone when the dish fills them or the background isn't plain", () => {
+    expect(detectFrame(picture(100, 100, { x: 3, y: 3, w: 94, h: 94 }), 100, 100)).toEqual({ frame: null, bg: "#fafafa" });
+    expect(detectFrame(picture(100, 100, null, undefined, true), 100, 100)).toEqual({ frame: null, bg: null });
+  });
+
+  it("checks frame boxes", () => {
+    expect(parseFrame({ x: 10, y: 10, w: 50, h: 50 })).toEqual({ x: 10, y: 10, w: 50, h: 50 });
+    expect(parseFrame(null)).toBeNull();
+    expect(parseFrame({ x: 60, y: 0, w: 50, h: 10 })).toBeUndefined();
+    expect(parseFrame({ x: 0, y: 0, w: 2, h: 10 })).toBeUndefined();
+    expect(parseFrame("x")).toBeUndefined();
+  });
+
+  it("draws a framed photo with the shared rule and asks for a sharper file", () => {
+    const L = (s: string) => ({ en: s, ar: s });
+    const photo: DishPhoto = { id: "a".repeat(32), brandId: "brd_a", original: "jpeg", format: "webp", widths: [320, 640, 1280], width: 1280, height: 853, focal: null, frame: { x: 20, y: 30, w: 45, h: 40 }, bg: "#ffffff" };
+    expect(photoFrameVars(photo)).toBe("--cx:.425;--cy:.5;--fw:.45;--fh:.4;--fa:1.501;--pbg:#ffffff");
+    const snap: MenuSnapshot = {
+      schema: 1,
+      publicationId: "pub_x",
+      publishedAt: new Date(0).toISOString(),
+      brand: { id: "brd_a", slug: "a", name: L("A"), defaultLocale: "en", currency: "EGP", theme: { primary: "#000", background: "#fff", surface: "#fff", text: "#000", fontEn: "Inter", fontAr: "Cairo" }, notice: null },
+      branch: { id: "brn_a", slug: "a", name: L("A") },
+      categories: [{ id: "c1", name: L("Grill"), productIds: ["a", "b"] }],
+      products: {
+        a: { id: "a", name: L("a"), description: L(""), displayPrice: 100, priceIsFrom: false, availability: "available", imageUrl: null, optionGroups: [], photo },
+        b: { id: "b", name: L("b"), description: L(""), displayPrice: 100, priceIsFrom: false, availability: "available", imageUrl: null, optionGroups: [], photo: { ...photo, id: "b".repeat(32), frame: null, focal: { x: 10, y: 90 } } },
+      },
+      unavailable: [],
+    };
+    const html = renderMenu(snap, "en", "tok", new Date(0));
+    expect(html).toContain('sizes="184px" width="1280" height="853" alt="" decoding="async" class="fr" style="--cx:.425;--cy:.5;--fw:.45;--fh:.4;--fa:1.501;--pbg:#ffffff">');
+    expect(html).toContain('sizes="92px" width="1280" height="853" alt="" decoding="async" style="object-position:10% 90%">');
+    expect(html).toContain("container-type:size");
   });
 });

@@ -1,0 +1,44 @@
+name: Attach test photos (staging)
+
+# Puts the dish photos in test-photos/<brand>/ (listed in its photos.json) on that brand's dishes on
+# the STAGING test setup and publishes every branch (scripts/attach-test-photos.ts). Staging only.
+# Hand-run, from the branch that holds the photos (photos aren't kept on main).
+on:
+  workflow_dispatch:
+    inputs:
+      brand:
+        description: The brand's short web name
+        default: seekh-mashwy
+
+permissions:
+  contents: read
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Resizing runs here, not in a Worker, so it needs an image library the app itself doesn't.
+      - run: npm i --no-save sharp
+      - name: Attach and publish
+        env:
+          TARGET: staging
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BRAND_SLUG: ${{ inputs.brand || 'seekh-mashwy' }}
+          PHOTOS_DIR: test-photos/${{ inputs.brand || 'seekh-mashwy' }}
+        run: |
+          set -euo pipefail
+          section() { awk -v s="$2" '$0==s{f=1;next} /^\[/{f=0} f' "$1"; }
+          export KV_NAMESPACE_ID=$(section apps/guest/wrangler.toml '[[env.staging.kv_namespaces]]' | awk -F'"' '/^id/{print $2;exit}')
+          export R2_BUCKET=$(section apps/guest/wrangler.toml '[[env.staging.r2_buckets]]' | awk -F'"' '/^bucket_name/{print $2;exit}')
+          export R2_JURISDICTION=$(section apps/guest/wrangler.toml '[[env.staging.r2_buckets]]' | awk -F'"' '/^jurisdiction/{print $2;exit}')
+          test -n "$KV_NAMESPACE_ID" && test -n "$R2_BUCKET"
+          npx tsx scripts/attach-test-photos.ts | tee -a "$GITHUB_STEP_SUMMARY"
