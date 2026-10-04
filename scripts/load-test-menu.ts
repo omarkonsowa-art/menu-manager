@@ -65,12 +65,18 @@ export function cloudflareStore(o: { token: string; accountId: string; kvNamespa
 export async function loadTestMenu(db: Db, store: MenuStore, opts: { brandSlug: string; file: string; guestBaseUrl: string; log?: (s: string) => void }) {
   const log = opts.log ?? console.log;
   const by: AuditActor = { actor: "test-menu-loader", actorKind: "system" };
-  const found = await db
+  // The short web name or the English name, any case: the brand as Omar typed it in the console.
+  const wanted = opts.brandSlug.trim().toLowerCase();
+  const live = await db
     .select({ brand: schema.brands, orgName: schema.organizations.name })
     .from(schema.brands)
     .innerJoin(schema.organizations, eq(schema.organizations.id, schema.brands.organizationId))
-    .where(and(eq(schema.brands.slug, opts.brandSlug), ne(schema.organizations.status, "deleted"), isNull(schema.organizations.purgedAt)));
-  if (found.length !== 1) throw new Error(found.length ? `${found.length} brands use the short name "${opts.brandSlug}"; expected one` : `No brand with the short name "${opts.brandSlug}"`);
+    .where(and(ne(schema.organizations.status, "deleted"), isNull(schema.organizations.purgedAt)));
+  const found = live.filter((r) => r.brand.slug.toLowerCase() === wanted || r.brand.nameEn.trim().toLowerCase() === wanted || r.brand.slug.toLowerCase() === wanted.replace(/[^a-z0-9]+/g, "-"));
+  if (found.length !== 1) {
+    const list = live.map((r) => `"${r.brand.nameEn}" (${r.brand.slug}) in ${r.orgName}`).join(", ") || "none";
+    throw new Error(`${found.length ? `${found.length} brands match` : "No brand matches"} "${opts.brandSlug}". Brands: ${list}`);
+  }
   const { brand, orgName } = found[0]!;
   const actor = { ...by, organizationId: brand.organizationId };
   log(`Brand: ${brand.nameEn} (${orgName})`);

@@ -29,7 +29,12 @@ describe("loading a test menu into a staging brand", () => {
     expect(again.branches).toEqual(r.branches);
   });
 
+  it("finds the brand by its English name too", async () => {
+    const r = await loadTestMenu(db, memoryStore(), { brandSlug: "seekh mashwy", file: "tests/seekh-mashwy-test-prices.xlsx", guestBaseUrl: "x", log: () => {} });
+    expect(r.brandId).toBeTruthy();
+  });
+
   it("refuses a brand that doesn't exist", async () => {
-    await expect(loadTestMenu(db, memoryStore(), { brandSlug: "nope", file: "tests/seekh-mashwy-test-prices.xlsx", guestBaseUrl: "x", log: () => {} })).rejects.toThrow(/No brand/);
+    await expect(loadTestMenu(db, memoryStore(), { brandSlug: "nope", file: "tests/seekh-mashwy-test-prices.xlsx", guestBaseUrl: "x", log: () => {} })).rejects.toThrow(/No brand matches "nope". Brands: "Seekh Mashwy" \(seekh-mashwy\)/);
   });
 });
