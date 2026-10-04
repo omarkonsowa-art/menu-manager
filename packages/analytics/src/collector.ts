@@ -13,14 +13,16 @@ export interface CollectorApi {
   /**
    * Call from the click/keyboard handler that opens a dish's detail. Returns false if ignored.
    * `promotionId` = the promotion whose price the card showed, from the published snapshot.
+   * `tapped` = the handler's event was the guest's own tap (`event.isTrusted`). Without it, the open
+   * counts only within the deliberate window of a tap seen page-wide, which iPhone Safari can miss.
    */
-  detailOpened(productId: string, placementId?: string, opts?: { promotionId?: string; source?: "promotion" | "list" }): boolean;
+  detailOpened(productId: string, placementId?: string, opts?: { promotionId?: string; source?: "promotion" | "list"; tapped?: boolean }): boolean;
   /** Guest changed a dish's quantity in their Order list (a reminder list, never an order). */
   listChanged(productId: string, quantityDelta: number, opts?: { variantId?: string; promotionId?: string }): void;
   /** Guest opened their Order list. */
   listOpened(): void;
-  /** Guest tapped an actionable promotion banner. Returns false if not a deliberate tap. */
-  promotionClicked(promotionId: string): boolean;
+  /** Guest tapped an actionable promotion banner. Returns false if not a deliberate tap (`tapped` as for detailOpened). */
+  promotionClicked(promotionId: string, opts?: { tapped?: boolean }): boolean;
   /** Call when the dish detail closes. */
   detailClosed(): void;
   /** Send everything queued now. */
@@ -348,7 +350,7 @@ export function startCollector(opts: CollectorOptions): CollectorApi {
   return {
     detailOpened(productId, placementId, opts = {}) {
       const now = mono();
-      if (detail || now - lastDeliberate > RULES_V1.deliberateWindowMs) return false;
+      if (detail || (!opts.tapped && now - lastDeliberate > RULES_V1.deliberateWindowMs)) return false;
       const fromSearch = !opts.source && episode !== null && !!input?.value.trim();
       detail = { openId: uuidv7(), productId, openedAt: now };
       pauseExposure();
@@ -382,8 +384,8 @@ export function startCollector(opts: CollectorOptions): CollectorApi {
     listOpened() {
       emit("list_open");
     },
-    promotionClicked(promotionId) {
-      if (mono() - lastDeliberate > RULES_V1.deliberateWindowMs) return false;
+    promotionClicked(promotionId, opts = {}) {
+      if (!opts.tapped && mono() - lastDeliberate > RULES_V1.deliberateWindowMs) return false;
       emit("promotion_click", { promotion_id: promotionId });
       return true;
     },

@@ -272,6 +272,31 @@ describe("analytics accuracy (scripted guests)", () => {
     await g.context.close();
   });
 
+  it("a dish tapped while the menu data is still loading counts once it opens; a scripted click does not", async () => {
+    const g = await newGuest();
+    // A slow phone connection: the dish sheet opens well after the tap, past the deliberate-tap window.
+    await g.context.route("**/menu.json*", async (route) => {
+      await new Promise((r) => setTimeout(r, 1500));
+      await route.continue();
+    });
+    const page = await g.context.newPage();
+    await page.goto(menuUrl, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => !!window.__menuAnalytics);
+    const placement = (await page.locator(".dish").first().getAttribute("data-placement-id"))!;
+    await openDish(page, placement, 1500);
+    // Past the deliberate-tap window of the close tap, a script "taps" another dish.
+    await page.waitForTimeout(800);
+    await page.locator(".dish").nth(1).locator("h3").evaluate((h) => (h as HTMLElement).click());
+    await page.locator("#scrim .sheet").waitFor();
+    await page.waitForTimeout(1500);
+    await page.locator("#scrim [data-close]").click();
+    await flush(page);
+    const m = computeMetrics(await stored());
+    expect(m.dishViews).toBe(1);
+    expect(Object.keys(m.dishViewsByPlacement)).toEqual([placement]);
+    await g.context.close();
+  });
+
   it("an offer banner left on screen for over 2 s is seen exactly once, with its offer", async () => {
     const g = await newGuest();
     const page = await g.visit();
