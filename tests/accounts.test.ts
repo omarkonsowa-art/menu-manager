@@ -5,6 +5,7 @@ import { schema } from "@menu/db";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
+import { MAX_FAILED_LOGINS } from "../apps/api/src/routes/auth";
 import { memoryStore } from "./helpers";
 import { acceptInvite, client, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, sessionFrom, tokenFromEmail, type ApiCall } from "../scripts/seed";
 
@@ -83,6 +84,27 @@ describe("sign-in", () => {
     const call = client(api, token!);
     await call("POST", "/auth/logout");
     expect(await status(call("GET", "/auth/me"))).toBe(401);
+  });
+});
+
+describe("password guessing", () => {
+  it(`pauses sign-in for an account after ${MAX_FAILED_LOGINS} wrong passwords, and a new password lifts it`, async () => {
+    await invite(accounts.owner, "guessed@local.test", [{ roleId: roleIds.staff, scopeType: "branch", scopeId: seed.branchA.id }]);
+    // A few typos, then a good sign-in, start the count again.
+    for (let i = 0; i < MAX_FAILED_LOGINS - 1; i++) expect((await login("guessed@local.test", "wrong-password")).res.status).toBe(401);
+    expect((await login("guessed@local.test")).res.status).toBe(200);
+    for (let i = 0; i < MAX_FAILED_LOGINS; i++) expect((await login("guessed@local.test", "wrong-password")).res.status).toBe(401);
+    // Now even the right password waits.
+    const locked = (await login("guessed@local.test")).res;
+    expect(locked.status).toBe(429);
+    expect(await locked.text()).toContain("Forgot password");
+    // Other accounts are unaffected.
+    expect((await login("owner2@local.test")).res.status).toBe(200);
+    // Setting a new password by email lifts the pause.
+    await api.request("/api/auth/forgot-password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "guessed@local.test" }) });
+    const reset = await api.request("/api/auth/reset-password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: tokenFromEmail(mailer, "guessed@local.test", "reset"), password: "another-new-password" }) });
+    expect(reset.status).toBe(200);
+    expect((await login("guessed@local.test", "another-new-password")).res.status).toBe(200);
   });
 });
 
