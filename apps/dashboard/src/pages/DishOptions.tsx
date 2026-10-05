@@ -116,9 +116,9 @@ export function DishOptions({ product, onClose, onSaved }: { product: Product; o
         className="dialog wide"
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => void submit(e)}
-        aria-label={`Sizes and extras for ${product.name.en}`}
+        aria-label={`Modifiers for ${product.name.en}`}
       >
-        <h2>Sizes and extras: {product.name.en}</h2>
+        <h2>Modifiers: {product.name.en}</h2>
         {groups.length === 0 && <p className="muted">This dish has no sizes, choices or extras. Add a group below.</p>}
         {groups.map((g, i) => (
           <fieldset key={g.key} className="option-group" disabled={!editable && !prices}>

@@ -60,7 +60,7 @@ export function Promotions() {
     <>
       <div className="page-head">
         <div>
-          <h1>Offers</h1>
+          <h1>Promotions</h1>
           <p className="muted">
             {brand?.nameEn}: special prices for chosen dishes, branches and times. Guests see the old price struck through. Offers go live when each branch publishes, after approval when its rules ask for it.
           </p>
@@ -74,7 +74,7 @@ export function Promotions() {
       <Notice kind="success">
         {saved && (
           <>
-            {saved} {brandBranches[0] && <Link to={`/branches/${brandBranches[0].id}/publish`}>Preview and publish</Link>}
+            {saved} {brandBranches[0] && <Link to={`/branches/${brandBranches[0].id}/publish`}>Preview &amp; Publish</Link>}
           </>
         )}
       </Notice>

@@ -72,7 +72,7 @@ export function BranchHistory() {
     <>
       <div className="page-head">
         <div>
-          <h1>Version history</h1>
+          <h1>Publishing History</h1>
           <p className="muted">{branch?.nameEn}: every menu guests have seen, newest first. You can look at any of them and go back to it.</p>
         </div>
       </div>
@@ -283,7 +283,7 @@ export function CatalogHistory() {
     <>
       <div className="page-head">
         <div>
-          <h1>Catalog history</h1>
+          <h1>Catalog History</h1>
           <p className="muted">{brand?.nameEn}: each version of the dishes, prices and sections your branches have published.</p>
         </div>
       </div>

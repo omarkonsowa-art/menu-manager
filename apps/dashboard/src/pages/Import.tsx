@@ -106,7 +106,7 @@ export function Import() {
     <>
       <div className="page-head">
         <div>
-          <h1>Import a menu</h1>
+          <h1>Import</h1>
           <p className="muted">
             Upload a menu for {brand?.nameEn}: the Excel sheet{ai ? ", or a PDF or photos of the printed menu" : ""}. Nothing changes until you review it and accept. Importing again updates dishes in place, and branch prices are kept.
           </p>
@@ -187,7 +187,7 @@ export function Import() {
         <Notice kind="success">
           Imported: {accepted.created} new dishes, {accepted.updated} updated, {accepted.unchanged} unchanged
           {accepted.priceChanges.length ? `, ${accepted.priceChanges.length} master price changes` : ""}. Changes are in the draft.{" "}
-          {firstBranch && <Link to={`/branches/${firstBranch.id}/publish`}>Preview and publish</Link>}
+          {firstBranch && <Link to={`/branches/${firstBranch.id}/publish`}>Preview &amp; Publish</Link>}
         </Notice>
       )}
 

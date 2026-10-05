@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "./api";
 
 /** Load data for a screen, with loading and error state, and a way to reload after a change. */
@@ -117,9 +117,86 @@ export const CATEGORY_LABELS: Record<string, string> = {
   "price.master": "Master prices",
   "price.branch": "Branch prices",
   availability: "Sold out / hidden",
-  catalog: "Names, descriptions and options",
-  menu: "Which dishes and menus the branch runs",
-  promotion: "Offers",
-  "promotion.zero_price": "Free offers (Owner only)",
-  branding: "Design and banners",
+  catalog: "Names, descriptions and modifiers",
+  menu: "Which items and menus the branch runs",
+  promotion: "Promotions",
+  "promotion.zero_price": "Free promotions (Owner only)",
+  branding: "Media & design",
 };
+
+/**
+ * A button that opens a small floating panel (menus, pickers). Closes on a click outside, Escape,
+ * or when the content calls close(). Opens upward when there isn't room below.
+ */
+export function Popover({ label, title, className = "ghost", panelClass = "", align = "start", children }: { label: ReactNode; title?: string; className?: string; panelClass?: string; align?: "start" | "end"; children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  const toggle = () => {
+    const r = ref.current?.getBoundingClientRect();
+    setUp(!!r && window.innerHeight - r.bottom < 280 && r.top > 280);
+    setOpen((o) => !o);
+  };
+  return (
+    <span className="popover" ref={ref}>
+      <button type="button" className={className} aria-haspopup="true" aria-expanded={open} title={title} aria-label={title} onClick={toggle}>
+        {label}
+      </button>
+      {open && <div className={`popover-panel ${align}${up ? " up" : ""} ${panelClass}`}>{children(() => setOpen(false))}</div>}
+    </span>
+  );
+}
+
+/** One line in a Popover menu. */
+export function MenuItem({ onClick, children, danger, disabled, hint }: { onClick: () => void; children: ReactNode; danger?: boolean; disabled?: boolean; hint?: ReactNode }) {
+  return (
+    <button type="button" role="menuitem" className={`menu-item${danger ? " danger" : ""}`} onClick={onClick} disabled={disabled}>
+      <span>{children}</span>
+      {hint && <small className="muted">{hint}</small>}
+    </button>
+  );
+}
+
+/** Read and write a small preference on this device; storage can be blocked, so it never throws. */
+export function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw == null ? initial : (JSON.parse(raw) as T);
+    } catch {
+      return initial;
+    }
+  });
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      setValue(raw == null ? initial : (JSON.parse(raw) as T));
+    } catch {
+      /* nothing stored */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const set = useCallback(
+    (v: T) => {
+      setValue(v);
+      try {
+        localStorage.setItem(key, JSON.stringify(v));
+      } catch {
+        /* private mode */
+      }
+    },
+    [key],
+  );
+  return [value, set];
+}

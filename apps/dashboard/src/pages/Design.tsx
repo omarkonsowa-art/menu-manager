@@ -105,7 +105,7 @@ export function Design() {
     <>
       <div className="page-head">
         <div>
-          <h1>Design</h1>
+          <h1>Media &amp; Design</h1>
           <p className="muted">{brand?.nameEn}: how the guest menu looks. Changes stay in the draft until they're released or a branch publishes.</p>
         </div>
         {mayEdit && (

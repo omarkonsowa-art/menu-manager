@@ -7,7 +7,7 @@ import { Bilingual, Loading, Notice, useAction, useLoad } from "../ui";
 
 /**
  * Brand menus: named sets of sections, such as Breakfast or Ramadan. Each branch chooses which
- * menus it runs and when, on its own Menus and hours screen.
+ * menus it runs and when, on its own Menus & Scheduling screen.
  */
 export function Menus() {
   const { brandId } = useParams();
@@ -43,7 +43,7 @@ export function Menus() {
             {firstBranch && (
               <>
                 {" "}
-                on <Link to={`/branches/${firstBranch.id}/schedule`}>Menus and hours</Link>
+                on <Link to={`/branches/${firstBranch.id}/schedule`}>Menus &amp; Scheduling</Link>
               </>
             )}
             . A branch without menus shows every section all day.

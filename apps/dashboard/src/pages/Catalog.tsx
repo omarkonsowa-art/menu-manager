@@ -1,260 +1,856 @@
-import { useMemo, useState, type FormEvent } from "react";
-import { useParams } from "react-router";
-import { api, get, type EditorCatalog, type EditorProduct, type Product } from "../api";
-import { useOrg } from "../Shell";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { Link, useParams } from "react-router";
+import { api, get, type EditorCatalog, type EditorProduct } from "../api";
+import { Glyph, useOrg } from "../Shell";
 import { useSession } from "../session";
-import { DishTags } from "./DishTags";
-import { DishPhoto } from "./DishPhoto";
-import { Bilingual, Loading, Notice, money, parsePounds, toPounds, useAction, useLoad } from "../ui";
+import { scheduleText } from "../schedule";
+import { Loading, MenuItem, Notice, Popover, money, useLoad, useStored } from "../ui";
+import {
+  BUILT_IN_VIEWS,
+  ISSUE_FILTER_LABELS,
+  ISSUE_LABELS,
+  NO_FILTERS,
+  STATUS_LABELS,
+  basePrice,
+  buildRows,
+  isFiltered,
+  matches,
+  needsAttention,
+  tagKeys,
+  tagLabel,
+  type Filters,
+  type Issue,
+  type IssueFilter,
+  type Row,
+  type SavedView,
+  type Status,
+} from "../catalogModel";
+import { AFTER_PUBLISH, AddItem, Archived, SectionForm, SectionsDialog, liveCatalog, nameOf, type Section } from "./CatalogEditor";
+import { ItemDrawer } from "./ItemDrawer";
+import { BulkBar } from "./CatalogBulk";
 import { DishOptions } from "./DishOptions";
-import { CatalogToolbar, DishActions, InternalRefsFields, OtherDishes, SectionActions, liveCatalog } from "./CatalogEditor";
-import { DishHoursButton, DishHoursNote } from "./DishHours";
+import { DishHoursDialog } from "./DishHours";
 
-/** Brand master catalog: one row per product, shared by every branch. */
+type Density = "comfortable" | "compact";
+type Dialogs =
+  | { kind: "add" }
+  | { kind: "add-section" }
+  | { kind: "rename"; section: Section }
+  | { kind: "sections"; product: EditorProduct }
+  | { kind: "modifiers"; product: EditorProduct }
+  | { kind: "schedule"; product: EditorProduct }
+  | null;
+
+const TAGS = ["new", "bestseller", "spicy", "vegetarian", "vegan"];
+const UNPLACED = "__unplaced";
+
+/**
+ * The brand's Master Catalog: every item once, grouped by menu section, with the defaults every
+ * branch inherits. Rows stay quiet; editing happens in the drawer, bulk changes in the bar that
+ * appears when items are ticked, and ordering in Arrange mode.
+ */
 export function Catalog() {
   const { brandId } = useParams();
-  const { brands } = useOrg();
+  const { brands, branches } = useOrg();
   const brand = brands.find((b) => b.id === brandId);
   const { can } = useSession();
   const { data: all, error, reload } = useLoad(() => get<EditorCatalog>(`/brands/${brandId}/catalog/editor`), [brandId]);
-  // Archived dishes and sections are listed apart (see CatalogEditor.tsx); everything else works on the live catalog.
-  const data = useMemo(() => all && liveCatalog(all), [all]);
+  const live = useMemo(() => all && liveCatalog(all), [all]);
+  const rows = useMemo(() => (all ? buildRows(all) : new Map<string, Row>()), [all]);
+  const products = useMemo(() => new Map((all?.products ?? []).map((p) => [p.id, p])), [all]);
+
   const [query, setQuery] = useState("");
-  const [categoryId, setCategoryId] = useState("");
-  const [editing, setEditing] = useState<EditorProduct | null>(null);
-  const [optionsOf, setOptionsOf] = useState<Product | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
-  // Reload first, so the message never shows next to the catalog as it was before the change.
-  const changed = async (msg: string) => {
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [density, setDensity] = useStored<Density>("menu-manager:catalog-density", "comfortable");
+  const [expanded, setExpanded] = useStored<string[] | null>(`menu-manager:catalog-open:${brandId}`, null);
+  const [savedViews, setSavedViews] = useStored<SavedView[]>(`menu-manager:catalog-views:${brandId}`, []);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [arranging, setArranging] = useState(false);
+  const [dialog, setDialog] = useState<Dialogs>(null);
+  const [toast, setToast] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 7000);
+    return () => clearTimeout(t);
+  }, [toast]);
+  // Moving to another brand starts clean.
+  useEffect(() => {
+    setSelected([]);
+    setOpenId(null);
+    setFilters(NO_FILTERS);
+    setQuery("");
+  }, [brandId]);
+
+  /** Reload first, so the message never shows next to the catalog as it was before the change. */
+  const changed = async (msg?: string) => {
     await reload();
-    setSaved(msg);
+    if (msg) setToast({ kind: "success", text: msg });
+  };
+  const failed = (e: unknown) => setToast({ kind: "error", text: e instanceof Error ? e.message : String(e) });
+
+  const filtering = !!query.trim() || isFiltered(filters);
+  const groups = useMemo(() => {
+    if (!live) return [];
+    const placed = new Set(live.categories.flatMap((c) => c.productIds));
+    const visible = (id: string) => {
+      const r = rows.get(id);
+      return !!r && matches(r, filters, query);
+    };
+    const out = live.categories
+      .filter((c) => !filters.sections.length || filters.sections.includes(c.id))
+      .map((c) => ({ section: c as Section | null, id: c.id, total: c.productIds.length, items: c.productIds.filter(visible) }));
+    const unplaced = live.products.map((p) => p.id).filter((id) => !placed.has(id) && visible(id));
+    if (unplaced.length) out.push({ section: null, id: UNPLACED, total: unplaced.length, items: unplaced });
+    return filtering ? out.filter((g) => g.items.length) : out;
+  }, [live, rows, filters, query, filtering]);
+  const shownIds = useMemo(() => [...new Set(groups.flatMap((g) => g.items))], [groups]);
+  const archivedRows = useMemo(() => [...rows.values()].filter((r) => r.status === "archived" && (!filters.status.length || filters.status.includes("archived")) && matches(r, { ...filters, status: ["archived"] }, query)), [rows, filters, query]);
+
+  // While searching or filtering, every section with a match is open unless closed by hand.
+  const [closedWhileFiltering, setClosedWhileFiltering] = useState<string[]>([]);
+  useEffect(() => setClosedWhileFiltering([]), [query, filters]);
+  const openSet = new Set(expanded ?? (live?.categories[0] ? [live.categories[0].id] : []));
+  const isOpen = (id: string) => (id === UNPLACED ? !closedWhileFiltering.includes(id) : filtering ? !closedWhileFiltering.includes(id) : openSet.has(id));
+  const toggleOpen = (id: string) => {
+    if (filtering || id === UNPLACED) setClosedWhileFiltering((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
+    else setExpanded(openSet.has(id) ? [...openSet].filter((x) => x !== id) : [...openSet, id]);
+  };
+  const allOpen = groups.every((g) => isOpen(g.id));
+  const setAll = (open: boolean) => {
+    if (filtering) setClosedWhileFiltering(open ? [] : groups.map((g) => g.id));
+    else setExpanded(open ? groups.map((g) => g.id) : []);
   };
 
-  const placements = useMemo(() => {
-    const m = new Map<string, string[]>();
-    for (const c of data?.categories ?? []) for (const id of c.productIds) m.set(id, [...(m.get(id) ?? []), c.name.en]);
-    return m;
-  }, [data]);
-
-  const sections = useMemo(() => {
-    if (!data) return [];
-    const q = query.trim().toLowerCase();
-    const byId = new Map(data.products.map((p) => [p.id, p]));
-    const match = (p: Product) => !q || `${p.name.en} ${p.name.ar} ${p.description.en} ${p.description.ar}`.toLowerCase().includes(q);
-    return data.categories
-      .filter((c) => !categoryId || c.id === categoryId)
-      .map((c) => ({ ...c, products: c.productIds.map((id) => byId.get(id)!).filter((p) => p && match(p)) }))
-      .filter((c) => c.products.length);
-  }, [data, query, categoryId]);
-
   if (error) return <Notice kind="error">{error}</Notice>;
-  if (!data || !all) return <Loading what="the catalog" />;
+  if (!all || !live) return <Loading what="the catalog" />;
+
+  const liveRows = live.products.map((p) => rows.get(p.id)!).filter(Boolean);
+  const issueCount = (i: Issue) => liveRows.filter((r) => r.issues.includes(i)).length;
+  const attention = liveRows.filter((r) => needsAttention(r.issues)).length;
+  const health = liveRows.length ? Math.round(((liveRows.length - attention) / liveRows.length) * 100) : 100;
+  const brandBranches = branches.filter((b) => b.brandId === brandId);
+  const drawerProduct = openId ? products.get(openId) : undefined;
+
+  const applyView = (v: SavedView) => {
+    setFilters(v.filters);
+    setQuery(v.query ?? "");
+  };
+  const saveView = () => {
+    const name = window.prompt("Name this view", "");
+    if (!name?.trim()) return;
+    setSavedViews([...savedViews, { id: `v${Date.now()}`, name: name.trim(), filters, query }]);
+    setToast({ kind: "success", text: `Saved the view "${name.trim()}" on this device.` });
+  };
+
+  const toggleSelected = (ids: string[], on: boolean) => setSelected((s) => (on ? [...new Set([...s, ...ids])] : s.filter((x) => !ids.includes(x))));
 
   return (
-    <>
+    <div className={`catalog density-${density}${arranging ? " arranging" : ""}`}>
       <div className="page-head">
         <div>
-          <h1>Catalog and master prices</h1>
+          <h1>Master Catalog</h1>
           <p className="muted">
-            {brand?.nameEn}: {data.products.length} dishes in {data.categories.length} categories. Every branch uses these names and prices unless it sets its own price.
+            {brand?.nameEn} · {live.products.length} items · {live.categories.length} sections · used by {brandBranches.length} {brandBranches.length === 1 ? "branch" : "branches"}
           </p>
         </div>
-        <CatalogToolbar brandId={brandId!} data={all} onChanged={changed} />
+        <div className="head-actions">
+          {can("catalog.edit") && (
+            <button className="primary" onClick={() => setDialog({ kind: "add" })}>
+              + Add item
+            </button>
+          )}
+          {can("catalog.edit") && <button onClick={() => setDialog({ kind: "add-section" })}>+ Add section</button>}
+          {can("menu.edit") && (
+            <button className={arranging ? "on-toggle" : ""} aria-pressed={arranging} onClick={() => { setArranging(!arranging); setSelected([]); }}>
+              {arranging ? "Done arranging" : "Arrange"}
+            </button>
+          )}
+          <Popover label={<Glyph name="more" />} title="More catalog actions" className="ghost icon" align="end">
+            {(close) => (
+              <div role="menu">
+                {can("import.run") && (
+                  <Link className="menu-item" to={`/brands/${brandId}/import`} onClick={close}>
+                    Import from Excel, CSV or PDF
+                  </Link>
+                )}
+                <Link className="menu-item" to={`/brands/${brandId}/bulk`} onClick={close}>
+                  Open Bulk edit
+                </Link>
+                <Link className="menu-item" to={`/brands/${brandId}/history`} onClick={close}>
+                  Catalog History
+                </Link>
+                <MenuItem onClick={() => { close(); setShowArchived(true); setTimeout(() => document.getElementById("archived")?.scrollIntoView({ behavior: "smooth" }), 50); }}>
+                  Archived items
+                </MenuItem>
+              </div>
+            )}
+          </Popover>
+        </div>
       </div>
-      <Notice kind="success">{saved}</Notice>
-      <div className="toolbar">
-        <input type="search" placeholder="Search dishes in English or Arabic" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search dishes" />
-        <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} aria-label="Category">
-          <option value="">All categories</option>
-          {data.categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name.en}
-            </option>
+
+      <HealthLine health={health} attention={attention} counts={(["missing_ar", "missing_en", "missing_price", "unplaced", "missing_photo", "missing_desc"] as Issue[]).map((i) => [i, issueCount(i)] as const)} onPick={(i) => setFilters({ ...NO_FILTERS, issues: [i] })} />
+
+      {arranging ? (
+        <div className="arrange-hint">
+          <strong>Arrange mode.</strong> Drag items within a section, or drag a section by its handle. Each drop saves to the draft; branches show the new order after they publish.
+        </div>
+      ) : (
+        <FilterBar query={query} setQuery={setQuery} filters={filters} setFilters={setFilters} sections={live.categories} views={savedViews} applyView={applyView} saveView={saveView} deleteView={(id) => setSavedViews(savedViews.filter((v) => v.id !== id))} density={density} setDensity={setDensity} allOpen={allOpen} setAll={setAll} count={shownIds.length} />
+      )}
+
+      {groups.length === 0 && !archivedRows.length && <p className="muted empty">No items match. <button className="link" onClick={() => { setQuery(""); setFilters(NO_FILTERS); }}>Clear filters</button></p>}
+
+      <div className="ledger-wrap" hidden={!groups.length}>
+        <table className="ledger catalog-ledger">
+          <colgroup>
+            <col className="c-check" />
+            <col className="c-item" />
+            <col className="c-sections" />
+            <col className="c-price" />
+            <col className="c-avail" />
+            <col className="c-mods" />
+            <col className="c-status" />
+            <col className="c-more" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th aria-label="Select" />
+              <th>Item</th>
+              <th>Menu sections</th>
+              <th className="num">Master price</th>
+              <th>Availability</th>
+              <th>Modifiers</th>
+              <th>Status</th>
+              <th aria-label="Actions" />
+            </tr>
+          </thead>
+          {groups.map((g) => (
+            <SectionGroup
+              key={g.id}
+              group={g}
+              open={isOpen(g.id)}
+              onToggle={() => toggleOpen(g.id)}
+              rows={rows}
+              sections={live.categories}
+              selected={selected}
+              onSelect={toggleSelected}
+              arranging={arranging}
+              onOpenItem={setOpenId}
+              onDialog={setDialog}
+              onChanged={changed}
+              onFailed={failed}
+              brandId={brandId!}
+              allSections={live.categories}
+              filtering={filtering}
+            />
           ))}
-        </select>
+        </table>
       </div>
-      {sections.length === 0 && <p className="muted">No dishes match.</p>}
-      {sections.map((c) => (
-        <section key={c.id} className="card">
-          <div className="section-head">
-            <h2>
-              <Bilingual en={c.name.en} ar={c.name.ar} />
-            </h2>
-            <SectionActions brandId={brandId!} section={c} onChanged={changed} />
+
+      {(showArchived || filters.status.includes("archived")) && (
+        <section id="archived" className="archived-block">
+          <div className="group-head static">
+            <h2 className="group-title">Archived — {all.products.filter((p) => p.archivedAt).length + all.categories.filter((c) => c.archivedAt).length}</h2>
+            <button className="ghost" onClick={() => setShowArchived(false)}>
+              Hide
+            </button>
           </div>
-          <table className="table catalog-table">
-            <thead>
-              <tr>
-                <th>Dish</th>
-                <th className="num">Master price</th>
-                <th>Options</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {c.products.map((p) => {
-                const others = (placements.get(p.id) ?? []).filter((n) => n !== c.name.en);
-                return (
-                  <tr key={p.id}>
-                    <td>
-                      <Bilingual en={p.name.en} ar={p.name.ar} />
-                      {others.length > 0 && <small className="muted block">Also in {others.join(", ")}</small>}
-                      <DishTags product={p} onSaved={async (msg) => { setSaved(msg); await reload(); }} />
-                      <DishHoursNote product={p} />
-                    </td>
-                    <td className="num">{priceLabel(p)}</td>
-                    <td>
-                      <small className="muted">{p.optionGroups.map((g) => `${g.name.en}: ${g.options.length}`).join(" · ") || "—"}</small>
-                    </td>
-                    <td className="actions dish-actions">
-                      <DishHoursButton product={p} onSaved={(msg) => { setSaved(msg); void reload(); }} />
-                      {(can("catalog.edit") || can("price.edit")) && (
-                        <button className="ghost" onClick={() => setEditing(p)}>
-                          Edit
-                        </button>
-                      )}
-                      {(can("catalog.edit") || can("price.edit")) && (
-                        <button className="ghost" onClick={() => setOptionsOf(p)}>
-                          Sizes and extras
-                        </button>
-                      )}
-                      <DishActions data={all} product={p} section={c} onChanged={changed} />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <p className="muted small">Archived items and sections keep their history. They leave branch menus on the next publish, and Restore brings them back where they were.</p>
+          <Archived data={all} onChanged={changed} />
         </section>
-      ))}
-      {optionsOf && (
-        <DishOptions
-          product={optionsOf}
-          onClose={() => setOptionsOf(null)}
-          onSaved={async (msg) => {
-            setOptionsOf(null);
-            setSaved(msg);
-            await reload();
+      )}
+
+      {selected.length > 0 && !arranging && <BulkBar brandId={brandId!} selected={selected} products={products} sections={live.categories} onClear={() => setSelected([])} onDone={async (m) => { setSelected([]); await changed(m); }} />}
+
+      {drawerProduct && (
+        <ItemDrawer
+          product={drawerProduct}
+          sections={live.categories}
+          onClose={() => setOpenId(null)}
+          onSaved={async (m) => {
+            setOpenId(null);
+            await changed(m);
           }}
+          onChangedInPlace={changed}
         />
       )}
-      <OtherDishes data={all} onChanged={changed} />
-      {editing && (
-        <EditProduct
-          product={editing}
-          onClose={() => setEditing(null)}
-          onPhoto={reload}
-          onSaved={async (msg) => {
-            setEditing(null);
-            setSaved(msg);
-            await reload();
-          }}
-        />
+
+      {dialog?.kind === "add" && <AddItem brandId={brandId!} sections={live.categories} onClose={() => setDialog(null)} onSaved={async (m) => { setDialog(null); await changed(m); }} />}
+      {dialog?.kind === "add-section" && <SectionForm brandId={brandId!} onClose={() => setDialog(null)} onSaved={async (m) => { setDialog(null); await changed(m); }} />}
+      {dialog?.kind === "rename" && <SectionForm brandId={brandId!} section={dialog.section} onClose={() => setDialog(null)} onSaved={async (m) => { setDialog(null); await changed(m); }} />}
+      {dialog?.kind === "sections" && (
+        <SectionsDialog product={dialog.product} sections={live.categories} current={live.categories.filter((c) => c.productIds.includes(dialog.product.id)).map((c) => c.id)} onClose={() => setDialog(null)} onSaved={async (m) => { setDialog(null); await changed(m); }} />
       )}
-    </>
+      {dialog?.kind === "modifiers" && <DishOptions product={dialog.product} onClose={() => setDialog(null)} onSaved={async (m) => { setDialog(null); await changed(m); }} />}
+      {dialog?.kind === "schedule" && <DishHoursDialog product={dialog.product} onClose={() => setDialog(null)} onSaved={async (m) => { setDialog(null); await changed(m); }} />}
+
+      {toast && (
+        <div className={`toast toast-${toast.kind}`} role={toast.kind === "error" ? "alert" : "status"}>
+          <span>{toast.text}</span>
+          <button className="ghost icon" onClick={() => setToast(null)} aria-label="Dismiss">
+            <Glyph name="close" />
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
-const sizes = (p: Product) => p.optionGroups.find((g) => g.kind === "size");
-
-function priceLabel(p: Product) {
-  const s = sizes(p);
-  if (s?.options.length) return `from ${money(Math.min(...s.options.map((o) => o.price)))}`;
-  return money(p.price);
+/** One quiet line: how much of the catalog is guest-ready, and shortcuts to what isn't. */
+function HealthLine({ health, attention, counts, onPick }: { health: number; attention: number; counts: (readonly [Issue, number])[]; onPick: (i: IssueFilter) => void }) {
+  const shown = counts.filter(([, n]) => n > 0);
+  return (
+    <div className="health-line">
+      <span className="health-score">
+        Catalog health <strong>{health}%</strong>
+      </span>
+      {!shown.length && <span className="muted">Every item has names in both languages, a price and a section.</span>}
+      {attention > 0 && (
+        <button className="link" onClick={() => onPick("attention")}>
+          {attention} need attention
+        </button>
+      )}
+      {shown.map(([i, n]) => (
+        <button key={i} className="link quiet" onClick={() => onPick(i)}>
+          {n} {ISSUE_LABELS[i].toLowerCase()}
+        </button>
+      ))}
+    </div>
+  );
 }
 
-function EditProduct({ product, onClose, onSaved, onPhoto }: { product: EditorProduct; onClose: () => void; onSaved: (msg: string) => void; onPhoto?: () => void }) {
-  const { can } = useSession();
-  const [form, setForm] = useState({
-    nameEn: product.name.en,
-    nameAr: product.name.ar,
-    descriptionEn: product.description.en,
-    descriptionAr: product.description.ar,
-    price: toPounds(product.price),
-    sku: product.sku ?? "",
-    posRef: product.posRef ?? "",
-  });
-  const { busy, error, setError, run } = useAction();
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const sizeGroup = sizes(product);
+function FilterBar({
+  query,
+  setQuery,
+  filters,
+  setFilters,
+  sections,
+  views,
+  applyView,
+  saveView,
+  deleteView,
+  density,
+  setDensity,
+  allOpen,
+  setAll,
+  count,
+}: {
+  query: string;
+  setQuery: (q: string) => void;
+  filters: Filters;
+  setFilters: (f: Filters) => void;
+  sections: Section[];
+  views: SavedView[];
+  applyView: (v: SavedView) => void;
+  saveView: () => void;
+  deleteView: (id: string) => void;
+  density: Density;
+  setDensity: (d: Density) => void;
+  allOpen: boolean;
+  setAll: (open: boolean) => void;
+  count: number;
+}) {
+  const flip = <K extends "sections" | "status" | "tags" | "issues">(k: K, v: Filters[K][number]) => {
+    const list = filters[k] as string[];
+    setFilters({ ...filters, [k]: list.includes(v as string) ? list.filter((x) => x !== v) : [...list, v] });
+  };
+  const sectionName = (id: string) => nameOf(sections.find((s) => s.id === id)?.name ?? { en: "Section", ar: "" });
+  const active: { label: string; clear: () => void }[] = [
+    ...filters.sections.map((id) => ({ label: sectionName(id), clear: () => flip("sections", id) })),
+    ...filters.status.map((s) => ({ label: STATUS_LABELS[s], clear: () => flip("status", s) })),
+    ...filters.tags.map((t) => ({ label: tagLabel(t), clear: () => flip("tags", t) })),
+    ...filters.issues.map((i) => ({ label: ISSUE_FILTER_LABELS[i], clear: () => flip("issues", i) })),
+    ...(filters.modifiers ? [{ label: filters.modifiers === "with" ? "Has modifiers" : "No modifiers", clear: () => setFilters({ ...filters, modifiers: "" }) }] : []),
+  ];
+  const n = (k: keyof Filters) => (Array.isArray(filters[k]) ? (filters[k] as string[]).length : filters[k] ? 1 : 0);
+  const label = (text: string, k: keyof Filters) => (
+    <>
+      {text}
+      {n(k) > 0 && <span className="count">{n(k)}</span>}
+      <Glyph name="chevron" />
+    </>
+  );
+  return (
+    <div className="filters">
+      <div className="filter-row">
+        <input type="search" className="search" placeholder="Search items, SKU or tags · English or عربي" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search items" />
+        <Popover label={label("Sections", "sections")} className="filter-btn" panelClass="filter-panel">
+          {() => (
+            <div className="menu-scroll check-menu">
+              {sections.map((s) => (
+                <label key={s.id} className="check">
+                  <input type="checkbox" checked={filters.sections.includes(s.id)} onChange={() => flip("sections", s.id)} />
+                  <span>{nameOf(s.name)}</span>
+                  <small className="muted">{s.productIds.length}</small>
+                </label>
+              ))}
+            </div>
+          )}
+        </Popover>
+        <Popover label={label("Status", "status")} className="filter-btn" panelClass="filter-panel">
+          {() => (
+            <div className="check-menu">
+              {(Object.keys(STATUS_LABELS) as Status[]).map((s) => (
+                <label key={s} className="check">
+                  <input type="checkbox" checked={filters.status.includes(s)} onChange={() => flip("status", s)} />
+                  <span>{STATUS_LABELS[s]}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </Popover>
+        <Popover label={label("Tags", "tags")} className="filter-btn" panelClass="filter-panel">
+          {() => (
+            <div className="check-menu">
+              {TAGS.map((t) => (
+                <label key={t} className="check">
+                  <input type="checkbox" checked={filters.tags.includes(t)} onChange={() => flip("tags", t)} />
+                  <span>{tagLabel(t)}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </Popover>
+        <Popover label={<>More filters{n("issues") + n("modifiers") > 0 && <span className="count">{n("issues") + n("modifiers")}</span>}<Glyph name="chevron" /></>} className="filter-btn" panelClass="filter-panel">
+          {() => (
+            <div className="check-menu">
+              <p className="eyebrow menu-heading">Content</p>
+              {(Object.keys(ISSUE_FILTER_LABELS) as IssueFilter[]).map((i) => (
+                <label key={i} className="check">
+                  <input type="checkbox" checked={filters.issues.includes(i)} onChange={() => flip("issues", i)} />
+                  <span>{ISSUE_FILTER_LABELS[i]}</span>
+                </label>
+              ))}
+              <p className="eyebrow menu-heading">Modifiers</p>
+              {(["", "with", "without"] as const).map((m) => (
+                <label key={m} className="check">
+                  <input type="radio" name="mods" checked={filters.modifiers === m} onChange={() => setFilters({ ...filters, modifiers: m })} />
+                  <span>{m === "" ? "Any" : m === "with" ? "Has modifiers" : "No modifiers"}</span>
+                </label>
+              ))}
+              <p className="muted small menu-note">Branch filters (overrides, sold out, promotional prices) are on each branch's Items &amp; Availability.</p>
+            </div>
+          )}
+        </Popover>
+        <span className="spacer" />
+        <Popover label={<>Views<Glyph name="chevron" /></>} className="ghost" align="end">
+          {(close) => (
+            <div role="menu">
+              {[...BUILT_IN_VIEWS, ...views].map((v) => (
+                <div key={v.id} className="view-row">
+                  <MenuItem onClick={() => { close(); applyView(v); }}>{v.name}</MenuItem>
+                  {views.includes(v) && (
+                    <button className="ghost icon" aria-label={`Delete view ${v.name}`} onClick={() => deleteView(v.id)}>
+                      <Glyph name="close" />
+                    </button>
+                  )}
+                </div>
+              ))}
+              <div className="menu-sep" />
+              <MenuItem onClick={() => { close(); saveView(); }} disabled={!isFiltered(filters) && !query.trim()} hint="this device">
+                Save current view…
+              </MenuItem>
+            </div>
+          )}
+        </Popover>
+        <div className="segmented density" role="group" aria-label="Row density">
+          {(["comfortable", "compact"] as const).map((d) => (
+            <button key={d} className={density === d ? "on" : ""} aria-pressed={density === d} onClick={() => setDensity(d)}>
+              {d === "comfortable" ? "Comfortable" : "Compact"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="filter-row secondary">
+        <span className="muted small">{count} {count === 1 ? "item" : "items"} shown</span>
+        {active.map((a) => (
+          <button key={a.label} className="active-filter" onClick={a.clear} aria-label={`Remove filter ${a.label}`}>
+            {a.label} <Glyph name="close" />
+          </button>
+        ))}
+        {(active.length > 0 || query) && (
+          <button className="link" onClick={() => { setFilters(NO_FILTERS); setQuery(""); }}>
+            Clear all
+          </button>
+        )}
+        <span className="spacer" />
+        <button className="link quiet" onClick={() => setAll(!allOpen)}>
+          {allOpen ? "Collapse all sections" : "Expand all sections"}
+        </button>
+      </div>
+    </div>
+  );
+}
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    const body: Record<string, unknown> = {};
-    if (can("catalog.edit")) {
-      if (form.nameEn !== product.name.en) body.nameEn = form.nameEn.trim();
-      if (form.nameAr !== product.name.ar) body.nameAr = form.nameAr.trim();
-      if (form.descriptionEn !== product.description.en) body.descriptionEn = form.descriptionEn.trim();
-      if (form.descriptionAr !== product.description.ar) body.descriptionAr = form.descriptionAr.trim();
-      if (form.sku.trim() !== (product.sku ?? "")) body.sku = form.sku.trim() || null;
-      if (form.posRef.trim() !== (product.posRef ?? "")) body.posRef = form.posRef.trim() || null;
+type Group = { section: Section | null; id: string; total: number; items: string[] };
+
+/** Drag state shared by every section while arranging. */
+let dragging: { kind: "item"; sectionId: string; productId: string } | { kind: "section"; sectionId: string } | null = null;
+
+function SectionGroup({
+  group,
+  open,
+  onToggle,
+  rows,
+  sections,
+  selected,
+  onSelect,
+  arranging,
+  onOpenItem,
+  onDialog,
+  onChanged,
+  onFailed,
+  brandId,
+  allSections,
+  filtering,
+}: {
+  group: Group;
+  open: boolean;
+  onToggle: () => void;
+  rows: Map<string, Row>;
+  sections: Section[];
+  selected: string[];
+  onSelect: (ids: string[], on: boolean) => void;
+  arranging: boolean;
+  onOpenItem: (id: string) => void;
+  onDialog: (d: Dialogs) => void;
+  onChanged: (msg?: string) => Promise<void>;
+  onFailed: (e: unknown) => void;
+  brandId: string;
+  allSections: Section[];
+  filtering: boolean;
+}) {
+  const { can } = useSession();
+  const { section } = group;
+  const [dropAt, setDropAt] = useState<number | null>(null);
+  const [sectionDrop, setSectionDrop] = useState(false);
+  const saving = useRef(false);
+  const picked = group.items.filter((id) => selected.includes(id));
+  const allPicked = group.items.length > 0 && picked.length === group.items.length;
+  const name = section ? nameOf(section.name) : "Not in any section";
+
+  const reorderItems = async (productId: string, to: number) => {
+    if (!section || saving.current) return;
+    const ids = section.productIds.filter((x) => x !== productId);
+    ids.splice(to > section.productIds.indexOf(productId) ? to - 1 : to, 0, productId);
+    if (ids.join() === section.productIds.join()) return;
+    saving.current = true;
+    try {
+      await api("PUT", `/categories/${section.id}/products`, { productIds: ids });
+      await onChanged(`Moved "${nameOf(rows.get(productId)!.product.name)}" in ${name}. ${AFTER_PUBLISH}`);
+    } catch (e) {
+      onFailed(e);
+    } finally {
+      saving.current = false;
     }
-    if (can("price.edit")) {
-      const price = parsePounds(form.price);
-      if (price === undefined) return setError("Type the price as a number, for example 270 or 270.50.");
-      if (price !== product.price) body.price = price;
+  };
+  const reorderSections = async (moving: string) => {
+    if (!section || moving === section.id) return;
+    const ids = allSections.map((s) => s.id).filter((x) => x !== moving);
+    ids.splice(ids.indexOf(section.id), 0, moving);
+    try {
+      await api("PUT", `/brands/${brandId}/categories/order`, { categoryIds: ids });
+      await onChanged(`Moved the section "${nameOf(allSections.find((s) => s.id === moving)!.name)}". ${AFTER_PUBLISH}`);
+    } catch (e) {
+      onFailed(e);
     }
-    if (!Object.keys(body).length) return onClose();
-    // What each changed field held when this dialog opened, so the server can refuse a stale save.
-    const start: Record<string, unknown> = { nameEn: product.name.en, nameAr: product.name.ar, descriptionEn: product.description.en, descriptionAr: product.description.ar, sku: product.sku ?? null, posRef: product.posRef ?? null, price: product.price };
-    const was = Object.fromEntries(Object.keys(body).map((k) => [k, start[k]]));
-    if (await run(() => api("PATCH", `/products/${product.id}`, { ...body, was }))) {
-      onSaved(
-        "price" in body
-          ? `Saved "${form.nameEn}". The new master price reaches guests after each branch publishes it, and price changes need approval first.`
-          : `Saved "${form.nameEn}". Guests see it after each branch publishes.`,
-      );
+  };
+  const moveBy = (productId: string, by: number) => {
+    if (!section) return;
+    const i = section.productIds.indexOf(productId);
+    void reorderItems(productId, by < 0 ? Math.max(0, i - 1) : Math.min(section.productIds.length, i + 2));
+  };
+
+  const headDrag = arranging && section && !filtering;
+  return (
+    <tbody className={`group${open ? " open" : ""}${sectionDrop ? " drop-before" : ""}`}>
+      <tr
+        className="group-row"
+        draggable={!!headDrag}
+        onDragStart={(e) => { if (!section) return; dragging = { kind: "section", sectionId: section.id }; e.dataTransfer.effectAllowed = "move"; }}
+        onDragOver={(e) => { if (dragging?.kind === "section" && section && dragging.sectionId !== section.id) { e.preventDefault(); setSectionDrop(true); } }}
+        onDragLeave={() => setSectionDrop(false)}
+        onDrop={(e) => { e.preventDefault(); setSectionDrop(false); if (dragging?.kind === "section") void reorderSections(dragging.sectionId); dragging = null; }}
+      >
+        <td className="c-check">
+          {arranging ? (
+            headDrag && <span className="grip" title="Drag to move this section"><Glyph name="grip" /></span>
+          ) : (
+            group.items.length > 0 && <input type="checkbox" checked={allPicked} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !allPicked; }} onChange={(e) => onSelect(group.items, e.target.checked)} aria-label={`Select every shown item in ${name}`} />
+          )}
+        </td>
+        <td colSpan={6}>
+          <button className="group-toggle" onClick={onToggle} aria-expanded={open}>
+            <Glyph name={open ? "caret-down" : "caret-right"} />
+            <span className="group-title">{name}</span>
+            <span className="group-count">
+              {filtering && group.items.length !== group.total ? `${group.items.length} of ${group.total}` : group.total}
+            </span>
+            {section?.name.ar && (
+              <span className="group-ar" dir="rtl" lang="ar">
+                {section.name.ar}
+              </span>
+            )}
+          </button>
+          {!section && <span className="muted small"> Guests can't see these until they are in a section.</span>}
+        </td>
+        <td className="c-more">
+          {section && can("catalog.edit") && (
+            <Popover label={<Glyph name="more" />} title={`Actions for the section ${name}`} className="ghost icon row-more" align="end">
+              {(close) => (
+                <div role="menu">
+                  <MenuItem onClick={() => { close(); onDialog({ kind: "rename", section }); }}>Rename section</MenuItem>
+                  <div className="menu-sep" />
+                  <MenuItem
+                    danger
+                    onClick={async () => {
+                      close();
+                      if (!window.confirm(`Archive the section "${name}"? It leaves branch menus on their next publish. Its items stay in the catalog and in their other sections.`)) return;
+                      try {
+                        await api("POST", `/categories/${section.id}/archive`);
+                        await onChanged(`Archived the section "${name}". Restore it from Archived.`);
+                      } catch (e) {
+                        onFailed(e);
+                      }
+                    }}
+                  >
+                    Archive section…
+                  </MenuItem>
+                </div>
+              )}
+            </Popover>
+          )}
+        </td>
+      </tr>
+      {open &&
+        group.items.map((id, i) => {
+          const row = rows.get(id);
+          if (!row) return null;
+          return (
+            <ItemRow
+              key={id}
+              row={row}
+              section={section}
+              sections={sections}
+              checked={selected.includes(id)}
+              onCheck={(on) => onSelect([id], on)}
+              arranging={arranging && !!section && !filtering}
+              dropBefore={dropAt === i}
+              dropAfter={dropAt === group.items.length && i === group.items.length - 1}
+              onDragStart={() => { if (section) dragging = { kind: "item", sectionId: section.id, productId: id }; }}
+              onDragOver={(e: DragEvent) => {
+                if (dragging?.kind !== "item" || !section || dragging.sectionId !== section.id) return;
+                e.preventDefault();
+                const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                setDropAt(e.clientY > r.top + r.height / 2 ? i + 1 : i);
+              }}
+              onDrop={(e: DragEvent) => {
+                e.preventDefault();
+                const at = dropAt;
+                setDropAt(null);
+                // Arranging is off while filtering, so the shown items are the section's items in order.
+                if (dragging?.kind === "item" && at !== null) void reorderItems(dragging.productId, at);
+                dragging = null;
+              }}
+              onDragEnd={() => { setDropAt(null); dragging = null; }}
+              onMove={(by) => moveBy(id, by)}
+              onOpen={() => onOpenItem(id)}
+              onDialog={onDialog}
+              onChanged={onChanged}
+              onFailed={onFailed}
+            />
+          );
+        })}
+    </tbody>
+  );
+}
+
+function ItemRow({
+  row,
+  section,
+  sections,
+  checked,
+  onCheck,
+  arranging,
+  dropBefore,
+  dropAfter,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
+  onMove,
+  onOpen,
+  onDialog,
+  onChanged,
+  onFailed,
+}: {
+  row: Row;
+  section: Section | null;
+  sections: Section[];
+  checked: boolean;
+  onCheck: (on: boolean) => void;
+  arranging: boolean;
+  dropBefore: boolean;
+  dropAfter: boolean;
+  onDragStart: () => void;
+  onDragOver: (e: DragEvent) => void;
+  onDrop: (e: DragEvent) => void;
+  onDragEnd: () => void;
+  onMove: (by: number) => void;
+  onOpen: () => void;
+  onDialog: (d: Dialogs) => void;
+  onChanged: (msg?: string) => Promise<void>;
+  onFailed: (e: unknown) => void;
+}) {
+  const { can } = useSession();
+  const p = row.product;
+  const name = nameOf(p.name);
+  const memberOf = row.sectionIds.map((id) => sections.find((s) => s.id === id)).filter((s): s is Section => !!s);
+  // In a section's group the current section is implied, so list the others first.
+  const ordered = section ? [section, ...memberOf.filter((s) => s.id !== section.id)] : memberOf;
+  const price = basePrice(p);
+  const mods = p.optionGroups.filter((g) => g.options.length);
+  const tags = tagKeys(p);
+  const serious = row.issues.filter((i) => ["missing_ar", "missing_en", "missing_price", "unplaced"].includes(i));
+  const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+
+  const act = async (fn: () => Promise<unknown>, msg: string) => {
+    try {
+      await fn();
+      await onChanged(msg);
+    } catch (e) {
+      onFailed(e);
     }
   };
 
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
-      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={`Edit ${product.name.en}`}>
-        <h2>Edit dish</h2>
-        <div className="grid-2">
-          <label>
-            Name (English)
-            <input value={form.nameEn} onChange={set("nameEn")} disabled={!can("catalog.edit")} required />
-          </label>
-          <label>
-            الاسم (عربي)
-            <input dir="rtl" lang="ar" value={form.nameAr} onChange={set("nameAr")} disabled={!can("catalog.edit")} />
-          </label>
-          <label>
-            Description (English)
-            <textarea rows={3} value={form.descriptionEn} onChange={set("descriptionEn")} disabled={!can("catalog.edit")} />
-          </label>
-          <label>
-            الوصف (عربي)
-            <textarea dir="rtl" lang="ar" rows={3} value={form.descriptionAr} onChange={set("descriptionAr")} disabled={!can("catalog.edit")} />
-          </label>
-        </div>
-        {can("catalog.edit") && <DishPhoto productId={product.id} name={form.nameEn || product.name.en} photo={product.photo ?? null} onChanged={onPhoto} />}
-        <InternalRefsFields sku={form.sku} posRef={form.posRef} onChange={(k, v) => setForm((f) => ({ ...f, [k]: v }))} disabled={!can("catalog.edit")} />
-        {sizeGroup ? (
-          <div>
-            <p className="label">Size prices</p>
-            <p className="muted">
-              {sizeGroup.options.map((o) => `${o.name.en}: ${money(o.price)}`).join(" · ")}
-            </p>
-            <small className="muted">Sizes carry the full price. Change them under Sizes and extras.</small>
-          </div>
+    <tr
+      className={`item${checked ? " picked" : ""}${dropBefore ? " drop-before" : ""}${dropAfter ? " drop-after" : ""}`}
+      onClick={arranging ? undefined : onOpen}
+      draggable={arranging}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
+    >
+      <td className="c-check" onClick={stop}>
+        {arranging ? (
+          <span className="grip" title="Drag to reorder">
+            <Glyph name="grip" />
+          </span>
         ) : (
-          <label className="narrow">
-            Master price (EGP)
-            <input inputMode="decimal" value={form.price} onChange={set("price")} disabled={!can("price.edit")} placeholder="No price" />
-          </label>
+          <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} aria-label={`Select ${name}`} />
         )}
-        <Notice kind="error">{error}</Notice>
-        <div className="row-end">
-          <button type="button" className="ghost" onClick={onClose}>
-            Cancel
+      </td>
+      <td className="c-item">
+        <div className="item-cell">
+        <span className="item-line">
+          <button type="button" className="item-name" onClick={(e) => { stop(e); if (!arranging) onOpen(); }} tabIndex={arranging ? -1 : 0}>
+            {p.name.en || <em className="faint">No English name</em>}
           </button>
-          <button className="primary" disabled={busy}>
-            {busy ? "Saving…" : "Save to draft"}
-          </button>
+          {tags.length > 0 && (
+            <span className="tags">
+              {tags.map((t) => (
+                <span key={t} className="tag">
+                  {tagLabel(t)}
+                </span>
+              ))}
+            </span>
+          )}
+          {!tags.length && can("catalog.edit") && !arranging && (
+            <button type="button" className="add-tag link" onClick={(e) => { stop(e); onOpen(); }}>
+              + Tag
+            </button>
+          )}
+        </span>
+        <span className="item-ar" dir="rtl" lang="ar">
+          {p.name.ar || <em className="faint">لا يوجد اسم عربي</em>}
+        </span>
         </div>
-      </form>
-    </div>
+      </td>
+      <td className="c-sections">
+        {ordered.length ? (
+          <span className="section-chips" title={ordered.map((s) => nameOf(s.name)).join(" · ")}>
+            <span className="chip-quiet">{nameOf(ordered[0]!.name)}</span>
+            {ordered.length > 1 && <span className="more-count">+{ordered.length - 1}</span>}
+          </span>
+        ) : (
+          <span className="faint">—</span>
+        )}
+      </td>
+      <td className="num c-price">
+        {price.amount == null ? <span className="faint">No price</span> : <>{price.from && <small className="muted">from </small>}{money(price.amount)}</>}
+      </td>
+      <td className="c-avail">{p.schedule ? <span title={scheduleText(p.schedule)}>{scheduleText(p.schedule)}</span> : <span className="muted">Always</span>}</td>
+      <td className="c-mods">
+        {mods.length ? <span title={mods.map((g) => `${g.name.en}: ${g.options.length}`).join(" · ")}>{mods.length} {mods.length === 1 ? "group" : "groups"}</span> : <span className="faint">—</span>}
+      </td>
+      <td className="c-status">
+        <StatusMark status={row.status} />
+        {serious.length > 0 && (
+          <span className="issue" title={serious.map((i) => ISSUE_LABELS[i]).join(", ")}>
+            {ISSUE_LABELS[serious[0]!]}
+            {serious.length > 1 ? ` +${serious.length - 1}` : ""}
+          </span>
+        )}
+      </td>
+      <td className="c-more" onClick={stop}>
+        {arranging ? (
+          section && (
+            <span className="arrow-pair">
+              <button className="ghost icon" aria-label={`Move ${name} up`} onClick={() => onMove(-1)}>
+                ↑
+              </button>
+              <button className="ghost icon" aria-label={`Move ${name} down`} onClick={() => onMove(1)}>
+                ↓
+              </button>
+            </span>
+          )
+        ) : (
+          <Popover label={<Glyph name="more" />} title={`Actions for ${name}`} className="ghost icon row-more" align="end">
+            {(close) => (
+              <div role="menu">
+                <MenuItem onClick={() => { close(); onOpen(); }}>Edit details</MenuItem>
+                {(can("catalog.edit") || can("price.edit")) && <MenuItem onClick={() => { close(); onDialog({ kind: "modifiers", product: p }); }}>Manage modifiers</MenuItem>}
+                {can("catalog.edit") && <MenuItem onClick={() => { close(); onDialog({ kind: "schedule", product: p }); }}>Availability schedule</MenuItem>}
+                {can("menu.edit") && <MenuItem onClick={() => { close(); onDialog({ kind: "sections", product: p }); }}>Manage menu sections</MenuItem>}
+                {(can("menu.edit") && section) || can("catalog.edit") ? <div className="menu-sep" /> : null}
+                {can("menu.edit") && section && (
+                  <MenuItem onClick={() => { close(); void act(() => api("DELETE", `/categories/${section.id}/products/${p.id}`), `Removed "${name}" from ${nameOf(section.name)}. It stays in the catalog${memberOf.length > 1 ? " and its other sections" : ""}. ${AFTER_PUBLISH}`); }}>
+                    Remove from {nameOf(section.name)}
+                  </MenuItem>
+                )}
+                {can("catalog.edit") && (
+                  <MenuItem
+                    danger
+                    onClick={() => {
+                      close();
+                      if (!window.confirm(`Archive "${name}"? It leaves every branch menu on the next publish. You can restore it from Archived.`)) return;
+                      void act(() => api("POST", `/products/${p.id}/archive`), `Archived "${name}". It leaves every branch menu on the next publish; restore it from Archived.`);
+                    }}
+                  >
+                    Archive item…
+                  </MenuItem>
+                )}
+              </div>
+            )}
+          </Popover>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+/** A small mark and a word, so status never relies on colour alone. */
+export function StatusMark({ status }: { status: Status | "sold_out" | "hidden" | "override" | "draft"; children?: ReactNode }) {
+  const label: Record<string, string> = { ...STATUS_LABELS, sold_out: "Sold out", hidden: "Hidden", override: "Branch override", draft: "Draft change" };
+  return (
+    <span className={`status status-${status}`}>
+      <span className="mark" aria-hidden />
+      {label[status]}
+    </span>
   );
 }

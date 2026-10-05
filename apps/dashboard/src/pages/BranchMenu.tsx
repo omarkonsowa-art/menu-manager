@@ -19,7 +19,7 @@ const FILTERS: { key: Filter; label: string }[] = [
 /**
  * One branch's menu: which master dishes it sells, its own prices, and what is sold out.
  * Sold-out changes by people who may publish them go live straight away; everything else waits
- * for "Preview and publish".
+ * for "Preview & Publish".
  */
 export function BranchMenu() {
   const { branchId } = useParams();
@@ -139,11 +139,11 @@ export function BranchMenu() {
     <>
       <div className="page-head">
         <div>
-          <h1>Dishes, prices and sold out</h1>
+          <h1>Items &amp; Availability</h1>
           <p className="muted">
             {branch?.nameEn}: {counts.on} dishes on the menu, {counts.soldOut} sold out.
             {can("availability.publish") ? " Sold-out changes go live immediately. " : " "}
-            Price and menu changes wait for Preview and publish.
+            Price and menu changes wait for Preview & Publish.
           </p>
         </div>
       </div>
@@ -201,7 +201,7 @@ export function BranchMenu() {
                     )}
                     {hasOptions && (can("branch.price.edit") || mayAvailability) && (
                       <button className="ghost" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>
-                        Sizes and extras
+                        Modifiers
                       </button>
                     )}
                     {mayAvailability ? (

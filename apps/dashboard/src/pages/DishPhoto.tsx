@@ -197,9 +197,6 @@ export function DishPhoto({ productId, name, photo: initial, onChanged }: { prod
   return (
     <div className="stack" aria-label="Dish photo" data-testid="dish-photo">
       <style>{PHOTO_FRAME_CSS}</style>
-      <p className="label" style={{ margin: 0 }}>
-        Photo
-      </p>
       {photo && src ? (
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}>
           <div className="stack" style={{ gap: 6, maxWidth: 260, flex: "1 1 200px" }}>

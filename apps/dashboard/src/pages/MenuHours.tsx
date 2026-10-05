@@ -43,7 +43,7 @@ export function MenuHours() {
     <>
       <div className="page-head">
         <div>
-          <h1>Menus and hours</h1>
+          <h1>Menus &amp; Scheduling</h1>
           <p className="muted">
             {branch?.nameEn}: choose which menus run here and when. While several are on, guests see all their sections, highest priority first. The fallback shows when nothing else is on.
           </p>
@@ -52,7 +52,7 @@ export function MenuHours() {
       <Notice kind="success">
         {saved && (
           <>
-            {saved} <Link to={`/branches/${branchId}/publish`}>Preview and publish</Link>
+            {saved} <Link to={`/branches/${branchId}/publish`}>Preview &amp; Publish</Link>
           </>
         )}
       </Notice>
