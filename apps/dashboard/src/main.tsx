@@ -26,6 +26,8 @@ import { Notifications } from "./pages/Notifications";
 import { Admins, OrganizationDetail, Organizations } from "./pages/Console";
 import { AnalyticsHome, PlaceAnalytics, PlatformAnalytics } from "./pages/Analytics";
 import { Operations } from "./pages/Operations";
+import { Overrides } from "./pages/Overrides";
+import { Compare } from "./pages/Compare";
 import { Loading } from "./ui";
 import "./styles.css";
 
@@ -103,7 +105,9 @@ function App() {
         <Route path="/brands/:brandId/branches" element={<Branches />} />
         <Route path="/brands/:brandId/publish" element={<PublishAll />} />
         <Route path="/brands/:brandId/history" element={<CatalogHistory />} />
+        <Route path="/brands/:brandId/compare" element={<Compare />} />
         <Route path="/branches/:branchId/menu" element={<BranchMenu />} />
+        <Route path="/branches/:branchId/overrides" element={<Overrides />} />
         <Route path="/branches/:branchId/schedule" element={<MenuHours />} />
         <Route path="/branches/:branchId/publish" element={<Publish />} />
         <Route path="/branches/:branchId/qr" element={<QrCodes />} />

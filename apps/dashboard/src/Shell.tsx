@@ -41,6 +41,7 @@ const BRAND_SCOPE: Record<string, string> = {
   design: "All branches",
   banners: "All branches",
   branches: "All branches",
+  compare: "All branches",
   publish: "All branches",
 };
 
@@ -178,6 +179,11 @@ export function RestaurantShell() {
                 </NavLink>
               )}
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/branches`}>Branches</NavLink>}
+              {can("catalog.view") && (section === "branches" || section === "compare") && (
+                <NavLink className="sub" to={`/brands/${brand.id}/compare`}>
+                  Branch comparison
+                </NavLink>
+              )}
               {mayBulk && <NavLink to={`/brands/${brand.id}/bulk`}>Bulk edit</NavLink>}
               {can("import.run") && <NavLink to={`/brands/${brand.id}/import`}>Import</NavLink>}
               {can("publish") && <NavLink to={`/brands/${brand.id}/publish`}>Multi-branch Publishing</NavLink>}
@@ -191,6 +197,7 @@ export function RestaurantShell() {
                   {branch.nameEn} <small>branch</small>
                 </p>
                 <NavLink to={`/branches/${branch.id}/menu`}>Items &amp; Availability</NavLink>
+                <NavLink to={`/branches/${branch.id}/overrides`}>Overrides</NavLink>
                 <NavLink to={`/branches/${branch.id}/schedule`}>Menus &amp; Scheduling</NavLink>
                 <NavLink to={`/branches/${branch.id}/publish`}>Preview &amp; Publish</NavLink>
                 <NavLink to={`/branches/${branch.id}/qr`}>QR Codes &amp; Links</NavLink>

@@ -709,3 +709,60 @@ input.missing, textarea.missing { border-color: color-mix(in srgb, var(--warn) 6
 input[type="file"] { border: 0; padding: 0; background: none; min-height: 0; color: var(--muted); font-size: 0.85rem; }
 input[type="file"]::file-selector-button { font: inherit; font-weight: 500; color: var(--text); background: var(--btn); border: 0; border-radius: var(--radius-sm); padding: 5px 12px; margin-inline-end: 10px; cursor: pointer; }
 input[type="file"]::file-selector-button:hover { background: var(--btn-hover); }
+
+/* ----- branch items, overrides and comparison ----- */
+.scope-counts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 2px 0 0; font-size: 0.86rem; color: var(--text-2); }
+.scope-counts strong { font-weight: 600; color: var(--text); }
+.help-line { margin: -6px 0 6px; }
+a.button { color: var(--text); }
+.branch-ledger col.c-master { width: 110px; }
+.branch-ledger col.c-branch { width: 230px; }
+.branch-ledger col.c-availability { width: 230px; }
+.branch-ledger col.c-status { width: 170px; }
+.branch-ledger tr.item { cursor: default; }
+.branch-ledger tr.item.off td.c-item, .branch-ledger tr.item.off td.c-master { opacity: 0.55; }
+.branch-ledger td.c-branch, .branch-ledger td.c-availability { overflow: visible; }
+.item-name.static { font-weight: 500; }
+.price-cell { display: inline-flex; align-items: center; gap: 8px; }
+.price-field { width: 84px; min-height: 28px; padding: 3px 8px; }
+.price-field:not(:focus):not(.overridden) { background: transparent; border-color: var(--line); color: var(--muted); }
+.price-field.overridden { font-weight: 600; border-color: color-mix(in srgb, var(--warn) 45%, var(--line-strong)); }
+.price-note { display: inline-flex; flex-direction: column; font-size: 0.74rem; line-height: 1.3; }
+.price-note .link { font-size: 0.74rem; text-align: start; }
+.ovr { font-size: 0.74rem; color: var(--warn); font-weight: 600; }
+.ovr::before { content: "◆ "; font-size: 0.6rem; vertical-align: 1px; }
+.small-seg button { min-height: 26px; padding: 2px 8px; font-size: 0.78rem; }
+.status-off .mark { background: transparent; box-shadow: inset 0 0 0 1px var(--faint); border-radius: 1px; }
+.issue.quiet { color: var(--muted); }
+.issue.quiet::before { content: ""; }
+.option-rows > td { background: var(--surface); padding-bottom: 10px; }
+.option-ledger td { border-bottom: 1px dashed var(--line); padding: 4px 8px; font-size: 0.86rem; }
+.density-compact .price-note { flex-direction: row; gap: 6px; }
+
+.tally { display: flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 14px; overflow: hidden; }
+.tally button { flex: 1 1 140px; flex-direction: column; align-items: flex-start; gap: 0; border-radius: 0; background: transparent; padding: 8px 14px; font-weight: 400; color: var(--text-2); font-size: 0.82rem; }
+.tally button + button { border-inline-start: 1px solid var(--line); }
+.tally button strong { font: 600 1.25rem/1.2 var(--font-display); color: var(--text); }
+.tally button.on { background: var(--surface); box-shadow: inset 0 -2px 0 var(--text); color: var(--text); }
+.override-ledger .c-check { width: 34px; }
+.ovr-value { font-weight: 600; }
+tr.picked td { background: var(--accent-soft); }
+
+.compare-ledger th, .compare-ledger td { white-space: nowrap; }
+.compare-ledger th a { color: inherit; text-decoration: none; }
+.compare-ledger th a:hover { text-decoration: underline; }
+.compare-ledger .sticky-col { position: sticky; inset-inline-start: 0; background: var(--bg); z-index: 1; min-width: 240px; }
+.compare-ledger tbody tr:hover td { background: var(--row-hover); }
+.cmp-ovr { color: var(--text); font-weight: 600; }
+.ovr-mark { color: var(--warn); font-size: 0.65rem; vertical-align: 1px; }
+.cmp-state { margin-inline-start: 6px; font-weight: 400; color: var(--danger); font-size: 0.72rem; }
+.filter-select { width: auto; min-width: 180px; }
+.avail-text { font-size: 0.85rem; color: var(--muted); }
+.avail-text.avail-sold_out { color: var(--danger); font-weight: 500; }
+.avail-text.avail-hidden { color: var(--text-2); }
+@media (hover: hover) {
+  .avail-switch { display: none; }
+  tr.item:hover .avail-switch, tr.item:focus-within .avail-switch { display: inline-flex; }
+  tr.item:hover .avail-text, tr.item:focus-within .avail-text { display: none; }
+}
+@media (hover: none) { .avail-text { display: none; } }
