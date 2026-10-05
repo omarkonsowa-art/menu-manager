@@ -28,7 +28,7 @@ export function Publish() {
   const qr = useLoad(() => get<QrCode[]>(`/branches/${branchId}/qr`), [branchId]);
   const scheduled = useLoad(() => get<ScheduledRelease[]>(`/branches/${branchId}/scheduled-releases`), [branchId]);
   // "Schedule for later": a wall-clock time in Cairo, such as "2026-10-09T09:00"; sent as UTC.
-  const [later, setLater] = useState<string | null>(null);
+  const [later, setLater] = useState<string | null>(() => (window.location.hash === "#schedule" ? "" : null));
   const [lang, setLang] = useState<"ar" | "en">("ar");
   const [note, setNote] = useState("");
   const [result, setResult] = useState<string | null>(null);

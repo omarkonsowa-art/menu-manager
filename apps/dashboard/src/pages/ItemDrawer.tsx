@@ -10,6 +10,7 @@ import { AFTER_PUBLISH, InternalRefsFields, nameOf, type Section } from "./Catal
 import { DishPhoto } from "./DishPhoto";
 import { DishOptions } from "./DishOptions";
 import { DishHoursDialog } from "./DishHours";
+import { ItemHistory, type Restorable } from "./ItemHistory";
 
 const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -46,6 +47,11 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
 
   const set = (k: "nameEn" | "nameAr" | "descriptionEn" | "descriptionAr" | "price" | "sku" | "posRef") => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const sizes = sizeGroup(product);
+  /** A value from the item's history, back in the form for the person to check and save. */
+  const restore = (v: Restorable) => {
+    if ("price" in v) return editPrice && !sizes && setForm((f) => ({ ...f, price: toPounds(v.price) }));
+    if (editText) setForm((f) => ({ ...f, ...v }));
+  };
 
   /** What changed against the item as it was opened, as the API's PATCH body. */
   const patch = () => {
@@ -245,6 +251,11 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
 
           <DrawerSection title="Internal references">
             <InternalRefsFields sku={form.sku} posRef={form.posRef} onChange={(k, v) => setForm((f) => ({ ...f, [k]: v }))} disabled={!editText} />
+          </DrawerSection>
+
+          <DrawerSection title="History">
+            <ItemHistory key={product.id} productId={product.id} onRestore={editText || editPrice ? restore : undefined} />
+            <small className="muted">Branch prices and availability are in each branch's Publishing History.</small>
           </DrawerSection>
         </div>
         <footer className="drawer-foot">

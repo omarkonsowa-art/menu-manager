@@ -4,6 +4,7 @@ import { get, setSupportOrg, type Branch, type Brand } from "./api";
 import { useSession } from "./session";
 import { Loading, MenuItem, Notice, Popover, dateTime, useLoad, useStored } from "./ui";
 import { InboxLink } from "./pages/Notifications";
+import { UnpublishedChanges } from "./UnpublishedChanges";
 
 interface Org {
   brands: Brand[];
@@ -154,6 +155,7 @@ export function RestaurantShell() {
             </nav>
           )}
           <span className="spacer" />
+          {brand && <UnpublishedChanges scope={scope} brandId={brandId} branch={branch} brandBranches={brandBranches} />}
           <InboxLink />
           <span className="muted who">{me?.user.name || me?.user.email}</span>
         </header>
