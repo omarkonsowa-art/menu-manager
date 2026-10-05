@@ -766,3 +766,29 @@ tr.picked td { background: var(--accent-soft); }
   tr.item:hover .avail-text, tr.item:focus-within .avail-text { display: none; }
 }
 @media (hover: none) { .avail-text { display: none; } }
+
+/* Unpublished changes: the draft state, always in the top bar */
+.draft-pill { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding: 3px 11px; border-radius: 999px; border: 1px solid var(--warn-line); background: var(--warn-soft); color: var(--warn); font-size: 0.8125rem; font-weight: 500; white-space: nowrap; }
+.draft-pill:hover { background: var(--warn-soft); border-color: var(--warn); }
+.draft-pill.clean { border-color: transparent; background: transparent; color: var(--faint); font-weight: 400; }
+.draft-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.draft-panel { width: 380px; max-width: min(380px, calc(100vw - 24px)); padding: 14px 16px; }
+.draft-panel .eyebrow { margin: 0 0 2px; }
+.draft-panel > div > .muted.small { margin: 0 0 10px; }
+.draft-list, .draft-branches { list-style: none; margin: 0 0 10px; padding: 0; max-height: 300px; overflow: auto; border-top: 1px solid var(--line); }
+.draft-list li, .draft-branches li { padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 0.8125rem; line-height: 1.4; }
+.draft-list strong { font-weight: 500; }
+.draft-branches li { display: flex; justify-content: space-between; gap: 12px; }
+.draft-note { margin: 0 0 10px; font-size: 0.8125rem; color: var(--warn); }
+.draft-note.error { color: var(--danger); }
+.draft-note.success { color: var(--ok); }
+.draft-actions { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+.draft-actions > * { white-space: nowrap; }
+@media (max-width: 720px) { .draft-pill.clean { display: none; } }
+
+/* Item history in the drawer */
+.history-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.history-list li { display: grid; grid-template-columns: 112px 1fr; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 0.8125rem; line-height: 1.45; }
+.history-list li:last-child { border-bottom: 0; }
+.history-when { color: var(--muted); font-variant-numeric: tabular-nums; }
+.history-list strong { font-weight: 500; }
