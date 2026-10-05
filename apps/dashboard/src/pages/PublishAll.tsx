@@ -80,7 +80,7 @@ export function PublishAll() {
     <>
       <div className="page-head">
         <div>
-          <h1>Publish branches together</h1>
+          <h1>Multi-branch Publishing</h1>
           <p className="muted">{brand?.nameEn}: put several branches' drafts live in one step. If any can't go out yet, none of them does.</p>
         </div>
       </div>

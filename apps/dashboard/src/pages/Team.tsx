@@ -22,7 +22,7 @@ export function Team() {
     <>
       <div className="page-head">
         <div>
-          <h1>Team</h1>
+          <h1>Team &amp; Roles</h1>
           <p className="muted">Who can do what. Nobody can give more access than they have themselves.</p>
           {can("data.export") && (
             <p className="muted">

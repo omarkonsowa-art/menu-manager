@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react";
 import { api, type Product, type Schedule } from "../api";
-import { useSession } from "../session";
 import { ScheduleEditor, cleanSchedule, scheduleText } from "../schedule";
 import { Notice, useAction } from "../ui";
 
@@ -10,37 +9,8 @@ import { Notice, useAction } from "../ui";
  * Guests don't see the dish outside its hours.
  */
 
-/** One line under the dish name when it has hours. */
-export function DishHoursNote({ product }: { product: Product }) {
-  if (!product.schedule) return null;
-  return <small className="muted block">Hours: {scheduleText(product.schedule)}</small>;
-}
-
-/** The "Hours" button in the dish row, and the dialog it opens. */
-export function DishHoursButton({ product, onSaved }: { product: Product; onSaved: (msg: string) => void }) {
-  const { can } = useSession();
-  const [open, setOpen] = useState(false);
-  if (!can("catalog.edit")) return null;
-  return (
-    <>
-      <button className="ghost" onClick={() => setOpen(true)}>
-        Hours
-      </button>
-      {open && (
-        <DishHoursDialog
-          product={product}
-          onClose={() => setOpen(false)}
-          onSaved={(msg) => {
-            setOpen(false);
-            onSaved(msg);
-          }}
-        />
-      )}
-    </>
-  );
-}
-
-function DishHoursDialog({ product, onClose, onSaved }: { product: Product; onClose: () => void; onSaved: (msg: string) => void }) {
+/** The availability schedule dialog, opened from the item drawer, the ⋯ menu or bulk actions. */
+export function DishHoursDialog({ product, onClose, onSaved }: { product: Product; onClose: () => void; onSaved: (msg: string) => void }) {
   const [schedule, setSchedule] = useState<Schedule>(product.schedule ?? {});
   const { busy, error, run } = useAction();
   const name = product.name.en || product.name.ar;
@@ -57,8 +27,8 @@ function DishHoursDialog({ product, onClose, onSaved }: { product: Product; onCl
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={`Hours for ${name}`}>
-        <h2>Hours for {name}</h2>
+      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={`Availability schedule for ${name}`}>
+        <h2>Availability schedule: {name}</h2>
         <p className="muted">
           Outside these hours guests don't see the dish, even when its section is on. Applies to every branch, in each branch's local time.
         </p>

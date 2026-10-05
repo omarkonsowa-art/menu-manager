@@ -23,7 +23,7 @@ const ACTIONS: { value: string; label: string }[] = [
 
 const PAGE = 100;
 
-/** Activity log: who changed what and when, filtered to what the person may see. */
+/** Audit Log: who changed what and when, filtered to what the person may see. */
 export function Audit() {
   const { brands, branches } = useOrg();
   const { me } = useSession();
@@ -61,7 +61,7 @@ export function Audit() {
     <>
       <div className="page-head">
         <div>
-          <h1>Activity log</h1>
+          <h1>Audit Log</h1>
           <p className="muted">Every change, approval, publication and access change. Entries can't be edited or deleted.</p>
         </div>
         {/* Support may read the log but not export it. */}

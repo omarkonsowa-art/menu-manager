@@ -1,275 +1,582 @@
-import { useMemo, useState } from "react";
-import { useParams } from "react-router";
-import { api, get, type BranchProduct } from "../api";
-import { useOrg } from "../Shell";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useParams } from "react-router";
+import { api, get, type BranchProduct, type Catalog } from "../api";
+import { Glyph, useOrg } from "../Shell";
 import { useSession } from "../session";
-import { Bilingual, Loading, Notice, money, parsePounds, toPounds, useLoad } from "../ui";
+import { Loading, MenuItem, Notice, Popover, money, parsePounds, toPounds, useLoad, useStored } from "../ui";
+import { normalize } from "../catalogModel";
+import { branchCounts, hasPriceOverride } from "../branchModel";
+import { StatusMark } from "./Catalog";
 
-type Filter = "all" | "on" | "sold_out" | "hidden" | "off" | "override";
+type Filter = "all" | "overridden" | "inherited" | "sold_out" | "hidden" | "off";
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
-  { key: "on", label: "On the menu" },
+  { key: "overridden", label: "Overridden" },
+  { key: "inherited", label: "Inherited" },
   { key: "sold_out", label: "Sold out" },
   { key: "hidden", label: "Hidden" },
-  { key: "override", label: "Branch price" },
   { key: "off", label: "Not sold here" },
 ];
 
+type Availability = "available" | "sold_out" | "hidden";
+const AVAIL_LABEL: Record<Availability, string> = { available: "Available", sold_out: "Sold out", hidden: "Hidden" };
+const OTHER = "__other";
+
 /**
- * One branch's menu: which master dishes it sells, its own prices, and what is sold out.
- * Sold-out changes by people who may publish them go live straight away; everything else waits
- * for "Preview and publish".
+ * One branch's items: what it inherits from the Master Catalog, where it sets its own price, and
+ * what is sold out or hidden. Sold-out changes by people who may publish them go live straight
+ * away; everything else waits for Preview & Publish.
  */
 export function BranchMenu() {
   const { branchId } = useParams();
   const { branches } = useOrg();
   const branch = branches.find((b) => b.id === branchId);
   const { can } = useSession();
-  const { data, error, setData } = useLoad(() => get<BranchProduct[]>(`/branches/${branchId}/products`), [branchId]);
+  const { data, error, setData, reload } = useLoad(() => get<BranchProduct[]>(`/branches/${branchId}/products`), [branchId]);
+  const catalog = useLoad(async () => (branch ? get<Catalog>(`/brands/${branch.brandId}/catalog`) : null), [branch?.brandId]);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [toast, setToast] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [density, setDensity] = useStored<"comfortable" | "compact">("menu-manager:catalog-density", "comfortable");
+  const [expanded, setExpanded] = useStored<string[] | null>(`menu-manager:branch-open:${branchId}`, null);
+  const [closedWhileFiltering, setClosedWhileFiltering] = useState<string[]>([]);
+  useEffect(() => setClosedWhileFiltering([]), [query, filter]);
+  useEffect(() => {
+    setSelected([]);
+    setOpen(null);
+  }, [branchId]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 7000);
+    return () => clearTimeout(t);
+  }, [toast]);
+  const say = (text: string) => setToast({ kind: "success", text });
+  const fail = (e: unknown) => setToast({ kind: "error", text: e instanceof Error ? e.message : String(e) });
 
-  const rows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (data ?? []).filter((p) => {
-      if (q && !`${p.name.en} ${p.name.ar}`.toLowerCase().includes(q)) return false;
-      if (filter === "on") return p.active && p.availability !== "hidden";
-      if (filter === "sold_out") return p.availability === "sold_out";
-      if (filter === "hidden") return p.availability === "hidden";
-      if (filter === "off") return !p.active;
-      if (filter === "override") return p.priceOverride !== null || Object.keys(p.optionPriceOverrides).length > 0;
-      return true;
-    });
+  const visible = useMemo(() => {
+    const words = normalize(query).split(/\s+/).filter(Boolean);
+    return new Set(
+      (data ?? [])
+        .filter((p) => {
+          const text = normalize(`${p.name.en} ${p.name.ar} ${p.description.en} ${p.description.ar}`);
+          if (words.some((w) => !text.includes(w))) return false;
+          if (filter === "overridden") return p.active && hasPriceOverride(p);
+          if (filter === "inherited") return p.active && !hasPriceOverride(p);
+          if (filter === "sold_out") return p.active && p.availability === "sold_out";
+          if (filter === "hidden") return p.active && p.availability === "hidden";
+          if (filter === "off") return !p.active;
+          return true;
+        })
+        .map((p) => p.id),
+    );
   }, [data, query, filter]);
 
-  if (error) return <Notice kind="error">{error}</Notice>;
-  if (!data) return <Loading what="the branch menu" />;
+  /** Items under the first section they appear in, so each item is listed (and edited) once. */
+  const groups = useMemo(() => {
+    if (!data) return [];
+    const seen = new Set<string>();
+    const out: { id: string; name: { en: string; ar: string }; ids: string[]; total: number }[] = [];
+    for (const c of catalog.data?.categories ?? []) {
+      const ids = c.productIds.filter((id) => !seen.has(id) && data.some((p) => p.id === id));
+      ids.forEach((id) => seen.add(id));
+      if (ids.length) out.push({ id: c.id, name: c.name, ids: ids.filter((id) => visible.has(id)), total: ids.length });
+    }
+    const rest = data.filter((p) => !seen.has(p.id)).map((p) => p.id);
+    if (rest.length) out.push({ id: OTHER, name: { en: catalog.data ? "Not in any section" : "Items", ar: "" }, ids: rest.filter((id) => visible.has(id)), total: rest.length });
+    return out;
+  }, [data, catalog.data, visible]);
 
-  const counts = {
-    on: data.filter((p) => p.active && p.availability !== "hidden").length,
-    soldOut: data.filter((p) => p.availability === "sold_out").length,
+  if (error) return <Notice kind="error">{error}</Notice>;
+  if (!data) return <Loading what="the branch items" />;
+
+  const byId = new Map(data.map((p) => [p.id, p]));
+  const counts = branchCounts(data);
+  const filtering = !!query.trim() || filter !== "all";
+  const shownGroups = filtering ? groups.filter((g) => g.ids.length) : groups;
+  const openSet = new Set(expanded ?? (groups[0] ? [groups[0].id] : []));
+  const isOpen = (id: string) => (filtering ? !closedWhileFiltering.includes(id) : openSet.has(id));
+  const toggleOpen = (id: string) => {
+    if (filtering) setClosedWhileFiltering((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
+    else setExpanded(openSet.has(id) ? [...openSet].filter((x) => x !== id) : [...openSet, id]);
+  };
+  const allOpen = shownGroups.every((g) => isOpen(g.id));
+  const setAll = (o: boolean) => {
+    if (filtering) setClosedWhileFiltering(o ? [] : shownGroups.map((g) => g.id));
+    else setExpanded(o ? shownGroups.map((g) => g.id) : []);
   };
 
+  const patch = (id: string, next: Partial<BranchProduct>) => setData((list) => (list ?? []).map((x) => (x.id === id ? { ...x, ...next } : x)));
+
   const update = async (p: BranchProduct, body: Record<string, unknown>, describe: (live: boolean) => string) => {
-    setMessage(null);
     try {
       const res = await api<{ publishedAvailability: string | null; availability?: BranchProduct["availability"]; priceOverride?: number | null }>("PUT", `/branches/${branchId}/products/${p.id}`, body);
       const active = body.active !== false;
-      setData((list) =>
-        (list ?? []).map((x) =>
-          x.id === p.id
-            ? {
-                ...x,
-                active,
-                availability: active ? (res.availability ?? x.availability ?? "available") : null,
-                priceOverride: active ? (res.priceOverride !== undefined ? res.priceOverride : x.priceOverride) : null,
-                effectivePrice: active ? ((res.priceOverride !== undefined ? res.priceOverride : x.priceOverride) ?? x.price) : x.price,
-              }
-            : x,
-        ),
-      );
-      setMessage({ kind: "success", text: describe(!!res.publishedAvailability) });
+      const override = active ? (res.priceOverride !== undefined ? res.priceOverride : p.priceOverride) : null;
+      patch(p.id, { active, availability: active ? (res.availability ?? p.availability ?? "available") : null, priceOverride: override, effectivePrice: override ?? p.price });
+      say(describe(!!res.publishedAvailability));
     } catch (e) {
-      setMessage({ kind: "error", text: e instanceof Error ? e.message : String(e) });
+      fail(e);
     }
   };
 
-  const setAvailability = (p: BranchProduct, availability: "available" | "sold_out" | "hidden") =>
+  const setAvailability = (p: BranchProduct, availability: Availability) =>
     update(p, { availability }, (live) => {
-      const what = availability === "sold_out" ? "marked sold out" : availability === "hidden" ? "hidden" : "back on the menu";
+      const what = availability === "sold_out" ? "marked sold out" : availability === "hidden" ? "hidden" : "available again";
       return live ? `"${p.name.en}" is ${what}. Guests see it now.` : `"${p.name.en}" is ${what} in the draft. It goes live at the next publish.`;
     });
 
   const setOverride = async (p: BranchProduct, text: string) => {
     const price = parsePounds(text);
-    if (price === undefined) return setMessage({ kind: "error", text: "Type the price as a number, for example 270 or 270.50." });
-    if (price === p.priceOverride) return;
-    await update(p, { priceOverride: price }, () =>
-      price === null ? `"${p.name.en}" uses the master price again in the draft.` : `"${p.name.en}" costs ${money(price)} at this branch in the draft. Publish to show it.`,
-    );
+    if (price === undefined) return fail(new Error("Type the price as a number, for example 270 or 270.50."));
+    // Typing the master price is the same as using it.
+    const next = price === p.price ? null : price;
+    if (next === p.priceOverride) return;
+    await update(p, { priceOverride: next }, () => (next === null ? `"${p.name.en}" uses the master price again in the draft.` : `"${p.name.en}" costs ${money(next)} at ${branch?.nameEn} in the draft. Publish to show it.`));
   };
 
   const setOptionOverride = async (p: BranchProduct, optionId: string, text: string) => {
     const price = parsePounds(text);
-    if (price === undefined) return setMessage({ kind: "error", text: "Type the price as a number, for example 270 or 270.50." });
+    if (price === undefined) return fail(new Error("Type the price as a number, for example 270 or 270.50."));
     if (price === (p.optionPriceOverrides[optionId] ?? null)) return;
     try {
       await api("PUT", `/branches/${branchId}/options/${optionId}/price`, { price });
-      setData((list) =>
-        (list ?? []).map((x) => {
-          if (x.id !== p.id) return x;
-          const next = { ...x.optionPriceOverrides };
-          if (price === null) delete next[optionId];
-          else next[optionId] = price;
-          return { ...x, optionPriceOverrides: next };
-        }),
-      );
-      setMessage({ kind: "success", text: "Option price saved to the draft. Publish to show it." });
+      const next = { ...p.optionPriceOverrides };
+      if (price === null) delete next[optionId];
+      else next[optionId] = price;
+      patch(p.id, { optionPriceOverrides: next });
+      say(price === null ? "Modifier uses the master price again in the draft." : "Modifier price saved to the draft. Publish to show it.");
     } catch (e) {
-      setMessage({ kind: "error", text: e instanceof Error ? e.message : String(e) });
+      fail(e);
     }
   };
 
-  const setOptionAvailability = async (p: BranchProduct, o: { id: string; name: { en: string } }, availability: "available" | "sold_out" | "hidden") => {
-    setMessage(null);
+  const setOptionAvailability = async (p: BranchProduct, o: { id: string; name: { en: string } }, availability: Availability) => {
     try {
       const res = await api<{ publishedAvailability: string | null }>("PUT", `/branches/${branchId}/options/${o.id}/availability`, { availability });
-      setData((list) =>
-        (list ?? []).map((x) => {
-          if (x.id !== p.id) return x;
-          const next = { ...x.optionAvailability };
-          if (availability === "available") delete next[o.id];
-          else next[o.id] = availability;
-          return { ...x, optionAvailability: next };
-        }),
-      );
-      const what = availability === "sold_out" ? "marked sold out" : availability === "hidden" ? "hidden" : "back on the menu";
-      setMessage({ kind: "success", text: res.publishedAvailability ? `"${p.name.en}, ${o.name.en}" is ${what}. Guests see it now.` : `"${p.name.en}, ${o.name.en}" is ${what} in the draft. It goes live at the next publish.` });
+      const next = { ...p.optionAvailability };
+      if (availability === "available") delete next[o.id];
+      else next[o.id] = availability;
+      patch(p.id, { optionAvailability: next });
+      const what = availability === "sold_out" ? "marked sold out" : availability === "hidden" ? "hidden" : "available again";
+      say(res.publishedAvailability ? `"${p.name.en}, ${o.name.en}" is ${what}. Guests see it now.` : `"${p.name.en}, ${o.name.en}" is ${what} in the draft.`);
     } catch (e) {
-      setMessage({ kind: "error", text: e instanceof Error ? e.message : String(e) });
+      fail(e);
+    }
+  };
+
+  /** Bulk changes for the ticked items at this branch, through the same endpoint as Bulk edit. */
+  const bulk = async (body: Record<string, unknown>, done: string) => {
+    if (!branch) return;
+    try {
+      await api("POST", `/brands/${branch.brandId}/bulk/branch-products`, { branchIds: [branchId], productIds: selected, ...body });
+      setSelected([]);
+      await reload();
+      say(done);
+    } catch (e) {
+      fail(e);
     }
   };
 
   const mayAvailability = can("availability.publish") || can("availability.submit");
+  const n = selected.length;
+
+  return (
+    <div className={`catalog density-${density}`}>
+      <div className="page-head">
+        <div>
+          <h1>Items &amp; Availability</h1>
+          <p className="scope-counts">
+            <span>
+              <strong>{counts.sold}</strong> sold here
+            </span>
+            <button className="link quiet" onClick={() => setFilter("inherited")}>
+              <strong>{counts.inherited}</strong> inherited
+            </button>
+            <button className="link quiet" onClick={() => setFilter("overridden")}>
+              <strong>{counts.overridden}</strong> overridden
+            </button>
+            <button className="link quiet" onClick={() => setFilter(counts.unavailable && data.some((p) => p.availability === "sold_out") ? "sold_out" : "hidden")}>
+              <strong>{counts.unavailable}</strong> unavailable
+            </button>
+            <button className="link quiet" onClick={() => setFilter("off")}>
+              <strong>{counts.notSold}</strong> not sold here
+            </button>
+          </p>
+        </div>
+        <div className="head-actions">
+          <Link className="button" to={`/branches/${branchId}/overrides`}>
+            Review overrides
+          </Link>
+          <Link className="button primary" to={`/branches/${branchId}/publish`}>
+            Preview &amp; Publish
+          </Link>
+        </div>
+      </div>
+      <p className="muted small help-line">
+        Prices left empty use the master price. {can("availability.publish") ? "Sold out and hidden changes go live immediately; " : ""}price and menu changes wait for Preview &amp; Publish.
+      </p>
+
+      <div className="filters">
+        <div className="filter-row">
+          <input type="search" className="search" placeholder="Search items · English or عربي" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search items" />
+          <div className="segmented" role="group" aria-label="Show">
+            {FILTERS.map((f) => (
+              <button key={f.key} className={filter === f.key ? "on" : ""} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <span className="spacer" />
+          <div className="segmented density" role="group" aria-label="Row density">
+            {(["comfortable", "compact"] as const).map((d) => (
+              <button key={d} className={density === d ? "on" : ""} aria-pressed={density === d} onClick={() => setDensity(d)}>
+                {d === "comfortable" ? "Comfortable" : "Compact"}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="filter-row secondary">
+          <span className="muted small">{visible.size} {visible.size === 1 ? "item" : "items"} shown</span>
+          <span className="spacer" />
+          <button className="link quiet" onClick={() => setAll(!allOpen)}>
+            {allOpen ? "Collapse all sections" : "Expand all sections"}
+          </button>
+        </div>
+      </div>
+
+      {shownGroups.length === 0 && <p className="muted empty">No items match.</p>}
+      <div className="ledger-wrap" hidden={!shownGroups.length}>
+        <table className="ledger catalog-ledger branch-ledger">
+          <colgroup>
+            <col className="c-check" />
+            <col className="c-item" />
+            <col className="c-master" />
+            <col className="c-branch" />
+            <col className="c-availability" />
+            <col className="c-status" />
+            <col className="c-more" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th aria-label="Select" />
+              <th>Item</th>
+              <th className="num">Master</th>
+              <th>{branch?.nameEn} price</th>
+              <th>Availability</th>
+              <th>Status</th>
+              <th aria-label="Actions" />
+            </tr>
+          </thead>
+          {shownGroups.map((g) => {
+            const picked = g.ids.filter((id) => selected.includes(id));
+            const all = g.ids.length > 0 && picked.length === g.ids.length;
+            return (
+              <tbody key={g.id} className={`group${isOpen(g.id) ? " open" : ""}`}>
+                <tr className="group-row">
+                  <td className="c-check">
+                    {g.ids.length > 0 && (
+                      <input
+                        type="checkbox"
+                        checked={all}
+                        ref={(el) => {
+                          if (el) el.indeterminate = picked.length > 0 && !all;
+                        }}
+                        onChange={(e) => setSelected((s) => (e.target.checked ? [...new Set([...s, ...g.ids])] : s.filter((x) => !g.ids.includes(x))))}
+                        aria-label={`Select every shown item in ${g.name.en}`}
+                      />
+                    )}
+                  </td>
+                  <td colSpan={6}>
+                    <button className="group-toggle" onClick={() => toggleOpen(g.id)} aria-expanded={isOpen(g.id)}>
+                      <Glyph name={isOpen(g.id) ? "caret-down" : "caret-right"} />
+                      <span className="group-title">{g.name.en || g.name.ar}</span>
+                      <span className="group-count">{filtering && g.ids.length !== g.total ? `${g.ids.length} of ${g.total}` : g.total}</span>
+                      {g.name.ar && (
+                        <span className="group-ar" dir="rtl" lang="ar">
+                          {g.name.ar}
+                        </span>
+                      )}
+                    </button>
+                  </td>
+                </tr>
+                {isOpen(g.id) &&
+                  g.ids.map((id) => {
+                    const p = byId.get(id)!;
+                    return (
+                      <BranchRow
+                        key={id}
+                        p={p}
+                        branchName={branch?.nameEn ?? "this branch"}
+                        checked={selected.includes(id)}
+                        onCheck={(on) => setSelected((s) => (on ? [...s, id] : s.filter((x) => x !== id)))}
+                        expanded={open === id}
+                        onExpand={() => setOpen(open === id ? null : id)}
+                        mayAvailability={mayAvailability}
+                        onAvailability={(a) => void setAvailability(p, a)}
+                        onPrice={(t) => void setOverride(p, t)}
+                        onReset={() => void update(p, { priceOverride: null }, () => `"${p.name.en}" uses the master price again in the draft.`)}
+                        onActive={(active) => void update(p, { active }, () => (active ? `"${p.name.en}" added to ${branch?.nameEn}'s draft menu.` : `"${p.name.en}" taken off ${branch?.nameEn}'s draft menu. Master data is unchanged.`))}
+                        onOptionPrice={(optionId, t) => void setOptionOverride(p, optionId, t)}
+                        onOptionAvailability={(o, a) => void setOptionAvailability(p, o, a)}
+                      />
+                    );
+                  })}
+              </tbody>
+            );
+          })}
+        </table>
+      </div>
+
+      {n > 0 && (
+        <div className="bulk-bar" role="region" aria-label="Bulk actions">
+          <strong>{n} selected</strong>
+          <span className="bulk-actions">
+            {can("branch.price.edit") && <button onClick={() => void bulk({ priceOverride: null }, `${n} ${n === 1 ? "item uses" : "items use"} the master price again in the draft.`)}>Reset to master price</button>}
+            {mayAvailability && <button onClick={() => void bulk({ availability: "sold_out" }, `Marked ${n} sold out.`)}>Sold out</button>}
+            {mayAvailability && <button onClick={() => void bulk({ availability: "available" }, `Made ${n} available.`)}>Available</button>}
+            {mayAvailability && <button onClick={() => void bulk({ availability: "hidden" }, `Hid ${n}.`)}>Hide</button>}
+            {can("branch.assign") && <button onClick={() => void bulk({ active: true }, `${n} on ${branch?.nameEn}'s draft menu.`)}>Sell here</button>}
+            {can("branch.assign") && (
+              <button className="ghost danger" onClick={() => window.confirm(`Stop selling ${n} ${n === 1 ? "item" : "items"} at ${branch?.nameEn}? Master data is unchanged.`) && void bulk({ active: false }, `Took ${n} off ${branch?.nameEn}'s draft menu.`)}>
+                Stop selling
+              </button>
+            )}
+          </span>
+          <span className="spacer" />
+          <button className="ghost" onClick={() => setSelected([])}>
+            Clear selection
+          </button>
+        </div>
+      )}
+
+      {toast && (
+        <div className={`toast toast-${toast.kind}`} role={toast.kind === "error" ? "alert" : "status"}>
+          <span>{toast.text}</span>
+          <button className="ghost icon" onClick={() => setToast(null)} aria-label="Dismiss">
+            <Glyph name="close" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BranchRow({
+  p,
+  branchName,
+  checked,
+  onCheck,
+  expanded,
+  onExpand,
+  mayAvailability,
+  onAvailability,
+  onPrice,
+  onReset,
+  onActive,
+  onOptionPrice,
+  onOptionAvailability,
+}: {
+  p: BranchProduct;
+  branchName: string;
+  checked: boolean;
+  onCheck: (on: boolean) => void;
+  expanded: boolean;
+  onExpand: () => void;
+  mayAvailability: boolean;
+  onAvailability: (a: Availability) => void;
+  onPrice: (text: string) => void;
+  onReset: () => void;
+  onActive: (active: boolean) => void;
+  onOptionPrice: (optionId: string, text: string) => void;
+  onOptionAvailability: (o: { id: string; name: { en: string } }, a: Availability) => void;
+}) {
+  const { can } = useSession();
+  const sizeGroup = p.optionGroups.find((g) => g.kind === "size" && g.options.length);
+  const hasOptions = p.optionGroups.some((g) => g.options.length);
+  const optionOverrides = Object.keys(p.optionPriceOverrides ?? {}).length;
+  const optionsOut = Object.keys(p.optionAvailability ?? {}).length;
+  const masterLabel = sizeGroup ? `from ${money(Math.min(...sizeGroup.options.map((o) => o.price)))}` : money(p.price);
+  const state: Availability = (p.availability ?? "available") as Availability;
+  const status = !p.active ? null : p.availability === "sold_out" ? "sold_out" : p.availability === "hidden" ? "hidden" : hasPriceOverride(p) ? "override" : "active";
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Dishes, prices and sold out</h1>
-          <p className="muted">
-            {branch?.nameEn}: {counts.on} dishes on the menu, {counts.soldOut} sold out.
-            {can("availability.publish") ? " Sold-out changes go live immediately. " : " "}
-            Price and menu changes wait for Preview and publish.
-          </p>
-        </div>
-      </div>
-      {message && <Notice kind={message.kind}>{message.text}</Notice>}
-      <div className="toolbar">
-        <input type="search" placeholder="Search dishes" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search dishes" />
-        <div className="chips" role="group" aria-label="Show">
-          {FILTERS.map((f) => (
-            <button key={f.key} className={`chip${filter === f.key ? " on" : ""}`} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
-              {f.label}
+      <tr className={`item${checked ? " picked" : ""}${!p.active ? " off" : ""}`}>
+        <td className="c-check">
+          <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} aria-label={`Select ${p.name.en}`} />
+        </td>
+        <td className="c-item">
+          <div className="item-cell">
+            <span className="item-line">
+              <span className="item-name static">{p.name.en || p.name.ar}</span>
+            </span>
+            <span className="item-ar" dir="rtl" lang="ar">
+              {p.name.ar}
+            </span>
+          </div>
+        </td>
+        <td className="num c-master muted">{masterLabel}</td>
+        <td className="c-branch">
+          {!p.active ? (
+            <span className="faint">—</span>
+          ) : sizeGroup ? (
+            <button className="link quiet" onClick={onExpand} aria-expanded={expanded}>
+              {optionOverrides ? `${optionOverrides} size ${optionOverrides === 1 ? "price" : "prices"} overridden` : "Sizes inherited"}
             </button>
-          ))}
-        </div>
-      </div>
-      <ul className="dish-list">
-        {rows.length === 0 && <li className="muted">No dishes match.</li>}
-        {rows.map((p) => {
-          const sizeGroup = p.optionGroups.find((g) => g.kind === "size");
-          const hasOptions = p.optionGroups.some((g) => g.options.length);
-          const optionsOut = Object.keys(p.optionAvailability ?? {}).length;
-          return (
-            <li key={p.id} className={`dish-row${!p.active ? " off" : ""}${p.availability === "sold_out" ? " sold" : ""}`}>
-              <div className="dish-main">
-                <Bilingual en={p.name.en} ar={p.name.ar} />
-                <small className="muted">
-                  Master {sizeGroup ? `from ${money(Math.min(...sizeGroup.options.map((o) => o.price)))}` : money(p.price)}
-                  {p.priceOverride !== null && <> · <strong>branch {money(p.priceOverride)}</strong></>}
-                  {optionsOut > 0 && <> · {optionsOut} {optionsOut === 1 ? "option" : "options"} sold out or hidden</>}
-                </small>
-              </div>
-              <div className="dish-controls">
-                {!p.active ? (
-                  can("branch.assign") ? (
-                    <button className="ghost" onClick={() => update(p, { active: true }, () => `"${p.name.en}" added to this branch's draft menu.`)}>
-                      Sell here
+          ) : (
+            <span className="price-cell">
+              {can("branch.price.edit") ? (
+                <input
+                  className={`num-input price-field${p.priceOverride !== null ? " overridden" : ""}`}
+                  inputMode="decimal"
+                  placeholder={toPounds(p.price) || "Price"}
+                  defaultValue={toPounds(p.priceOverride)}
+                  key={`${p.id}:${p.priceOverride}`}
+                  onBlur={(e) => onPrice(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                  aria-label={`${branchName} price for ${p.name.en}. Leave empty to use the master price`}
+                />
+              ) : (
+                <strong>{money(p.priceOverride ?? p.price)}</strong>
+              )}
+              {p.priceOverride !== null ? (
+                <span className="price-note">
+                  <span className="ovr">Override</span>
+                  {can("branch.price.edit") && (
+                    <button className="link" onClick={onReset}>
+                      Reset to master
                     </button>
-                  ) : (
-                    <span className="muted">Not sold here</span>
-                  )
-                ) : (
+                  )}
+                </span>
+              ) : (
+                <span className="price-note muted">Inherited</span>
+              )}
+            </span>
+          )}
+        </td>
+        <td className="c-availability">
+          {!p.active ? (
+            can("branch.assign") ? (
+              <button className="link" onClick={() => onActive(true)}>
+                Sell here
+              </button>
+            ) : (
+              <span className="muted">Not sold here</span>
+            )
+          ) : mayAvailability ? (
+            <>
+              {/* With a mouse the switch shows on hover or focus; on touch screens it is always there. */}
+              <span className={`avail-text avail-${state}`}>{AVAIL_LABEL[state]}</span>
+              <div className="segmented small-seg avail-switch" role="group" aria-label={`Availability of ${p.name.en}`}>
+                {(["available", "sold_out", "hidden"] as const).map((a) => (
+                  <button key={a} className={state === a ? "on" : ""} aria-pressed={state === a} onClick={() => state !== a && onAvailability(a)}>
+                    {AVAIL_LABEL[a]}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <span>{AVAIL_LABEL[state]}</span>
+          )}
+        </td>
+        <td className="c-status">
+          {status ? <StatusMark status={status} /> : <span className="status status-off"><span className="mark" aria-hidden />Not sold here</span>}
+          {optionsOut > 0 && <span className="issue quiet">{optionsOut} {optionsOut === 1 ? "modifier" : "modifiers"} unavailable</span>}
+        </td>
+        <td className="c-more">
+          <Popover label={<Glyph name="more" />} title={`Actions for ${p.name.en}`} className="ghost icon row-more" align="end">
+            {(close) => (
+              <div role="menu">
+                {p.active && hasOptions && (can("branch.price.edit") || mayAvailability) && (
+                  <MenuItem onClick={() => { close(); onExpand(); }}>{expanded ? "Hide modifiers" : "Modifier prices and availability"}</MenuItem>
+                )}
+                {p.active && p.priceOverride !== null && can("branch.price.edit") && <MenuItem onClick={() => { close(); onReset(); }} hint={`master ${money(p.price)}`}>Reset to master price</MenuItem>}
+                {!p.active && can("branch.assign") && <MenuItem onClick={() => { close(); onActive(true); }}>Sell at {branchName}</MenuItem>}
+                {p.active && can("branch.assign") && (
                   <>
-                    {!sizeGroup && can("branch.price.edit") && (
-                      <label className="price-input">
-                        <span className="sr-only">Branch price for {p.name.en}</span>
-                        <input
-                          inputMode="decimal"
-                          placeholder={toPounds(p.price) || "Price"}
-                          defaultValue={toPounds(p.priceOverride)}
-                          key={`${p.id}:${p.priceOverride}`}
-                          onBlur={(e) => void setOverride(p, e.target.value)}
-                          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                          title="Leave empty to use the master price"
-                        />
-                      </label>
-                    )}
-                    {hasOptions && (can("branch.price.edit") || mayAvailability) && (
-                      <button className="ghost" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>
-                        Sizes and extras
-                      </button>
-                    )}
-                    {mayAvailability ? (
-                      <div className="segmented" role="group" aria-label={`Availability of ${p.name.en}`}>
-                        {(["available", "sold_out", "hidden"] as const).map((a) => (
-                          <button key={a} className={p.availability === a ? "on" : ""} aria-pressed={p.availability === a} onClick={() => p.availability !== a && void setAvailability(p, a)}>
-                            {a === "available" ? "Available" : a === "sold_out" ? "Sold out" : "Hidden"}
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="pill">{p.availability === "sold_out" ? "Sold out" : p.availability === "hidden" ? "Hidden" : "Available"}</span>
-                    )}
-                    {can("branch.assign") && (
-                      <button className="ghost danger" onClick={() => update(p, { active: false }, () => `"${p.name.en}" removed from this branch's draft menu.`)}>
-                        Stop selling
-                      </button>
-                    )}
+                    <div className="menu-sep" />
+                    <MenuItem danger onClick={() => { close(); if (window.confirm(`Stop selling "${p.name.en}" at ${branchName}? The master item is unchanged.`)) onActive(false); }}>
+                      Stop selling at {branchName}…
+                    </MenuItem>
                   </>
                 )}
+                {!can("branch.assign") && !can("branch.price.edit") && !mayAvailability && <p className="muted menu-empty">Nothing you can change here.</p>}
               </div>
-              {open === p.id && hasOptions && (
-                <div className="sizes">
-                  {p.optionGroups.map((g) =>
-                    g.options.map((o) => {
-                      const state = p.optionAvailability?.[o.id] ?? "available";
-                      return (
-                        <div key={o.id} className="option-state">
-                          <span>
-                            <small className="muted">{g.name.en} · </small>
-                            {o.name.en} <small className="muted">master {money(o.price)}</small>
-                          </span>
-                          {can("branch.price.edit") && (
-                            <label className="price-input">
-                              <span className="sr-only">Branch price for {g.name.en} {o.name.en}</span>
+            )}
+          </Popover>
+        </td>
+      </tr>
+      {expanded && p.active && hasOptions && (
+        <tr className="option-rows">
+          <td />
+          <td colSpan={6}>
+            <table className="ledger option-ledger">
+              <tbody>
+                {p.optionGroups.flatMap((g) =>
+                  g.options.map((o) => {
+                    const s: Availability = (p.optionAvailability?.[o.id] ?? "available") as Availability;
+                    const ov = p.optionPriceOverrides?.[o.id];
+                    return (
+                      <tr key={o.id}>
+                        <td>
+                          <small className="muted">{g.name.en} · </small>
+                          {o.name.en}
+                        </td>
+                        <td className="num muted">{money(o.price)}</td>
+                        <td>
+                          {can("branch.price.edit") ? (
+                            <span className="price-cell">
                               <input
+                                className={`num-input price-field${ov !== undefined ? " overridden" : ""}`}
                                 inputMode="decimal"
                                 placeholder={toPounds(o.price)}
-                                defaultValue={toPounds(p.optionPriceOverrides[o.id])}
-                                key={`${o.id}:${p.optionPriceOverrides[o.id] ?? ""}`}
-                                onBlur={(e) => void setOptionOverride(p, o.id, e.target.value)}
+                                defaultValue={toPounds(ov)}
+                                key={`${o.id}:${ov ?? ""}`}
+                                onBlur={(e) => onOptionPrice(o.id, e.target.value)}
                                 onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                                title="Leave empty to use the master price"
+                                aria-label={`${branchName} price for ${g.name.en} ${o.name.en}`}
                               />
-                            </label>
+                              {ov !== undefined ? (
+                                <span className="price-note">
+                                  <span className="ovr">Override</span>
+                                  <button className="link" onClick={() => onOptionPrice(o.id, "")}>
+                                    Reset
+                                  </button>
+                                </span>
+                              ) : (
+                                <span className="price-note muted">Inherited</span>
+                              )}
+                            </span>
+                          ) : (
+                            money(ov ?? o.price)
                           )}
+                        </td>
+                        <td>
                           {mayAvailability ? (
-                            <div className="segmented" role="group" aria-label={`Availability of ${o.name.en}`}>
+                            <div className="segmented small-seg" role="group" aria-label={`Availability of ${o.name.en}`}>
                               {(["available", "sold_out", "hidden"] as const).map((a) => (
-                                <button key={a} className={state === a ? "on" : ""} aria-pressed={state === a} onClick={() => state !== a && void setOptionAvailability(p, o, a)}>
-                                  {a === "available" ? "Available" : a === "sold_out" ? "Sold out" : "Hidden"}
+                                <button key={a} className={s === a ? "on" : ""} aria-pressed={s === a} onClick={() => s !== a && onOptionAvailability(o, a)}>
+                                  {AVAIL_LABEL[a]}
                                 </button>
                               ))}
                             </div>
                           ) : (
-                            state !== "available" && <span className="pill">{state === "sold_out" ? "Sold out" : "Hidden"}</span>
+                            AVAIL_LABEL[s]
                           )}
-                        </div>
-                      );
-                    }),
-                  )}
-                  <small className="muted" style={{ gridColumn: "1 / -1" }}>Leave a price empty to use the master price. A sold-out option stays on the menu greyed out; a hidden one is left off.</small>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                        </td>
+                      </tr>
+                    );
+                  }),
+                )}
+              </tbody>
+            </table>
+            <small className="muted">A sold-out modifier stays on the menu greyed out; a hidden one is left off.</small>
+          </td>
+        </tr>
+      )}
     </>
   );
 }

@@ -59,7 +59,7 @@ function DishPicker({ catalog, productIds, categoryIds, onChange }: { catalog: C
 }
 
 /** A price change in pounds as staff type it, turned into the API's piastres. */
-function usePriceChange() {
+export function usePriceChange() {
   const [kind, setKind] = useState<"percent" | "amount" | "set">("percent");
   const [value, setValue] = useState("");
   const [round, setRound] = useState("");
@@ -117,7 +117,7 @@ export function Bulk() {
     <>
       <div className="page-head">
         <div>
-          <h1>Change many at once</h1>
+          <h1>Bulk edit</h1>
           <p className="muted">{brand?.nameEn}: preview first, then save to the draft. Guests see it after the branches publish.</p>
         </div>
         {tabs.length > 1 && (

@@ -90,7 +90,7 @@ function BranchQrCodes({ branchId }: { branchId: string }) {
     <>
       <div className="page-head">
         <div>
-          <h1>QR codes</h1>
+          <h1>QR Codes &amp; Links</h1>
           <p className="muted">{branch?.nameEn}: printed codes always open the latest published menu, so they never need reprinting after a change.</p>
         </div>
         {active.length > 0 && (

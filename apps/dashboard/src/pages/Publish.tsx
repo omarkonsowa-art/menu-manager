@@ -109,7 +109,7 @@ export function Publish() {
     <>
       <div className="page-head">
         <div>
-          <h1>Preview and publish</h1>
+          <h1>Preview &amp; Publish</h1>
           <p className="muted">{branch?.nameEn}: check the draft, then make it live for guests.</p>
         </div>
       </div>
