@@ -1,3 +1,4 @@
+import { Select } from "../Select";
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { api, type Branch } from "../api";
@@ -198,14 +199,14 @@ function CloneBranch({ brandId, from, onClose, onDone }: { brandId: string; from
         </label>
         <label>
           Set it up like
-          <select value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)} disabled={!can("branch.assign")}>
+          <Select value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)} disabled={!can("branch.assign")}>
             <option value="">Every dish in the catalog, master prices</option>
             {can("branch.assign") && from.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.nameEn}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="check" hidden={!copyFrom}>
           <input type="checkbox" checked={prices} disabled={!can("branch.price.edit")} onChange={(e) => setPrices(e.target.checked)} />
@@ -247,13 +248,13 @@ function CopySetup({ to, from, onClose, onDone }: { to: Branch; from: Branch[]; 
         <h2>Set up {to.nameEn} like another branch</h2>
         <label>
           Copy from
-          <select value={fromBranchId} onChange={(e) => setFromBranchId(e.target.value)}>
+          <Select value={fromBranchId} onChange={(e) => setFromBranchId(e.target.value)}>
             {from.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.nameEn}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="check">
           <input type="checkbox" checked={prices} disabled={!can("branch.price.edit")} onChange={(e) => setPrices(e.target.checked)} />

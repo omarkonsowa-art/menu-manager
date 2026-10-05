@@ -1,3 +1,4 @@
+import { Select } from "../Select";
 import { useState, type FormEvent } from "react";
 import { useParams } from "react-router";
 import type { Localized } from "@menu/core";
@@ -193,13 +194,13 @@ function EditBanner(props: {
           </label>
           <label>
             Color
-            <select value={style} onChange={(e) => setStyle(e.target.value as BannerRecord["style"])}>
+            <Select value={style} onChange={(e) => setStyle(e.target.value as BannerRecord["style"])}>
               {Object.entries(STYLES).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             Order
@@ -213,7 +214,7 @@ function EditBanner(props: {
         </label>
         <label>
           Tapping it opens
-          <select value={opens} onChange={(e) => setOpens(e.target.value)}>
+          <Select value={opens} onChange={(e) => setOpens(e.target.value)}>
             <option value="">Nothing</option>
             <optgroup label="A section">
               {sections.map((c) => (
@@ -231,7 +232,7 @@ function EditBanner(props: {
                 ))}
               </optgroup>
             )}
-          </select>
+          </Select>
         </label>
         <div>
           <p className="label">Branches</p>

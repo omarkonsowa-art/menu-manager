@@ -1,3 +1,4 @@
+import { Select } from "../Select";
 import { useMemo, useState, type FormEvent } from "react";
 import { api, get, type ApprovalRule, type ChangeCategory, type Member, type Role, type SupportGrant } from "../api";
 import { useOrg } from "../Shell";
@@ -151,14 +152,14 @@ function Support() {
         />
         <label>
           For how long
-          <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          <Select value={days} onChange={(e) => setDays(Number(e.target.value))}>
             {[1, 2, 3, 5, 7, 10, 14].map((d) => (
               <option key={d} value={d}>
                 {d === 1 ? "1 day" : `${d} days`}
                 {d === 3 ? " (usual)" : d === 14 ? " (longest allowed)" : ""}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label>
           What do you need help with? (optional)
@@ -182,7 +183,7 @@ function ScopePicker({ scopeType, scopeId, onChange, allowOrg = true }: { scopeT
     <div className="grid-2">
       <label>
         Where
-        <select
+        <Select
           value={scopeType}
           onChange={(e) => {
             const t = e.target.value as ScopeType;
@@ -192,12 +193,12 @@ function ScopePicker({ scopeType, scopeId, onChange, allowOrg = true }: { scopeT
           {allowOrg && <option value="organization">All brands and branches</option>}
           <option value="brand">One brand (all its branches)</option>
           <option value="branch">One branch</option>
-        </select>
+        </Select>
       </label>
       {scopeType !== "organization" && (
         <label>
           {scopeType === "brand" ? "Brand" : "Branch"}
-          <select value={scopeId} onChange={(e) => onChange(scopeType, e.target.value)}>
+          <Select value={scopeId} onChange={(e) => onChange(scopeType, e.target.value)}>
             {scopeType === "brand"
               ? brands.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -209,7 +210,7 @@ function ScopePicker({ scopeType, scopeId, onChange, allowOrg = true }: { scopeT
                     {brands.find((x) => x.id === b.brandId)?.nameEn} · {b.nameEn}
                   </option>
                 ))}
-          </select>
+          </Select>
         </label>
       )}
     </div>
@@ -364,13 +365,13 @@ function AddAccess({ member, roles, onClose, onDone }: { member: Member | null; 
         )}
         <label>
           Role
-          <select value={roleId} onChange={(e) => setRoleId(e.target.value)}>
+          <Select value={roleId} onChange={(e) => setRoleId(e.target.value)}>
             {roles.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name}
               </option>
             ))}
-          </select>
+          </Select>
           {role && <small className="muted">{role.description}</small>}
         </label>
         <ScopePicker
@@ -697,13 +698,13 @@ function Rules() {
           />
           <label>
             Kind of change
-            <select value={category} onChange={(e) => setCategory(e.target.value as ChangeCategory)}>
+            <Select value={category} onChange={(e) => setCategory(e.target.value as ChangeCategory)}>
               {data.categories.map((c) => (
                 <option key={c} value={c}>
                   {CATEGORY_LABELS[c] ?? c}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <div className="row-end">
             <button onClick={() => void save({ category, scopeType, scopeId, required: false }, "Exception saved: no approval needed there.")}>No approval needed here</button>

@@ -1,3 +1,4 @@
+import { Select } from "../Select";
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, api, get, setSupportOrg, takeSupportEnded, type Organization, type Owner, type SupportAccess, type User } from "../api";
@@ -539,10 +540,10 @@ export function Admins() {
             </label>
             <label>
               Kind
-              <select value={form.platformRole} onChange={(e) => setForm({ ...form, platformRole: e.target.value as typeof form.platformRole })}>
+              <Select value={form.platformRole} onChange={(e) => setForm({ ...form, platformRole: e.target.value as typeof form.platformRole })}>
                 <option value="platform_admin">Platform admin</option>
                 <option value="super_admin">Super admin</option>
-              </select>
+              </Select>
             </label>
           </div>
           <button className="primary" disabled={action.busy}>
