@@ -1,3 +1,4 @@
+import { Select } from "../Select";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import type { Localized } from "@menu/core";
@@ -71,11 +72,11 @@ export function usePriceChange() {
     <div className="grid-3">
       <label>
         Change
-        <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+        <Select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
           <option value="percent">Up or down by a percent</option>
           <option value="amount">Up or down by an amount</option>
           <option value="set">Set every price to</option>
-        </select>
+        </Select>
       </label>
       <label>
         {kind === "percent" ? "Percent (use − to lower)" : kind === "amount" ? "EGP (use − to lower)" : "EGP"}
@@ -83,13 +84,13 @@ export function usePriceChange() {
       </label>
       <label>
         Round to
-        <select value={round} onChange={(e) => setRound(e.target.value)}>
+        <Select value={round} onChange={(e) => setRound(e.target.value)}>
           <option value="">Don't round</option>
           <option value="0.5">0.50 EGP</option>
           <option value="1">1 EGP</option>
           <option value="5">5 EGP</option>
           <option value="10">10 EGP</option>
-        </select>
+        </Select>
       </label>
     </div>
   );
@@ -407,13 +408,13 @@ function ReuseSections({ brandId, onSaved }: { brandId: string; onSaved: () => v
     <section className="card stack">
       <label>
         Copy from
-        <select value={fromBrandId} onChange={(e) => (setFromBrandId(e.target.value), setCategoryIds([]))}>
+        <Select value={fromBrandId} onChange={(e) => (setFromBrandId(e.target.value), setCategoryIds([]))}>
           {others.map((b) => (
             <option key={b.id} value={b.id}>
               {b.nameEn}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       {source.error && <Notice kind="error">{source.error}</Notice>}
       {!source.data ? (

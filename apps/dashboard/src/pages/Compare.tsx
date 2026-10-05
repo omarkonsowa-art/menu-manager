@@ -1,3 +1,4 @@
+import { Select } from "../Select";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { get, type BranchProduct, type Catalog } from "../api";
@@ -54,14 +55,14 @@ export function Compare() {
       <div className="filters">
         <div className="filter-row">
           <input type="search" className="search" placeholder="Search items · English or عربي" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search items" />
-          <select value={sectionId} onChange={(e) => setSectionId(e.target.value)} aria-label="Section" className="filter-select">
+          <Select value={sectionId} onChange={(e) => setSectionId(e.target.value)} aria-label="Section" className="filter-select">
             <option value="">All sections</option>
             {data.catalog.categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name.en}
               </option>
             ))}
-          </select>
+          </Select>
           <label className="check">
             <input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />
             Only items that differ somewhere

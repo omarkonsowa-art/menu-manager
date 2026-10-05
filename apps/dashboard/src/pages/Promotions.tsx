@@ -1,3 +1,4 @@
+import { Select } from "../Select";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { api, get, type Catalog, type Promotion, type PromotionKind, type Schedule } from "../api";
@@ -233,13 +234,13 @@ function EditPromotion(props: {
         <div className="grid-3">
           <label>
             Offer
-            <select value={kind} onChange={(e) => setKind(e.target.value as PromotionKind)}>
+            <Select value={kind} onChange={(e) => setKind(e.target.value as PromotionKind)}>
               {Object.entries(KINDS).map(([k, label]) => (
                 <option key={k} value={k}>
                   {label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             {kind === "percent_off" ? "Percent" : kind === "amount_off" ? "Amount off (EGP)" : "Special price (EGP)"}

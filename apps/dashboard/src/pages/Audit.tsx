@@ -1,3 +1,4 @@
+import { Select } from "../Select";
 import { useState } from "react";
 import { get, type AuditEntry } from "../api";
 import { useOrg } from "../Shell";
@@ -72,14 +73,14 @@ export function Audit() {
         )}
       </div>
       <div className="toolbar">
-        <select value={action} onChange={(e) => setAction(e.target.value)} aria-label="Kind of activity">
+        <Select value={action} onChange={(e) => setAction(e.target.value)} aria-label="Kind of activity">
           {ACTIONS.map((a) => (
             <option key={a.value} value={a.value}>
               {a.label}
             </option>
           ))}
-        </select>
-        <select value={place} onChange={(e) => setPlace(e.target.value)} aria-label="Brand or branch">
+        </Select>
+        <Select value={place} onChange={(e) => setPlace(e.target.value)} aria-label="Brand or branch">
           <option value="">All brands and branches</option>
           {brands.map((b) => (
             <optgroup key={b.id} label={b.nameEn}>
@@ -93,7 +94,7 @@ export function Audit() {
                 ))}
             </optgroup>
           ))}
-        </select>
+        </Select>
       </div>
       {error && <Notice kind="error">{error}</Notice>}
       {loading && !data ? (

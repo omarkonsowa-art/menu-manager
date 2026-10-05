@@ -1,3 +1,4 @@
+import { Select } from "../Select";
 import { useState } from "react";
 import { BADGES, BADGE_LABELS, DIETARY, DIETARY_LABELS } from "@menu/core";
 import { api, type EditorProduct, type Schedule } from "../api";
@@ -175,13 +176,13 @@ function BulkSections({ items, sections, onClose, onDone }: Props) {
       </div>
       <label>
         Section
-        <select value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
+        <Select value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
           {sections.map((s) => (
             <option key={s.id} value={s.id}>
               {nameOf(s.name)}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <small className="muted">
         {mode === "add"

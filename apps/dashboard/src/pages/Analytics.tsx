@@ -1,3 +1,4 @@
+import { Select } from "../Select";
 import { useState, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { get } from "../api";
@@ -473,13 +474,13 @@ function Trend({ days }: { days: Day[] }) {
     <section className="card">
       <div className="page-head">
         <h2>Day by day</h2>
-        <select value={metric} onChange={(e) => setMetric(e.target.value as typeof metric)} aria-label="Figure to chart">
+        <Select value={metric} onChange={(e) => setMetric(e.target.value as typeof metric)} aria-label="Figure to chart">
           {TREND_METRICS.map((m) => (
             <option key={m.key} value={m.key}>
               {m.label}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       <svg className="trend" viewBox={`0 0 ${w} ${h + 22}`} role="img" aria-label={`${label} per day, highest ${max}`}>
         <line x1="0" x2={w} y1={h} y2={h} className="trend-axis" />
@@ -809,7 +810,7 @@ function PlacePicker({ places, base, scope, query }: { places: Places; base: str
     navigate(v ? `${base}/${kind === "brand" ? "brands" : "branches"}/${id}?${query}` : `${base}?${query}`);
   };
   return (
-    <select value={current} onChange={(e) => go(e.target.value)} aria-label="Brand or branch">
+    <Select value={current} onChange={(e) => go(e.target.value)} aria-label="Brand or branch">
       {places.superAdmin && <option value="">All restaurants</option>}
       {places.brands.map((b) => (
         <optgroup key={b.id} label={places.superAdmin ? `${b.nameEn} · ${b.organizationName}` : b.nameEn}>
@@ -821,7 +822,7 @@ function PlacePicker({ places, base, scope, query }: { places: Places; base: str
           ))}
         </optgroup>
       ))}
-    </select>
+    </Select>
   );
 }
 

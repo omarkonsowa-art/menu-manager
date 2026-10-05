@@ -1,0 +1,193 @@
+import { Children, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+
+interface Opt {
+  value: string;
+  label: string;
+  group?: string;
+  disabled?: boolean;
+}
+
+const text = (n: ReactNode): string =>
+  Children.toArray(n)
+    .map((c) => (typeof c === "string" || typeof c === "number" ? String(c) : isValidElement<{ children?: ReactNode }>(c) ? text(c.props.children) : ""))
+    .join("");
+
+/** Reads <option> and <optgroup> children the way a native select would. */
+function optionsOf(children: ReactNode, group?: string): Opt[] {
+  const out: Opt[] = [];
+  for (const c of Children.toArray(children)) {
+    if (!isValidElement(c)) continue;
+    const el = c as ReactElement<{ value?: string | number; label?: string; disabled?: boolean; children?: ReactNode }>;
+    if (el.type === "optgroup") out.push(...optionsOf(el.props.children, el.props.label));
+    else if (el.type === "option") {
+      const label = text(el.props.children);
+      out.push({ value: el.props.value === undefined ? label : String(el.props.value), label, group, disabled: el.props.disabled });
+    }
+  }
+  return out;
+}
+
+/**
+ * An in-page dropdown that takes the same <option>/<optgroup> children and onChange(e) as a
+ * native <select>, so the dashboard's lists look like the rest of the page instead of the
+ * phone's or computer's own picker. Keyboard: arrows, Home/End, Enter, Escape, and typing a
+ * letter jumps to the next option starting with it.
+ */
+export function Select({
+  value,
+  onChange,
+  children,
+  disabled,
+  className = "",
+  "aria-label": ariaLabel,
+  title,
+}: {
+  value: string | number;
+  onChange: (e: { target: { value: string } }) => void;
+  children: ReactNode;
+  disabled?: boolean;
+  className?: string;
+  "aria-label"?: string;
+  title?: string;
+  required?: boolean;
+}) {
+  const options = optionsOf(children);
+  const current = String(value);
+  const selected = options.find((o) => o.value === current);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const [pos, setPos] = useState<CSSProperties>({});
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const id = useId();
+
+  const place = () => {
+    const r = button.current?.getBoundingClientRect();
+    if (!r) return;
+    const below = window.innerHeight - r.bottom;
+    const up = below < 240 && r.top > below;
+    const maxHeight = Math.max(160, Math.min(320, (up ? r.top : below) - 12));
+    setPos({ position: "fixed", left: r.left, minWidth: r.width, maxHeight, ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+  };
+  const show = () => {
+    if (disabled) return;
+    place();
+    setActive(Math.max(0, options.findIndex((o) => o.value === current)));
+    setOpen(true);
+  };
+  const pick = (o: Opt | undefined) => {
+    if (!o || o.disabled) return;
+    setOpen(false);
+    button.current?.focus();
+    if (o.value !== current) onChange({ target: { value: o.value } });
+  };
+
+  useLayoutEffect(() => {
+    if (open) list.current?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [open, active]);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: MouseEvent) => !button.current?.contains(e.target as Node) && !list.current?.contains(e.target as Node) && setOpen(false);
+    const away = (e: Event) => !list.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("mousedown", outside);
+    window.addEventListener("scroll", away, true);
+    window.addEventListener("resize", away);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      window.removeEventListener("scroll", away, true);
+      window.removeEventListener("resize", away);
+    };
+  }, [open]);
+
+  const step = (from: number, dir: 1 | -1) => {
+    for (let i = from + dir; i >= 0 && i < options.length; i += dir) if (!options[i]!.disabled) return i;
+    return from;
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (!open) {
+      if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
+        e.preventDefault();
+        show();
+      }
+      return;
+    }
+    if (e.key === "Escape" || e.key === "Tab") {
+      if (e.key === "Escape") e.preventDefault();
+      setOpen(false);
+    } else if (e.key === "ArrowDown") (e.preventDefault(), setActive((a) => step(a, 1)));
+    else if (e.key === "ArrowUp") (e.preventDefault(), setActive((a) => step(a, -1)));
+    else if (e.key === "Home") (e.preventDefault(), setActive(step(-1, 1)));
+    else if (e.key === "End") (e.preventDefault(), setActive(step(options.length, -1)));
+    else if (e.key === "Enter" || e.key === " ") (e.preventDefault(), pick(options[active]));
+    else if (e.key.length === 1) {
+      const k = e.key.toLowerCase();
+      const n = options.length;
+      for (let j = 1; j <= n; j++) {
+        const i = (active + j) % n;
+        if (!options[i]!.disabled && options[i]!.label.trim().toLowerCase().startsWith(k)) return setActive(i);
+      }
+    }
+  };
+
+  let lastGroup: string | undefined;
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className={`select ${className}`}
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-activedescendant={open ? `${id}-${active}` : undefined}
+        aria-label={ariaLabel}
+        title={title}
+        disabled={disabled}
+        onClick={(e) => {
+          // Inside a <label>, the label's own click would reopen it.
+          e.preventDefault();
+          open ? setOpen(false) : show();
+        }}
+        onKeyDown={onKey}
+      >
+        <span className="select-value">{selected?.label ?? "Choose…"}</span>
+        <svg className="select-caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+          <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open &&
+        createPortal(
+          <ul ref={list} id={id} role="listbox" className="select-list" style={pos} aria-label={ariaLabel}>
+            {options.map((o, i) => {
+              const head = o.group !== lastGroup && o.group ? o.group : null;
+              lastGroup = o.group;
+              return [
+                head && (
+                  <li key={`g${i}`} role="presentation" className="select-group">
+                    {head}
+                  </li>
+                ),
+                <li
+                  key={i}
+                  id={`${id}-${i}`}
+                  data-i={i}
+                  role="option"
+                  aria-selected={o.value === current}
+                  aria-disabled={o.disabled || undefined}
+                  className={`select-option${i === active ? " active" : ""}${o.value === current ? " chosen" : ""}${o.group ? " in-group" : ""}`}
+                  onMouseEnter={() => !o.disabled && setActive(i)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pick(o)}
+                >
+                  {o.label}
+                </li>,
+              ];
+            })}
+          </ul>,
+          document.body,
+        )}
+    </>
+  );
+}

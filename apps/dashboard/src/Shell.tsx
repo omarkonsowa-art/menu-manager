@@ -192,25 +192,30 @@ export function RestaurantShell() {
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/history`}>Catalog History</NavLink>}
             </>
           )}
-          {branch &&
-            (scope === "branch" ? (
-              <>
-                <p className="nav-heading">
-                  {branch.nameEn} <small>branch</small>
-                </p>
-                <NavLink to={`/branches/${branch.id}/menu`}>Items &amp; Availability</NavLink>
-                <NavLink to={`/branches/${branch.id}/overrides`}>Overrides</NavLink>
-                <NavLink to={`/branches/${branch.id}/schedule`}>Menus &amp; Scheduling</NavLink>
-                <NavLink to={`/branches/${branch.id}/publish`}>Preview &amp; Publish</NavLink>
-                <NavLink to={`/branches/${branch.id}/qr`}>QR Codes &amp; Links</NavLink>
-                <NavLink to={`/branches/${branch.id}/history`}>Publishing History</NavLink>
-              </>
-            ) : (
-              <NavLink className="nav-branch" to={`/branches/${branch.id}/menu`} title={`Open the ${branch.nameEn} branch`}>
-                <span>{branch.nameEn}</span>
-                <span>Open →</span>
-              </NavLink>
-            ))}
+          {brand && brandBranches.length > 0 && (
+            <>
+              <p className="nav-heading">Branches</p>
+              {brandBranches.map((b) =>
+                scope === "branch" && b.id === branchId ? (
+                  <div key={b.id} className="nav-branch-open">
+                    <NavLink className="nav-branch current" to={`/branches/${b.id}/menu`} end>
+                      <span>{b.nameEn}</span>
+                    </NavLink>
+                    <NavLink className="sub" to={`/branches/${b.id}/menu`}>Items &amp; Availability</NavLink>
+                    <NavLink className="sub" to={`/branches/${b.id}/overrides`}>Overrides</NavLink>
+                    <NavLink className="sub" to={`/branches/${b.id}/schedule`}>Menus &amp; Scheduling</NavLink>
+                    <NavLink className="sub" to={`/branches/${b.id}/publish`}>Preview &amp; Publish</NavLink>
+                    <NavLink className="sub" to={`/branches/${b.id}/qr`}>QR Codes &amp; Links</NavLink>
+                    <NavLink className="sub" to={`/branches/${b.id}/history`}>Publishing History</NavLink>
+                  </div>
+                ) : (
+                  <NavLink key={b.id} className="nav-branch" to={`/branches/${b.id}/${scope === "branch" ? section || "menu" : "menu"}`} title={`Open the ${b.nameEn} branch`}>
+                    <span>{b.nameEn}</span>
+                  </NavLink>
+                ),
+              )}
+            </>
+          )}
           <p className="nav-heading">Organization</p>
           {can("analytics.view") && <NavLink to="/analytics">Analytics</NavLink>}
           {(can("access.grant") || can("roles.manage")) && <NavLink to="/team">Team &amp; Roles</NavLink>}

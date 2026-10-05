@@ -1,3 +1,4 @@
+import { Select } from "../Select";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router";
 import { designTokens, fontById, fontsUrl, PALETTE_KEYS, type Palette } from "@menu/core";
@@ -165,13 +166,13 @@ export function Design() {
               {LAYOUT_CHOICES.map((c) => (
                 <label key={c.key}>
                   {c.label}
-                  <select value={draft.layout[c.key]} onChange={(e) => setLayout({ [c.key]: e.target.value } as Partial<Layout>)}>
+                  <Select value={draft.layout[c.key]} onChange={(e) => setLayout({ [c.key]: e.target.value } as Partial<Layout>)}>
                     {Object.entries(c.options).map(([v, label]) => (
                       <option key={v} value={v}>
                         {label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
               ))}
             </div>
@@ -183,7 +184,7 @@ export function Design() {
               {(["display", "body"] as const).map((role) => (
                 <label key={role}>
                   {role === "display" ? "Headings font" : "Text font"}
-                  <select value={draft.branding.fonts[role]} onChange={(e) => setBranding({ fonts: { ...draft.branding.fonts, [role]: e.target.value } })}>
+                  <Select value={draft.branding.fonts[role]} onChange={(e) => setBranding({ fonts: { ...draft.branding.fonts, [role]: e.target.value } })}>
                     {library.data!.fonts
                       .filter((f) => f.role === "both" || f.role === role)
                       .map((f) => (
@@ -191,7 +192,7 @@ export function Design() {
                           {f.family}
                         </option>
                       ))}
-                  </select>
+                  </Select>
                 </label>
               ))}
               <label>
@@ -204,19 +205,19 @@ export function Design() {
               </label>
               <label>
                 Buttons
-                <select value={draft.branding.buttonShape} onChange={(e) => setBranding({ buttonShape: e.target.value as Branding["buttonShape"] })}>
+                <Select value={draft.branding.buttonShape} onChange={(e) => setBranding({ buttonShape: e.target.value as Branding["buttonShape"] })}>
                   <option value="pill">Pill</option>
                   <option value="rounded">Rounded</option>
                   <option value="square">Square</option>
-                </select>
+                </Select>
               </label>
               <label>
                 Shadows
-                <select value={draft.branding.shadow} onChange={(e) => setBranding({ shadow: e.target.value as Branding["shadow"] })}>
+                <Select value={draft.branding.shadow} onChange={(e) => setBranding({ shadow: e.target.value as Branding["shadow"] })}>
                   <option value="none">None</option>
                   <option value="soft">Soft</option>
                   <option value="deep">Deep</option>
-                </select>
+                </Select>
               </label>
             </div>
           </section>
@@ -226,7 +227,7 @@ export function Design() {
             <div className="grid-2">
               <label>
                 Light or dark
-                <select
+                <Select
                   value={draft.branding.colorScheme}
                   onChange={(e) => {
                     const colorScheme = e.target.value as Branding["colorScheme"];
@@ -236,7 +237,7 @@ export function Design() {
                   <option value="auto">Follow the guest's phone</option>
                   <option value="light">Always light</option>
                   <option value="dark">Always dark</option>
-                </select>
+                </Select>
               </label>
             </div>
             <div className="tabs" role="tablist">
@@ -303,14 +304,14 @@ export function Design() {
               </label>
               <label>
                 Page background
-                <select
+                <Select
                   value={draft.branding.background.kind}
                   onChange={(e) => setBranding({ background: e.target.value === "image" ? { kind: "image", imageUrl: "" } : { kind: e.target.value as "plain" | "paper" } })}
                 >
                   <option value="plain">Plain</option>
                   <option value="paper">Paper texture</option>
                   <option value="image">An image</option>
-                </select>
+                </Select>
               </label>
               {draft.branding.background.kind === "image" && (
                 <label>
