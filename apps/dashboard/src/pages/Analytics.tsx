@@ -276,7 +276,7 @@ function SummaryCards({ s, versus }: { s: Summary; versus: string }) {
         <Kpi label="Menu visits" value={n(s.sessions)} delta={<Delta c={c.sessions} versus={versus} />} hint="Times the menu was opened (a visit ends after 30 idle minutes or at midnight)" />
         <Kpi label="Browsers" value={n(s.uniqueBrowsers.count)} delta={<Delta c={c.uniqueBrowsers} versus={versus} />} hint={s.uniqueBrowsers.note} />
         <Kpi label="Visits with interest" value={<Rate value={s.engagedRate} />} delta={<Delta c={c.engagedSessions} versus={versus} of="Visits" />} hint={`${visits(s.engagedSessions)} opened a dish, searched or used the Order list`} />
-        <Kpi label="Typical time with the menu" value={s.medianEngagedSeconds == null ? <span className="muted">No data</span> : `${s.medianEngagedSeconds} s`} hint="Median active time per visit" />
+        <Kpi label="Typical time with the menu" value={s.medianEngagedSeconds == null ? <span className="muted">Not enough data</span> : `${s.medianEngagedSeconds} s`} hint="Median active time per visit" />
         <Kpi label="Dish views" value={n(s.dishViews)} delta={<Delta c={c.dishViews} versus={versus} />} hint={`Opened on purpose; ${n(s.quickCloses)} closed within a second are not counted`} />
         <Kpi label="Opened after seeing" value={<Rate value={s.viewRate} />} hint={`Dish views out of ${n(s.dishSeen)} dishes seen`} />
         <Kpi label="Searches" value={n(s.searches.total)} delta={<Delta c={c.searches} versus={versus} />} hint={`${n(s.searches.successful)} led to a dish`} />
