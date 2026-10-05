@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { ApiError, SAVED_EVENT, api, get, type Branch, type Change, type PendingChanges } from "./api";
 import { useSession } from "./session";
 import { Popover } from "./ui";
 
 /** Reloads on navigation and after every save, quietly; a failed count just hides the pill. */
-function usePending(branchIds: string[]) {
+export function usePending(branchIds: string[]) {
   const location = useLocation();
   const [data, setData] = useState<Map<string, PendingChanges> | null>(null);
   const [tick, setTick] = useState(0);
@@ -34,6 +34,26 @@ function usePending(branchIds: string[]) {
     };
   }, [key, tick, location.pathname]);
   return { data, refresh: () => setTick((t) => t + 1) };
+}
+
+/** Items with changes guests don't see yet, in any of these branches. */
+export function usePendingItems(branchIds: string[]) {
+  const { data } = usePending(branchIds);
+  return useMemo(() => new Set([...(data?.values() ?? [])].flatMap((c) => c.changes.map((x) => x.productId).filter((id): id is string => !!id))), [data]);
+}
+
+const PendingItems = createContext<Set<string>>(new Set());
+export const PendingItemsProvider = PendingItems.Provider;
+
+/** A quiet "Unpublished" tag on a row whose item has changes waiting to be published. */
+export function UnpublishedTag({ productId }: { productId: string }) {
+  const pending = useContext(PendingItems);
+  if (!pending.has(productId)) return null;
+  return (
+    <span className="unpub-tag" title="Changed since the live menu. Guests see it after the branch publishes.">
+      <span aria-hidden>○</span> Unpublished
+    </span>
+  );
 }
 
 /** Changes grouped by item, using the "Item name: what changed" shape the server writes. */

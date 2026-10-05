@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
-import { api, get, type BranchProduct, type Catalog } from "../api";
+import { SAVED_EVENT, api, get, type BranchProduct, type Catalog, type DraftPreview, type Promotion } from "../api";
+import { PendingItemsProvider, UnpublishedTag, usePendingItems } from "../UnpublishedChanges";
 import { Glyph, useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Loading, MenuItem, Notice, Popover, money, parsePounds, toPounds, useLoad, useStored } from "../ui";
@@ -8,12 +9,20 @@ import { normalize } from "../catalogModel";
 import { branchCounts, hasPriceOverride } from "../branchModel";
 import { StatusMark } from "./Catalog";
 
-type Filter = "all" | "overridden" | "inherited" | "sold_out" | "hidden" | "off";
+type Filter = "all" | "overridden" | "inherited" | "offer" | "sold_out" | "hidden" | "off";
+
+/** A promotion running on an item right now, from the draft preview. */
+interface Offer {
+  price: number | null;
+  was: number | null;
+  names: string[];
+}
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "overridden", label: "Overridden" },
   { key: "inherited", label: "Inherited" },
+  { key: "offer", label: "On offer" },
   { key: "sold_out", label: "Sold out" },
   { key: "hidden", label: "Hidden" },
   { key: "off", label: "Not sold here" },
@@ -35,6 +44,30 @@ export function BranchMenu() {
   const { can } = useSession();
   const { data, error, setData, reload } = useLoad(() => get<BranchProduct[]>(`/branches/${branchId}/products`), [branchId]);
   const catalog = useLoad(async () => (branch ? get<Catalog>(`/brands/${branch.brandId}/catalog`) : null), [branch?.brandId]);
+  const pendingItems = usePendingItems(branchId ? [branchId] : []);
+  // Offers apply on top of the branch price; the draft preview has them worked out for right now.
+  const offers = useLoad(async () => {
+    if (!branch) return new Map<string, Offer>();
+    const [preview, list] = await Promise.all([get<DraftPreview>(`/branches/${branch.id}/preview`), get<Promotion[]>(`/brands/${branch.brandId}/promotions?branchId=${branch.id}`)]);
+    const names = new Map(list.map((x) => [x.id, x.nameEn || x.nameAr]));
+    const out = new Map<string, Offer>();
+    for (const [id, v] of Object.entries(preview.view?.prices ?? {}))
+      if (v.promotionIds.length) out.set(id, { price: v.displayPrice, was: v.wasPrice, names: v.promotionIds.map((x) => names.get(x) ?? "An offer") });
+    return out;
+  }, [branch?.id, branch?.brandId]);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>;
+    const again = () => {
+      clearTimeout(t);
+      t = setTimeout(() => void offers.reload(), 600);
+    };
+    window.addEventListener(SAVED_EVENT, again);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener(SAVED_EVENT, again);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offers.reload]);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [toast, setToast] = useState<{ kind: "success" | "error"; text: string } | null>(null);
@@ -65,6 +98,7 @@ export function BranchMenu() {
           if (words.some((w) => !text.includes(w))) return false;
           if (filter === "overridden") return p.active && hasPriceOverride(p);
           if (filter === "inherited") return p.active && !hasPriceOverride(p);
+          if (filter === "offer") return p.active && !!offers.data?.has(p.id);
           if (filter === "sold_out") return p.active && p.availability === "sold_out";
           if (filter === "hidden") return p.active && p.availability === "hidden";
           if (filter === "off") return !p.active;
@@ -72,7 +106,7 @@ export function BranchMenu() {
         })
         .map((p) => p.id),
     );
-  }, [data, query, filter]);
+  }, [data, query, filter, offers.data]);
 
   /** Items under the first section they appear in, so each item is listed (and edited) once. */
   const groups = useMemo(() => {
@@ -184,6 +218,7 @@ export function BranchMenu() {
   const n = selected.length;
 
   return (
+    <PendingItemsProvider value={pendingItems}>
     <div className={`catalog density-${density}`}>
       <div className="page-head">
         <div>
@@ -309,6 +344,7 @@ export function BranchMenu() {
                       <BranchRow
                         key={id}
                         p={p}
+                        offer={offers.data?.get(id)}
                         branchName={branch?.nameEn ?? "this branch"}
                         checked={selected.includes(id)}
                         onCheck={(on) => setSelected((s) => (on ? [...s, id] : s.filter((x) => x !== id)))}
@@ -361,11 +397,13 @@ export function BranchMenu() {
         </div>
       )}
     </div>
+    </PendingItemsProvider>
   );
 }
 
 function BranchRow({
   p,
+  offer,
   branchName,
   checked,
   onCheck,
@@ -380,6 +418,7 @@ function BranchRow({
   onOptionAvailability,
 }: {
   p: BranchProduct;
+  offer?: Offer;
   branchName: string;
   checked: boolean;
   onCheck: (on: boolean) => void;
@@ -456,6 +495,7 @@ function BranchRow({
               )}
             </span>
           )}
+          {p.active && offer && <OfferNote offer={offer} />}
         </td>
         <td className="c-availability">
           {!p.active ? (
@@ -484,6 +524,7 @@ function BranchRow({
         </td>
         <td className="c-status">
           {status ? <StatusMark status={status} /> : <span className="status status-off"><span className="mark" aria-hidden />Not sold here</span>}
+          <UnpublishedTag productId={p.id} />
           {optionsOut > 0 && <span className="issue quiet">{optionsOut} {optionsOut === 1 ? "modifier" : "modifiers"} unavailable</span>}
         </td>
         <td className="c-more">
@@ -578,5 +619,15 @@ function BranchRow({
         </tr>
       )}
     </>
+  );
+}
+
+/** A running promotion, set apart from overrides by its own label and shape, not colour alone. */
+function OfferNote({ offer }: { offer: Offer }) {
+  return (
+    <span className="offer-note" title={`${offer.names.join(", ")}${offer.was != null ? `: was ${money(offer.was)}` : ""}`}>
+      <span className="offer-mark" aria-hidden>%</span>
+      Offer{offer.price != null && <> · guests pay {money(offer.price)}</>}
+    </span>
   );
 }
