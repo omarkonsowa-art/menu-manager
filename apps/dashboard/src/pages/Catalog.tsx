@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } 
 import { Link, useParams } from "react-router";
 import { api, get, type EditorCatalog, type EditorProduct } from "../api";
 import { Glyph, useOrg } from "../Shell";
+import { PendingItemsProvider, UnpublishedTag, usePendingItems } from "../UnpublishedChanges";
 import { useSession } from "../session";
 import { scheduleText } from "../schedule";
 import { Loading, MenuItem, Notice, Popover, money, useLoad, useStored } from "../ui";
@@ -53,6 +54,7 @@ export function Catalog() {
   const { brandId } = useParams();
   const { brands, branches } = useOrg();
   const brand = brands.find((b) => b.id === brandId);
+  const pendingItems = usePendingItems(branches.filter((b) => b.brandId === brandId).map((b) => b.id));
   const { can } = useSession();
   const { data: all, error, reload } = useLoad(() => get<EditorCatalog>(`/brands/${brandId}/catalog/editor`), [brandId]);
   const live = useMemo(() => all && liveCatalog(all), [all]);
@@ -148,6 +150,7 @@ export function Catalog() {
   const toggleSelected = (ids: string[], on: boolean) => setSelected((s) => (on ? [...new Set([...s, ...ids])] : s.filter((x) => !ids.includes(x))));
 
   return (
+    <PendingItemsProvider value={pendingItems}>
     <div className={`catalog density-${density}${arranging ? " arranging" : ""}`}>
       <div className="page-head">
         <div>
@@ -296,6 +299,7 @@ export function Catalog() {
         </div>
       )}
     </div>
+    </PendingItemsProvider>
   );
 }
 
@@ -790,6 +794,7 @@ function ItemRow({
       </td>
       <td className="c-status">
         <StatusMark status={row.status} />
+        <UnpublishedTag productId={p.id} />
         {serious.length > 0 && (
           <span className="issue" title={serious.map((i) => ISSUE_LABELS[i]).join(", ")}>
             {ISSUE_LABELS[serious[0]!]}

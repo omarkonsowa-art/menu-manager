@@ -811,3 +811,11 @@ button.select:disabled { background: var(--hover); color: var(--muted); }
 .select-option[aria-disabled] { color: var(--faint); }
 .select-group { padding: 8px 10px 3px; font-size: 0.6875rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .select-option.in-group { padding-inline-start: 26px; }
+
+/* An item with changes guests don't see yet: text plus an open ring, not colour alone */
+.unpub-tag { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 8px; font-size: 0.72rem; color: var(--accent-ink); white-space: nowrap; }
+.unpub-tag > span { font-size: 0.6rem; }
+
+/* Promotion running on a branch item */
+.offer-note { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 0.75rem; color: var(--ok); white-space: nowrap; }
+.offer-mark { display: inline-grid; place-items: center; width: 13px; height: 13px; border-radius: 3px; border: 1px solid currentColor; font-size: 0.56rem; font-weight: 700; line-height: 1; }
