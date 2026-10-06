@@ -228,13 +228,20 @@ legend { font-weight: 600; font-size: 0.82rem; padding: 0 4px; }
 .nav-heading:first-child { margin-top: 4px; }
 .nav-heading small { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 0.72rem; color: var(--faint); }
 a.nav-branch { display: flex; align-items: center; gap: 8px; }
-.nav-branch-open { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 6px; }
 .sidebar a.nav-branch.current, .sidebar a.nav-branch.current.active { font-weight: 600; color: var(--text); background: transparent; box-shadow: none; }
 /* Sidebar items that open more items carry a chevron: pointing right when closed, down when open */
 .sidebar a.has-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .nav-caret { flex: none; width: 6px; height: 6px; margin-inline-end: 3px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); opacity: 0.55; transition: transform 0.15s ease; }
 [dir="rtl"] .nav-caret { transform: rotate(135deg); }
 .sidebar a.has-sub[data-open="true"] .nav-caret { transform: rotate(45deg); opacity: 0.8; }
+.nav-caret { transition: transform 0.22s ease, opacity 0.22s ease; }
+/* The links under an item slide open and closed (grid rows animate to the content's own height) */
+.nav-branch-group { display: flex; flex-direction: column; gap: 1px; }
+.nav-sub { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.22s ease, opacity 0.18s ease, margin 0.22s ease; }
+.nav-sub > div { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 1px; }
+.nav-sub[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+.nav-branch-group .nav-sub[data-open="true"] { margin: 1px 0 6px; }
+@media (prefers-reduced-motion: reduce) { .nav-sub, .nav-caret { transition: none; } }
 .signout { margin-top: 14px; justify-content: flex-start; color: var(--muted); }
 .page { padding: 18px 28px 64px; max-width: 1480px; width: 100%; min-width: 0; }
 .page-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-end; margin-bottom: 14px; flex-wrap: wrap; }

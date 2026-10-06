@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { get, setSupportOrg, type Branch, type Brand } from "./api";
 import { useSession } from "./session";
@@ -13,6 +13,15 @@ interface Org {
 }
 
 const OrgContext = createContext<Org | null>(null);
+
+/** Links under a sidebar item. Kept in the page while closed so opening and closing can slide. */
+function NavSub({ open, children }: { open: boolean; children: ReactNode }) {
+  return (
+    <div className="nav-sub" data-open={open} inert={!open}>
+      <div>{children}</div>
+    </div>
+  );
+}
 
 export function useOrg(): Org {
   const o = useContext(OrgContext);
@@ -180,10 +189,12 @@ export function RestaurantShell() {
                   <span className="nav-caret" aria-hidden />
                 </NavLink>
               )}
-              {can("catalog.view") && (section === "design" || section === "banners") && (
-                <NavLink className="sub" to={`/brands/${brand.id}/banners`}>
-                  Banners
-                </NavLink>
+              {can("catalog.view") && (
+                <NavSub open={section === "design" || section === "banners"}>
+                  <NavLink className="sub" to={`/brands/${brand.id}/banners`}>
+                    Banners
+                  </NavLink>
+                </NavSub>
               )}
               {can("catalog.view") && (
                 <NavLink className="has-sub" data-open={section === "branches" || section === "compare"} to={`/brands/${brand.id}/branches`}>
@@ -191,10 +202,12 @@ export function RestaurantShell() {
                   <span className="nav-caret" aria-hidden />
                 </NavLink>
               )}
-              {can("catalog.view") && (section === "branches" || section === "compare") && (
-                <NavLink className="sub" to={`/brands/${brand.id}/compare`}>
-                  Branch comparison
-                </NavLink>
+              {can("catalog.view") && (
+                <NavSub open={section === "branches" || section === "compare"}>
+                  <NavLink className="sub" to={`/brands/${brand.id}/compare`}>
+                    Branch comparison
+                  </NavLink>
+                </NavSub>
               )}
               {mayBulk && <NavLink to={`/brands/${brand.id}/bulk`}>Bulk edit</NavLink>}
               {can("import.run") && <NavLink to={`/brands/${brand.id}/import`}>Import</NavLink>}
@@ -205,27 +218,32 @@ export function RestaurantShell() {
           {brand && brandBranches.length > 0 && (
             <>
               <p className="nav-heading">Branches</p>
-              {brandBranches.map((b) =>
-                scope === "branch" && b.id === branchId ? (
-                  <div key={b.id} className="nav-branch-open">
-                    <NavLink className="nav-branch has-sub current" data-open to={`/branches/${b.id}/menu`} end>
-                      <span>{b.nameEn}</span>
-                      <span className="nav-caret" aria-hidden />
-                    </NavLink>
-                    <NavLink className="sub" to={`/branches/${b.id}/menu`}>Items &amp; Availability</NavLink>
-                    <NavLink className="sub" to={`/branches/${b.id}/overrides`}>Overrides</NavLink>
-                    <NavLink className="sub" to={`/branches/${b.id}/schedule`}>Menus &amp; Scheduling</NavLink>
-                    <NavLink className="sub" to={`/branches/${b.id}/publish`}>Preview &amp; Publish</NavLink>
-                    <NavLink className="sub" to={`/branches/${b.id}/qr`}>QR Codes &amp; Links</NavLink>
-                    <NavLink className="sub" to={`/branches/${b.id}/history`}>Publishing History</NavLink>
+              {brandBranches.map((b) => {
+                const open = scope === "branch" && b.id === branchId;
+                return (
+                  <div key={b.id} className="nav-branch-group">
+                    {open ? (
+                      <NavLink className="nav-branch has-sub current" data-open to={`/branches/${b.id}/menu`} end>
+                        <span>{b.nameEn}</span>
+                        <span className="nav-caret" aria-hidden />
+                      </NavLink>
+                    ) : (
+                      <NavLink className="nav-branch has-sub" data-open={false} to={`/branches/${b.id}/${scope === "branch" ? section || "menu" : "menu"}`} title={`Open the ${b.nameEn} branch`}>
+                        <span>{b.nameEn}</span>
+                        <span className="nav-caret" aria-hidden />
+                      </NavLink>
+                    )}
+                    <NavSub open={open}>
+                      <NavLink className="sub" to={`/branches/${b.id}/menu`}>Items &amp; Availability</NavLink>
+                      <NavLink className="sub" to={`/branches/${b.id}/overrides`}>Overrides</NavLink>
+                      <NavLink className="sub" to={`/branches/${b.id}/schedule`}>Menus &amp; Scheduling</NavLink>
+                      <NavLink className="sub" to={`/branches/${b.id}/publish`}>Preview &amp; Publish</NavLink>
+                      <NavLink className="sub" to={`/branches/${b.id}/qr`}>QR Codes &amp; Links</NavLink>
+                      <NavLink className="sub" to={`/branches/${b.id}/history`}>Publishing History</NavLink>
+                    </NavSub>
                   </div>
-                ) : (
-                  <NavLink key={b.id} className="nav-branch has-sub" data-open={false} to={`/branches/${b.id}/${scope === "branch" ? section || "menu" : "menu"}`} title={`Open the ${b.nameEn} branch`}>
-                    <span>{b.nameEn}</span>
-                    <span className="nav-caret" aria-hidden />
-                  </NavLink>
-                ),
-              )}
+                );
+              })}
             </>
           )}
           <p className="nav-heading">Organization</p>
