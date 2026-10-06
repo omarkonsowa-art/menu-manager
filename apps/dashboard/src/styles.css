@@ -819,3 +819,12 @@ button.select:disabled { background: var(--hover); color: var(--muted); }
 /* Promotion running on a branch item */
 .offer-note { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 0.75rem; color: var(--ok); white-space: nowrap; }
 .offer-mark { display: inline-grid; place-items: center; width: 13px; height: 13px; border-radius: 3px; border: 1px solid currentColor; font-size: 0.56rem; font-weight: 700; line-height: 1; }
+
+/* Analytics: an empty figure is a quiet note, not a headline */
+.kpi-value .muted { display: block; padding: 9px 0 5px; font-size: 0.875rem; font-weight: 400; }
+.kpi-value { font-family: var(--font-display); font-weight: 600; }
+.page-head > button.select, .page-head button.select { width: auto; min-width: 260px; }
+
+/* Multi-branch publish confirmation */
+.confirm-list { list-style: none; margin: 0 0 12px; padding: 0; border-top: 1px solid var(--line); }
+.confirm-list li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 0.875rem; }

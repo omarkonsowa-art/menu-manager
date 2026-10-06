@@ -4,6 +4,7 @@ import { ApiError, api, get, type ChangeCategory, type PendingChanges } from "..
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, Loading, Notice, useAction, useLoad } from "../ui";
+import { Dialog } from "./CatalogEditor";
 
 type Blocked = { branchId: string; name: string; problems?: string[]; needsApproval?: ChangeCategory[] };
 type PublishResults = { results: { branchId: string; unchanged?: boolean; selfApproved?: boolean; approvalRequestId?: string }[] };
@@ -29,6 +30,7 @@ export function PublishAll() {
   const [note, setNote] = useState("");
   const [blocked, setBlocked] = useState<Blocked[]>([]);
   const [result, setResult] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const { busy, error, setError, run } = useAction();
 
   const data = pending.data;
@@ -163,10 +165,39 @@ export function PublishAll() {
           )}
           {can("publish") && (
             <div className="row-end">
-              <button className="primary" disabled={busy || !selected.length} onClick={() => void run(publish)}>
-                Publish {selected.length} branch{selected.length === 1 ? "" : "es"}
+              <button className="primary" disabled={busy || !selected.length} onClick={() => setConfirming(true)}>
+                Publish {selected.length} branch{selected.length === 1 ? "" : "es"}…
               </button>
             </div>
+          )}
+          {confirming && (
+            <Dialog
+              title={`Publish ${selected.length} branch${selected.length === 1 ? "" : "es"}?`}
+              submitLabel="Publish now"
+              busy={busy}
+              error={null}
+              onClose={() => setConfirming(false)}
+              onSubmit={() => {
+                setConfirming(false);
+                void run(publish);
+              }}
+            >
+              <ul className="confirm-list">
+                {selected.map((id) => {
+                  const c = data?.[id];
+                  const n = c?.changes.length ?? 0;
+                  return (
+                    <li key={id}>
+                      <strong>{nameOf(id)}</strong>
+                      <span className="muted">
+                        {n ? `${n} change${n === 1 ? "" : "s"}: ${labels(c!.categories)}` : "Nothing new"}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="muted small">Guests see the new menus as soon as this finishes. If any branch can't go out yet, none of them does.</p>
+            </Dialog>
           )}
         </>
       )}
