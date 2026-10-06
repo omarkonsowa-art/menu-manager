@@ -5,6 +5,7 @@ import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Loading, Notice, money, useLoad } from "../ui";
 import { OVERRIDE_LABELS, overridesOf, type Override, type OverrideKind } from "../branchModel";
+import { useConfirm } from "../Confirm";
 
 const KINDS: OverrideKind[] = ["price", "option_price", "availability", "option_availability", "not_sold"];
 const keyOf = (o: Override) => `${o.kind}:${o.product.id}:${o.optionId ?? ""}`;
@@ -19,6 +20,7 @@ export function Overrides() {
   const { branches } = useOrg();
   const branch = branches.find((b) => b.id === branchId);
   const { can } = useSession();
+  const ask = useConfirm();
   const { data, error, reload } = useLoad(() => get<BranchProduct[]>(`/branches/${branchId}/products`), [branchId]);
   const [kind, setKind] = useState<OverrideKind | "all">("all");
   const [selected, setSelected] = useState<string[]>([]);
@@ -38,7 +40,7 @@ export function Overrides() {
   const reset = async () => {
     const chosen = all.filter((o) => selected.includes(keyOf(o)) && mayReset(o));
     if (!chosen.length) return;
-    if (!window.confirm(`Reset ${chosen.length} ${chosen.length === 1 ? "override" : "overrides"} at ${branch.nameEn} to the master catalog?`)) return;
+    if (!(await ask({ title: `Reset ${chosen.length} ${chosen.length === 1 ? "override" : "overrides"} to master?`, body: `${branch.nameEn} goes back to the Master Catalog for these. Price and menu changes reach guests when the branch publishes.`, confirmLabel: "Reset to master" }))) return;
     setBusy(true);
     setMessage(null);
     try {

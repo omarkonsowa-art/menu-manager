@@ -11,6 +11,7 @@ import { DishPhoto } from "./DishPhoto";
 import { DishOptions } from "./DishOptions";
 import { DishHoursDialog } from "./DishHours";
 import { ItemHistory, type Restorable } from "./ItemHistory";
+import { useConfirm } from "../Confirm";
 
 const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -22,6 +23,7 @@ const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x
  */
 export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPlace }: { product: EditorProduct; sections: Section[]; onClose: () => void; onSaved: (msg: string) => void | Promise<void>; onChangedInPlace: (msg?: string) => void | Promise<void> }) {
   const { can } = useSession();
+  const ask = useConfirm();
   const editText = can("catalog.edit");
   const editPrice = can("price.edit");
   const editSections = can("menu.edit");
@@ -77,12 +79,14 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
   const sectionsChanged = editSections && !same(form.sectionIds, current);
   const dirty = body === "bad-price" || Object.keys(body).length > 0 || sectionsChanged;
 
-  const close = () => {
-    if (dirty && !window.confirm("Close without saving your changes to this item?")) return;
+  const close = async () => {
+    if (dirty && !(await ask({ title: "Close without saving?", body: "Your changes to this item will be lost.", confirmLabel: "Discard changes", danger: true }))) return;
     onClose();
   };
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && !dialog && close();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !dialog) void close();
+    };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   });
@@ -105,7 +109,7 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
 
   return (
     <div className="drawer-layer">
-      <div className="drawer-scrim" onClick={close} />
+      <div className="drawer-scrim" onClick={() => void close()} />
       <form className="drawer" onSubmit={submit} aria-label={`Edit ${nameOf(product.name)}`}>
         <header className="drawer-head">
           <div>
@@ -117,7 +121,7 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
               </p>
             )}
           </div>
-          <button type="button" className="ghost icon" onClick={close} aria-label="Close">
+          <button type="button" className="ghost icon" onClick={() => void close()} aria-label="Close">
             <Glyph name="close" />
           </button>
         </header>
@@ -262,7 +266,7 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
           <Notice kind="error">{error}</Notice>
           <span className="muted small">{dirty ? "Unsaved changes" : "No changes"}</span>
           <span className="spacer" />
-          <button type="button" className="ghost" onClick={close}>
+          <button type="button" className="ghost" onClick={() => void close()}>
             {dirty ? "Cancel" : "Close"}
           </button>
           <button className="primary" disabled={busy || !dirty}>

@@ -828,3 +828,7 @@ button.select:disabled { background: var(--hover); color: var(--muted); }
 /* Multi-branch publish confirmation */
 .confirm-list { list-style: none; margin: 0 0 12px; padding: 0; border-top: 1px solid var(--line); }
 .confirm-list li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 0.875rem; }
+
+/* In-page confirmations, in place of the browser's own boxes */
+.confirm-dialog { max-width: 460px; }
+.confirm-body { margin-bottom: 12px; color: var(--text-2); font-size: 0.9rem; line-height: 1.5; }
