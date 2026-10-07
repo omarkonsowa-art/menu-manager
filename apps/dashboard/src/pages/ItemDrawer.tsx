@@ -27,6 +27,8 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
   const editText = can("catalog.edit");
   const editPrice = can("price.edit");
   const editSections = can("menu.edit");
+  // People who can only look (a branch manager reading the master catalog) get a plain Close.
+  const viewOnly = !editText && !editPrice && !editSections;
   const current = sections.filter((s) => s.productIds.includes(product.id)).map((s) => s.id);
   const start = () => ({
     nameEn: product.name.en,
@@ -264,14 +266,16 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
         </div>
         <footer className="drawer-foot">
           <Notice kind="error">{error}</Notice>
-          <span className="muted small">{dirty ? "Unsaved changes" : "No changes"}</span>
+          <span className="muted small">{viewOnly ? "View only: master items are changed by brand managers." : dirty ? "Unsaved changes" : "No changes"}</span>
           <span className="spacer" />
           <button type="button" className="ghost" onClick={() => void close()}>
             {dirty ? "Cancel" : "Close"}
           </button>
-          <button className="primary" disabled={busy || !dirty}>
-            {busy ? "Saving…" : "Save changes"}
-          </button>
+          {!viewOnly && (
+            <button className="primary" disabled={busy || !dirty}>
+              {busy ? "Saving…" : "Save changes"}
+            </button>
+          )}
         </footer>
       </form>
       {dialog === "modifiers" && (

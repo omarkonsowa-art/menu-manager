@@ -530,6 +530,8 @@ function SectionGroup({
   filtering: boolean;
 }) {
   const { can } = useSession();
+  // Only people who can change something get selection boxes; the bulk bar would have nothing to offer.
+  const mayChange = can("catalog.edit") || can("price.edit") || can("menu.edit");
   const ask = useConfirm();
   const { section } = group;
   const [dropAt, setDropAt] = useState<number | null>(null);
@@ -586,7 +588,7 @@ function SectionGroup({
           {arranging ? (
             headDrag && <span className="grip" title="Drag to move this section"><Glyph name="grip" /></span>
           ) : (
-            group.items.length > 0 && <input type="checkbox" checked={allPicked} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !allPicked; }} onChange={(e) => onSelect(group.items, e.target.checked)} aria-label={`Select every shown item in ${name}`} />
+            mayChange && group.items.length > 0 && <input type="checkbox" checked={allPicked} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !allPicked; }} onChange={(e) => onSelect(group.items, e.target.checked)} aria-label={`Select every shown item in ${name}`} />
           )}
         </td>
         <td colSpan={6}>
@@ -713,6 +715,8 @@ function ItemRow({
   onFailed: (e: unknown) => void;
 }) {
   const { can } = useSession();
+  // Only people who can change something get selection boxes; the bulk bar would have nothing to offer.
+  const mayChange = can("catalog.edit") || can("price.edit") || can("menu.edit");
   const ask = useConfirm();
   const p = row.product;
   const name = nameOf(p.name);
@@ -750,7 +754,7 @@ function ItemRow({
             <Glyph name="grip" />
           </span>
         ) : (
-          <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} aria-label={`Select ${name}`} />
+          mayChange && <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} aria-label={`Select ${name}`} />
         )}
       </td>
       <td className="c-item">
@@ -822,7 +826,7 @@ function ItemRow({
           <Popover label={<Glyph name="more" />} title={`Actions for ${name}`} className="ghost icon row-more" align="end">
             {(close) => (
               <div role="menu">
-                <MenuItem onClick={() => { close(); onOpen(); }}>Edit details</MenuItem>
+                <MenuItem onClick={() => { close(); onOpen(); }}>{mayChange ? "Edit details" : "View details"}</MenuItem>
                 {(can("catalog.edit") || can("price.edit")) && <MenuItem onClick={() => { close(); onDialog({ kind: "modifiers", product: p }); }}>Manage modifiers</MenuItem>}
                 {can("catalog.edit") && <MenuItem onClick={() => { close(); onDialog({ kind: "schedule", product: p }); }}>Availability schedule</MenuItem>}
                 {can("menu.edit") && <MenuItem onClick={() => { close(); onDialog({ kind: "sections", product: p }); }}>Manage menu sections</MenuItem>}
