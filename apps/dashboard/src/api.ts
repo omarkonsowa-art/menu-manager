@@ -257,6 +257,8 @@ export interface PendingChanges {
   changes: Change[];
   categories: ChangeCategory[];
   needsApproval: ChangeCategory[];
+  /** The person asking can approve these changes themselves, so publishing records their approval. */
+  selfApproves?: boolean;
   changeHash: string;
   approvalRequest: ApprovalRequest | null;
   /** Block publishing and approval requests until fixed. */

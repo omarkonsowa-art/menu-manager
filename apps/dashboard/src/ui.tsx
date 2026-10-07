@@ -200,3 +200,18 @@ export function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
   );
   return [value, set];
 }
+
+/** A Copy button that says "Copied" for a moment, so people know it worked. */
+export function CopyButton({ text, className = "ghost" }: { text: string; className?: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <button type="button" className={className} onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false))}>
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}

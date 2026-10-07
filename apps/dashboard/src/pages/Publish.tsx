@@ -4,7 +4,7 @@ import { renderMenu } from "@menu/guest/src/render";
 import { ApiError, api, get, type ChangeCategory, type DraftPreview, type PendingChanges, type Publication, type QrCode, type ScheduledRelease } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
-import { CATEGORY_LABELS, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
+import { CATEGORY_LABELS, CopyButton, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
 
 /**
  * What the draft changes compared with the live menu, a phone preview of the draft, and publishing
@@ -101,6 +101,9 @@ export function Publish() {
   const byCategory = new Map<ChangeCategory, string[]>();
   for (const ch of c?.changes ?? []) byCategory.set(ch.category, [...(byCategory.get(ch.category) ?? []), ch.text]);
   const request = c?.approvalRequest;
+  // Approval is needed and this person can't give it: publishing would only be refused, so the page
+  // offers asking for approval instead. Owners (or anyone a rule lets approve their own changes) just publish.
+  const awaitsApproval = !!c && c.needsApproval.length > 0 && !c.selfApproves && request?.status !== "approved";
   const problems = c?.problems ?? [];
   const warnings = c?.warnings ?? [];
   const view = preview.data?.view;
@@ -165,18 +168,23 @@ export function Publish() {
                   </Notice>
                 )}
                 {request?.status === "approved" && <Notice kind="success">Approved. Ready to publish.</Notice>}
-                {c.needsApproval.length > 0 && !request && problems.length === 0 && (
+                {awaitsApproval && !request && problems.length === 0 && (
                   <div className="stack">
                     <label>
                       Note for the approver (optional)
                       <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: new supplier prices from Monday" />
                     </label>
-                    <button disabled={busy} onClick={() => void requestApproval()}>
-                      Ask for approval
-                    </button>
+                    <div className="row-end">
+                      <button className="primary" disabled={busy} onClick={() => void requestApproval()}>
+                        Ask for approval
+                      </button>
+                    </div>
                   </div>
                 )}
-                {can("publish") && (
+                {c.selfApproves && request?.status !== "approved" && can("publish") && (
+                  <p className="muted small">These changes need approval. You can approve them yourself: publishing records your approval in the activity log.</p>
+                )}
+                {can("publish") && !awaitsApproval && (
                   <div className="row-end">
                     <button className="primary" disabled={busy || problems.length > 0} onClick={() => void publish()}>
                       Publish to guests
@@ -188,7 +196,7 @@ export function Publish() {
                     )}
                   </div>
                 )}
-                {can("publish") && later !== null && (
+                {can("publish") && !awaitsApproval && later !== null && (
                   <div className="stack">
                     <label>
                       Go live at (Cairo time)
@@ -249,9 +257,7 @@ export function Publish() {
                 <a href={q.url} target="_blank" rel="noreferrer">
                   {q.url}
                 </a>
-                <button className="ghost" onClick={() => void navigator.clipboard?.writeText(q.url)}>
-                  Copy
-                </button>
+                <CopyButton text={q.url} />
               </div>
             ))}
           </section>
