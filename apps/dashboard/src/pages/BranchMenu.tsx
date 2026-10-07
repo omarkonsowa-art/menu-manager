@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { SAVED_EVENT, api, get, type BranchProduct, type Catalog, type DraftPreview, type Promotion } from "../api";
 import { PendingItemsProvider, UnpublishedTag, usePendingItems } from "../UnpublishedChanges";
+import { useConfirm } from "../Confirm";
 import { Glyph, useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Loading, MenuItem, Notice, Popover, money, parsePounds, toPounds, useLoad, useStored } from "../ui";
@@ -44,6 +45,7 @@ export function BranchMenu() {
   const { can } = useSession();
   const { data, error, setData, reload } = useLoad(() => get<BranchProduct[]>(`/branches/${branchId}/products`), [branchId]);
   const catalog = useLoad(async () => (branch ? get<Catalog>(`/brands/${branch.brandId}/catalog`) : null), [branch?.brandId]);
+  const ask = useConfirm();
   const pendingItems = usePendingItems(branchId ? [branchId] : []);
   // Offers apply on top of the branch price; the draft preview has them worked out for right now.
   const offers = useLoad(async () => {
@@ -376,7 +378,12 @@ export function BranchMenu() {
             {mayAvailability && <button onClick={() => void bulk({ availability: "hidden" }, `Hid ${n}.`)}>Hide</button>}
             {can("branch.assign") && <button onClick={() => void bulk({ active: true }, `${n} on ${branch?.nameEn}'s draft menu.`)}>Sell here</button>}
             {can("branch.assign") && (
-              <button className="ghost danger" onClick={() => window.confirm(`Stop selling ${n} ${n === 1 ? "item" : "items"} at ${branch?.nameEn}? Master data is unchanged.`) && void bulk({ active: false }, `Took ${n} off ${branch?.nameEn}'s draft menu.`)}>
+              <button
+                className="ghost danger"
+                onClick={async () => {
+                  if (await ask({ title: `Stop selling ${n} ${n === 1 ? "item" : "items"} at ${branch?.nameEn}?`, body: "They leave this branch's menu on its next publish. The master catalog is unchanged.", confirmLabel: "Stop selling", danger: true })) await bulk({ active: false }, `Took ${n} off ${branch?.nameEn}'s draft menu.`);
+                }}
+              >
                 Stop selling
               </button>
             )}
@@ -433,6 +440,7 @@ function BranchRow({
   onOptionAvailability: (o: { id: string; name: { en: string } }, a: Availability) => void;
 }) {
   const { can } = useSession();
+  const ask = useConfirm();
   const sizeGroup = p.optionGroups.find((g) => g.kind === "size" && g.options.length);
   const hasOptions = p.optionGroups.some((g) => g.options.length);
   const optionOverrides = Object.keys(p.optionPriceOverrides ?? {}).length;
@@ -539,7 +547,7 @@ function BranchRow({
                 {p.active && can("branch.assign") && (
                   <>
                     <div className="menu-sep" />
-                    <MenuItem danger onClick={() => { close(); if (window.confirm(`Stop selling "${p.name.en}" at ${branchName}? The master item is unchanged.`)) onActive(false); }}>
+                    <MenuItem danger onClick={async () => { close(); if (await ask({ title: `Stop selling "${p.name.en}" at ${branchName}?`, body: "It leaves this branch's menu on its next publish. The master item is unchanged.", confirmLabel: "Stop selling", danger: true })) onActive(false); }}>
                       Stop selling at {branchName}…
                     </MenuItem>
                   </>

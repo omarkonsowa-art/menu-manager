@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import { api, get, type EditorCatalog, type EditorProduct } from "../api";
 import { Glyph, useOrg } from "../Shell";
 import { PendingItemsProvider, UnpublishedTag, usePendingItems } from "../UnpublishedChanges";
+import { useConfirm } from "../Confirm";
 import { useSession } from "../session";
 import { scheduleText } from "../schedule";
 import { Loading, MenuItem, Notice, Popover, money, useLoad, useStored } from "../ui";
@@ -54,6 +55,7 @@ export function Catalog() {
   const { brandId } = useParams();
   const { brands, branches } = useOrg();
   const brand = brands.find((b) => b.id === brandId);
+  const ask = useConfirm();
   const pendingItems = usePendingItems(branches.filter((b) => b.brandId === brandId).map((b) => b.id));
   const { can } = useSession();
   const { data: all, error, reload } = useLoad(() => get<EditorCatalog>(`/brands/${brandId}/catalog/editor`), [brandId]);
@@ -140,11 +142,11 @@ export function Catalog() {
     setFilters(v.filters);
     setQuery(v.query ?? "");
   };
-  const saveView = () => {
-    const name = window.prompt("Name this view", "");
-    if (!name?.trim()) return;
-    setSavedViews([...savedViews, { id: `v${Date.now()}`, name: name.trim(), filters, query }]);
-    setToast({ kind: "success", text: `Saved the view "${name.trim()}" on this device.` });
+  const saveView = async () => {
+    const name = await ask({ title: "Save this view", body: "The search and filters you have now, kept on this device for next time.", confirmLabel: "Save view", field: { label: "Name", placeholder: "For example: Needs photos", required: true } });
+    if (!name) return;
+    setSavedViews([...savedViews, { id: `v${Date.now()}`, name, filters, query }]);
+    setToast({ kind: "success", text: `Saved the view "${name}" on this device.` });
   };
 
   const toggleSelected = (ids: string[], on: boolean) => setSelected((s) => (on ? [...new Set([...s, ...ids])] : s.filter((x) => !ids.includes(x))));
@@ -528,6 +530,7 @@ function SectionGroup({
   filtering: boolean;
 }) {
   const { can } = useSession();
+  const ask = useConfirm();
   const { section } = group;
   const [dropAt, setDropAt] = useState<number | null>(null);
   const [sectionDrop, setSectionDrop] = useState(false);
@@ -612,7 +615,7 @@ function SectionGroup({
                     danger
                     onClick={async () => {
                       close();
-                      if (!window.confirm(`Archive the section "${name}"? It leaves branch menus on their next publish. Its items stay in the catalog and in their other sections.`)) return;
+                      if (!(await ask({ title: `Archive the section "${name}"?`, body: "It leaves branch menus on their next publish. Its items stay in the catalog and in their other sections.", confirmLabel: "Archive section", danger: true }))) return;
                       try {
                         await api("POST", `/categories/${section.id}/archive`);
                         await onChanged(`Archived the section "${name}". Restore it from Archived.`);
@@ -710,6 +713,7 @@ function ItemRow({
   onFailed: (e: unknown) => void;
 }) {
   const { can } = useSession();
+  const ask = useConfirm();
   const p = row.product;
   const name = nameOf(p.name);
   const memberOf = row.sectionIds.map((id) => sections.find((s) => s.id === id)).filter((s): s is Section => !!s);
@@ -831,9 +835,9 @@ function ItemRow({
                 {can("catalog.edit") && (
                   <MenuItem
                     danger
-                    onClick={() => {
+                    onClick={async () => {
                       close();
-                      if (!window.confirm(`Archive "${name}"? It leaves every branch menu on the next publish. You can restore it from Archived.`)) return;
+                      if (!(await ask({ title: `Archive "${name}"?`, body: "It leaves every branch menu on the next publish. You can restore it from Archived items.", confirmLabel: "Archive item", danger: true }))) return;
                       void act(() => api("POST", `/products/${p.id}/archive`), `Archived "${name}". It leaves every branch menu on the next publish; restore it from Archived.`);
                     }}
                   >

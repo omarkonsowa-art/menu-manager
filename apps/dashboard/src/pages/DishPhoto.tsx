@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from
 import { detectFrame, PHOTO_FRAME_CSS, PHOTO_LIMITS, photoFrameVars, photoSrc, sniffImage, variantWidths, type DishPhoto as Photo, type PhotoFrame } from "@menu/core";
 import { api } from "../api";
 import { Notice, useAction } from "../ui";
+import { useConfirm } from "../Confirm";
 
 const ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
 
@@ -95,6 +96,7 @@ function place(f: PhotoFrame, cx: number, cy: number): PhotoFrame {
  * guests see the change after each branch publishes.
  */
 export function DishPhoto({ productId, name, photo: initial, onChanged }: { productId: string; name: string; photo: Photo | null; onChanged?: () => void }) {
+  const ask = useConfirm();
   const [photo, setPhoto] = useState<Photo | null>(initial);
   const [focal, setFocal] = useState(initial?.focal ?? null);
   const [frame, setFrame] = useState<PhotoFrame | null>(initial?.frame ?? null);
@@ -185,7 +187,7 @@ export function DishPhoto({ productId, name, photo: initial, onChanged }: { prod
   };
 
   const remove = async () => {
-    if (!window.confirm(`Remove the photo from "${name}"? Menus already published keep it until the branch publishes again.`)) return;
+    if (!(await ask({ title: `Remove the photo from "${name}"?`, body: "Menus already published keep it until the branch publishes again.", confirmLabel: "Remove photo", danger: true }))) return;
     if (await run(() => api("DELETE", `/products/${productId}/photo`))) {
       reset(null);
       changed(`Photo removed from "${name}". Guests see the change after each branch publishes.`);

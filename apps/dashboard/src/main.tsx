@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { ConfirmProvider } from "./Confirm";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import { SessionProvider, useSession } from "./session";
 import { ConsoleShell, RestaurantShell, useOrg } from "./Shell";
@@ -131,7 +132,9 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
       <SessionProvider>
-        <App />
+        <ConfirmProvider>
+          <App />
+        </ConfirmProvider>
       </SessionProvider>
     </BrowserRouter>
   </StrictMode>,
