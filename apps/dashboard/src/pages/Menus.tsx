@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import { api, get, type Catalog, type MenuRecord } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
+import { useConfirm } from "../Confirm";
 import { Bilingual, Loading, Notice, useAction, useLoad } from "../ui";
 
 /**
@@ -10,6 +11,7 @@ import { Bilingual, Loading, Notice, useAction, useLoad } from "../ui";
  * menus it runs and when, on its own Menus & Scheduling screen.
  */
 export function Menus() {
+  const ask = useConfirm();
   const { brandId } = useParams();
   const { brands, branches } = useOrg();
   const brand = brands.find((b) => b.id === brandId);
@@ -22,7 +24,7 @@ export function Menus() {
   const firstBranch = branches.find((b) => b.brandId === brandId);
 
   const archive = async (m: MenuRecord) => {
-    if (!confirm(`Retire "${m.nameEn || m.nameAr}"? Every branch drops it at its next publish.`)) return;
+    if (!(await ask({ title: `Retire "${m.nameEn || m.nameAr}"?`, body: "Every branch drops it at its next publish.", confirmLabel: "Retire menu", danger: true }))) return;
     if (await run(() => api("POST", `/menus/${m.id}/archive`))) {
       setSaved(`Retired "${m.nameEn || m.nameAr}". Branches stop showing it when they next publish.`);
       await menus.reload();

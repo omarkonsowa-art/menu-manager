@@ -1,4 +1,5 @@
 import { Select } from "../Select";
+import { useConfirm } from "../Confirm";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { api, get, type Catalog, type Promotion, type PromotionKind, type Schedule } from "../api";
@@ -27,6 +28,7 @@ export function Promotions() {
   const brand = brands.find((b) => b.id === brandId);
   const brandBranches = branches.filter((b) => b.brandId === brandId);
   const { can } = useSession();
+  const ask = useConfirm();
   const [archived, setArchived] = useState(false);
   const list = useLoad(() => get<Promotion[]>(`/brands/${brandId}/promotions${archived ? "?archived=1" : ""}`), [brandId, archived]);
   const catalog = useLoad(() => get<Catalog>(`/brands/${brandId}/catalog`), [brandId]);
@@ -45,7 +47,7 @@ export function Promotions() {
   }, [catalog.data]);
 
   const end = async (p: Promotion) => {
-    if (!confirm(`End "${p.nameEn || p.nameAr}"? Each branch drops it at its next publish.`)) return;
+    if (!(await ask({ title: `End "${p.nameEn || p.nameAr}"?`, body: "Each branch drops it at its next publish.", confirmLabel: "End offer", danger: true }))) return;
     if (await run(() => api("POST", `/promotions/${p.id}/archive`))) {
       setSaved(`Ended "${p.nameEn || p.nameAr}". Guests stop seeing it after each branch publishes.`);
       await list.reload();

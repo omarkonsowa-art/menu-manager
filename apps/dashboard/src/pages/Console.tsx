@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, api, get, setSupportOrg, takeSupportEnded, type Organization, type Owner, type SupportAccess, type User } from "../api";
 import { useSession } from "../session";
+import { useConfirm } from "../Confirm";
 import { Loading, Notice, ShareLink, dateTime, linkOf, useAction, useLoad } from "../ui";
 
 /**
@@ -118,6 +119,7 @@ interface OrgDetail extends Omit<Organization, "brands"> {
 }
 
 export function OrganizationDetail() {
+  const ask = useConfirm();
   const { orgId } = useParams();
   const { me } = useSession();
   const isSuper = me?.user.platformRole === "super_admin";
@@ -153,16 +155,16 @@ export function OrganizationDetail() {
       try {
         return await api(method, path);
       } catch (e) {
-        if (isSuper && e instanceof ApiError && e.status === 409 && confirm(`${e.message}\n\nOverride and do it anyway? The organization will have no Owner of all brands.`)) {
+        if (isSuper && e instanceof ApiError && e.status === 409 && (await ask({ title: "Override and do it anyway?", body: `${e.message} The organization will have no Owner of all brands.`, confirmLabel: "Override", danger: true }))) {
           return await api(method, path, { force: true });
         }
         throw e;
       }
     }, msg);
 
-  const suspend = (e: FormEvent) => {
+  const suspend = async (e: FormEvent) => {
     e.preventDefault();
-    if (!confirm(`Suspend ${data.name}? Everyone in this organization loses dashboard access until it is reactivated.`)) return;
+    if (!(await ask({ title: `Suspend ${data.name}?`, body: "Everyone in this organization loses dashboard access until it is reactivated.", confirmLabel: "Suspend", danger: true }))) return;
     void act(() => api("POST", `/platform/organizations/${orgId}/suspend`, suspension), "Organization suspended. Its people are refused from their next request.").then(() =>
       setSuspension({ reason: "", hideMenu: false }),
     );
@@ -253,7 +255,7 @@ export function OrganizationDetail() {
             )}
           </>
         ) : (
-          <form className="stack" onSubmit={suspend}>
+          <form className="stack" onSubmit={(e) => void suspend(e)}>
             <p className="muted">Active. Suspending refuses every person in this organization from their next request; their sessions come back if you reactivate.</p>
             <label>
               Reason for suspending
@@ -304,11 +306,11 @@ export function OrganizationDetail() {
                         Enable
                       </button>
                     ) : (
-                      <button className="ghost danger" onClick={() => confirm(`Disable ${o.user.email}?`) && void ownerAct("POST", `/platform/users/${o.user.id}/disable`, "Account disabled.")}>
+                      <button className="ghost danger" onClick={async () => (await ask({ title: `Disable ${o.user.email}?`, confirmLabel: "Disable", danger: true })) && void ownerAct("POST", `/platform/users/${o.user.id}/disable`, "Account disabled.")}>
                         Disable
                       </button>
                     )}
-                    <button className="ghost danger" onClick={() => confirm(`Remove Owner access from ${o.user.email}?`) && void ownerAct("DELETE", `/platform/organizations/${orgId}/owners/${o.user.id}`, "Owner access removed.")}>
+                    <button className="ghost danger" onClick={async () => (await ask({ title: `Remove Owner access from ${o.user.email}?`, confirmLabel: "Remove", danger: true })) && void ownerAct("DELETE", `/platform/organizations/${orgId}/owners/${o.user.id}`, "Owner access removed.")}>
                       Remove
                     </button>
                   </td>
@@ -385,6 +387,7 @@ export function OrganizationDetail() {
  * later, and until then the deletion can be cancelled.
  */
 function DeleteOrganization({ org, onChanged }: { org: OrgDetail; onChanged: () => Promise<unknown> }) {
+  const ask = useConfirm();
   const [form, setForm] = useState({ confirmName: "", reason: "" });
   const [message, setMessage] = useState<string | null>(null);
   const action = useAction();
@@ -397,7 +400,7 @@ function DeleteOrganization({ org, onChanged }: { org: OrgDetail; onChanged: () 
   const schedule = async (e: FormEvent) => {
     e.preventDefault();
     setMessage(null);
-    if (!confirm(`Schedule ${org.name} for permanent deletion? Everything is removed in 7 days unless you cancel before then.`)) return;
+    if (!(await ask({ title: `Schedule ${org.name} for permanent deletion?`, body: "Everything is removed in 7 days unless you cancel before then.", confirmLabel: "Schedule deletion", danger: true }))) return;
     if (await action.run(() => api("POST", `/platform/organizations/${org.id}/deletion`, form))) {
       setForm({ confirmName: "", reason: "" });
       setMessage("Deletion scheduled. The Owners have been told.");
@@ -461,6 +464,7 @@ function DeleteOrganization({ org, onChanged }: { org: OrgDetail; onChanged: () 
 }
 
 export function Admins() {
+  const ask = useConfirm();
   const { me } = useSession();
   const isSuper = me?.user.platformRole === "super_admin";
   const { data, error, reload } = useLoad(() => get<User[]>("/platform/admins"), []);
@@ -482,7 +486,7 @@ export function Admins() {
   };
 
   const remove = async (u: User) => {
-    if (!confirm(`Remove ${u.email}? Their account is disabled.`)) return;
+    if (!(await ask({ title: `Remove ${u.email}?`, body: "Their account is disabled.", confirmLabel: "Remove admin", danger: true }))) return;
     setLink(null);
     if (await action.run(() => api("DELETE", `/platform/admins/${u.id}`))) {
       setMessage("Admin removed.");

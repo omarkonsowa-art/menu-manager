@@ -3,6 +3,7 @@ import { useParams } from "react-router";
 import { api, get, type QrCode } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
+import { useConfirm } from "../Confirm";
 import { Loading, Notice, useAction, useLoad } from "../ui";
 import { BrandQr } from "./BrandQr";
 
@@ -10,6 +11,9 @@ import { BrandQr } from "./BrandQr";
  * Turn what staff type ("1-12, 20, Terrace 1") into table names. Ranges of numbers expand; anything
  * else is a name. Returns an error message instead when it can't be read.
  */
+/** What a code is called on screen. The code every branch starts with was saved as "Tables", but it opens the whole branch. */
+const codeName = (q: QrCode) => (q.table ? `Table ${q.table}` : !q.label || q.label === "Tables" ? "Whole branch" : q.label);
+
 export function parseTables(text: string): string[] | string {
   const out: string[] = [];
   for (const part of text.split(/[,،\n]/).map((x) => x.trim()).filter(Boolean)) {
@@ -42,6 +46,7 @@ function BranchQrCodes({ branchId }: { branchId: string }) {
   const { branches } = useOrg();
   const branch = branches.find((b) => b.id === branchId);
   const { can } = useSession();
+  const ask = useConfirm();
   const manage = can("qr.manage");
   const codes = useLoad(() => get<QrCode[]>(`/branches/${branchId}/qr`), [branchId]);
   const [tables, setTables] = useState("");
@@ -73,7 +78,7 @@ function BranchQrCodes({ branchId }: { branchId: string }) {
     }
   };
   const setActive = async (q: QrCode, active: boolean) => {
-    if (!active && !confirm(`Switch off "${q.table ? `Table ${q.table}` : q.label}"? Scanning that printed card will stop opening the menu until you switch it back on.`)) return;
+    if (!active && !(await ask({ title: `Switch off "${codeName(q)}"?`, body: "Scanning that printed card will stop opening the menu until you switch it back on.", confirmLabel: "Switch off", danger: true }))) return;
     if (await run(() => api("PATCH", `/qr/${q.token}`, { active }))) {
       setDone(active ? "Switched back on. The printed card opens the menu again." : "Switched off. Print a new card for that table if it's needed.");
       await codes.reload();
@@ -141,10 +146,10 @@ function BranchQrCodes({ branchId }: { branchId: string }) {
             <div key={q.token} className={`card qr-card${q.active ? "" : " off"}`}>
               <label className="check qr-pick">
                 <input type="checkbox" checked={printable.includes(q.token)} disabled={!q.active} onChange={() => toggle(q.token)} aria-label="Choose for printing" />
-                <strong>{q.table ? `Table ${q.table}` : q.label || "Branch"}</strong>
+                <strong>{codeName(q)}</strong>
                 {!q.active && <span className="pill">Off</span>}
               </label>
-              <img src={`/api/qr/${q.token}/code.svg`} alt={`QR code for ${q.table ? `table ${q.table}` : q.label}`} width={140} height={140} loading="lazy" />
+              <img src={`/api/qr/${q.token}/code.svg`} alt={`QR code for ${codeName(q)}`} width={140} height={140} loading="lazy" />
               <a className="small qr-url" href={q.url} target="_blank" rel="noreferrer">
                 {q.url}
               </a>

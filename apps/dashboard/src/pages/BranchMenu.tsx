@@ -244,9 +244,6 @@ export function BranchMenu() {
           </p>
         </div>
         <div className="head-actions">
-          <Link className="button" to={`/branches/${branchId}/overrides`}>
-            Review overrides
-          </Link>
           <Link className="button primary" to={`/branches/${branchId}/publish`}>
             Preview &amp; Publish
           </Link>
@@ -447,7 +444,8 @@ function BranchRow({
   const optionsOut = Object.keys(p.optionAvailability ?? {}).length;
   const masterLabel = sizeGroup ? `from ${money(Math.min(...sizeGroup.options.map((o) => o.price)))}` : money(p.price);
   const state: Availability = (p.availability ?? "available") as Availability;
-  const status = !p.active ? null : p.availability === "sold_out" ? "sold_out" : p.availability === "hidden" ? "hidden" : hasPriceOverride(p) ? "override" : "active";
+  // Availability has its own column, so the status column only adds what that one does not say.
+  const status = !p.active ? null : hasPriceOverride(p) ? "override" : undefined;
 
   return (
     <>
@@ -531,7 +529,7 @@ function BranchRow({
           )}
         </td>
         <td className="c-status">
-          {status ? <StatusMark status={status} /> : <span className="status status-off"><span className="mark" aria-hidden />Not sold here</span>}
+          {status === null ? <span className="status status-off"><span className="mark" aria-hidden />Not sold here</span> : status && <StatusMark status={status} />}
           <UnpublishedTag productId={p.id} />
           {optionsOut > 0 && <span className="issue quiet">{optionsOut} {optionsOut === 1 ? "modifier" : "modifiers"} unavailable</span>}
         </td>
