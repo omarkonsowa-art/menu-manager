@@ -89,7 +89,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .chips{display:flex;gap:15px;overflow-x:auto;overflow-y:hidden;padding:10px 16px 8px;scrollbar-width:none;touch-action:pan-x;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scroll-padding-inline:16px;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%)}
 .chips::-webkit-scrollbar{display:none}
 .chip{flex:none;position:relative;border:1px solid transparent;background:none;color:var(--ink);border-radius:999px;padding:6px 10px;font-size:13.5px;font-weight:600;white-space:nowrap;transition:background .25s ease,color .25s ease,box-shadow .25s ease}
-.chip+.chip::before{content:"";position:absolute;inset-inline-start:-9.25px;top:28%;bottom:28%;width:1.5px;border-radius:1px;background:var(--muted);opacity:.45;transition:opacity .25s ease}
+.chip:not([hidden])+.chip::before{content:"";position:absolute;inset-inline-start:-9.25px;top:28%;bottom:28%;width:1.5px;border-radius:1px;background:var(--muted);opacity:.45;transition:opacity .25s ease}
 .chip[aria-current="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08),0 3px 6px -3px rgba(0,0,0,.18)}
 
 main{padding:4px 16px 0}
