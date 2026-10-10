@@ -42,5 +42,8 @@ Each line needs the named person's say-so. Nothing is switched on by default.
       `[env.production]` in `apps/guest/wrangler.toml`.
 - [ ] Set `ANALYTICS = "on"` in `apps/guest/wrangler.toml` for production and redeploy the guest menu.
 - [ ] Check staff phones are excluded and the first day's figures appear the next morning.
-- [ ] Uptime checks: Omar decides whether to switch on the schedule in `.github/workflows/uptime.yml`.
-      No load test against the live menu without Omar's go-ahead.
+- [x] Uptime checks (Omar, 10 October 2026): every 5 minutes from the API Worker's timer, results on
+      the Running costs and reliability page, email to the super admins when a menu fails two checks
+      in a row and when it is back. It runs on Cloudflare, so for a Cloudflare-wide outage add one
+      free outside monitor (for example UptimeRobot, 5-minute checks) on one production menu link.
+- [ ] No load test against the live (production) menu without Omar's go-ahead; staging is approved.

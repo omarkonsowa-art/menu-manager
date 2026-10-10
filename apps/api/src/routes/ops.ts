@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import { schema, type Db } from "@menu/db";
 import { dayRange, ensureAnalyticsSchema, localDay } from "@menu/analytics-server";
-import { ANNUAL_VISITS, availability, DEFAULT_PRICES, estimateCosts, loadPlan, MAX_PUBLISH_LAG_MS, normalizePrices, STRESS, type AiJob, type BranchUsage, type PriceList, type UptimeCheck } from "@menu/ops";
+import { ANNUAL_VISITS, availability, DEFAULT_PRICES, estimateCosts, loadPlan, MAX_PUBLISH_LAG_MS, normalizePrices, STRESS, type AiJob, type BranchUsage, type PriceList, type UptimeCheck, type UptimeTarget } from "@menu/ops";
 import { audit } from "../audit";
 import { actorOf, platform, type ApiDeps, type AppEnv, type Ctx } from "../env";
 
@@ -44,6 +44,39 @@ function rangeOf(c: Ctx) {
   return { from, to, start: dayRange(from).start, end: dayRange(to).end, days: Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 };
 }
 
+/** The operations tables (and the analytics ones the cost report reads). Safe to repeat. */
+export async function ensureOpsTables(db: Db): Promise<void> {
+  await ensureAnalyticsSchema(db);
+  for (const s of STATEMENTS) await db.execute(sql.raw(s));
+}
+
+/** What the checker should load: one active QR link of every live branch. */
+export async function uptimeTargets(db: Db, guestBaseUrl: string): Promise<UptimeTarget[]> {
+  const list = await db
+    .select({ branchId: branches.id, token: qrCodes.token, livePublicationId: branches.livePublicationId })
+    .from(qrCodes)
+    .innerJoin(branches, eq(branches.id, qrCodes.branchId))
+    .where(eq(qrCodes.active, true));
+  const seen = new Set<string>();
+  const targets = list.filter((t) => t.livePublicationId && !seen.has(t.branchId) && seen.add(t.branchId));
+  return targets.map((t) => ({ branchId: t.branchId, url: `${guestBaseUrl}/m/${t.token}`, livePublicationId: t.livePublicationId }));
+}
+
+/** Store a checker's results (anything malformed is skipped). Returns how many were stored. */
+export async function storeUptimeResults(db: Db, checker: string | null, results: unknown[]): Promise<number> {
+  let stored = 0;
+  for (const raw of results.slice(0, 500) as Record<string, unknown>[]) {
+    const at = Date.parse(String(raw?.checkedAt));
+    if (!Number.isFinite(at) || typeof raw.branchId !== "string" || typeof raw.url !== "string") continue;
+    const str = (v: unknown, n = 120) => (typeof v === "string" ? v.slice(0, n) : null);
+    await db.execute(sql`INSERT INTO ops_uptime_check (checked_at, branch_id, url, ok, status, latency_ms, served_publication_id, live_publication_id, error, checker)
+      VALUES (${new Date(at).toISOString()}, ${raw.branchId.slice(0, 80)}, ${raw.url.slice(0, 300)}, ${raw.ok === true}, ${Number(raw.status) || 0},
+        ${Math.max(0, Math.round(Number(raw.latencyMs) || 0))}, ${str(raw.servedPublicationId)}, ${str(raw.livePublicationId)}, ${str(raw.error, 300)}, ${str(checker, 80) ?? ""})`);
+    stored++;
+  }
+  return stored;
+}
+
 async function hasColumn(db: Db, table: string, column: string) {
   return rows<{ n: number }>(await db.execute(sql`SELECT count(*)::int n FROM information_schema.columns WHERE table_name = ${table} AND column_name = ${column}`))[0]!.n > 0;
 }
@@ -68,10 +101,7 @@ export function registerOpsRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   const { db } = deps;
   let ready: Promise<void> | null = null;
   const ensure = () =>
-    (ready ??= (async () => {
-      await ensureAnalyticsSchema(db);
-      for (const s of STATEMENTS) await db.execute(sql.raw(s));
-    })().catch((e) => {
+    (ready ??= ensureOpsTables(db).catch((e) => {
       ready = null;
       throw e;
     }));
@@ -225,31 +255,11 @@ export function registerOpsRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     });
   });
 
-  /** What the checker should load: every active QR link of every live branch. */
-  app.get("/ops/uptime/targets", async (c) => {
-    const list = await db
-      .select({ branchId: branches.id, token: qrCodes.token, livePublicationId: branches.livePublicationId })
-      .from(qrCodes)
-      .innerJoin(branches, eq(branches.id, qrCodes.branchId))
-      .where(eq(qrCodes.active, true));
-    const seen = new Set<string>();
-    const targets = list.filter((t) => t.livePublicationId && !seen.has(t.branchId) && seen.add(t.branchId));
-    return c.json(targets.map((t) => ({ branchId: t.branchId, url: `${deps.guestBaseUrl}/m/${t.token}`, livePublicationId: t.livePublicationId })));
-  });
+  app.get("/ops/uptime/targets", async (c) => c.json(await uptimeTargets(db, deps.guestBaseUrl)));
 
   app.post("/ops/uptime", async (c) => {
     const body = await c.req.json<{ checker?: string; results?: unknown }>();
-    const results = Array.isArray(body.results) ? body.results.slice(0, 500) : [];
-    let stored = 0;
-    for (const raw of results as Record<string, unknown>[]) {
-      const at = Date.parse(String(raw.checkedAt));
-      if (!Number.isFinite(at) || typeof raw.branchId !== "string" || typeof raw.url !== "string") continue;
-      const str = (v: unknown, n = 120) => (typeof v === "string" ? v.slice(0, n) : null);
-      await db.execute(sql`INSERT INTO ops_uptime_check (checked_at, branch_id, url, ok, status, latency_ms, served_publication_id, live_publication_id, error, checker)
-        VALUES (${new Date(at).toISOString()}, ${raw.branchId.slice(0, 80)}, ${raw.url.slice(0, 300)}, ${raw.ok === true}, ${Number(raw.status) || 0},
-          ${Math.max(0, Math.round(Number(raw.latencyMs) || 0))}, ${str(raw.servedPublicationId)}, ${str(raw.livePublicationId)}, ${str(raw.error, 300)}, ${str(body.checker, 80) ?? ""})`);
-      stored++;
-    }
+    const stored = await storeUptimeResults(db, typeof body.checker === "string" ? body.checker : null, Array.isArray(body.results) ? body.results : []);
     return c.json({ stored });
   });
 }
