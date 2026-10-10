@@ -1,5 +1,5 @@
 {
-  "id": "ac1c1291-1a7c-444b-95f3-38f4d74382d3",
+  "id": "a4feea5b-c74d-4c2f-bd2e-75f9c31ec930",
   "prevId": "a1261836-3ad9-45fa-876e-d4e0a15a8653",
   "version": "7",
   "dialect": "postgresql",
@@ -3192,6 +3192,12 @@
         "totp_enabled_at": {
           "name": "totp_enabled_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "totp_last_step": {
+          "name": "totp_last_step",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },

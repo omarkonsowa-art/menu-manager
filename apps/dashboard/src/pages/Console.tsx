@@ -55,6 +55,7 @@ function SupportAccessList() {
 
 /** Platform console: organizations and their Owners (decisions D9–D12). Owners add everyone else. */
 export function Organizations() {
+  const { me } = useSession();
   const { data, error, reload } = useLoad(() => get<Organization[]>("/platform/organizations"), []);
   const [name, setName] = useState("");
   const [supportEnded] = useState(takeSupportEnded);
@@ -76,6 +77,11 @@ export function Organizations() {
           <p className="muted">Set up restaurant groups and their Owners. Owners then add their own teams.</p>
         </div>
       </div>
+      {me && !me.user.twoStep && (
+        <Notice kind="warning">
+          Your account can create organizations and Owners. Protect it with <Link to="/account">two-step sign-in</Link>.
+        </Notice>
+      )}
       {supportEnded && <Notice kind="warning">Your support access to that organization has ended (it expired or its Owner revoked it), so you're back in the console.</Notice>}
       <SupportAccessList />
       {error && <Notice kind="error">{error}</Notice>}
@@ -296,6 +302,11 @@ export function OrganizationDetail() {
                     {o.user.status === "active" && (
                       <button className="ghost" onClick={() => void act(() => api("POST", `/platform/users/${o.user.id}/send-reset`), "Password reset link sent.")}>
                         Send password reset
+                      </button>
+                    )}
+                    {o.user.twoStep && (
+                      <button className="ghost" onClick={async () => (await ask({ title: `Turn off two-step sign-in for ${o.user.email}?`, body: "For a lost phone. They're signed out everywhere and can set it up again after signing in.", confirmLabel: "Turn off", danger: true })) && void act(() => api("POST", `/platform/users/${o.user.id}/two-step/reset`), "Two-step sign-in turned off.")}>
+                        Turn off two-step…
                       </button>
                     )}
                     <button className="ghost" onClick={() => void act(() => api("POST", `/platform/users/${o.user.id}/sign-out`), "Signed out on every device.")}>

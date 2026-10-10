@@ -131,6 +131,8 @@ export const publicUser = (u: UserRow) => ({
   platformRole: u.platformRole,
   organizationId: u.organizationId,
   status: u.status,
+  /** Two-step sign-in is on. */
+  twoStep: !!u.totpEnabledAt,
   createdAt: u.createdAt,
 });
 
@@ -150,4 +152,9 @@ export async function createFirstSuperAdmin(db: Db, email: string, name: string)
   await audit(db, { actor: "setup", actorKind: "system", action: "create", entity: "platform_admin", entityId: id, after: { email: e, platformRole: "super_admin" } });
   const [user] = await db.select().from(users).where(eq(users.id, id));
   return { user: user!, inviteToken: await issueEmailToken(db, id, "invite") };
+}
+
+/** Turn two-step sign-in off for an account (by the person, or for a lost phone by an Owner or the platform). */
+export async function turnOffTwoStep(db: Db, userId: string) {
+  await db.update(schema.users).set({ totpSecret: null, totpEnabledAt: null, totpLastStep: null, recoveryCodes: null, updatedAt: new Date() }).where(eq(schema.users.id, userId));
 }

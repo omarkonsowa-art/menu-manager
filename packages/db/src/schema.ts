@@ -412,6 +412,8 @@ export const users = pgTable("users", {
   /** Two-step sign-in: the authenticator app's secret (base32), set when setup starts; on once enabledAt is set. */
   totpSecret: text("totp_secret"),
   totpEnabledAt: timestamp("totp_enabled_at", { withTimezone: true }),
+  /** The last 30-second step a code was accepted for, so one code can't be used twice. */
+  totpLastStep: integer("totp_last_step"),
   /** Hashes of the unused one-time recovery codes. */
   recoveryCodes: jsonb("recovery_codes").$type<string[]>(),
   status: text("status", { enum: ["invited", "active", "disabled"] }).notNull().default("invited"),

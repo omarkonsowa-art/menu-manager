@@ -4,7 +4,8 @@ import { and, asc, eq } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { can, canAnywhere, demand, type Principal, type Target } from "../auth/access";
 import { CAPABILITIES, isCapability } from "../auth/capabilities";
-import { findOrCreateMember, insertGrants, normalizeEmail, publicUser, resolveGrantInput, sendInvite, type GrantInput } from "../accounts";
+import { findOrCreateMember, insertGrants, normalizeEmail, publicUser, resolveGrantInput, sendInvite, turnOffTwoStep, type GrantInput } from "../accounts";
+import { revokeAllSessions } from "../auth/sessions";
 import { audit } from "../audit";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
 import { newId } from "../ids";
@@ -198,6 +199,23 @@ export function registerTeamRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await db.delete(grants).where(eq(grants.id, row.grant.id));
     await audit(db, { ...actorOf(p), action: "grant.remove", entity: "user", entityId: row.grant.userId, before: row.grant });
     await notifyAccessChange(db, deps, { grant: row.grant, roleName: row.role.name, added: false, actor: p.user.id, actorName: p.user.name || p.user.email });
+    return c.json({ ok: true });
+  });
+
+  /**
+   * Lost phone: an Owner (access to the whole organization) turns a person's two-step sign-in off and
+   * signs them out everywhere, so they can sign in with their password and set it up again.
+   */
+  app.post("/team/members/:userId/two-step/reset", async (c) => {
+    const p = merchant(c);
+    const orgId = p.user.organizationId!;
+    demand(p, "access.grant", { orgId });
+    const [user] = await db.select().from(users).where(and(eq(users.id, c.req.param("userId")), eq(users.organizationId, orgId)));
+    if (!user) throw new HTTPException(404, { message: "Person not found" });
+    if (user.id === p.user.id) throw new HTTPException(400, { message: "Turn your own off from Your account" });
+    await turnOffTwoStep(db, user.id);
+    await revokeAllSessions(db, user.id);
+    await audit(db, { ...actorOf(p), action: "auth.two_step_reset", entity: "user", entityId: user.id });
     return c.json({ ok: true });
   });
 

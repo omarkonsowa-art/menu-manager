@@ -107,6 +107,8 @@ export interface User {
   platformRole: "super_admin" | "platform_admin" | null;
   organizationId: string | null;
   status: "invited" | "active" | "disabled";
+  /** Two-step sign-in is on. */
+  twoStep?: boolean;
 }
 
 export interface Me {
