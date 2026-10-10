@@ -608,8 +608,9 @@ function quickAdd(btn: HTMLButtonElement, pid: string, tapped: boolean) {
   const p = data.products[pid];
   if (!p || p.availability === "sold_out") return;
   const line: OrderLine = { pid, qty: 1, sel: defaultSelection(p) };
-  // Dishes that need choices (two sides, a sauce…) open instead, so the guest picks them.
-  if (selectionProblem(p, line.sel, lang)) return openDish(pid, btn.closest<HTMLElement>(".dish")?.dataset.placementId, tapped);
+  // Dishes with any choices inside (sizes, sides, extras) open instead, so the guest picks them
+  // rather than getting the first option without asking.
+  if (p.optionGroups.some((g) => g.options.length) || selectionProblem(p, line.sel, lang)) return openDish(pid, btn.closest<HTMLElement>(".dish")?.dataset.placementId, tapped);
   const same = order.find((l) => sameLine(l, line));
   if (same) same.qty = Math.min(99, same.qty + 1);
   else order.push(line);
