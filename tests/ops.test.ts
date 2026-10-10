@@ -7,6 +7,7 @@ import { ensureAnalyticsSchema, ingest, localDay, rollupDay } from "@menu/analyt
 import { checkMenus, type UptimeTarget } from "@menu/ops";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
+import { runUptimeCheck } from "../apps/api/src/uptime";
 import { startGuest } from "../scripts/local-env";
 import { seedAccounts, seedSeekhMashwy } from "../scripts/seed";
 
@@ -86,6 +87,37 @@ describe("uptime checks", () => {
     expect((await call("/ops/uptime/targets", { token: "wrong" })).status).toBe(401);
     const noOps = createApi({ db: dbHandle.db, store: guest.store, guestBaseUrl: guest.url, mailer: new MemoryMailer(), appBaseUrl: "http://app.local" });
     expect((await noOps.request("/api/ops/uptime/targets", { headers: { authorization: `Bearer ${OPS_TOKEN}` } })).status).toBe(404);
+  });
+});
+
+describe("uptime check from the API timer", () => {
+  it("checks every live menu, and emails the super admins once when a menu is down and once when it is back", async () => {
+    const targets = (await call("/ops/uptime/targets", { token: OPS_TOKEN })).body as unknown as UptimeTarget[];
+    const b = targets.find((t) => t.branchId === seed.branchB.id)!;
+    let bDown = false;
+    const fetchVia: typeof fetch = (input, init) => (bDown && String(input) === b.url ? Promise.reject(new Error("connection refused")) : fetch(input, init));
+    const mailer = new MemoryMailer();
+    const run = () => runUptimeCheck(dbHandle.db, { guestBaseUrl: guest.url, appBaseUrl: "http://app.local", mailer, fetch: fetchVia });
+    const alerts = () => mailer.sent.filter((m) => m.tag.startsWith("uptime-")).map((m) => m.tag);
+
+    // The checks stored by the tests above end with failures for branch B, so this first run is its recovery.
+    expect(await run()).toMatchObject({ checked: 2, down: [] });
+    mailer.sent.length = 0;
+    bDown = true;
+    expect((await run()).down).toEqual([seed.branchB.id]);
+    expect(alerts()).toEqual([]); // one failed check is not an outage yet
+    await run();
+    expect(alerts()).toEqual(["uptime-down"]);
+    expect(mailer.sent.at(-1)!.subject).toMatch(/^Menu down: /);
+    await run();
+    expect(alerts()).toEqual(["uptime-down"]); // still down: no repeat
+    bDown = false;
+    await run();
+    expect(alerts()).toEqual(["uptime-down", "uptime-up"]);
+    await run();
+    expect(alerts()).toEqual(["uptime-down", "uptime-up"]);
+    const stored = (await dbHandle.db.execute(sql`SELECT count(*)::int n FROM ops_uptime_check WHERE checker = 'api-timer'`)) as unknown as { rows?: { n: number }[] } | { n: number }[];
+    expect((Array.isArray(stored) ? stored : stored.rows!)[0]!.n).toBe(12);
   });
 });
 
