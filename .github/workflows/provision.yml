@@ -28,7 +28,9 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      SUFFIX: ${{ inputs.environment == 'production' && '' || '-staging' }}
+      # Staging resources end in -staging, production's have no suffix. (Written this way round because
+      # an empty string is falsy in expressions: `production && '' || '-staging'` gave -staging.)
+      SUFFIX: ${{ inputs.environment == 'staging' && '-staging' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
