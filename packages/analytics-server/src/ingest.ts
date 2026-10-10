@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { Db } from "@menu/db";
 import { EVENT_NAMES, type AnalyticsEvent, type Batch } from "@menu/analytics";
 import { ensurePartition } from "./schema";
@@ -55,13 +55,16 @@ export async function ingest(db: Db, msg: IngestMessage): Promise<{ stored: numb
     return { stored: 0, quarantined: 1 };
   }
   const offset = msg.received_at - msg.batch.sent_at;
-  let stored = 0;
-  let quarantined = 0;
+  const receivedAt = new Date(msg.received_at).toISOString();
+  // One INSERT per table per batch, not one per event: every query goes through Hyperdrive, whose
+  // daily allowance is shared by the whole Cloudflare account, so a burst of guest events must not
+  // use it up and lock staff out of the dashboard.
+  const bad: SQL[] = [];
+  const rows: SQL[] = [];
   for (const raw of events) {
     const c = check(raw, offset, msg.received_at);
     if (!c.ok) {
-      quarantined++;
-      await db.execute(sql`INSERT INTO analytics_quarantine (reason, payload) VALUES (${c.reason}, ${JSON.stringify(raw)}::jsonb)`);
+      bad.push(sql`(${c.reason}, ${JSON.stringify(raw)}::jsonb)`);
       continue;
     }
     const e = c.event;
@@ -69,15 +72,21 @@ export async function ingest(db: Db, msg: IngestMessage): Promise<{ stored: numb
     // gets the same key unless its device clock was corrected and the correction moved it across midnight.
     const on = day(c.occurredAt);
     await ensurePartition(db, on);
+    rows.push(sql`(${on}, ${e.event_id}, ${e.name}, ${e.rule_version ?? 1}, ${new Date(c.occurredAt).toISOString()}, ${receivedAt},
+        ${e.session_id}, ${e.visitor_id ?? null}, ${e.brand_id}, ${e.branch_id}, ${e.publication_id}, ${!!e.internal},
+        ${msg.device_class ?? null}, ${msg.country ?? null}, ${msg.city ?? null}, ${JSON.stringify(e)}::jsonb)`);
+  }
+  if (bad.length) await db.execute(sql`INSERT INTO analytics_quarantine (reason, payload) VALUES ${sql.join(bad, sql`, `)}`);
+  let stored = 0;
+  if (rows.length) {
     const result = await db.execute(sql`
       INSERT INTO analytics_event (occurred_on, event_id, name, rule_version, occurred_at, received_at, session_id, visitor_id,
         brand_id, branch_id, publication_id, internal, device_class, country, city, event)
-      VALUES (${on}, ${e.event_id}, ${e.name}, ${e.rule_version ?? 1}, ${new Date(c.occurredAt).toISOString()}, ${new Date(msg.received_at).toISOString()},
-        ${e.session_id}, ${e.visitor_id ?? null}, ${e.brand_id}, ${e.branch_id}, ${e.publication_id}, ${!!e.internal},
-        ${msg.device_class ?? null}, ${msg.country ?? null}, ${msg.city ?? null}, ${JSON.stringify(e)}::jsonb)
+      VALUES ${sql.join(rows, sql`, `)}
       ON CONFLICT DO NOTHING`);
-    stored += (result as { affectedRows?: number; rowCount?: number }).affectedRows ?? (result as { rowCount?: number }).rowCount ?? 0;
+    stored = (result as { affectedRows?: number; rowCount?: number }).affectedRows ?? (result as { rowCount?: number }).rowCount ?? 0;
   }
+  const quarantined = bad.length;
   if (msg.ip && events[0]?.branch_id) {
     await db.execute(sql`INSERT INTO analytics_ip (received_at, branch_id, ip, events) VALUES (${new Date(msg.received_at).toISOString()}, ${String(events[0].branch_id)}, ${msg.ip}, ${events.length})`);
   }
