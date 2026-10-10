@@ -107,6 +107,8 @@ export interface User {
   platformRole: "super_admin" | "platform_admin" | null;
   organizationId: string | null;
   status: "invited" | "active" | "disabled";
+  /** Two-step sign-in is on. */
+  twoStep?: boolean;
 }
 
 export interface Me {
@@ -164,6 +166,11 @@ export interface Branch {
   /** Contact guests see when nothing on the menu is available. */
   phone?: string | null;
   whatsapp?: string | null;
+  /** Shown near the end of the guest menu. */
+  wifiName?: string | null;
+  wifiPassword?: string | null;
+  hoursEn?: string | null;
+  hoursAr?: string | null;
 }
 
 export interface Option {
@@ -218,6 +225,8 @@ export interface EditorCatalog {
 export interface BranchProduct extends Product {
   active: boolean;
   availability: "available" | "sold_out" | "hidden" | null;
+  /** Sold out for today only: when it comes back by itself. */
+  soldOutUntil?: string | null;
   priceOverride: number | null;
   optionPriceOverrides: Record<string, number>;
   /** optionId -> sold out or hidden at this branch; missing options are available. */

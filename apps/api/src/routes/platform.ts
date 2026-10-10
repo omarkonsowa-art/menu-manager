@@ -4,7 +4,7 @@ import { and, asc, eq, gt, inArray, isNull, ne, or } from "drizzle-orm";
 import { schema, type Db } from "@menu/db";
 import { keys } from "@menu/core";
 import { issueEmailToken, RESET_MINUTES, revokeAllSessions } from "../auth/sessions";
-import { ensureStarterRoles, findOrCreateMember, insertGrants, linkUnlessEmailed, normalizeEmail, publicUser, resolveGrantInput, sendInvite } from "../accounts";
+import { ensureStarterRoles, findOrCreateMember, insertGrants, linkUnlessEmailed, normalizeEmail, publicUser, resolveGrantInput, sendInvite, turnOffTwoStep } from "../accounts";
 import { resetEmail } from "../email/templates";
 import { createBrand, type BrandInput } from "../brands";
 import { audit } from "../audit";
@@ -441,6 +441,17 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await db.update(users).set({ status, updatedAt: new Date() }).where(eq(users.id, user.id));
     await audit(db, { ...actorOf(p), organizationId: user.organizationId, action: "user.enable", entity: "user", entityId: user.id });
     return c.json({ ok: true, status });
+  });
+
+  /** Lost phone: turns two-step sign-in off for an Owner or admin and signs them out everywhere. They set it up again. */
+  app.post("/platform/users/:userId/two-step/reset", async (c) => {
+    const p = platform(c);
+    const user = await managedAccount(p, c.req.param("userId"));
+    if (user.id === p.user.id) throw new HTTPException(400, { message: "Turn your own off from Your account" });
+    await turnOffTwoStep(db, user.id);
+    await revokeAllSessions(db, user.id);
+    await audit(db, { ...actorOf(p), organizationId: user.organizationId, action: "auth.two_step_reset", entity: "user", entityId: user.id });
+    return c.json({ ok: true });
   });
 
   /** Signs the person out on every device. */

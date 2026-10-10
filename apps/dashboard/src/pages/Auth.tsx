@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
-import { api } from "../api";
+import { ApiError, api } from "../api";
 import { useSession } from "../session";
 import { Notice, useAction } from "../ui";
 
@@ -19,14 +19,30 @@ function AuthCard({ title, children }: { title: string; children: React.ReactNod
 export function SignIn() {
   const { reload } = useSession();
   const navigate = useNavigate();
-  const from = (useLocation().state as { from?: string } | null)?.from;
+  const state = useLocation().state as { from?: string; reset?: boolean } | null;
+  const from = state?.from;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  // Two-step sign-in: after a right password, the server asks for the code from the authenticator app.
+  const [needCode, setNeedCode] = useState(false);
+  const [code, setCode] = useState("");
   const { busy, error, run } = useAction();
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const ok = await run(() => api("POST", "/auth/login", { email, password }));
+    const ok = await run(async () => {
+      try {
+        return await api("POST", "/auth/login", { email, password, ...(needCode ? { code } : {}) });
+      } catch (err) {
+        if (err instanceof ApiError && err.body.twoStep) {
+          const first = !needCode;
+          setNeedCode(true);
+          // The first ask isn't an error, just the next step.
+          if (first) return undefined;
+        }
+        throw err;
+      }
+    });
     if (ok) {
       await reload();
       navigate(from && from !== "/sign-in" ? from : "/");
@@ -36,6 +52,7 @@ export function SignIn() {
   return (
     <AuthCard title="Sign in">
       <form onSubmit={submit} className="stack">
+        {state?.reset && <Notice kind="success">New password saved. Sign in with it and a code from your authenticator app.</Notice>}
         <label>
           Email
           <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
@@ -44,9 +61,17 @@ export function SignIn() {
           Password
           <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </label>
+        {needCode && (
+          <label>
+            Code from your authenticator app
+            {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
+            <input inputMode="numeric" autoComplete="one-time-code" dir="ltr" value={code} onChange={(e) => setCode(e.target.value)} required autoFocus placeholder="123 456" />
+            <small className="muted">Lost your phone? Type one of your recovery codes instead.</small>
+          </label>
+        )}
         <Notice kind="error">{error}</Notice>
         <button className="primary" disabled={busy}>
-          {busy ? "Signing in…" : "Sign in"}
+          {busy ? "Signing in…" : needCode ? "Verify and sign in" : "Sign in"}
         </button>
         <Link to="/forgot-password">Forgot your password?</Link>
       </form>
@@ -98,8 +123,10 @@ function SetPassword({ mode }: { mode: "invite" | "reset" }) {
     e.preventDefault();
     if (password !== confirm) return setError("The two passwords don't match.");
     const path = mode === "invite" ? "/auth/accept-invite" : "/auth/reset-password";
-    const ok = await run(() => api("POST", path, mode === "invite" ? { token, password, name } : { token, password }));
-    if (ok) {
+    const ok = await run(() => api<{ twoStep?: boolean }>("POST", path, mode === "invite" ? { token, password, name } : { token, password }));
+    // With two-step sign-in on, a reset link doesn't sign in by itself: sign in with the new password and a code.
+    if (ok?.twoStep) navigate("/sign-in", { state: { reset: true } });
+    else if (ok) {
       await reload();
       navigate("/");
     }

@@ -1,9 +1,11 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { getCookie } from "hono/cookie";
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { schema } from "@menu/db";
-import { loadBranchStates, loadCatalog, getBranchProduct } from "./catalog";
+import { loadBranchStates, loadCatalog, getBranchProduct, getBranchWithBrand } from "./catalog";
+import { nextRestock } from "./restock";
+import { forgetNextRelease } from "./release-timer";
 import { acceptImport, createImportJob } from "./imports";
 import { aiBudget, createAiImportJob, estimateAiImport, mediaTypeOf } from "./ai-import";
 import { draftSnapshot, publishAvailability } from "./publish";
@@ -272,6 +274,9 @@ export function createApi(deps: ApiDeps) {
     demand(p, "catalog.view", t);
     const { products: all } = await loadCatalog(db, t.brandId);
     const states = new Map((await loadBranchStates(db, t.branchId)).map((s) => [s.productId, s]));
+    const backAt = new Map(
+      (await db.select({ productId: branchProducts.productId, at: branchProducts.soldOutUntil }).from(branchProducts).where(and(eq(branchProducts.branchId, t.branchId), isNotNull(branchProducts.soldOutUntil)))).map((r) => [r.productId, r.at]),
+    );
     return c.json(
       all.map((prod) => {
         const s = states.get(prod.id);
@@ -279,6 +284,8 @@ export function createApi(deps: ApiDeps) {
           ...prod,
           active: !!s,
           availability: s?.availability ?? null,
+          /** Sold out for today only: when it comes back by itself. */
+          soldOutUntil: backAt.get(prod.id) ?? null,
           priceOverride: s?.priceOverride ?? null,
           optionPriceOverrides: s?.optionPriceOverrides ?? {},
           optionAvailability: s?.optionAvailability ?? {},
@@ -312,7 +319,8 @@ export function createApi(deps: ApiDeps) {
     const { branchId } = t;
     const productId = c.req.param("productId");
     await assertProductInBrand(db, productId, t.brandId);
-    const body = await c.req.json<{ active?: boolean; availability?: "available" | "sold_out" | "hidden"; priceOverride?: number | null }>();
+    const body = await c.req.json<{ active?: boolean; availability?: "available" | "sold_out" | "hidden"; priceOverride?: number | null; forToday?: boolean }>();
+    if (body.forToday && body.availability !== "sold_out") throw new HTTPException(400, { message: "forToday goes with availability sold_out" });
     if ("priceOverride" in body && !isPrice(body.priceOverride)) throw new HTTPException(400, { message: "priceOverride must be a whole number of piastres, or null" });
     const before = await getBranchProduct(db, branchId, productId);
     const changesAssignment = body.active === false || !before;
@@ -322,8 +330,10 @@ export function createApi(deps: ApiDeps) {
     if (body.active === false) {
       await db.delete(branchProducts).where(where);
     } else {
+      // Sold out "for today only" comes back by itself the next morning (restock.ts); any other availability change cancels that.
+      const soldOutUntil = body.forToday ? nextRestock(new Date(), (await getBranchWithBrand(db, branchId))!.branch.timezone) : null;
       const set = {
-        ...(body.availability ? { availability: body.availability } : {}),
+        ...(body.availability ? { availability: body.availability, soldOutUntil } : {}),
         ...("priceOverride" in body ? { priceOverride: body.priceOverride ?? null } : {}),
         updatedAt: new Date(),
       };
@@ -331,6 +341,7 @@ export function createApi(deps: ApiDeps) {
     }
     const after = await getBranchProduct(db, branchId, productId);
     await audit(db, { ...actorOf(p), action: "update", entity: "branch_product", entityId: `${branchId}/${productId}`, before, after });
+    if (body.forToday) await forgetNextRelease(store.kv);
     const released = availabilityLive ? await publishAvailability(db, store, branchId, actorOf(p)) : null;
     return c.json({ ...(after ?? { active: false }), publishedAvailability: released?.publicationId ?? null });
   });

@@ -830,6 +830,11 @@ function ItemRow({
                 {(can("catalog.edit") || can("price.edit")) && <MenuItem onClick={() => { close(); onDialog({ kind: "modifiers", product: p }); }}>Manage modifiers</MenuItem>}
                 {can("catalog.edit") && <MenuItem onClick={() => { close(); onDialog({ kind: "schedule", product: p }); }}>Availability schedule</MenuItem>}
                 {can("menu.edit") && <MenuItem onClick={() => { close(); onDialog({ kind: "sections", product: p }); }}>Manage menu sections</MenuItem>}
+                {can("catalog.edit") && (p.price == null || can("price.edit")) && (memberOf.length === 0 || can("menu.edit")) && (
+                  <MenuItem onClick={() => { close(); void act(() => api("POST", `/products/${p.id}/duplicate`), `Duplicated "${name}". The copy sits right below it, named "${name} (copy)": rename it, then turn it on in the branches that sell it.`); }}>
+                    Duplicate item
+                  </MenuItem>
+                )}
                 {(can("menu.edit") && section) || can("catalog.edit") ? <div className="menu-sep" /> : null}
                 {can("menu.edit") && section && (
                   <MenuItem onClick={() => { close(); void act(() => api("DELETE", `/categories/${section.id}/products/${p.id}`), `Removed "${name}" from ${nameOf(section.name)}. It stays in the catalog${memberOf.length > 1 ? " and its other sections" : ""}. ${AFTER_PUBLISH}`); }}>

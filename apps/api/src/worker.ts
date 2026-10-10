@@ -4,6 +4,7 @@ import { schema, type Db } from "@menu/db";
 import { createApi } from "./app";
 import { releasesMayBeDue, rememberNextRelease } from "./release-timer";
 import { runDueReleases } from "./scheduled-releases";
+import { runDueRestocks } from "./restock";
 import { runDueDeletions } from "./org-deletion";
 import { mailerFromEnv } from "./email/mailer";
 import { aiImportFromEnv } from "./ai-import";
@@ -91,6 +92,7 @@ export default {
     if (!(await releasesMayBeDue(env.MENU_KV, now))) return;
     await withDb(env, ctx, async (db, store) => {
       await runDueReleases(db, store, now, { mailer: mailerFromEnv(env), appBaseUrl: env.APP_BASE_URL });
+      await runDueRestocks(db, store, now);
       await rememberNextRelease(db, store.kv);
     });
   },

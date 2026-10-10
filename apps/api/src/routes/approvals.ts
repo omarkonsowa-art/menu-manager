@@ -9,7 +9,7 @@ import { APPROVE_CAP, DEFAULT_RULES, mayApprove, rulesFor } from "../approvals/p
 import { authorsOf as authorsOfBranch, blockedBody, chosenBranches, executePublish as executePlan, pendingFor as pendingForSource, planPublish as planPublishSource, type BranchTarget, type PublishPlan } from "../approvals/plan";
 import { approvalDecidedEmail, approvalRequestedEmail } from "../email/templates";
 import { branchManagersOf, notify } from "../notify";
-import { livePublication, publicationOf, rollbackBranch, rollbackSource, type PublishResult } from "../publish";
+import { discardBranchDraft, livePublication, publicationOf, rollbackBranch, rollbackSource, type PublishResult } from "../publish";
 import { audit } from "../audit";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { newId, sha256 } from "../ids";
@@ -181,6 +181,21 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { swee
       .orderBy(desc(approvalRequests.createdAt))
       .limit(1);
     return c.json({ livePublicationId: live?.id ?? null, changes, categories, needsApproval, selfApproves, problems, warnings, changeHash: hash, approvalRequest: request ?? null });
+  });
+
+  /**
+   * Throw away this branch's unpublished draft (dishes it sells, its prices, the menus it runs), back
+   * to what guests see now. Nothing is published, so no approval is needed. Master Catalog edits are
+   * shared with other branches and stay; the answer counts the changes still waiting.
+   */
+  app.post("/branches/:branchId/discard", async (c) => {
+    const p = merchant(c);
+    const t = (await branchTarget(db, p, c.req.param("branchId"))) as BranchTarget;
+    demand(p, "menu.rollback", t);
+    const done = await discardBranchDraft(db, t.branchId, actorOf(p));
+    if (!done) throw new HTTPException(409, { message: "This branch has never been published, so there's nothing to go back to." });
+    const { changes } = await pendingFor(t);
+    return c.json({ ...done, remaining: changes.length });
   });
 
   const planPublish = (p: Principal, t: BranchTarget) => planPublishSource(db, p, t);

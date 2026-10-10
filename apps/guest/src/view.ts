@@ -34,6 +34,9 @@ export const UI = {
     estimate: "Estimated total",
     estimateNote: "An estimate to help you choose. Your waiter confirms the bill.",
     clearOrder: "Clear order",
+    showWaiter: "Show the waiter",
+    waiterDone: "Done",
+    waiterHint: "Hand your phone to the waiter so they can read your order.",
     clearQuestion: "Clear all dishes from your order?",
     keep: "Keep",
     remove: "Remove",
@@ -57,6 +60,9 @@ export const UI = {
     pickMore: (n: number, group: string) => `Choose ${n} more: ${group}`,
     optionSoldOut: "A choice is sold out",
     notNow: "Not available now",
+    hours: "Opening hours",
+    wifi: "Wi-Fi",
+    wifiPassword: "Password",
   },
   ar: {
     search: "ابحث عن طبق، مثل كفتة أو ملوخية",
@@ -86,6 +92,9 @@ export const UI = {
     estimate: "الإجمالي التقريبي",
     estimateNote: "تقدير لمساعدتك في الاختيار. النادل يؤكد الحساب.",
     clearOrder: "مسح الطلب",
+    showWaiter: "اعرض على الويتر",
+    waiterDone: "تم",
+    waiterHint: "سلّم موبايلك للويتر عشان يقرأ طلبك.",
     clearQuestion: "هل تريد مسح كل الأطباق من طلبك؟",
     keep: "إبقاء",
     remove: "حذف",
@@ -109,6 +118,9 @@ export const UI = {
     pickMore: (n: number, group: string) => `اختر ${n} أيضًا: ${group}`,
     optionSoldOut: "أحد الاختيارات نفد",
     notNow: "غير متاح الآن",
+    hours: "مواعيد العمل",
+    wifi: "واي فاي",
+    wifiPassword: "كلمة السر",
   },
 } as const;
 
@@ -275,6 +287,26 @@ export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: D
     })
     .join("");
   return html || closedHTML(data, lang, view);
+}
+
+/**
+ * The end of the menu: the branch's opening hours and guest Wi-Fi, and the brand's note (taxes and
+ * service, for example). Empty when none are set. Network names and passwords stay left to right.
+ */
+export function infoHTML(data: MenuData, lang: Locale): string {
+  const ui = UI[lang];
+  const d = data.branch.details;
+  const note = data.brand.design?.branding.note;
+  const rows: string[] = [];
+  const hours = d?.hours && pick(d.hours, lang);
+  if (hours) rows.push(`<div class="info-row"><span class="info-k">${ui.hours}</span><span class="info-v">${esc(hours)}</span></div>`);
+  if (d?.wifi)
+    rows.push(
+      `<div class="info-row"><span class="info-k">${ui.wifi}</span><span class="info-v"><bdi dir="ltr">${esc(d.wifi.name)}</bdi>${d.wifi.password ? ` · ${ui.wifiPassword} <bdi dir="ltr" class="info-pass">${esc(d.wifi.password)}</bdi>` : ""}</span></div>`,
+    );
+  const noteText = note && pick(note, lang);
+  if (noteText) rows.push(`<p class="info-note">${esc(noteText)}</p>`);
+  return rows.join("");
 }
 
 /** Digits with an optional leading +, as tel: and wa.me links want them. */

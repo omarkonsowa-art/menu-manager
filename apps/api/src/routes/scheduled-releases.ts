@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { forgetNextRelease } from "../release-timer";
+import { runDueRestocks } from "../restock";
 import { branchTarget, can, demand, type Principal } from "../auth/access";
 import { blockedBody, chosenBranches, planPublish, type BranchTarget, type PublishPlan } from "../approvals/plan";
 import { runDueReleases } from "../scheduled-releases";
@@ -147,7 +148,9 @@ export function registerScheduledReleaseRoutes(app: Hono<AppEnv>, deps: ApiDeps)
    */
   app.post("/internal/scheduled-releases/run", async (c) => {
     if (!deps.internalToken || c.req.header("authorization") !== `Bearer ${deps.internalToken}`) return c.json({ error: "unauthorized" }, 401);
-    const results = await runDueReleases(db, store, new Date(), { mailer: deps.mailer, appBaseUrl: deps.appBaseUrl });
-    return c.json({ ran: results.length, results });
+    const now = new Date();
+    const results = await runDueReleases(db, store, now, { mailer: deps.mailer, appBaseUrl: deps.appBaseUrl });
+    const restocked = await runDueRestocks(db, store, now);
+    return c.json({ ran: results.length, results, restocked });
   });
 }

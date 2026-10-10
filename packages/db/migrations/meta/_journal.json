@@ -141,6 +141,13 @@
       "when": 1791065633691,
       "tag": "0019_guest_extras",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1791645432334,
+      "tag": "0020_day_tools",
+      "breakpoints": true
     }
   ]
 }

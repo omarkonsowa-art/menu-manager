@@ -109,6 +109,11 @@ export const branches = pgTable(
     /** Optional contact guests see when nothing on the menu is available (and on the branch picker). */
     phone: text("phone"),
     whatsapp: text("whatsapp"),
+    /** Guest Wi-Fi shown on the menu, and opening hours as plain text per language. Null: not shown. */
+    wifiName: text("wifi_name"),
+    wifiPassword: text("wifi_password"),
+    hoursEn: text("hours_en"),
+    hoursAr: text("hours_ar"),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("branches_brand_slug").on(t.brandId, t.slug)],
@@ -257,9 +262,11 @@ export const branchProducts = pgTable(
       .notNull()
       .default("available"),
     priceOverride: integer("price_override"),
+    /** Sold out "for today only": back to available at this moment (the branch's next midnight). */
+    soldOutUntil: timestamp("sold_out_until", { withTimezone: true }),
     updatedAt: updatedAt(),
   },
-  (t) => [primaryKey({ columns: [t.branchId, t.productId] })],
+  (t) => [primaryKey({ columns: [t.branchId, t.productId] }), index("branch_products_sold_out_until").on(t.soldOutUntil)],
 );
 
 export const branchOptionPrices = pgTable(
@@ -402,6 +409,13 @@ export const users = pgTable("users", {
   organizationId: text("organization_id").references(() => organizations.id),
   /** Null until the person accepts their invitation and sets a password. */
   passwordHash: text("password_hash"),
+  /** Two-step sign-in: the authenticator app's secret (base32), set when setup starts; on once enabledAt is set. */
+  totpSecret: text("totp_secret"),
+  totpEnabledAt: timestamp("totp_enabled_at", { withTimezone: true }),
+  /** The last 30-second step a code was accepted for, so one code can't be used twice. */
+  totpLastStep: integer("totp_last_step"),
+  /** Hashes of the unused one-time recovery codes. */
+  recoveryCodes: jsonb("recovery_codes").$type<string[]>(),
   status: text("status", { enum: ["invited", "active", "disabled"] }).notNull().default("invited"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),

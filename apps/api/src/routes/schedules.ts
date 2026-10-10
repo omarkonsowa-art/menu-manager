@@ -68,7 +68,7 @@ export function registerScheduleRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const p = merchant(c);
     const t = await branchTarget(db, p, c.req.param("branchId"));
     demand(p, "branch.manage", t);
-    const body = await c.req.json<{ timezone?: string; nameEn?: string; nameAr?: string; phone?: string | null; whatsapp?: string | null }>();
+    const body = await c.req.json<{ timezone?: string; nameEn?: string; nameAr?: string; phone?: string | null; whatsapp?: string | null; wifiName?: string | null; wifiPassword?: string | null; hoursEn?: string | null; hoursAr?: string | null }>();
     if (body.timezone !== undefined && !(typeof body.timezone === "string" && isValidTimezone(body.timezone))) throw bad("timezone must be an IANA timezone such as Africa/Cairo");
     const set: Partial<typeof branches.$inferInsert> = Object.fromEntries((["timezone", "nameEn", "nameAr"] as const).filter((k) => isText(body[k])).map((k) => [k, body[k]!.trim()]));
     // Guest contact numbers: empty or null clears one. They reach guests with the next publish.
@@ -80,7 +80,17 @@ export function registerScheduleRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       if (n && !PHONE.test(n)) throw bad(`${k} must be a phone number such as +20 100 123 4567`);
       set[k] = n;
     }
-    if (!Object.keys(set).length) throw bad("Send timezone, nameEn, nameAr, phone or whatsapp");
+    // Guest Wi-Fi and opening hours, shown near the end of the menu: empty or null clears one. Also live with the next publish.
+    const LIMITS = { wifiName: 64, wifiPassword: 64, hoursEn: 200, hoursAr: 200 } as const;
+    for (const k of Object.keys(LIMITS) as (keyof typeof LIMITS)[]) {
+      const v = body[k];
+      if (v === undefined) continue;
+      if (v !== null && typeof v !== "string") throw bad(`${k} must be text`);
+      const n = v?.trim() || null;
+      if (n && n.length > LIMITS[k]) throw bad(`${k} must be ${LIMITS[k]} characters or fewer`);
+      set[k] = n;
+    }
+    if (!Object.keys(set).length) throw bad("Send timezone, nameEn, nameAr, phone, whatsapp, wifiName, wifiPassword, hoursEn or hoursAr");
     const [before] = await db.select().from(branches).where(eq(branches.id, t.branchId));
     await db.update(branches).set(set).where(eq(branches.id, t.branchId));
     await audit(db, { ...actorOf(p), action: "update", entity: "branch", entityId: t.branchId, before, after: set });

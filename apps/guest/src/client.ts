@@ -15,6 +15,7 @@ import {
   esc,
   groupNote,
   groupTitle,
+  infoHTML,
   kindOf,
   menusLine,
   optionPrice,
@@ -254,6 +255,11 @@ function renderChrome() {
   q.setAttribute("aria-label", t().search);
   $("#clear").setAttribute("aria-label", t().clear);
   $("#foot").lastElementChild!.textContent = updatedText(data, lang);
+  const info = document.querySelector<HTMLElement>("#info");
+  if (info) {
+    info.innerHTML = infoHTML(data, lang);
+    info.hidden = !info.innerHTML;
+  }
   renderFoot();
   renderOrderButton();
 }
@@ -511,7 +517,9 @@ scrim.addEventListener("click", (e) => {
   if (e.target === scrim) closeSheet();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeSheet();
+  if (e.key !== "Escape") return;
+  if (waiterView) closeWaiter();
+  else closeSheet();
 });
 
 /** A dish: pick size and options, choose how many, add it to the Order. */
@@ -687,7 +695,7 @@ function openOrder(confirming = false, again = false) {
     ? ""
     : confirming
       ? `<span class="notch-wrap"><div class="confirm notched"><span>${ui.clearQuestion}</span><span style="display:flex;gap:8px"><button type="button" class="ghost" data-no>${ui.keep}</button><button type="button" class="primary" data-yes>${ui.clearOrder}</button></span></div></span>`
-      : `<span class="notch-wrap"><button type="button" class="ghost notched" data-clear>${ui.clearOrder}</button></span>`;
+      : `<button type="button" class="primary waiter-btn" data-waiter>${ui.showWaiter}</button><span class="notch-wrap"><button type="button" class="ghost notched" data-clear>${ui.clearOrder}</button></span>`;
   // Empty or not, the receipt keeps its head and estimate, so it never changes shape abruptly.
   const sheet = openSheet(
     `<div class="grab"></div>
@@ -704,6 +712,7 @@ function openOrder(confirming = false, again = false) {
     if (!b) return;
     if (b.hasAttribute("data-close")) return closeSheet();
     if (orderBusy) return;
+    if (b.hasAttribute("data-waiter")) return press(b, 120, showWaiter);
     if (b.hasAttribute("data-clear")) return press(b, 180, () => morphFoot(() => openOrder(true, true)));
     if (b.hasAttribute("data-no")) return press(b, 180, () => morphFoot(() => openOrder(false, true)));
     if (b.hasAttribute("data-yes")) return press(b, 200, clearAll);
@@ -719,6 +728,59 @@ function openOrder(confirming = false, again = false) {
       openOrder(false, true);
     }
   });
+}
+/*
+ * "Show the waiter": the order in big, high-contrast text, filling the screen, so the guest can
+ * turn the phone round. Dishes that can't be served now are left out. The dish name also shows in
+ * the other language, since the waiter may read the menu in Arabic while the guest reads English.
+ */
+let waiterView: HTMLElement | null = null;
+let wakeLock: { release(): Promise<void> } | null = null;
+function showWaiter() {
+  if (waiterView || !order.length) return;
+  const ui = t();
+  const other = lang === "ar" ? "en" : "ar";
+  const off = offNow(data, new Date());
+  const lines = order
+    .filter((l) => {
+      const p = data.products[l.pid] as SnapshotProduct | undefined;
+      return p && p.availability !== "sold_out" && !off.has(l.pid);
+    })
+    .map((l) => {
+      const p = data.products[l.pid] as SnapshotProduct;
+      const name = pick(p.name, lang);
+      const alt = pick(p.name, other);
+      const det = selectionNames(p, l.sel, lang);
+      return `<li><span class="wq">${l.qty}×</span><div><strong>${esc(name)}</strong>${alt && alt !== name ? `<small lang="${other}" dir="${other === "ar" ? "rtl" : "ltr"}">${esc(alt)}</small>` : ""}${det.length ? `<span class="wd">${det.map(esc).join(" · ")}</span>` : ""}</div></li>`;
+    })
+    .join("");
+  const el = document.createElement("div");
+  el.className = "waiter";
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-modal", "true");
+  el.setAttribute("aria-label", ui.showWaiter);
+  el.innerHTML = `<div class="waiter-head"><strong>${esc(pick(data.brand.name, lang))}</strong><button type="button" class="primary" data-done>${ui.waiterDone}</button></div>
+<ol>${lines || `<li><div>${emptyHTML()}</div></li>`}</ol>
+<p class="waiter-hint">${ui.waiterHint}</p>`;
+  el.addEventListener("click", (e) => {
+    if ((e.target as Element).closest("[data-done]")) closeWaiter();
+  });
+  document.body.append(el);
+  waiterView = el;
+  $<HTMLButtonElement>("[data-done]", el).focus();
+  // Keep the screen awake while the waiter reads; not every browser allows it, and that's fine.
+  const nav = navigator as Navigator & { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } };
+  nav.wakeLock?.request("screen").then(
+    (l) => (waiterView ? (wakeLock = l) : void l.release()),
+    () => {},
+  );
+}
+function closeWaiter() {
+  waiterView?.remove();
+  waiterView = null;
+  void wakeLock?.release().catch(() => {});
+  wakeLock = null;
+  $<HTMLButtonElement>("[data-waiter]", scrim)?.focus();
 }
 const emptyHTML = () => `<div class="empty"><strong>${t().emptyOrder}</strong>${t().emptyOrderHint}</div>`;
 const calm = () => reduced() || !Element.prototype.animate;

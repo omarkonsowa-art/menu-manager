@@ -55,7 +55,7 @@ export function Branches() {
           <tr>
             <th>Branch</th>
             <th>Address in links</th>
-            <th>Guest contact</th>
+            <th>Guest contact and info</th>
             <th />
           </tr>
         </thead>
@@ -69,11 +69,11 @@ export function Branches() {
                 </div>
               </td>
               <td className="muted">{b.slug}</td>
-              <td className="muted small">{[b.phone && `Phone ${b.phone}`, b.whatsapp && `WhatsApp ${b.whatsapp}`].filter(Boolean).join(" · ") || "None"}</td>
+              <td className="muted small">{[b.phone && `Phone ${b.phone}`, b.whatsapp && `WhatsApp ${b.whatsapp}`, (b.hoursEn || b.hoursAr) && "Hours", b.wifiName && "Wi-Fi"].filter(Boolean).join(" · ") || "None"}</td>
               <td className="actions">
                 {can("branch.manage") && (
                   <button className="ghost" onClick={() => setContactOf(b)}>
-                    Edit contact
+                    Edit contact and info
                   </button>
                 )}
                 {can("branch.assign") && brandBranches.length > 1 && (
@@ -277,14 +277,22 @@ function CopySetup({ to, from, onClose, onDone }: { to: Branch; from: Branch[]; 
   );
 }
 
-/** The branch's phone and WhatsApp, shown on the guest menu when nothing is available right now. */
+/**
+ * The branch's phone and WhatsApp (shown on the guest menu when nothing is available right now), and
+ * its opening hours and guest Wi-Fi (shown near the end of the menu). All reach guests with the next publish.
+ */
 function EditContact({ branch, onClose, onDone }: { branch: Branch; onClose: () => void; onDone: () => void }) {
   const [phone, setPhone] = useState(branch.phone ?? "");
   const [whatsapp, setWhatsapp] = useState(branch.whatsapp ?? "");
+  const [hoursEn, setHoursEn] = useState(branch.hoursEn ?? "");
+  const [hoursAr, setHoursAr] = useState(branch.hoursAr ?? "");
+  const [wifiName, setWifiName] = useState(branch.wifiName ?? "");
+  const [wifiPassword, setWifiPassword] = useState(branch.wifiPassword ?? "");
   const { busy, error, run } = useAction();
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (await run(() => api("PATCH", `/branches/${branch.id}`, { phone: phone.trim() || null, whatsapp: whatsapp.trim() || null }))) onDone();
+    const body = { phone: phone.trim() || null, whatsapp: whatsapp.trim() || null, hoursEn: hoursEn.trim() || null, hoursAr: hoursAr.trim() || null, wifiName: wifiName.trim() || null, wifiPassword: wifiName.trim() ? wifiPassword.trim() || null : null };
+    if (await run(() => api("PATCH", `/branches/${branch.id}`, body))) onDone();
   };
   return (
     <div className="dialog-backdrop" onClick={onClose}>
@@ -299,6 +307,26 @@ function EditContact({ branch, onClose, onDone }: { branch: Branch; onClose: () 
           <label>
             WhatsApp
             <input type="tel" dir="ltr" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="+20 100 123 4567" />
+          </label>
+        </div>
+        <h3>Opening hours and Wi-Fi</h3>
+        <p className="muted small">Shown near the end of the menu. Leave a field empty to hide it. Guests see changes after the next publish.</p>
+        <div className="grid-2">
+          <label>
+            Opening hours (English)
+            <input value={hoursEn} maxLength={200} onChange={(e) => setHoursEn(e.target.value)} placeholder="Daily 12 pm – 2 am" />
+          </label>
+          <label>
+            Opening hours (Arabic)
+            <input dir="rtl" lang="ar" value={hoursAr} maxLength={200} onChange={(e) => setHoursAr(e.target.value)} placeholder="يوميًا من ١٢ ظهرًا حتى ٢ صباحًا" />
+          </label>
+          <label>
+            Wi-Fi network
+            <input dir="ltr" value={wifiName} maxLength={64} onChange={(e) => setWifiName(e.target.value)} placeholder="SeekhMashwy-Guests" />
+          </label>
+          <label>
+            Wi-Fi password
+            <input dir="ltr" value={wifiPassword} maxLength={64} disabled={!wifiName.trim()} onChange={(e) => setWifiPassword(e.target.value)} placeholder="Optional" />
           </label>
         </div>
         <Notice kind="error">{error}</Notice>
