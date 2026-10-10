@@ -6,7 +6,7 @@ import { MemoryMailer } from "../apps/api/src/email/mailer";
 import { acceptInvite, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail, type ApiCall } from "../scripts/seed";
 import { memoryStore } from "./helpers";
 
-/** Discard all changes: a branch's unpublished draft goes back to what guests see now. */
+/** Everyday menu tools: discarding a draft, duplicating a dish. */
 const xlsx = fileURLToPath(new URL("./seekh-mashwy-test-prices.xlsx", import.meta.url));
 
 let dbHandle: Awaited<ReturnType<typeof createLocalDb>>;
@@ -59,5 +59,32 @@ describe("discard unpublished changes", () => {
     const token = await acceptInvite(api, tokenFromEmail(mailer, "staff@local.test", "invite"), LOCAL_PASSWORD);
     const res = await api.request(`/api/branches/${seed.branchA.id}/discard`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
     expect(res.status).toBe(403);
+  });
+});
+
+describe("duplicate a dish", () => {
+  it("copies content, options and placement, but not SKU or branch activations", async () => {
+    type Editor = { products: { id: string; nameEn: string; nameAr: string; price: number | null; sku: string | null }[]; categories: { id: string; productIds: string[] }[] };
+    type Cat = { products: { id: string; name: { en: string }; optionGroups: { kind: string; name: { en: string }; options: { id: string; price: number }[] }[] }[]; categories: { id: string; productIds: string[] }[] };
+    const cat = await owner<Cat>("GET", `/brands/${seed.brandId}/catalog`);
+    const src = cat.products.find((p) => p.optionGroups.some((g) => g.options.length > 1))!;
+    await owner("PATCH", `/products/${src.id}`, { sku: "SKU-1" });
+    const copy = await owner<{ id: string; nameEn: string; nameAr: string; categoryIds: string[] }>("POST", `/products/${src.id}/duplicate`);
+    expect(copy.nameEn).toBe(`${src.name.en} (copy)`);
+    expect(copy.nameAr.endsWith("(نسخة)")).toBe(true);
+
+    const after = await owner<Cat>("GET", `/brands/${seed.brandId}/catalog`);
+    const dup = after.products.find((p) => p.id === copy.id)!;
+    expect(dup.optionGroups.map((g) => [g.kind, g.name.en, g.options.map((o) => o.price)])).toEqual(src.optionGroups.map((g) => [g.kind, g.name.en, g.options.map((o) => o.price)]));
+    expect(dup.optionGroups.flatMap((g) => g.options.map((o) => o.id)).some((id) => src.optionGroups.some((g) => g.options.some((o) => o.id === id)))).toBe(false);
+    for (const c of after.categories.filter((c) => c.productIds.includes(src.id))) {
+      expect(c.productIds[c.productIds.indexOf(src.id) + 1]).toBe(copy.id);
+    }
+    expect(copy.categoryIds.length).toBeGreaterThan(0);
+
+    const editor = await owner<Editor>("GET", `/brands/${seed.brandId}/catalog/editor`);
+    expect(editor.products.find((p) => p.id === copy.id)!.sku).toBeNull();
+    const branch = await owner<{ id: string; active: boolean }[]>("GET", `/branches/${seed.branchA.id}/products`);
+    expect(branch.find((p) => p.id === copy.id)?.active ?? false).toBe(false);
   });
 });
