@@ -170,14 +170,17 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { swee
     const p = merchant(c);
     const t = (await branchTarget(db, p, c.req.param("branchId"))) as BranchTarget;
     demand(p, "catalog.view", t);
-    const { changes, categories, needsApproval, problems, warnings, hash, live } = await pendingFor(t);
+    const { changes, categories, needsApproval, problems, warnings, hash, live, rules } = await pendingFor(t);
+    // Whether this person's own publish would count as the approval (Owners, or a rule that allows it),
+    // so the page can offer one clear action instead of "Ask for approval" beside a Publish that fails.
+    const selfApproves = needsApproval.length > 0 && mayApprove(p, t, needsApproval, rules, await authorsOf(t, live, [p.user.id])).ok;
     const [request] = await db
       .select()
       .from(approvalRequests)
       .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "publish"), eq(approvalRequests.changeHash, hash), inArray(approvalRequests.status, ["pending", "approved"])))
       .orderBy(desc(approvalRequests.createdAt))
       .limit(1);
-    return c.json({ livePublicationId: live?.id ?? null, changes, categories, needsApproval, problems, warnings, changeHash: hash, approvalRequest: request ?? null });
+    return c.json({ livePublicationId: live?.id ?? null, changes, categories, needsApproval, selfApproves, problems, warnings, changeHash: hash, approvalRequest: request ?? null });
   });
 
   const planPublish = (p: Principal, t: BranchTarget) => planPublishSource(db, p, t);

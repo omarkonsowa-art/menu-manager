@@ -145,7 +145,8 @@ app.get("/m/:token", async (c) => {
   // The service worker keeps this with its saved copy and won't show that copy offline after it.
   c.header("X-Menu-Expires", expires!.toISOString());
   try {
-    c.env.MENUS_SERVED?.writeDataPoint({ indexes: [snap.branch.id], blobs: [snap.brand.id, snap.publicationId, token, lang], doubles: [1] });
+    // The service worker's own copy of a page the guest already loaded (x-menu-warm) isn't a second visit.
+    if (c.req.header("x-menu-warm") !== "1") c.env.MENUS_SERVED?.writeDataPoint({ indexes: [snap.branch.id], blobs: [snap.brand.id, snap.publicationId, token, lang], doubles: [1] });
   } catch {
     // Counting must never break the menu.
   }

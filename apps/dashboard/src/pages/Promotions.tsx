@@ -1,9 +1,10 @@
 import { Select } from "../Select";
 import { useConfirm } from "../Confirm";
 import { useMemo, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import { api, get, type Catalog, type Promotion, type PromotionKind, type Schedule } from "../api";
 import { useOrg } from "../Shell";
+import { PublishLink } from "../PublishLink";
 import { useSession } from "../session";
 import { ScheduleEditor, cleanSchedule, scheduleText } from "../schedule";
 import { Bilingual, Loading, Notice, money, parsePounds, toPounds, useAction, useLoad } from "../ui";
@@ -77,7 +78,7 @@ export function Promotions() {
       <Notice kind="success">
         {saved && (
           <>
-            {saved} {brandBranches[0] && <Link to={`/branches/${brandBranches[0].id}/publish`}>Preview &amp; Publish</Link>}
+            {saved} <PublishLink brandId={brandId!} />
           </>
         )}
       </Notice>

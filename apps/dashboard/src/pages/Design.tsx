@@ -1,8 +1,9 @@
 import { Select } from "../Select";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { designTokens, fontById, fontsUrl, PALETTE_KEYS, type Palette } from "@menu/core";
-import { ApiError, api, get, type Branding, type DesignDraft, type DesignLibrary, type DesignState, type Layout } from "../api";
+import { renderMenu } from "@menu/guest/src/render";
+import { ApiError, api, get, type Branding, type DesignDraft, type DesignLibrary, type DesignState, type DraftPreview, type Layout } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { useConfirm } from "../Confirm";
@@ -362,7 +363,7 @@ export function Design() {
               </button>
             </div>
           </div>
-          <ThemePreview draft={draft} scheme={scheme} lang={lang} brandName={lang === "ar" ? (brand?.nameAr ?? "") : (brand?.nameEn ?? "")} />
+          <MenuPreview brandId={brandId!} draft={draft} scheme={scheme} lang={lang} fallback={<ThemePreview draft={draft} scheme={scheme} lang={lang} brandName={lang === "ar" ? (brand?.nameAr ?? "") : (brand?.nameEn ?? "")} />} />
           <p className="muted small">Updates as you edit, before saving. Showing {scheme} colors.</p>
           <Release brandId={brandId!} state={s} dirty={dirty} onDone={() => void state.reload()} />
         </section>
@@ -379,6 +380,34 @@ function MiniSwatch({ palette }: { palette: Palette }) {
       ))}
     </span>
   );
+}
+
+/**
+ * The real guest page of one of the brand's branches, drawn with the unsaved design, so the preview
+ * shows the brand's own dishes, banners and logo exactly as guests will. Falls back to the sample
+ * phone when the brand has no branch this person can open.
+ */
+function MenuPreview({ brandId, draft, scheme, lang, fallback }: { brandId: string; draft: DesignDraft; scheme: "light" | "dark"; lang: "ar" | "en"; fallback: ReactNode }) {
+  const { branches } = useOrg();
+  const branchId = branches.find((b) => b.brandId === brandId)?.id;
+  const menu = useLoad(() => (branchId ? get<DraftPreview>(`/branches/${branchId}/preview`) : Promise.resolve(null)), [branchId]);
+  // Redraw once a slider or color picker settles, not on every step of the drag.
+  const [shown, setShown] = useState(draft);
+  useEffect(() => {
+    const t = setTimeout(() => setShown(draft), 250);
+    return () => clearTimeout(t);
+  }, [draft]);
+  const html = useMemo(() => {
+    const m = menu.data;
+    if (!m) return "";
+    const base = m.brand.design ?? { version: 1 as const, banners: [] };
+    // The iframe follows the dashboard's own light or dark setting, so pin the scheme being edited.
+    const branding = { ...shown.branding, colorScheme: scheme === "dark" && shown.branding.dark ? ("dark" as const) : ("light" as const) };
+    const snap = { ...m, brand: { ...m.brand, design: { ...base, template: shown.template, layout: shown.layout, branding } } };
+    return renderMenu(snap, lang, "preview", m.view ? new Date(m.view.at) : new Date()).replace("</head>", "<style>.lang{visibility:hidden}</style></head>");
+  }, [menu.data, shown, scheme, lang]);
+  if (!branchId || menu.error) return <>{fallback}</>;
+  return <div className="phone">{html ? <iframe title="Design preview" srcDoc={html} sandbox="allow-scripts" /> : <Loading />}</div>;
 }
 
 const SAMPLE = {

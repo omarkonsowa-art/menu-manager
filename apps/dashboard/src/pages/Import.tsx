@@ -1,8 +1,9 @@
 import { useRef, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import { ApiError, api, get, type AiBudget, type AiEstimate, type ImportIssue, type ImportJob } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
+import { PublishLink } from "../PublishLink";
 import { Notice, useAction, useLoad } from "../ui";
 
 const SEVERITY = { error: "Must fix", warning: "Check", info: "Note" } as const;
@@ -26,7 +27,7 @@ function aiError(e: unknown): string {
  */
 export function Import() {
   const { brandId } = useParams();
-  const { brands, branches } = useOrg();
+  const { brands } = useOrg();
   const brand = brands.find((b) => b.id === brandId);
   const { can } = useSession();
   const budget = useLoad(() => get<AiBudget>(`/brands/${brandId}/imports/ai-budget`), [brandId]);
@@ -93,7 +94,6 @@ export function Import() {
 
   const issues = job?.preview.issues ?? [];
   const errors = issues.filter((i) => i.severity === "error");
-  const firstBranch = branches.find((b) => b.brandId === brandId);
   const pages = job?.preview.source?.pages;
   const where = (i: ImportIssue) => {
     if (!i.rows.length) return null;
@@ -187,7 +187,7 @@ export function Import() {
         <Notice kind="success">
           Imported: {accepted.created} new dishes, {accepted.updated} updated, {accepted.unchanged} unchanged
           {accepted.priceChanges.length ? `, ${accepted.priceChanges.length} master price changes` : ""}. Changes are in the draft.{" "}
-          {firstBranch && <Link to={`/branches/${firstBranch.id}/publish`}>Preview &amp; Publish</Link>}
+          <PublishLink brandId={brandId!} />
         </Notice>
       )}
 

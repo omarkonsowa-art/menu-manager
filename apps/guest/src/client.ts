@@ -279,12 +279,14 @@ const diets = new Set<Dietary>();
 function applySearch() {
   // أ/إ/آ, ة/ه, ى/ي and tashkeel all match each other; the menu text itself is shown unchanged.
   const q = normalizeQuery(query);
+  // In Favorites mode only hearted dishes are drawn, so only they count as results.
+  const favsOnly = $("#main").classList.contains("favs");
   let any = false;
   for (const sec of $$("#main .cat")) {
     let n = 0;
     for (const d of $$(".dish", sec)) {
       const p = data.products[d.dataset.productId!]!;
-      const hit = (!q || [p.name.en, p.name.ar, p.description.en, p.description.ar].some((s) => normalizeQuery(s).includes(q))) && [...diets].every((x) => p.dietary?.includes(x));
+      const hit = (!q || [p.name.en, p.name.ar, p.description.en, p.description.ar].some((s) => normalizeQuery(s).includes(q))) && [...diets].every((x) => p.dietary?.includes(x)) && (!favsOnly || d.classList.contains("is-fav"));
       d.hidden = !hit;
       if (hit) n++;
     }
@@ -298,6 +300,12 @@ function applySearch() {
     empty.innerHTML = q && unavailable.some((n) => n.includes(q))
       ? `<strong>${t().unavailable}</strong>`
       : q ? `<strong>${t().noResults} “${esc(query)}”</strong>${t().noResultsHint}` : `<strong>${t().noResults}</strong>`;
+  // Searching from far down the menu: bring the first results up under the search box instead of
+  // leaving the guest at whatever is left of the page's old length.
+  if (q || diets.size) {
+    const top = $("#main").getBoundingClientRect().top + scrollY - $(".nav").offsetHeight;
+    if (scrollY > top) scrollTo(0, Math.max(0, top));
+  }
 }
 const q = $<HTMLInputElement>("#q");
 q.addEventListener("input", () =>
@@ -1163,4 +1171,13 @@ document.addEventListener("visibilitychange", checkLive);
 addEventListener("online", checkLive);
 if (fromSaved) void checkLive();
 // Keep the menu readable offline once it has loaded (see /m/sw.js).
-if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("/m/sw.js", { scope: "/m/" }).catch(() => {});
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  const firstVisit = !navigator.serviceWorker.controller;
+  navigator.serviceWorker
+    .register("/m/sw.js", { scope: "/m/" })
+    .then(() => navigator.serviceWorker.ready)
+    // This page loaded before the worker was in charge: have it save the page and menu data now, so
+    // the menu still opens offline after a single scan.
+    .then((reg) => { if (firstVisit) reg.active?.postMessage({ warm: [location.pathname, $("#main").dataset.menu] }); })
+    .catch(() => {});
+}

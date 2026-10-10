@@ -44,6 +44,21 @@ const savedPage = (hit) => {
   const saved = Number(hit.headers.get("x-menu-saved")) || 0;
   return hit.text().then((html) => new Response(html.replace("<html", '<html data-saved-at="' + saved + '"'), { status: hit.status, headers: hit.headers }));
 };
+// On a guest's first visit the page and its menu data load before this worker controls the page,
+// so nothing would be saved for offline use until a second visit. The page sends their addresses
+// here once the worker is ready, and they are saved now (marked x-menu-warm so they aren't counted
+// as another visit).
+self.addEventListener("message", (e) => {
+  const urls = e.data && Array.isArray(e.data.warm) ? e.data.warm : [];
+  e.waitUntil(Promise.all(urls.map((u) => {
+    const url = new URL(u, location.origin);
+    if (url.origin !== location.origin || !url.pathname.startsWith("/m/")) return null;
+    const page = !url.pathname.endsWith("/menu.json");
+    const key = page ? url.origin + url.pathname : url.href;
+    return caches.open(PAGES).then((c) => c.match(key)).then((hit) => hit || fetch(url.href, { headers: { "x-menu-warm": "1" }, credentials: "same-origin" })
+      .then((res) => (res.ok ? save(key, res, page) : null))).catch(() => {});
+  })));
+});
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;
