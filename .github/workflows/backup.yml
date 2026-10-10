@@ -2,11 +2,16 @@ name: Database backup
 
 # Daily encrypted copy of the Neon database, kept 35 days as a private workflow artifact, on top
 # of Neon's own point-in-time history. See docs/deploy/backups.md.
-# Runs only by hand until Omar approves the schedule: then uncomment the two schedule lines.
+# Every day at 08:00 Cairo time (Omar, 2026-10-10), for staging and production. GitHub schedules
+# run in UTC and Cairo moves its clocks, so it is scheduled at both 05:00 and 06:00 UTC and only
+# the run that lands on 08:00 in Cairo makes a backup. GitHub may start a scheduled run a few
+# minutes late. An environment without DATABASE_URL yet (production before it is set up) is
+# skipped; one with DATABASE_URL but no BACKUP_PASSPHRASE fails, so the missing secret is noticed.
 # Needs, per GitHub environment: secrets DATABASE_URL (Neon's direct URL) and BACKUP_PASSPHRASE.
 on:
-  # schedule:
-  #   - cron: "30 1 * * *" # 03:30 / 04:30 Cairo
+  schedule:
+    - cron: "0 5 * * *" # 08:00 Cairo in summer time (UTC+3)
+    - cron: "0 6 * * *" # 08:00 Cairo in winter time (UTC+2)
   workflow_dispatch:
     inputs:
       environment:
@@ -18,27 +23,46 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: backup-${{ inputs.environment || 'production' }}
-
 jobs:
   backup:
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment || 'production' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ github.event_name == 'schedule' && fromJSON('["staging","production"]') || fromJSON(format('["{0}"]', inputs.environment)) }}
+    environment: ${{ matrix.environment }}
+    concurrency:
+      group: backup-${{ matrix.environment }}
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
     steps:
+      - name: Is it 08:00 in Cairo, and is this environment set up?
+        id: due
+        run: |
+          go=true
+          if [ "${{ github.event_name }}" = schedule ] && [ "$(TZ=Africa/Cairo date +%H)" != 08 ]; then
+            echo "Not 08:00 in Cairo ($(TZ=Africa/Cairo date +%H:%M)); the other scheduled run makes today's backup."
+            go=false
+          fi
+          if [ "$go" = true ] && [ -z "$DATABASE_URL" ]; then
+            echo "::notice::${{ matrix.environment }} has no DATABASE_URL yet, so there is nothing to back up."
+            go=false
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
       - name: Install pg_dump 17 (matches Neon's Postgres)
+        if: steps.due.outputs.go == 'true'
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
       - name: Dump and encrypt
+        if: steps.due.outputs.go == 'true'
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           test -n "$DATABASE_URL" && test -n "$BACKUP_PASSPHRASE" || { echo "DATABASE_URL and BACKUP_PASSPHRASE must be set"; exit 1; }
-          name="menu-db-${{ inputs.environment || 'production' }}-$(date -u +%Y%m%dT%H%MZ)"
+          name="menu-db-${{ matrix.environment }}-$(date -u +%Y%m%dT%H%MZ)"
           # Raw IP addresses are kept 30 days for security only; they never go into a backup.
           /usr/lib/postgresql/17/bin/pg_dump --format=custom --no-owner --no-privileges \
             --exclude-table-data=analytics_ip "$DATABASE_URL" \
@@ -46,6 +70,7 @@ jobs:
           ls -l "$name.dump.gpg"
           echo "NAME=$name" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
+        if: steps.due.outputs.go == 'true'
         with:
           name: ${{ env.NAME }}
           path: ${{ env.NAME }}.dump.gpg

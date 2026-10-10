@@ -25,7 +25,7 @@ Each line needs the named person's say-so. Nothing is switched on by default.
 - [ ] Time the menu on a phone over mobile data (target: 2 s typical, 3 s at worst).
 
 - [ ] Backups: set `BACKUP_PASSPHRASE`, run the Database backup workflow by hand, and do the restore
-      drill on staging ([backups.md](backups.md)). Omar decides whether to switch on its daily schedule.
+      drill on staging ([backups.md](backups.md)). The daily schedule (08:00 Cairo) is on.
 
 ## Production
 - [ ] Deploy to production (Omar approves the run in GitHub), create Omar's super admin account.
