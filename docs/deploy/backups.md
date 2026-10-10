@@ -18,8 +18,10 @@ Two layers for the database:
    plan; the entry paid plan keeps days, not weeks). Fastest fix for a bad migration or a mistaken
    bulk change.
 2. **Daily encrypted dump** (`.github/workflows/backup.yml`). A `pg_dump` encrypted with
-   `BACKUP_PASSPHRASE`, kept 35 days as a private GitHub artifact, independent of Neon. Runs only by
-   hand until Omar approves its schedule.
+   `BACKUP_PASSPHRASE`, kept 35 days as a private GitHub artifact, independent of Neon. Runs every day at
+   08:00 Cairo time for staging and production (Omar, 10 October 2026), and by hand from the
+   Actions tab. An environment without `DATABASE_URL` is skipped; one without
+   `BACKUP_PASSPHRASE` fails, and GitHub emails the failure.
 
 Keep `BACKUP_PASSPHRASE` in the password manager as well as in GitHub: without it the dumps are
 useless.
