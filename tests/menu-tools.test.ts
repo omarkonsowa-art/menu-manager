@@ -5,11 +5,14 @@ import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
 import { acceptInvite, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail, type ApiCall } from "../scripts/seed";
 import { memoryStore } from "./helpers";
+import { nextRestock, runDueRestocks } from "../apps/api/src/restock";
+import { NEXT_RELEASE_KEY } from "../apps/api/src/release-timer";
 
-/** Everyday menu tools: discarding a draft, duplicating a dish. */
+/** Everyday menu tools: discarding a draft, duplicating a dish, sold out for today only. */
 const xlsx = fileURLToPath(new URL("./seekh-mashwy-test-prices.xlsx", import.meta.url));
 
 let dbHandle: Awaited<ReturnType<typeof createLocalDb>>;
+let store: ReturnType<typeof memoryStore>;
 let api: ReturnType<typeof createApi>;
 let owner: ApiCall;
 let mailer: MemoryMailer;
@@ -20,7 +23,8 @@ type Pending = { changes: { category: string; text: string }[] };
 beforeAll(async () => {
   dbHandle = await createLocalDb();
   mailer = new MemoryMailer();
-  api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
+  store = memoryStore();
+  api = createApi({ db: dbHandle.db, store, guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
   const accounts = await seedAccounts(api, dbHandle.db, mailer);
   owner = accounts.owner;
   seed = await seedSeekhMashwy(owner, xlsx);
@@ -86,5 +90,46 @@ describe("duplicate a dish", () => {
     expect(editor.products.find((p) => p.id === copy.id)!.sku).toBeNull();
     const branch = await owner<{ id: string; active: boolean }[]>("GET", `/branches/${seed.branchA.id}/products`);
     expect(branch.find((p) => p.id === copy.id)?.active ?? false).toBe(false);
+  });
+});
+
+describe("sold out for today only", () => {
+  it("comes back at 5 am on the branch's clock, even when marked after midnight", () => {
+    // Cairo is UTC+3 in October 2026.
+    expect(nextRestock(new Date("2026-10-10T08:00:00Z"), "Africa/Cairo").toISOString()).toBe("2026-10-11T02:00:00.000Z");
+    expect(nextRestock(new Date("2026-10-10T22:30:00Z"), "Africa/Cairo").toISOString()).toBe("2026-10-11T02:00:00.000Z");
+    expect(nextRestock(new Date("2026-10-11T02:00:00Z"), "Africa/Cairo").toISOString()).toBe("2026-10-12T02:00:00.000Z");
+  });
+
+  it("goes live now, then comes back by itself and goes live again", async () => {
+    const b = seed.branchB.id;
+    const dish = (await owner<Product[]>("GET", `/branches/${b}/products`)).find((p) => p.active && p.availability === "available")!;
+    await store.kv.put(NEXT_RELEASE_KEY, "none");
+    const r = await owner<{ availability: string; soldOutUntil: string; publishedAvailability: string | null }>("PUT", `/branches/${b}/products/${dish.id}`, { availability: "sold_out", forToday: true });
+    expect(r.availability).toBe("sold_out");
+    expect(r.publishedAvailability).not.toBeNull();
+    expect(new Date(r.soldOutUntil).getTime()).toBeGreaterThan(Date.now());
+    // The every-minute timer must look at the database again.
+    expect(await store.kv.get(NEXT_RELEASE_KEY)).toBeNull();
+    expect(store.liveSnapshot(b)!.products[dish.id]!.availability).toBe("sold_out");
+
+    expect(await runDueRestocks(dbHandle.db, store, new Date())).toEqual([]);
+    const done = await runDueRestocks(dbHandle.db, store, new Date(new Date(r.soldOutUntil).getTime() + 1000));
+    expect(done).toEqual([{ branchId: b, productIds: [dish.id] }]);
+    expect(store.liveSnapshot(b)!.products[dish.id]!.availability).toBe("available");
+    const after = (await owner<Product & { soldOutUntil: string | null }[]>("GET", `/branches/${b}/products`)).find((p) => p.id === dish.id)!;
+    expect(after).toMatchObject({ availability: "available", soldOutUntil: null });
+  });
+
+  it("stays sold out when marked without for today, and a hand change cancels the timer", async () => {
+    const b = seed.branchB.id;
+    const [x, y] = (await owner<Product[]>("GET", `/branches/${b}/products`)).filter((p) => p.active && p.availability === "available");
+    await owner("PUT", `/branches/${b}/products/${x!.id}`, { availability: "sold_out" });
+    await owner("PUT", `/branches/${b}/products/${y!.id}`, { availability: "sold_out", forToday: true });
+    await owner("PUT", `/branches/${b}/products/${y!.id}`, { availability: "hidden" });
+    expect(await runDueRestocks(dbHandle.db, store, new Date(Date.now() + 3 * 86_400_000))).toEqual([]);
+    const now = new Map((await owner<Product[]>("GET", `/branches/${b}/products`)).map((p) => [p.id, p]));
+    expect(now.get(x!.id)!.availability).toBe("sold_out");
+    expect(now.get(y!.id)!.availability).toBe("hidden");
   });
 });

@@ -215,10 +215,12 @@ async function restoreBranchDraft(outer: Db, branchId: string, source: MenuSourc
     const existing = new Set((await db.select({ id: products.id }).from(products).where(eq(products.brandId, branch!.brandId))).map((r) => r.id));
     const states = source.branchStates.filter((s) => existing.has(s.productId));
     const before = await loadBranchStates(db, branchId);
+    // Keep "sold out for today" timers: availability stays as it is now, so its timer does too.
+    const timers = new Map((await db.select({ productId: branchProducts.productId, at: branchProducts.soldOutUntil }).from(branchProducts).where(eq(branchProducts.branchId, branchId))).map((r) => [r.productId, r.at]));
     await db.delete(branchProducts).where(eq(branchProducts.branchId, branchId));
     await db.delete(branchOptionPrices).where(eq(branchOptionPrices.branchId, branchId));
     if (states.length) {
-      await db.insert(branchProducts).values(states.map((s) => ({ branchId, productId: s.productId, availability: s.availability, priceOverride: s.priceOverride })));
+      await db.insert(branchProducts).values(states.map((s) => ({ branchId, productId: s.productId, availability: s.availability, priceOverride: s.priceOverride, soldOutUntil: s.availability === "sold_out" ? (timers.get(s.productId) ?? null) : null })));
     }
     const optionPrices = states.flatMap((s) => Object.entries(s.optionPriceOverrides).map(([optionId, price]) => ({ optionId, price })));
     if (optionPrices.length) {

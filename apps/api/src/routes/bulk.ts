@@ -8,6 +8,8 @@ import { branchTarget, brandTarget, can, demand, type Principal, type Target } f
 import type { Capability } from "../auth/capabilities";
 import { loadBranchStates, loadCatalog } from "../catalog";
 import { publishAvailability } from "../publish";
+import { forgetNextRelease } from "../release-timer";
+import { nextRestock } from "../restock";
 import { newId, newQrToken } from "../ids";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
 
@@ -115,8 +117,9 @@ export function registerBulkRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.post("/brands/:brandId/bulk/branch-products", async (c) => {
     const p = merchant(c);
     const bt = await brandTarget(db, p, c.req.param("brandId"));
-    const b = await c.req.json<{ branchIds?: string[]; productIds?: string[]; categoryIds?: string[]; active?: boolean; availability?: string; priceOverride?: unknown; dryRun?: boolean }>();
+    const b = await c.req.json<{ branchIds?: string[]; productIds?: string[]; categoryIds?: string[]; active?: boolean; availability?: string; priceOverride?: unknown; dryRun?: boolean; forToday?: boolean }>();
     if (!Array.isArray(b.branchIds) || !b.branchIds.length) throw bad("branchIds must be a non-empty list");
+    if (b.forToday && b.availability !== "sold_out") throw bad("forToday goes with availability sold_out");
     if (b.active !== undefined && typeof b.active !== "boolean") throw bad("active must be true or false");
     if (b.availability !== undefined && !["available", "sold_out", "hidden"].includes(b.availability)) throw bad("availability must be available, sold_out or hidden");
     const override = b.priceOverride === undefined ? undefined : b.priceOverride === null ? null : checkPriceChange(b.priceOverride);
@@ -124,7 +127,7 @@ export function registerBulkRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (b.active === false && (b.availability !== undefined || override !== undefined)) throw bad("Removing dishes from a branch can't be combined with other changes");
 
     const branchIds = [...new Set(b.branchIds)];
-    const rows = await db.select({ id: branches.id, nameEn: branches.nameEn }).from(branches).where(eq(branches.brandId, bt.brandId!));
+    const rows = await db.select({ id: branches.id, nameEn: branches.nameEn, timezone: branches.timezone }).from(branches).where(eq(branches.brandId, bt.brandId!));
     if (branchIds.some((id) => !rows.some((r) => r.id === id))) throw new HTTPException(404, { message: "Branch not found in this brand" });
     const catalog = await loadCatalog(db, bt.brandId!);
     const chosen = pick(catalog, b.productIds, b.categoryIds);
@@ -173,8 +176,10 @@ export function registerBulkRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       if (off.length) await db.delete(branchProducts).where(and(eq(branchProducts.branchId, branchId), inArray(branchProducts.productId, off)));
       const on = mine.filter((x) => x.after.active);
       if (on.length) {
+        // Sold out "for today only" comes back by itself the next morning (restock.ts); other availability changes cancel that.
+        const soldOutUntil = b.forToday ? nextRestock(new Date(), rows.find((r) => r.id === branchId)!.timezone) : null;
         for (const x of on) {
-          const set = { availability: x.after.availability as "available", priceOverride: x.after.price, updatedAt: new Date() };
+          const set = { availability: x.after.availability as "available", priceOverride: x.after.price, ...(b.availability !== undefined ? { soldOutUntil } : {}), updatedAt: new Date() };
           await db.insert(branchProducts).values({ branchId, productId: x.productId, ...set }).onConflictDoUpdate({ target: [branchProducts.branchId, branchProducts.productId], set });
         }
       }
@@ -182,6 +187,7 @@ export function registerBulkRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       await audit(db, { ...actorOf(p), action: "update", entity: "branch", entityId: branchId, after: { bulk: { active: b.active, availability: b.availability, priceOverride: override }, products: mine.map(({ productId, before, after }) => ({ productId, before, after })) } });
       if (live[branchId]) releases[branchId] = (await publishAvailability(db, store, branchId, actorOf(p)))?.publicationId ?? null;
     }
+    if (b.forToday) await forgetNextRelease(store.kv);
     return c.json({ applied: true, branches: summary.map((s) => ({ ...s, publishedAvailability: releases[s.branchId] ?? null })), changes: plan });
   });
 

@@ -265,7 +265,7 @@ function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog 
 
   const actions: [BranchAction, string, boolean][] = [
     ["available", "Mark available", can("availability.publish") || can("availability.submit")],
-    ["sold_out", "Mark sold out", can("availability.publish") || can("availability.submit")],
+    ["sold_out", "Mark sold out for today (back at 5 am)", can("availability.publish") || can("availability.submit")],
     ["hidden", "Hide from guests", can("availability.publish") || can("availability.submit")],
     ["add", "Put on these branches' menus", can("branch.assign")],
     ["remove", "Take off these branches' menus", can("branch.assign")],
@@ -277,6 +277,7 @@ function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog 
     action === "remove" ? { active: false } :
     action === "price" ? (change ? { priceOverride: change } : null) :
     action === "master" ? { priceOverride: null } :
+    action === "sold_out" ? { availability: action, forToday: true } :
     { availability: action };
   const body = what && { branchIds, productIds, categoryIds, ...what };
   const ready = !!body && branchIds.length > 0 && productIds.length + categoryIds.length > 0;

@@ -218,6 +218,8 @@ export interface EditorCatalog {
 export interface BranchProduct extends Product {
   active: boolean;
   availability: "available" | "sold_out" | "hidden" | null;
+  /** Sold out for today only: when it comes back by itself. */
+  soldOutUntil?: string | null;
   priceOverride: number | null;
   optionPriceOverrides: Record<string, number>;
   /** optionId -> sold out or hidden at this branch; missing options are available. */
