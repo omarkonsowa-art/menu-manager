@@ -2,7 +2,7 @@ import { Select } from "../Select";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { designTokens, fontById, fontsUrl, PALETTE_KEYS, type Palette } from "@menu/core";
-import { renderMenu } from "@menu/guest/src/render";
+import { usePreviewPage } from "../guestPreview";
 import { ApiError, api, get, type Branding, type DesignDraft, type DesignLibrary, type DesignState, type DraftPreview, type Layout } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
@@ -414,6 +414,7 @@ function MenuPreview({ brandId, draft, scheme, lang, fallback }: { brandId: stri
   const { branches } = useOrg();
   const branchId = branches.find((b) => b.brandId === brandId)?.id;
   const menu = useLoad(() => (branchId ? get<DraftPreview>(`/branches/${branchId}/preview`) : Promise.resolve(null)), [branchId]);
+  const page = usePreviewPage();
   // Redraw once a slider or color picker settles, not on every step of the drag.
   const [shown, setShown] = useState(draft);
   useEffect(() => {
@@ -427,8 +428,8 @@ function MenuPreview({ brandId, draft, scheme, lang, fallback }: { brandId: stri
     // The iframe follows the dashboard's own light or dark setting, so pin the scheme being edited.
     const branding = { ...shown.branding, colorScheme: scheme === "dark" && shown.branding.dark ? ("dark" as const) : ("light" as const) };
     const snap = { ...m, brand: { ...m.brand, design: { ...base, template: shown.template, layout: shown.layout, branding } } };
-    return renderMenu(snap, lang, "preview", m.view ? new Date(m.view.at) : new Date()).replace("</head>", "<style>.lang{visibility:hidden}</style></head>");
-  }, [menu.data, shown, scheme, lang]);
+    return page(snap, lang, m.view ? new Date(m.view.at) : new Date());
+  }, [menu.data, shown, scheme, lang, page]);
   if (!branchId || menu.error) return <>{fallback}</>;
   return <div className="phone">{html ? <iframe title="Design preview" srcDoc={html} sandbox="allow-scripts" /> : <Loading />}</div>;
 }

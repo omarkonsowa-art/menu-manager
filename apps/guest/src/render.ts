@@ -33,6 +33,13 @@ const HUMP = `<svg class="hump" viewBox="0 0 112 30" aria-hidden="true"><path d=
 export interface RenderOptions {
   /** Load the analytics collector and show the privacy link. Off until the privacy notice is approved. */
   analytics?: boolean;
+  /**
+   * Draw for a dashboard preview frame, which has no guest worker behind it: the menu data goes in
+   * the page instead of being fetched, photos and the logo load from the guest site, and the page
+   * never looks for a newer publication. The dashboard's own toggle picks the language, so the
+   * page's toggle is shown but does nothing.
+   */
+  preview?: { guestBaseUrl: string };
 }
 
 export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: Date = new Date(), opts: RenderOptions = {}): string {
@@ -55,13 +62,13 @@ export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: 
 <html lang="${lang}" dir="${dir}"${classes ? ` class="${classes}"` : ""}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+${opts.preview?.guestBaseUrl ? `<base href="${esc(opts.preview.guestBaseUrl.replace(/\/*$/, "/"))}">\n` : ""}<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 ${themeMeta(design)}
 <title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${esc(design ? fontsUrl(design) : FONTS)}" media="print" onload="this.media='all'">
-<style>${cssFor(design)}</style>
+<style>${cssFor(design)}${opts.preview ? ".lang{pointer-events:none}" : ""}</style>
 </head>
 <body>
 ${GLYPH_DEFS}
@@ -92,7 +99,7 @@ ${bannersHTML(data, lang, at, view.timezone)}
 <script type="application/json" id="menu-meta">${scriptJson({ publicationId: snap.publicationId, branchId: snap.branch.id, brandId: snap.brand.id, qrId: token })}</script>
 <script type="application/json" id="menu-schedule">${scriptJson({ ...scheduleMeta(view), expires: menuExpiry(snap, at).toISOString() })}</script>
 <script type="application/json" id="menu-unavailable">${scriptJson(view.unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase()))}</script>
-<script>${CLIENT_JS}</script>
+${opts.preview ? `<script type="application/json" id="menu-data">${scriptJson(data)}</script>\n` : ""}<script>${CLIENT_JS}</script>
 ${opts.analytics ? `<script src="/a/c.js" defer></script>` : ""}
 </body>
 </html>`;
