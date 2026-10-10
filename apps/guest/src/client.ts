@@ -15,6 +15,7 @@ import {
   esc,
   groupNote,
   groupTitle,
+  infoHTML,
   kindOf,
   menusLine,
   optionPrice,
@@ -254,6 +255,11 @@ function renderChrome() {
   q.setAttribute("aria-label", t().search);
   $("#clear").setAttribute("aria-label", t().clear);
   $("#foot").lastElementChild!.textContent = updatedText(data, lang);
+  const info = document.querySelector<HTMLElement>("#info");
+  if (info) {
+    info.innerHTML = infoHTML(data, lang);
+    info.hidden = !info.innerHTML;
+  }
   renderFoot();
   renderOrderButton();
 }

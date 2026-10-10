@@ -5,6 +5,8 @@ import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
 import { acceptInvite, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail, type ApiCall } from "../scripts/seed";
 import { memoryStore } from "./helpers";
+import { defaultDesign, designProblems } from "@menu/core";
+import { renderMenu } from "../apps/guest/src/render";
 import { nextRestock, runDueRestocks } from "../apps/api/src/restock";
 import { NEXT_RELEASE_KEY } from "../apps/api/src/release-timer";
 
@@ -117,7 +119,7 @@ describe("sold out for today only", () => {
     const done = await runDueRestocks(dbHandle.db, store, new Date(new Date(r.soldOutUntil).getTime() + 1000));
     expect(done).toEqual([{ branchId: b, productIds: [dish.id] }]);
     expect(store.liveSnapshot(b)!.products[dish.id]!.availability).toBe("available");
-    const after = (await owner<Product & { soldOutUntil: string | null }[]>("GET", `/branches/${b}/products`)).find((p) => p.id === dish.id)!;
+    const after = (await owner<(Product & { soldOutUntil: string | null })[]>("GET", `/branches/${b}/products`)).find((p) => p.id === dish.id)!;
     expect(after).toMatchObject({ availability: "available", soldOutUntil: null });
   });
 
@@ -131,5 +133,36 @@ describe("sold out for today only", () => {
     const now = new Map((await owner<Product[]>("GET", `/branches/${b}/products`)).map((p) => [p.id, p]));
     expect(now.get(x!.id)!.availability).toBe("sold_out");
     expect(now.get(y!.id)!.availability).toBe("hidden");
+  });
+});
+
+describe("branch info and the menu note", () => {
+  it("shows opening hours, Wi-Fi and the brand's note near the end of the menu, after a publish", async () => {
+    const b = seed.branchA.id;
+    await owner("PATCH", `/branches/${b}`, { hoursEn: "Daily 12 pm – 2 am", hoursAr: "يوميًا ١٢ ظهرًا – ٢ صباحًا", wifiName: "Seekh-Guests", wifiPassword: "kofta2026" });
+    const pending = await owner<Pending>("GET", `/branches/${b}/changes`);
+    expect(pending.changes.some((c) => c.text === "Branch details changed")).toBe(true);
+    await owner("POST", `/branches/${b}/publish`);
+    const snap = store.liveSnapshot(b)!;
+    expect(snap.branch.details).toEqual({ hours: { en: "Daily 12 pm – 2 am", ar: "يوميًا ١٢ ظهرًا – ٢ صباحًا" }, wifi: { name: "Seekh-Guests", password: "kofta2026" } });
+    const withNote = { ...snap, brand: { ...snap.brand, design: snap.brand.design && { ...snap.brand.design, branding: { ...snap.brand.design.branding, note: { en: "Prices include VAT and 12% service.", ar: "الأسعار تشمل الضريبة وخدمة ١٢٪." } } } } };
+    const en = renderMenu(withNote, "en", "tok", new Date());
+    expect(en).toContain("Opening hours");
+    expect(en).toContain("Seekh-Guests");
+    expect(en).toContain("kofta2026");
+    if (snap.brand.design) expect(en).toContain("Prices include VAT and 12% service.");
+    const ar = renderMenu(withNote, "ar", "tok", new Date());
+    expect(ar).toContain("مواعيد العمل");
+
+    await owner("PATCH", `/branches/${b}`, { hoursEn: null, hoursAr: "", wifiName: null });
+    await owner("POST", `/branches/${b}/publish`);
+    expect(store.liveSnapshot(b)!.branch.details).toBeUndefined();
+    expect(renderMenu(store.liveSnapshot(b)!, "en", "tok", new Date())).toContain('id="info" hidden');
+  });
+
+  it("checks the note's length", () => {
+    const d = defaultDesign();
+    expect(designProblems({ ...d, branding: { ...d.branding, note: { en: "x".repeat(301), ar: "" } } }).problems).toContain("The menu note must be 300 characters or fewer");
+    expect(designProblems({ ...d, branding: { ...d.branding, note: { en: "VAT included", ar: "" } } }).problems).toEqual([]);
   });
 });

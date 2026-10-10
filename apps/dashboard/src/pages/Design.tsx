@@ -332,6 +332,29 @@ export function Design() {
           </section>
 
           <section className="card">
+            <h2>Note at the end of the menu</h2>
+            <p className="muted small">One short line under every branch menu, for example about taxes and service. Leave both empty to show nothing.</p>
+            <div className="grid-2">
+              {(["en", "ar"] as const).map((l) => (
+                <label key={l}>
+                  {l === "en" ? "English" : "Arabic"}
+                  <input
+                    dir={l === "ar" ? "rtl" : "ltr"}
+                    lang={l}
+                    maxLength={300}
+                    value={draft.branding.note?.[l] ?? ""}
+                    placeholder={l === "en" ? "Prices include 14% VAT and 12% service charge." : "الأسعار تشمل ضريبة القيمة المضافة ١٤٪ وخدمة ١٢٪."}
+                    onChange={(e) => {
+                      const note = { en: draft.branding.note?.en ?? "", ar: draft.branding.note?.ar ?? "", [l]: e.target.value };
+                      setBranding({ note: note.en.trim() || note.ar.trim() ? note : undefined });
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+          </section>
+
+          <section className="card">
             <h2>Guest features</h2>
             {(
               [

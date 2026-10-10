@@ -150,7 +150,7 @@ body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.
 .favchip[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .favs .dish:not(.is-fav),.favs .cat:not(:has(.is-fav)){display:none}
 .favnote{margin:12px 16px 0;font-size:12.5px;color:var(--muted)}
-.foot{padding:28px 16px 8px;font-size:12px;color:var(--muted);display:grid;gap:4px;text-align:center}
+.info{margin:24px 16px 0;padding:14px 16px;border-radius:var(--radius);background:var(--surface);border:1px solid var(--line);display:grid;gap:8px;font-size:13px}.info-row{display:flex;gap:10px;flex-wrap:wrap}.info-k{color:var(--muted);min-width:6.5em}.info-v{flex:1;min-width:0}.info-pass{font-weight:600;user-select:all}.info-note{margin:0;color:var(--muted);font-size:12px}.foot{padding:28px 16px 8px;font-size:12px;color:var(--muted);display:grid;gap:4px;text-align:center}
 .offline{display:inline-flex;justify-self:center;gap:6px;align-items:center;background:var(--ember-soft);color:var(--ember);border-radius:999px;padding:3px 10px;font-weight:600}
 
 /* bottom bar: a slim gold strip with the Order button raised above the page. The shadow sits on the

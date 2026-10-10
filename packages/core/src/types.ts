@@ -97,6 +97,13 @@ export interface BranchInfo {
   timezone?: string;
   /** Phone and WhatsApp numbers guests can reach the branch on. Missing when none are set. */
   contact?: BranchContact;
+  /** Opening hours as plain text, and the guest Wi-Fi, shown near the end of the menu. Missing when none are set. */
+  details?: BranchDetails;
+}
+
+export interface BranchDetails {
+  hours?: Localized;
+  wifi?: { name: string; password: string | null };
 }
 
 /**

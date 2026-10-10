@@ -164,6 +164,11 @@ export interface Branch {
   /** Contact guests see when nothing on the menu is available. */
   phone?: string | null;
   whatsapp?: string | null;
+  /** Shown near the end of the guest menu. */
+  wifiName?: string | null;
+  wifiPassword?: string | null;
+  hoursEn?: string | null;
+  hoursAr?: string | null;
 }
 
 export interface Option {
