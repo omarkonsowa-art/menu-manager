@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { and, asc, eq, inArray, isNull, max } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, max, sql } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { audit } from "../audit";
 import { brandTarget, demand, productTarget, type Principal } from "../auth/access";
@@ -99,6 +99,54 @@ export function registerCatalogRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     for (const categoryId of categoryIds) await db.insert(placements).values({ categoryId, productId: row.id, sort: await nextSort(categoryId) });
     await audit(db, { ...actorOf(p), action: "create", entity: "product", entityId: row.id, after: { ...row, categoryIds } });
     return c.json(row, 201);
+  });
+
+  /**
+   * Duplicate a dish: a new draft dish with the same names (marked as a copy), description, price,
+   * photo, tags, hours, sizes and extras, placed right after the original in each of its sections.
+   * SKU and POS codes are not copied (they belong to one item). Like any new dish, branches turn it
+   * on themselves, and guests see it after a publish.
+   */
+  app.post("/products/:id/duplicate", async (c) => {
+    const p = merchant(c);
+    const id = c.req.param("id");
+    const t = await productTarget(db, p, id);
+    const [src] = await db.select().from(products).where(eq(products.id, id));
+    if (!src) throw notFound("Dish");
+    const at = await db.select().from(placements).where(eq(placements.productId, id));
+    demand(p, ["catalog.edit", ...(src.price !== null ? (["price.edit"] as const) : []), ...(at.length ? (["menu.edit"] as const) : [])], t);
+    const groups = await db.select().from(schema.optionGroups).where(eq(schema.optionGroups.productId, id)).orderBy(asc(schema.optionGroups.sort));
+    const opts = groups.length ? await db.select().from(schema.options).where(inArray(schema.options.groupId, groups.map((g) => g.id))).orderBy(asc(schema.options.sort)) : [];
+    const row = {
+      id: newId("prd"),
+      brandId: src.brandId,
+      nameEn: src.nameEn ? `${src.nameEn} (copy)` : "",
+      nameAr: src.nameAr ? `${src.nameAr} (نسخة)` : "",
+      descriptionEn: src.descriptionEn,
+      descriptionAr: src.descriptionAr,
+      price: src.price,
+      imageUrl: src.imageUrl,
+      badges: src.badges,
+      dietary: src.dietary,
+      photo: src.photo,
+      schedule: src.schedule,
+    };
+    await db.transaction(async (tx) => {
+      await tx.insert(products).values(row);
+      for (const g of groups) {
+        const groupId = newId("grp");
+        await tx.insert(schema.optionGroups).values({ id: groupId, productId: row.id, kind: g.kind, nameEn: g.nameEn, nameAr: g.nameAr, minChoices: g.minChoices, maxChoices: g.maxChoices, sort: g.sort });
+        const mine = opts.filter((o) => o.groupId === g.id);
+        if (mine.length) await tx.insert(schema.options).values(mine.map((o) => ({ id: newId("opt"), groupId, nameEn: o.nameEn, nameAr: o.nameAr, price: o.price, sort: o.sort })));
+      }
+      // Right after the original: everything below it in the section moves down one.
+      for (const pl of at) {
+        await tx.update(placements).set({ sort: sql`${placements.sort} + 1` }).where(and(eq(placements.categoryId, pl.categoryId), gt(placements.sort, pl.sort)));
+        await tx.insert(placements).values({ categoryId: pl.categoryId, productId: row.id, sort: pl.sort + 1 });
+      }
+      await audit(tx, { ...actorOf(p), action: "create", entity: "product", entityId: row.id, after: { ...row, duplicatedFrom: id, categoryIds: at.map((x) => x.categoryId) } });
+    });
+    return c.json({ ...row, duplicatedFrom: id, categoryIds: at.map((x) => x.categoryId) }, 201);
   });
 
   /** Archive a dish: it keeps its id and placements but leaves every branch menu on the next publish. */

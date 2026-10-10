@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { buildSnapshot, keys, type BranchProductState, type BrandDesign, type MenuSnapshot } from "@menu/core";
 import { schema, type Db } from "@menu/db";
 import { loadBranchStates } from "./catalog";
@@ -179,8 +179,35 @@ export async function rollbackBranch(
   return publishBranch(db, store, branchId, by, { source, kind: "rollback", restoredFrom: target.id, approvalRequestId: opts.approvalRequestId ?? null, selfApproved: opts.selfApproved ?? false });
 }
 
+/**
+ * Throw away a branch's unpublished draft: which dishes it sells, its own prices and option prices,
+ * and the menus it runs go back to what guests see now. Sold-out states stay as they are (they go
+ * live on their own). Master Catalog edits are shared by every branch, so they are not touched here;
+ * the answer says how many changes are still waiting. Returns null when nothing was ever published.
+ */
+export async function discardBranchDraft(db: Db, branchId: string, by: AuditActor): Promise<{ restoredFrom: string } | null> {
+  const live = await livePublication(db, branchId);
+  if (!live?.source) return null;
+  const source = await rollbackSource(db, branchId, live.source);
+  await restoreBranchDraft(db, branchId, source, by, live.id, "discard");
+  const liveMenus = live.source.menus;
+  // Sources from before scheduled menus existed don't list them; leave the branch's menus alone then.
+  if (liveMenus) await db.transaction(async (tx) => {
+    const { branchMenus, menus } = schema;
+    const [branch] = await tx.select({ brandId: schema.branches.brandId }).from(schema.branches).where(eq(schema.branches.id, branchId));
+    // Only menus that still exist and aren't archived: an archived menu's assignment is kept for when it comes back.
+    const open = (await tx.select({ id: menus.id }).from(menus).where(and(eq(menus.brandId, branch!.brandId), isNull(menus.archivedAt)))).map((m) => m.id);
+    if (!open.length) return;
+    await tx.delete(branchMenus).where(and(eq(branchMenus.branchId, branchId), inArray(branchMenus.menuId, open)));
+    const keep = new Set(open);
+    const rows = liveMenus.filter((m) => keep.has(m.id)).map((m) => ({ branchId, menuId: m.id, priority: m.priority, fallback: m.fallback, schedule: m.schedule ?? null }));
+    if (rows.length) await tx.insert(branchMenus).values(rows);
+  });
+  return { restoredFrom: live.id };
+}
+
 /** Put a branch's dishes, branch prices and option prices back to a source's, for dishes and options that still exist. */
-async function restoreBranchDraft(outer: Db, branchId: string, source: MenuSource, by: AuditActor, from: string) {
+async function restoreBranchDraft(outer: Db, branchId: string, source: MenuSource, by: AuditActor, from: string, action: "restore" | "discard" = "restore") {
   // One transaction, so a failure part way never leaves the branch with no dishes.
   await outer.transaction(async (db) => {
     const { branchProducts, branchOptionPrices, products, options, optionGroups } = schema;
@@ -188,10 +215,12 @@ async function restoreBranchDraft(outer: Db, branchId: string, source: MenuSourc
     const existing = new Set((await db.select({ id: products.id }).from(products).where(eq(products.brandId, branch!.brandId))).map((r) => r.id));
     const states = source.branchStates.filter((s) => existing.has(s.productId));
     const before = await loadBranchStates(db, branchId);
+    // Keep "sold out for today" timers: availability stays as it is now, so its timer does too.
+    const timers = new Map((await db.select({ productId: branchProducts.productId, at: branchProducts.soldOutUntil }).from(branchProducts).where(eq(branchProducts.branchId, branchId))).map((r) => [r.productId, r.at]));
     await db.delete(branchProducts).where(eq(branchProducts.branchId, branchId));
     await db.delete(branchOptionPrices).where(eq(branchOptionPrices.branchId, branchId));
     if (states.length) {
-      await db.insert(branchProducts).values(states.map((s) => ({ branchId, productId: s.productId, availability: s.availability, priceOverride: s.priceOverride })));
+      await db.insert(branchProducts).values(states.map((s) => ({ branchId, productId: s.productId, availability: s.availability, priceOverride: s.priceOverride, soldOutUntil: s.availability === "sold_out" ? (timers.get(s.productId) ?? null) : null })));
     }
     const optionPrices = states.flatMap((s) => Object.entries(s.optionPriceOverrides).map(([optionId, price]) => ({ optionId, price })));
     if (optionPrices.length) {
@@ -201,6 +230,6 @@ async function restoreBranchDraft(outer: Db, branchId: string, source: MenuSourc
       const rows = optionPrices.filter((o) => live.has(o.optionId)).map((o) => ({ branchId, ...o }));
       if (rows.length) await db.insert(branchOptionPrices).values(rows);
     }
-    await audit(db, { ...by, action: "restore", entity: "branch", entityId: branchId, before: { branchStates: before }, after: { restoredFrom: from, branchStates: states } });
+    await audit(db, { ...by, action, entity: "branch", entityId: branchId, before: { branchStates: before }, after: { restoredFrom: from, branchStates: states } });
   });
 }

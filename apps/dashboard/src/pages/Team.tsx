@@ -1,6 +1,8 @@
 import { Select } from "../Select";
 import { useMemo, useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import { api, get, type ApprovalRule, type ChangeCategory, type Member, type Role, type SupportGrant } from "../api";
+import { useConfirm } from "../Confirm";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, Loading, Notice, ShareLink, dateTime, linkOf, useAction, useLoad } from "../ui";
@@ -227,12 +229,22 @@ function People() {
   const [message, setMessage] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const action = useAction();
+  const ask = useConfirm();
 
   const removeGrant = async (m: Member, grantId: string, roleName: string) => {
     if (!confirm(`Remove ${roleName} from ${m.user.name || m.user.email}? It takes effect on their next click.`)) return;
     setLink(null);
     if (await action.run(() => api("DELETE", `/team/grants/${grantId}`))) {
       setMessage("Access removed.");
+      await members.reload();
+    }
+  };
+
+  /** Lost phone: they sign in with their password alone and set two-step up again. */
+  const resetTwoStep = async (m: Member) => {
+    if (!(await ask({ title: `Turn off two-step sign-in for ${m.user.name || m.user.email}?`, body: "For a lost phone. They're signed out everywhere, then sign in with their password alone and can set it up again from Your account.", confirmLabel: "Turn off", danger: true }))) return;
+    if (await action.run(() => api("POST", `/team/members/${m.user.id}/two-step/reset`))) {
+      setMessage(`Two-step sign-in is off for ${m.user.email}.`);
       await members.reload();
     }
   };
@@ -250,6 +262,11 @@ function People() {
 
   return (
     <>
+      {me && !me.user.twoStep && me.grants.some((g) => g.scopeType === "organization") && (
+        <Notice kind="warning">
+          As an Owner you can change everything. Protect your account with <Link to="/account">two-step sign-in</Link>.
+        </Notice>
+      )}
       <Notice kind="success">{message}</Notice>
       <ShareLink link={link} />
       <Notice kind="error">{action.error}</Notice>
@@ -273,6 +290,7 @@ function People() {
                 <strong>{m.user.name || m.user.email}</strong>
                 <small className="muted block">{m.user.email}</small>
                 {m.user.status === "invited" && <span className="pill warn">Invited</span>}
+                {m.user.twoStep && <span className="pill ok" title="Signs in with a code from an authenticator app">Two-step</span>}
                 {m.user.status === "disabled" && <span className="pill">Disabled</span>}
               </td>
               <td>
@@ -294,6 +312,11 @@ function People() {
                 {m.user.id !== me?.user.id && (
                   <button className="ghost" onClick={() => setAdding(m)}>
                     Give access
+                  </button>
+                )}
+                {m.user.twoStep && m.user.id !== me?.user.id && me?.grants.some((g) => g.scopeType === "organization") && (
+                  <button className="ghost" onClick={() => void resetTwoStep(m)}>
+                    Turn off two-step…
                   </button>
                 )}
                 {m.user.status === "invited" && (

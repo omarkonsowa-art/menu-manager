@@ -6,9 +6,12 @@ import { schema } from "@menu/db";
 import { canAnywhere } from "../auth/access";
 import { CAPABILITIES, type Capability } from "../auth/capabilities";
 import { hashPassword, passwordProblem, verifyPassword } from "../auth/password";
+import { matchTotp, newRecoveryCodes, newTotpSecret, normalizeRecoveryCode, otpauthUrl } from "../auth/totp";
+import { qrSvg } from "../qr";
+import { sha256 } from "../ids";
 import { consumeEmailToken, createSession, issueEmailToken, RESET_MINUTES, revokeAllSessions, revokeSession, SESSION_COOKIE } from "../auth/sessions";
 import { resetEmail } from "../email/templates";
-import { normalizeEmail, publicUser, sendInvite } from "../accounts";
+import { normalizeEmail, publicUser, sendInvite, turnOffTwoStep } from "../accounts";
 import { audit } from "../audit";
 import type { ApiDeps, AppEnv, Ctx } from "../env";
 
@@ -49,8 +52,28 @@ export function registerAuthRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return row?.n ?? 0;
   };
 
+  /**
+   * A code from the authenticator app, or one of the recovery codes. Codes are used once: an app
+   * code moves the last accepted step on, and a recovery code is struck off.
+   */
+  const checkSecondStep = async (user: typeof users.$inferSelect, code: string): Promise<"app" | "recovery" | null> => {
+    if (!user.totpSecret) return null;
+    const step = await matchTotp(user.totpSecret, code, new Date(), user.totpLastStep);
+    if (step !== null) {
+      await db.update(users).set({ totpLastStep: step }).where(eq(users.id, user.id));
+      return "app";
+    }
+    const hash = await sha256(normalizeRecoveryCode(code));
+    const left = user.recoveryCodes ?? [];
+    if (normalizeRecoveryCode(code).length >= 8 && left.includes(hash)) {
+      await db.update(users).set({ recoveryCodes: left.filter((h) => h !== hash) }).where(eq(users.id, user.id));
+      return "recovery";
+    }
+    return null;
+  };
+
   app.post("/auth/login", async (c) => {
-    const { email, password } = await body<{ email?: string; password?: string }>(c);
+    const { email, password, code } = await body<{ email?: string; password?: string; code?: string }>(c);
     const e = typeof email === "string" ? email.trim().toLowerCase() : "";
     const [user] = e ? await db.select().from(users).where(eq(users.email, e)) : [];
     if (user && (await recentFailures(user.id)) >= MAX_FAILED_LOGINS)
@@ -62,8 +85,18 @@ export function registerAuthRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       if (user) await audit(db, { actor: user.id, actorKind: user.kind, organizationId: user.organizationId, action: "auth.login_failed", entity: "user", entityId: user.id, after: { reason: !ok ? "wrong_password" : `account_${user.status}` } });
       throw new HTTPException(401, { message: "Email or password is incorrect" });
     }
+    // Two-step sign-in: the password was right, now the code. A wrong code counts as a failed sign-in.
+    let via: "app" | "recovery" | null = null;
+    if (user.totpEnabledAt) {
+      if (typeof code !== "string" || !code.trim()) return c.json({ error: "Enter the 6-digit code from your authenticator app", twoStep: true }, 401);
+      via = await checkSecondStep(user, code);
+      if (!via) {
+        await audit(db, { actor: user.id, actorKind: user.kind, organizationId: user.organizationId, action: "auth.login_failed", entity: "user", entityId: user.id, after: { reason: "wrong_code" } });
+        return c.json({ error: "That code isn't right. Check the time on your phone, or use a recovery code.", twoStep: true }, 401);
+      }
+    }
     await startSession(c, user.id);
-    await audit(db, { actor: user.id, actorKind: user.kind, organizationId: user.organizationId, action: "auth.login", entity: "user", entityId: user.id });
+    await audit(db, { actor: user.id, actorKind: user.kind, organizationId: user.organizationId, action: "auth.login", entity: "user", entityId: user.id, ...(via ? { after: { twoStep: via } } : {}) });
     return c.json({ user: publicUser(user) });
   });
 
@@ -121,6 +154,8 @@ export function registerAuthRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await db.update(users).set({ passwordHash: await hashPassword(password!), updatedAt: new Date() }).where(eq(users.id, userId));
     await revokeAllSessions(db, userId);
     await audit(db, { actor: userId, actorKind: user.kind, organizationId: user.organizationId, action: "auth.password_reset", entity: "user", entityId: userId });
+    // An emailed link alone must not get past two-step sign-in: sign in again with the new password and a code.
+    if (user.totpEnabledAt) return c.json({ user: publicUser(user), twoStep: true });
     await startSession(c, userId);
     return c.json({ user: publicUser(user) });
   });
@@ -153,5 +188,78 @@ export function registerAuthRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await startSession(c, p.user.id);
     await audit(db, { actor: p.user.id, actorKind: p.user.kind, organizationId: p.user.organizationId, action: "auth.password_changed", entity: "user", entityId: p.user.id });
     return c.json({ ok: true });
+  });
+
+  /* ----- two-step sign-in ----- */
+
+  const signedIn = (c: Ctx) => {
+    const p = c.get("principal");
+    if (!p || p.support) throw new HTTPException(401, { message: "Sign in first" });
+    return p;
+  };
+  const freshUser = async (id: string) => (await db.select().from(users).where(eq(users.id, id)))[0]!;
+  const issueRecoveryCodes = async (userId: string) => {
+    const codes = newRecoveryCodes();
+    await db.update(users).set({ recoveryCodes: await Promise.all(codes.map((x) => sha256(normalizeRecoveryCode(x)))), updatedAt: new Date() }).where(eq(users.id, userId));
+    return codes;
+  };
+
+  /** Whether two-step sign-in is on, and how many recovery codes are left. */
+  app.get("/auth/two-step", async (c) => {
+    const u = await freshUser(signedIn(c).user.id);
+    return c.json({ enabled: !!u.totpEnabledAt, enabledAt: u.totpEnabledAt, recoveryCodesLeft: u.totpEnabledAt ? (u.recoveryCodes ?? []).length : 0 });
+  });
+
+  /** Start setting it up: { password }. Answers the secret and a QR code for the authenticator app. */
+  app.post("/auth/two-step/start", async (c) => {
+    const p = signedIn(c);
+    const { password } = await body<{ password?: string }>(c);
+    if (!(await verifyPassword(String(password ?? ""), p.user.passwordHash))) throw new HTTPException(400, { message: "Password is incorrect" });
+    const u = await freshUser(p.user.id);
+    if (u.totpEnabledAt) throw new HTTPException(409, { message: "Two-step sign-in is already on" });
+    const secret = newTotpSecret();
+    await db.update(users).set({ totpSecret: secret, totpLastStep: null, updatedAt: new Date() }).where(eq(users.id, u.id));
+    const url = otpauthUrl(secret, u.email);
+    return c.json({ secret, otpauthUrl: url, qrSvg: qrSvg(url) });
+  });
+
+  /** Finish setting it up with a code from the app: { code }. Answers ten recovery codes, shown once. */
+  app.post("/auth/two-step/enable", async (c) => {
+    const p = signedIn(c);
+    const { code } = await body<{ code?: string }>(c);
+    const u = await freshUser(p.user.id);
+    if (u.totpEnabledAt) throw new HTTPException(409, { message: "Two-step sign-in is already on" });
+    if (!u.totpSecret) throw new HTTPException(400, { message: "Start the setup first" });
+    const step = await matchTotp(u.totpSecret, String(code ?? ""), new Date());
+    if (step === null) throw new HTTPException(400, { message: "That code isn't right. Check the time on your phone and try the newest code." });
+    await db.update(users).set({ totpEnabledAt: new Date(), totpLastStep: step }).where(eq(users.id, u.id));
+    const recoveryCodes = await issueRecoveryCodes(u.id);
+    await audit(db, { actor: u.id, actorKind: u.kind, organizationId: u.organizationId, action: "auth.two_step_enabled", entity: "user", entityId: u.id });
+    return c.json({ enabled: true, recoveryCodes });
+  });
+
+  /** New recovery codes (the old ones stop working): { code }. */
+  app.post("/auth/two-step/recovery-codes", async (c) => {
+    const p = signedIn(c);
+    const { code } = await body<{ code?: string }>(c);
+    const u = await freshUser(p.user.id);
+    if (!u.totpEnabledAt) throw new HTTPException(400, { message: "Two-step sign-in is off" });
+    if (!(await checkSecondStep(u, String(code ?? "")))) throw new HTTPException(400, { message: "That code isn't right" });
+    const recoveryCodes = await issueRecoveryCodes(u.id);
+    await audit(db, { actor: u.id, actorKind: u.kind, organizationId: u.organizationId, action: "auth.recovery_codes_renewed", entity: "user", entityId: u.id });
+    return c.json({ recoveryCodes });
+  });
+
+  /** Turn it off: { password, code }. */
+  app.post("/auth/two-step/disable", async (c) => {
+    const p = signedIn(c);
+    const { password, code } = await body<{ password?: string; code?: string }>(c);
+    const u = await freshUser(p.user.id);
+    if (!u.totpEnabledAt) return c.json({ enabled: false });
+    if (!(await verifyPassword(String(password ?? ""), u.passwordHash))) throw new HTTPException(400, { message: "Password is incorrect" });
+    if (!(await checkSecondStep(u, String(code ?? "")))) throw new HTTPException(400, { message: "That code isn't right" });
+    await turnOffTwoStep(db, u.id);
+    await audit(db, { actor: u.id, actorKind: u.kind, organizationId: u.organizationId, action: "auth.two_step_disabled", entity: "user", entityId: u.id });
+    return c.json({ enabled: false });
   });
 }

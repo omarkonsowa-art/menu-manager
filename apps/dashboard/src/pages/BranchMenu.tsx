@@ -5,7 +5,7 @@ import { PendingItemsProvider, UnpublishedTag, usePendingItems } from "../Unpubl
 import { useConfirm } from "../Confirm";
 import { Glyph, useOrg } from "../Shell";
 import { useSession } from "../session";
-import { Loading, MenuItem, Notice, Popover, money, parsePounds, toPounds, useLoad, useStored } from "../ui";
+import { Loading, MenuItem, Notice, Popover, dateTime, money, parsePounds, toPounds, useLoad, useStored } from "../ui";
 import { normalize } from "../catalogModel";
 import { branchCounts, hasPriceOverride } from "../branchModel";
 import { StatusMark } from "./Catalog";
@@ -148,19 +148,20 @@ export function BranchMenu() {
 
   const update = async (p: BranchProduct, body: Record<string, unknown>, describe: (live: boolean) => string) => {
     try {
-      const res = await api<{ publishedAvailability: string | null; availability?: BranchProduct["availability"]; priceOverride?: number | null }>("PUT", `/branches/${branchId}/products/${p.id}`, body);
+      const res = await api<{ publishedAvailability: string | null; availability?: BranchProduct["availability"]; priceOverride?: number | null; soldOutUntil?: string | null }>("PUT", `/branches/${branchId}/products/${p.id}`, body);
       const active = body.active !== false;
       const override = active ? (res.priceOverride !== undefined ? res.priceOverride : p.priceOverride) : null;
-      patch(p.id, { active, availability: active ? (res.availability ?? p.availability ?? "available") : null, priceOverride: override, effectivePrice: override ?? p.price });
+      patch(p.id, { active, availability: active ? (res.availability ?? p.availability ?? "available") : null, priceOverride: override, effectivePrice: override ?? p.price, soldOutUntil: active ? (res.soldOutUntil ?? null) : null });
       say(describe(!!res.publishedAvailability));
     } catch (e) {
       fail(e);
     }
   };
 
-  const setAvailability = (p: BranchProduct, availability: Availability) =>
-    update(p, { availability }, (live) => {
-      const what = availability === "sold_out" ? "marked sold out" : availability === "hidden" ? "hidden" : "available again";
+  // Sold out means "for today" unless asked otherwise: it comes back by itself at 5 am, so nobody has to remember.
+  const setAvailability = (p: BranchProduct, availability: Availability, untilSwitchedBack = false) =>
+    update(p, { availability, ...(availability === "sold_out" && !untilSwitchedBack ? { forToday: true } : {}) }, (live) => {
+      const what = availability === "sold_out" ? (untilSwitchedBack ? "sold out until you switch it back" : "sold out for today (back at 5 am)") : availability === "hidden" ? "hidden" : "available again";
       return live ? `"${p.name.en}" is ${what}. Guests see it now.` : `"${p.name.en}" is ${what} in the draft. It goes live at the next publish.`;
     });
 
@@ -350,7 +351,7 @@ export function BranchMenu() {
                         expanded={open === id}
                         onExpand={() => setOpen(open === id ? null : id)}
                         mayAvailability={mayAvailability}
-                        onAvailability={(a) => void setAvailability(p, a)}
+                        onAvailability={(a, keep) => void setAvailability(p, a, keep)}
                         onPrice={(t) => void setOverride(p, t)}
                         onReset={() => void update(p, { priceOverride: null }, () => `"${p.name.en}" uses the master price again in the draft.`)}
                         onActive={(active) => void update(p, { active }, () => (active ? `"${p.name.en}" added to ${branch?.nameEn}'s draft menu.` : `"${p.name.en}" taken off ${branch?.nameEn}'s draft menu. Master data is unchanged.`))}
@@ -370,7 +371,7 @@ export function BranchMenu() {
           <strong>{n} selected</strong>
           <span className="bulk-actions">
             {can("branch.price.edit") && <button onClick={() => void bulk({ priceOverride: null }, `${n} ${n === 1 ? "item uses" : "items use"} the master price again in the draft.`)}>Reset to master price</button>}
-            {mayAvailability && <button onClick={() => void bulk({ availability: "sold_out" }, `Marked ${n} sold out.`)}>Sold out</button>}
+            {mayAvailability && <button title="Back at 5 am" onClick={() => void bulk({ availability: "sold_out", forToday: true }, `Marked ${n} sold out for today. ${n === 1 ? "It comes" : "They come"} back at 5 am.`)}>Sold out today</button>}
             {mayAvailability && <button onClick={() => void bulk({ availability: "available" }, `Made ${n} available.`)}>Available</button>}
             {mayAvailability && <button onClick={() => void bulk({ availability: "hidden" }, `Hid ${n}.`)}>Hide</button>}
             {can("branch.assign") && <button onClick={() => void bulk({ active: true }, `${n} on ${branch?.nameEn}'s draft menu.`)}>Sell here</button>}
@@ -429,7 +430,7 @@ function BranchRow({
   expanded: boolean;
   onExpand: () => void;
   mayAvailability: boolean;
-  onAvailability: (a: Availability) => void;
+  onAvailability: (a: Availability, untilSwitchedBack?: boolean) => void;
   onPrice: (text: string) => void;
   onReset: () => void;
   onActive: (active: boolean) => void;
@@ -515,7 +516,9 @@ function BranchRow({
           ) : mayAvailability ? (
             <>
               {/* With a mouse the switch shows on hover or focus; on touch screens it is always there. */}
-              <span className={`avail-text avail-${state}`}>{AVAIL_LABEL[state]}</span>
+              <span className={`avail-text avail-${state}`} title={state === "sold_out" && p.soldOutUntil ? `Back by itself ${dateTime(p.soldOutUntil)}` : undefined}>
+                {state === "sold_out" && p.soldOutUntil ? "Sold out today" : AVAIL_LABEL[state]}
+              </span>
               <div className="segmented small-seg avail-switch" role="group" aria-label={`Availability of ${p.name.en}`}>
                 {(["available", "sold_out", "hidden"] as const).map((a) => (
                   <button key={a} className={state === a ? "on" : ""} aria-pressed={state === a} onClick={() => state !== a && onAvailability(a)}>
@@ -539,6 +542,12 @@ function BranchRow({
               <div role="menu">
                 {p.active && hasOptions && (can("branch.price.edit") || mayAvailability) && (
                   <MenuItem onClick={() => { close(); onExpand(); }}>{expanded ? "Hide modifiers" : "Modifier prices and availability"}</MenuItem>
+                )}
+                {p.active && mayAvailability && state === "sold_out" && p.soldOutUntil && (
+                  <MenuItem onClick={() => { close(); onAvailability("sold_out", true); }} hint="won't come back at 5 am">Keep sold out until switched back</MenuItem>
+                )}
+                {p.active && mayAvailability && state !== "sold_out" && (
+                  <MenuItem onClick={() => { close(); onAvailability("sold_out", true); }} hint="no 5 am reset">Sold out until switched back</MenuItem>
                 )}
                 {p.active && p.priceOverride !== null && can("branch.price.edit") && <MenuItem onClick={() => { close(); onReset(); }} hint={`master ${money(p.price)}`}>Reset to master price</MenuItem>}
                 {!p.active && can("branch.assign") && <MenuItem onClick={() => { close(); onActive(true); }}>Sell at {branchName}</MenuItem>}

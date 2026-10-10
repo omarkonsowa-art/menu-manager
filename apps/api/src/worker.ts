@@ -4,9 +4,11 @@ import { schema, type Db } from "@menu/db";
 import { createApi } from "./app";
 import { releasesMayBeDue, rememberNextRelease } from "./release-timer";
 import { runDueReleases } from "./scheduled-releases";
+import { runDueRestocks } from "./restock";
 import { runDueDeletions } from "./org-deletion";
 import { mailerFromEnv } from "./email/mailer";
 import { aiImportFromEnv } from "./ai-import";
+import { runUptimeCheck, UPTIME_EVERY_MINUTES } from "./uptime";
 import type { MenuStore } from "./store";
 
 /**
@@ -69,8 +71,9 @@ export default {
   },
 
   /**
-   * Every minute: publish the scheduled releases that are due. Once a day (DELETIONS_CRON): purge
-   * the organizations whose scheduled deletion has come. Repeat runs of either are safe.
+   * Every minute: publish the scheduled releases that are due, and every UPTIME_EVERY_MINUTES load
+   * each live menu to check it is up. Once a day (DELETIONS_CRON): purge the organizations whose
+   * scheduled deletion has come. Repeat runs of any of them are safe.
    */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     if (controller.cron === DELETIONS_CRON) {
@@ -79,9 +82,17 @@ export default {
       return;
     }
     const now = new Date(controller.scheduledTime);
+    if (now.getUTCMinutes() % UPTIME_EVERY_MINUTES === 0) {
+      ctx.waitUntil(
+        withDb(env, ctx, (db) => runUptimeCheck(db, { guestBaseUrl: env.GUEST_BASE_URL, appBaseUrl: env.APP_BASE_URL, mailer: mailerFromEnv(env) }))
+          .then((r) => r.down.length && console.log("menus down", JSON.stringify(r)))
+          .catch((e) => console.error("uptime check failed", e instanceof Error ? e.message : e)),
+      );
+    }
     if (!(await releasesMayBeDue(env.MENU_KV, now))) return;
     await withDb(env, ctx, async (db, store) => {
       await runDueReleases(db, store, now, { mailer: mailerFromEnv(env), appBaseUrl: env.APP_BASE_URL });
+      await runDueRestocks(db, store, now);
       await rememberNextRelease(db, store.kv);
     });
   },

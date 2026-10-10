@@ -118,6 +118,8 @@ export interface Branding {
   social: { instagram?: string; facebook?: string; tiktok?: string; whatsapp?: string; phone?: string; website?: string };
   /** Guest features the merchant can switch off (PRD 6): search and the Order list. Missing means on. */
   features?: GuestFeatures;
+  /** A short line at the end of every branch menu, such as "Prices include VAT. 12% service charge." Missing: none. */
+  note?: Localized;
 }
 
 export interface GuestFeatures {
@@ -312,6 +314,8 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
     if (!["instagram", "facebook", "tiktok", "whatsapp", "phone", "website"].includes(k)) problems.push(`Unknown social link "${k}"`);
     else if (typeof v !== "string" || v.length > 200 || /[\s"'<>]/.test(v.trim()) || ((k === "website" || k === "instagram" || k === "facebook" || k === "tiktok") && !HTTPS.test(v))) problems.push(`social.${k} must be ${k === "phone" || k === "whatsapp" ? "a phone number" : "an https link"}`);
   }
+  if (b.note !== undefined && (typeof b.note !== "object" || b.note === null || typeof b.note.en !== "string" || typeof b.note.ar !== "string")) problems.push("note must be { en, ar }");
+  else if (b.note && (b.note.en.length > 300 || b.note.ar.length > 300)) problems.push("The menu note must be 300 characters or fewer");
   const f = b.features;
   if (f !== undefined && (typeof f !== "object" || f === null || Array.isArray(f))) problems.push("features must be { search, order }");
   else for (const [k, v] of Object.entries(f ?? {})) {
