@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import type { MenuSnapshot } from "@menu/core";
-import { renderMenu } from "@menu/guest/src/render";
+import { usePreviewPage } from "../guestPreview";
 import { ApiError, api, get, type CatalogRestoreResult, type CatalogVersion, type Change, type ChangeCategory, type HistoryEntry, type PublicationKind, type RollbackPlan } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
@@ -128,10 +128,8 @@ export function BranchHistory() {
 function VersionPreview({ branchId, version, onClose }: { branchId: string; version: HistoryEntry; onClose: () => void }) {
   const { data, error } = useLoad(() => get<{ snapshot: MenuSnapshot | null }>(`/branches/${branchId}/history/${version.id}`), [branchId, version.id]);
   const [lang, setLang] = useState<"ar" | "en">("ar");
-  const html = useMemo(
-    () => (data?.snapshot ? renderMenu(data.snapshot, lang, "preview", new Date(version.publishedAt)).replace("</head>", "<style>.lang{visibility:hidden}</style></head>") : ""),
-    [data, lang, version.publishedAt],
-  );
+  const page = usePreviewPage();
+  const html = useMemo(() => (data?.snapshot ? page(data.snapshot, lang, new Date(version.publishedAt)) : ""), [data, lang, version.publishedAt, page]);
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <div className="dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Version preview">

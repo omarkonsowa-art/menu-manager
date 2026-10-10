@@ -33,6 +33,12 @@ const HUMP = `<svg class="hump" viewBox="0 0 112 30" aria-hidden="true"><path d=
 export interface RenderOptions {
   /** Load the analytics collector and show the privacy link. Off until the privacy notice is approved. */
   analytics?: boolean;
+  /**
+   * Draw for a dashboard preview frame, which has no guest worker behind it: the script reads the
+   * menu data from the page itself, photos and the logo load from the guest site, and the
+   * dashboard's own toggle picks the language, so the page's toggle is shown but does nothing.
+   */
+  preview?: { guestBaseUrl: string };
 }
 
 export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: Date = new Date(), opts: RenderOptions = {}): string {
@@ -55,13 +61,13 @@ export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: 
 <html lang="${lang}" dir="${dir}"${classes ? ` class="${classes}"` : ""}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+${opts.preview?.guestBaseUrl ? `<base href="${esc(opts.preview.guestBaseUrl.replace(/\/*$/, "/"))}">\n` : ""}<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 ${themeMeta(design)}
 <title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${esc(design ? fontsUrl(design) : FONTS)}" media="print" onload="this.media='all'">
-<style>${cssFor(design)}</style>
+<style>${cssFor(design)}${opts.preview ? ".lang{pointer-events:none}" : ""}</style>
 </head>
 <body>
 ${GLYPH_DEFS}
@@ -82,7 +88,7 @@ ${bannersHTML(data, lang, at, view.timezone)}
 <div class="diets" id="diets">${dietChipsHTML(data, lang, view)}</div>
 <div class="chips" id="chips">${chipsHTML(data, lang, view)}</div>
 </div>
-<main id="main" data-menu="/m/${esc(token)}/menu.json?pub=${esc(snap.publicationId)}" class="${layoutClass(data)}">${sectionsHTML(data, lang, view, at)}</main>
+<main id="main" data-menu="${esc(opts.preview ? `data:application/json,${encodeURIComponent(JSON.stringify(data))}` : `/m/${token}/menu.json?pub=${snap.publicationId}`)}" class="${layoutClass(data)}">${sectionsHTML(data, lang, view, at)}</main>
 <div class="empty" id="empty" hidden></div>
 <section class="info" id="info"${infoHTML(data, lang) ? "" : " hidden"}>${infoHTML(data, lang)}</section>
 <footer class="foot" id="foot">${opts.analytics ? `<a id="privacy" href="/m/${esc(token)}/privacy" data-en="${PRIVACY.en.link}" data-ar="${PRIVACY.ar.link}" style="color:inherit">${PRIVACY[lang].link}</a> · ` : ""}<span>${esc(updatedText(data, lang))}</span></footer>

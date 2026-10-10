@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
-import { renderMenu } from "@menu/guest/src/render";
+import { usePreviewPage } from "../guestPreview";
 import { ApiError, api, get, type ChangeCategory, type DraftPreview, type PendingChanges, type Publication, type QrCode, type ScheduledRelease } from "../api";
 import { useConfirm } from "../Confirm";
 import { useOrg } from "../Shell";
@@ -36,14 +36,9 @@ export function Publish() {
   const [result, setResult] = useState<string | null>(null);
   const { busy, error, setError, run } = useAction();
 
-  // The guest page's own language link would navigate the frame away; the toggle above replaces it.
-  const html = useMemo(
-    () =>
-      preview.data
-        ? renderMenu(preview.data, lang, "preview", preview.data.view ? new Date(preview.data.view.at) : new Date()).replace("</head>", "<style>.lang{visibility:hidden}</style></head>")
-        : "",
-    [preview.data, lang],
-  );
+  // The toggle above picks the language; the page's own toggle is shown but does nothing.
+  const page = usePreviewPage();
+  const html = useMemo(() => (preview.data ? page(preview.data, lang, preview.data.view ? new Date(preview.data.view.at) : new Date()) : ""), [preview.data, lang, page]);
 
   const refresh = async () => {
     await Promise.all([changes.reload(), preview.reload(), history.reload(), scheduled.reload()]);

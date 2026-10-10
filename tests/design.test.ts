@@ -131,6 +131,21 @@ describe("the draft design", () => {
     expect(p.draft.css).not.toBe(p.live.css);
     expect(p.live.css).toContain("--ember:#9A7419");
   });
+
+  it("is drawn in the dashboard as the guest page itself, with photos from the guest site", async () => {
+    const me = await owner<{ guestBaseUrl: string }>("GET", "/auth/me");
+    expect(me.guestBaseUrl).toBe("http://menu.local");
+    const snap = live(seed.branchA.id);
+    const page = renderMenu(snap, "en", "preview", new Date(), { preview: { guestBaseUrl: me.guestBaseUrl } });
+    expect(page).toContain('<base href="http://menu.local/">');
+    // The frame has no guest worker to fetch the menu data from, so it comes with the page.
+    const url = /data-menu="data:application\/json,([^"]*)"/.exec(page)?.[1];
+    expect(JSON.parse(decodeURIComponent(url!)).publicationId).toBe(snap.publicationId);
+    // Guests' own pages are unchanged.
+    const guest = renderMenu(snap, "en", "qr");
+    expect(guest).not.toContain("<base");
+    expect(guest).toContain(`data-menu="/m/qr/menu.json?pub=${snap.publicationId}"`);
+  });
 });
 
 describe("releasing the design", () => {

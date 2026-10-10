@@ -119,6 +119,8 @@ export interface Me {
   organizationSuspended?: boolean;
   /** Set while a platform admin views an organization read-only under a support grant. */
   support?: { orgId: string; organizationName: string; expiresAt: string } | null;
+  /** Where guests open menus, such as https://menu.crumblabs.app. */
+  guestBaseUrl?: string;
 }
 
 /** An Owner's view of one support grant (Team screen). */
