@@ -57,11 +57,11 @@ EMAIL_FROM = "Menu Manager <no-reply@crumblabs.app>"
 
 [[env.production.hyperdrive]]
 binding = "HYPERDRIVE"
-id = "REPLACE_WITH_PRODUCTION_HYPERDRIVE_ID"
+id = "65bea209164e4a29ab2fb7a30ed5d90d"
 
 [[env.production.kv_namespaces]]
 binding = "MENU_KV"
-id = "REPLACE_WITH_PRODUCTION_KV_NAMESPACE_ID"
+id = "8dde77fd40974b4bb2189882dcaf9811"
 
 [[env.production.r2_buckets]]
 binding = "SNAPSHOTS"
