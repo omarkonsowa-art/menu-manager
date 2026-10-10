@@ -973,3 +973,65 @@ input, textarea, button.select { border-radius: 11px; box-shadow: var(--well); }
 .topbar::after { content: ""; position: absolute; inset: 0; background: var(--app); border-radius: var(--panel-radius); box-shadow: var(--lift); z-index: -1; pointer-events: none; }
 .filters { top: 80px; }
 @media (max-width: 760px) { .topbar::before { content: none; } .topbar::after { border-radius: 0; box-shadow: 0 1px 0 var(--line); } .filters { top: 56px; } }
+
+/* Cool grey surfaces (Omar's reference, 2026-10-10). Same token names and the same clay accent;
+   only the neutrals move from warm paper to grey. */
+:root {
+  --nav: #d2d2d0;
+  --app: #e1e1df;
+  --bg: #e9e9e7;
+  --surface: #f3f3f1;
+  --raised: #fafaf9;
+  --hover: #dcdcda;
+  --row-hover: #eeeeec;
+  --line: #cfcfcc;
+  --line-strong: #b2b2ae;
+  --text: #1d1d1c;
+  --text-2: #3c3c3a;
+  --muted: #5f5f5c;
+  --faint: #8a8a86;
+  --btn: #e0e0de;
+  --btn-hover: #d6d6d3;
+  --field: #f7f7f5;
+  --pill: #dadad7;
+  --info-soft: #e6e6e4;
+  --on-strong: #f3f3f1;
+  --rail: #232324;
+  --rail-ink: #c9c9c7;
+  --rail-hi: #3a3a3c;
+  --scrim: rgb(20 20 22 / 0.36);
+  --shadow-drawer: -1px 0 0 var(--line), -12px 0 32px rgb(20 20 22 / 0.12);
+  --shadow-pop: 0 8px 24px rgb(20 20 22 / 0.14);
+  --lift: inset 0 1px 0 rgb(255 255 255 / 0.75), 0 1px 2px rgb(20 20 22 / 0.08), 0 4px 12px rgb(20 20 22 / 0.07);
+  --well: inset 0 1px 2px rgb(20 20 22 / 0.09);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --nav: #0d0d0e;
+    --app: #161617;
+    --bg: #1b1b1d;
+    --surface: #222224;
+    --raised: #2a2a2c;
+    --hover: #303032;
+    --row-hover: #262628;
+    --line: #333336;
+    --line-strong: #46464a;
+    --text: #f1f1ef;
+    --text-2: #d6d6d3;
+    --muted: #a9a9a6;
+    --faint: #7d7d7a;
+    --btn: #2d2d2f;
+    --btn-hover: #38383a;
+    --field: #1b1b1d;
+    --pill: #303032;
+    --info-soft: #262628;
+    --on-strong: #1b1b1d;
+    --rail: #070708;
+    --rail-ink: #a9a9a6;
+    --rail-hi: #2c2c2e;
+    --scrim: rgb(4 4 5 / 0.6);
+    --shadow-drawer: -1px 0 0 var(--line-strong), -16px 0 40px rgb(0 0 0 / 0.45);
+    --shadow-pop: 0 10px 28px rgb(0 0 0 / 0.45);
+  }
+}
+.segmented button { white-space: nowrap; }
