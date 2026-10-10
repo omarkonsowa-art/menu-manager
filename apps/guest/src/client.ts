@@ -62,20 +62,15 @@ let unavailable: string[] = (JSON.parse($("#menu-unavailable").textContent!) as 
  * Everything that needs it waits on `ready`.
  */
 let data = null as unknown as MenuData;
-/** A dashboard preview carries its menu data in the page and has no guest worker to ask for updates. */
-const inlineData = document.getElementById("menu-data");
-const preview = !!inlineData;
-const ready: Promise<MenuData> = (
-  inlineData
-    ? Promise.resolve(JSON.parse(inlineData.textContent!) as MenuData)
-    : fetch($("#main").dataset.menu!).then((r) => (r.ok ? (r.json() as Promise<MenuData>) : Promise.reject(new Error(String(r.status)))))
-).then((d) => {
-  data = d;
-  order = loadOrder();
-  renderOrderButton();
-  markSaved();
-  return d;
-});
+const ready: Promise<MenuData> = fetch($("#main").dataset.menu!)
+  .then((r) => (r.ok ? (r.json() as Promise<MenuData>) : Promise.reject(new Error(String(r.status)))))
+  .then((d) => {
+    data = d;
+    order = loadOrder();
+    renderOrderButton();
+    markSaved();
+    return d;
+  });
 const withData = (fn: () => void) => void ready.then(fn, () => {});
 let lang = root.lang as Locale;
 const t = () => UI[lang];
@@ -1169,7 +1164,6 @@ function armExpiry(at: number) {
   } catch {
     /* no session storage */
   }
-  if (preview) return;
   armExpiry(Date.parse(expires ?? nextChange ?? "") || 0);
   document.addEventListener("visibilitychange", checkExpiry);
 })();
@@ -1235,14 +1229,12 @@ async function checkLive() {
     liveChecking = false;
   }
 }
-if (!preview) {
-  setInterval(checkLive, 30_000);
-  document.addEventListener("visibilitychange", checkLive);
-  addEventListener("online", checkLive);
-  if (fromSaved) void checkLive();
-}
+setInterval(checkLive, 30_000);
+document.addEventListener("visibilitychange", checkLive);
+addEventListener("online", checkLive);
+if (fromSaved) void checkLive();
 // Keep the menu readable offline once it has loaded (see /m/sw.js).
-if (!preview && "serviceWorker" in navigator && location.protocol !== "file:") {
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const firstVisit = !navigator.serviceWorker.controller;
   navigator.serviceWorker
     .register("/m/sw.js", { scope: "/m/" })

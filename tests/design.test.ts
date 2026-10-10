@@ -139,12 +139,12 @@ describe("the draft design", () => {
     const page = renderMenu(snap, "en", "preview", new Date(), { preview: { guestBaseUrl: me.guestBaseUrl } });
     expect(page).toContain('<base href="http://menu.local/">');
     // The frame has no guest worker to fetch the menu data from, so it comes with the page.
-    const data = /<script type="application\/json" id="menu-data">(.*?)<\/script>/s.exec(page)?.[1];
-    expect(JSON.parse(data!).publicationId).toBe(snap.publicationId);
+    const url = /data-menu="data:application\/json,([^"]*)"/.exec(page)?.[1];
+    expect(JSON.parse(decodeURIComponent(url!)).publicationId).toBe(snap.publicationId);
     // Guests' own pages are unchanged.
     const guest = renderMenu(snap, "en", "qr");
     expect(guest).not.toContain("<base");
-    expect(guest).not.toContain('id="menu-data"');
+    expect(guest).toContain(`data-menu="/m/qr/menu.json?pub=${snap.publicationId}"`);
   });
 });
 

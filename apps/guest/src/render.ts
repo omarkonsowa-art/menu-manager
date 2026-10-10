@@ -34,10 +34,9 @@ export interface RenderOptions {
   /** Load the analytics collector and show the privacy link. Off until the privacy notice is approved. */
   analytics?: boolean;
   /**
-   * Draw for a dashboard preview frame, which has no guest worker behind it: the menu data goes in
-   * the page instead of being fetched, photos and the logo load from the guest site, and the page
-   * never looks for a newer publication. The dashboard's own toggle picks the language, so the
-   * page's toggle is shown but does nothing.
+   * Draw for a dashboard preview frame, which has no guest worker behind it: the script reads the
+   * menu data from the page itself, photos and the logo load from the guest site, and the
+   * dashboard's own toggle picks the language, so the page's toggle is shown but does nothing.
    */
   preview?: { guestBaseUrl: string };
 }
@@ -89,7 +88,7 @@ ${bannersHTML(data, lang, at, view.timezone)}
 <div class="diets" id="diets">${dietChipsHTML(data, lang, view)}</div>
 <div class="chips" id="chips">${chipsHTML(data, lang, view)}</div>
 </div>
-<main id="main" data-menu="/m/${esc(token)}/menu.json?pub=${esc(snap.publicationId)}" class="${layoutClass(data)}">${sectionsHTML(data, lang, view, at)}</main>
+<main id="main" data-menu="${esc(opts.preview ? `data:application/json,${encodeURIComponent(JSON.stringify(data))}` : `/m/${token}/menu.json?pub=${snap.publicationId}`)}" class="${layoutClass(data)}">${sectionsHTML(data, lang, view, at)}</main>
 <div class="empty" id="empty" hidden></div>
 <section class="info" id="info"${infoHTML(data, lang) ? "" : " hidden"}>${infoHTML(data, lang)}</section>
 <footer class="foot" id="foot">${opts.analytics ? `<a id="privacy" href="/m/${esc(token)}/privacy" data-en="${PRIVACY.en.link}" data-ar="${PRIVACY.ar.link}" style="color:inherit">${PRIVACY[lang].link}</a> · ` : ""}<span>${esc(updatedText(data, lang))}</span></footer>
@@ -99,7 +98,7 @@ ${bannersHTML(data, lang, at, view.timezone)}
 <script type="application/json" id="menu-meta">${scriptJson({ publicationId: snap.publicationId, branchId: snap.branch.id, brandId: snap.brand.id, qrId: token })}</script>
 <script type="application/json" id="menu-schedule">${scriptJson({ ...scheduleMeta(view), expires: menuExpiry(snap, at).toISOString() })}</script>
 <script type="application/json" id="menu-unavailable">${scriptJson(view.unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase()))}</script>
-${opts.preview ? `<script type="application/json" id="menu-data">${scriptJson(data)}</script>\n` : ""}<script>${CLIENT_JS}</script>
+<script>${CLIENT_JS}</script>
 ${opts.analytics ? `<script src="/a/c.js" defer></script>` : ""}
 </body>
 </html>`;
