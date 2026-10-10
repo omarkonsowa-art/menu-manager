@@ -1,0 +1,56 @@
+name: Load test (staging)
+
+# Hand-run. Sends simulated guests to one live STAGING menu (scripts/load-test.ts) and writes the
+# latencies and error counts to the run summary. Omar approved load tests on staging (10 October
+# 2026); the environment is fixed to staging, so it never touches production. The menu link is
+# looked up from the staging database and masked in the log. Analytics events it sends are marked
+# internal, so they never count as guests.
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: peak (busiest dinner hour), surge (twice-as-busy day) or stress (PRD stress targets)
+        type: choice
+        options: [peak, surge, stress]
+        default: stress
+      seconds:
+        description: How long to keep sending guests
+        default: "120"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load-test-staging
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Load test
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PROFILE: ${{ inputs.profile }}
+          SECONDS_TO_RUN: ${{ inputs.seconds }}
+        run: |
+          set -euo pipefail
+          section() { awk -v s="$2" '$0==s{f=1;next} /^\[/{f=0} f' "$1"; }
+          base=$(section apps/api/wrangler.toml '[env.staging.vars]' | awk -F'"' '/^GUEST_BASE_URL/{print $2;exit}')
+          token=$(psql "$DATABASE_URL" -Atc "SELECT q.token FROM qr_codes q JOIN branches b ON b.id = q.branch_id WHERE q.active AND b.live_publication_id IS NOT NULL ORDER BY q.created_at LIMIT 1")
+          test -n "$base" && test -n "$token" || { echo "::error::No live staging menu found"; exit 1; }
+          echo "::add-mask::$token"
+          case "$SECONDS_TO_RUN" in ''|*[!0-9]*) echo "::error::seconds must be a number"; exit 1;; esac
+          {
+            echo "### Load test on staging: $PROFILE, $SECONDS_TO_RUN s"
+            echo '```'
+            npx tsx scripts/load-test.ts "$base/m/$token" --profile "$PROFILE" --seconds "$SECONDS_TO_RUN" | sed "s|$token|<menu>|g"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
