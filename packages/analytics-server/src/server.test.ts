@@ -48,6 +48,8 @@ describe("ingest", () => {
     expect(await send(batch)).toEqual({ stored: 2, quarantined: 0 });
     expect(await send(batch, { received_at: NOW + 3000, sent_at: NOW + 3000 })).toEqual({ stored: 0, quarantined: 0 });
     expect(await count("analytics_event")).toBe(2);
+    const twice = ev();
+    expect(await send([twice, twice])).toEqual({ stored: 1, quarantined: 0 });
   });
 
   it("quarantines bad events with the reason and keeps the good ones", async () => {
