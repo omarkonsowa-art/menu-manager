@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import { api, get, type BranchMenu, type MenuRecord, type Schedule } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
+import { useConfirm } from "../Confirm";
 import { ScheduleEditor, cleanSchedule, scheduleText } from "../schedule";
 import { Bilingual, Loading, Notice, useAction, useLoad } from "../ui";
 
@@ -13,6 +14,7 @@ const ZONES = ["Africa/Cairo", "Asia/Riyadh", "Asia/Dubai", "Asia/Kuwait", "Asia
  * other change, nothing reaches guests until the branch publishes.
  */
 export function MenuHours() {
+  const ask = useConfirm();
   const { branchId } = useParams();
   const { branches } = useOrg();
   const branch = branches.find((b) => b.id === branchId);
@@ -32,7 +34,7 @@ export function MenuHours() {
   const record = (id: string) => all.data!.find((m) => m.id === id);
 
   const stop = async (m: BranchMenu) => {
-    if (!confirm(`Stop running "${m.name.en || m.name.ar}" at ${branch?.nameEn}?`)) return;
+    if (!(await ask({ title: `Stop running "${m.name.en || m.name.ar}" at ${branch?.nameEn}?`, confirmLabel: "Stop running", danger: true }))) return;
     if (await run(() => api("DELETE", `/branches/${branchId}/menus/${m.id}`))) {
       setSaved(`"${m.name.en || m.name.ar}" comes off this branch at the next publish.`);
       await running.reload();

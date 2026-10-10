@@ -5,6 +5,7 @@ import { designTokens, fontById, fontsUrl, PALETTE_KEYS, type Palette } from "@m
 import { ApiError, api, get, type Branding, type DesignDraft, type DesignLibrary, type DesignState, type Layout } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
+import { useConfirm } from "../Confirm";
 import { Loading, Notice, useAction, useLoad } from "../ui";
 
 /** Plain names for each color, in the order staff think about them. */
@@ -42,6 +43,7 @@ const LAYOUT_CHOICES: { key: keyof Layout; label: string; options: Record<string
  * draft until a branch publishes, or until someone releases the design to branches here.
  */
 export function Design() {
+  const ask = useConfirm();
   const { brandId } = useParams();
   const { brands } = useOrg();
   const brand = brands.find((b) => b.id === brandId);
@@ -94,7 +96,7 @@ export function Design() {
   };
 
   const useTemplate = async (key: string, adoptBranding: boolean) => {
-    if (dirty && !confirm("Switching template discards your unsaved changes. Continue?")) return;
+    if (dirty && !(await ask({ title: "Switch template?", body: "Switching template discards your unsaved changes.", confirmLabel: "Switch template", danger: true }))) return;
     const r = await run(() => api("POST", `/brands/${brandId}/design/template`, { revision: s.revision, template: key, adoptBranding }));
     if (r) {
       setSaved(adoptBranding ? "Template switched, with its colors and fonts." : "Template switched. Your colors and fonts are kept.");

@@ -5,6 +5,7 @@ import type { Localized } from "@menu/core";
 import { api, get, type BannerRecord, type Catalog, type Promotion, type Schedule } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
+import { useConfirm } from "../Confirm";
 import { ScheduleEditor, cleanSchedule, scheduleText } from "../schedule";
 import { Bilingual, Loading, Notice, useAction, useLoad } from "../ui";
 
@@ -15,6 +16,7 @@ const STYLES = { highlight: "Gold", deep: "Charcoal", warm: "Warm" } as const;
  * section or an offer. Guests see them at the branch's next publish or design release.
  */
 export function Banners() {
+  const ask = useConfirm();
   const { brandId } = useParams();
   const { brands, branches } = useOrg();
   const brand = brands.find((b) => b.id === brandId);
@@ -28,7 +30,7 @@ export function Banners() {
   const { busy, error, run } = useAction();
 
   const remove = async (b: BannerRecord) => {
-    if (!confirm(`Remove "${b.headline.en || b.headline.ar}"? Branches drop it at their next publish or design release.`)) return;
+    if (!(await ask({ title: `Remove "${b.headline.en || b.headline.ar}"?`, body: "Branches drop it at their next publish or design release.", confirmLabel: "Remove banner", danger: true }))) return;
     if (await run(() => api("POST", `/banners/${b.id}/archive`))) {
       setSaved("Banner removed from the draft.");
       await list.reload();

@@ -270,7 +270,7 @@ a.nav-branch { display: flex; align-items: center; gap: 8px; }
 .num { text-align: end !important; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .actions { text-align: end !important; white-space: nowrap; }
 .bilingual { display: flex; flex-direction: column; }
-.bilingual .ar { color: var(--muted); font-size: 0.92rem; }
+.bilingual .ar { color: var(--muted); font-size: 0.92rem; align-self: flex-start; }
 
 /* ----- branch menu ----- */
 .dish-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -329,6 +329,8 @@ a.nav-branch { display: flex; align-items: center; gap: 8px; }
 .inbox-link { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); text-decoration: none; padding: 4px 8px; border-radius: var(--radius-sm); min-height: 30px; font-size: 0.85rem; }
 .inbox-link:hover { background: var(--hover); }
 .inbox-link.active { background: var(--accent-soft); color: var(--accent); }
+.sidebar a.has-count { display: flex; align-items: center; gap: 8px; }
+.nav-waiting { margin-inline-start: auto; background: var(--accent); color: var(--on-accent); font-size: 0.7rem; font-weight: 600; border-radius: 3px; padding: 0 5px; min-width: 18px; text-align: center; line-height: 1.5; }
 .inbox-count { background: var(--accent); color: var(--on-accent); font-size: 0.7rem; font-weight: 600; border-radius: 3px; padding: 0 5px; min-width: 18px; text-align: center; }
 .inbox-list { list-style: none; margin: 0; padding: 0; }
 .inbox-item { display: flex; align-items: flex-start; gap: 10px; padding: 0; margin-bottom: 8px; }
@@ -340,7 +342,7 @@ a.nav-branch { display: flex; align-items: center; gap: 8px; }
 .prefs { list-style: none; margin: 0; padding: 0; }
 .prefs li { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .prefs li:last-child { border-bottom: 0; }
-.prefs label { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; }
+.prefs label { display: flex; flex-direction: row; gap: 10px; align-items: flex-start; font-weight: 500; }
 .prefs input { width: auto; margin-top: 3px; }
 .cap-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
 

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router";
-import { get, setSupportOrg, type Branch, type Brand } from "./api";
+import { SAVED_EVENT, get, setSupportOrg, type Branch, type Brand } from "./api";
 import { useSession } from "./session";
 import { Loading, MenuItem, Notice, Popover, dateTime, useLoad, useStored } from "./ui";
 import { InboxLink } from "./pages/Notifications";
@@ -249,7 +249,7 @@ export function RestaurantShell() {
           <p className="nav-heading">Organization</p>
           {can("analytics.view") && <NavLink to="/analytics">Analytics</NavLink>}
           {(can("access.grant") || can("roles.manage")) && <NavLink to="/team">Team &amp; Roles</NavLink>}
-          <NavLink to="/approvals">Approvals</NavLink>
+          <NavLink to="/approvals" className="has-count">Approvals<WaitingCount /></NavLink>
           {can("audit.view") && <NavLink to="/audit">Audit Log</NavLink>}
           {!me?.support && <NavLink to="/account">Your account</NavLink>}
           <button className="ghost signout" onClick={() => void signOut().then(() => navigate("/sign-in"))}>
@@ -332,6 +332,29 @@ export function Glyph({ name }: { name: "chevron" | "sidebar" | "more" | "grip" 
       <path d={paths[name]} />
     </svg>
   );
+}
+
+/** How many approval requests are waiting on someone other than their requester, shown next to Approvals. */
+function WaitingCount() {
+  const { me } = useSession();
+  const location = useLocation();
+  const [n, setN] = useState(0);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setTick((t) => t + 1);
+    window.addEventListener(SAVED_EVENT, bump);
+    return () => window.removeEventListener(SAVED_EVENT, bump);
+  }, []);
+  useEffect(() => {
+    let live = true;
+    get<{ requestedBy: string }[]>("/approval-requests?status=pending")
+      .then((rows) => live && setN(rows.filter((r) => r.requestedBy !== me?.user.id).length))
+      .catch(() => live && setN(0));
+    return () => {
+      live = false;
+    };
+  }, [me?.user.id, location.pathname, tick]);
+  return n ? <span className="nav-waiting" title={`${n} waiting for approval`}>{n}</span> : null;
 }
 
 /** Layout for platform admins (super admin console). */
