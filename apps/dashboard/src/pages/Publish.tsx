@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { renderMenu } from "@menu/guest/src/render";
 import { ApiError, api, get, type ChangeCategory, type DraftPreview, type PendingChanges, type Publication, type QrCode, type ScheduledRelease } from "../api";
+import { useConfirm } from "../Confirm";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, CopyButton, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
@@ -15,6 +16,7 @@ export function Publish() {
   const { branches } = useOrg();
   const branch = branches.find((b) => b.id === branchId);
   const { can } = useSession();
+  const ask = useConfirm();
   const changes = useLoad(() => get<PendingChanges>(`/branches/${branchId}/changes`), [branchId]);
   // Empty = now. Otherwise a wall-clock time in the branch's time zone, such as "2026-10-09T09:00".
   const [when, setWhen] = useState("");
@@ -86,6 +88,30 @@ export function Publish() {
       setResult("Scheduled release cancelled.");
       await scheduled.reload();
     }
+  };
+
+  const discard = async () => {
+    setResult(null);
+    const ok = await ask({
+      title: `Discard unpublished changes at ${branch?.nameEn ?? "this branch"}?`,
+      body: (
+        <>
+          <p>Which dishes this branch sells, its own prices and its menus go back to what guests see now. Sold-out dishes stay sold out.</p>
+          <p className="muted small">Brand-wide edits (Master Catalog, offers and design) are shared by every branch, so they stay. Undo catalog edits from Catalog history.</p>
+        </>
+      ),
+      confirmLabel: "Discard changes",
+      danger: true,
+    });
+    if (!ok) return;
+    const r = await run(() => api<{ remaining: number }>("POST", `/branches/${branchId}/discard`));
+    if (!r) return;
+    setResult(
+      r.remaining === 0
+        ? "Changes discarded. The draft matches what guests see now."
+        : `This branch's own changes were discarded. ${r.remaining} brand-wide ${r.remaining === 1 ? "change is" : "changes are"} still waiting (Master Catalog, offers or design), because ${r.remaining === 1 ? "it's" : "they're"} shared by every branch.`,
+    );
+    await refresh();
   };
 
   const requestApproval = async () => {
@@ -211,6 +237,14 @@ export function Publish() {
                         Cancel
                       </button>
                     </div>
+                  </div>
+                )}
+                {can("menu.rollback") && c.livePublicationId && (
+                  <div className="discard-row">
+                    <p className="muted small">Changed your mind? Put this branch back to what guests see now.</p>
+                    <button className="ghost danger" disabled={busy} onClick={() => void discard()}>
+                      Discard changes…
+                    </button>
                   </div>
                 )}
               </>

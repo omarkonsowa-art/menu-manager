@@ -854,3 +854,7 @@ button.select:disabled { background: var(--hover); color: var(--muted); }
 /* In-page confirmations, in place of the browser's own boxes */
 .confirm-dialog { max-width: 460px; }
 .confirm-body { margin-bottom: 12px; color: var(--text-2); font-size: 0.9rem; line-height: 1.5; }
+
+/* Discard unpublished changes, under the change list on Preview & Publish. */
+.discard-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.discard-row p { margin: 0; }
