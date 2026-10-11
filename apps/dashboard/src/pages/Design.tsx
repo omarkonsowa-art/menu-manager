@@ -146,6 +146,17 @@ export function Design() {
     return () => clearTimeout(t);
   });
 
+  // The chosen fonts, so samples on this page (the Arabic line, theme cards) show in them.
+  const fontHref = draft ? fontsUrl(draft) : null;
+  useEffect(() => {
+    if (!fontHref || document.querySelector(`link[data-font-href="${CSS.escape(fontHref)}"]`)) return;
+    const l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.href = fontHref;
+    l.dataset.fontHref = fontHref;
+    document.head.append(l);
+  }, [fontHref]);
+
   if (state.error || library.error) return <Notice kind="error">{state.error ?? library.error}</Notice>;
   if (!s || !library.data || !draft) return <Loading what="the design" />;
 
@@ -213,6 +224,9 @@ export function Design() {
     lastEdit.current = 0;
     edit(structuredClone(s.liveDesign));
   };
+  const linkedFonts = !draft.branding.fonts.displayAr && !draft.branding.fonts.bodyAr;
+  const fontName = (id: string) => library.data!.fonts.find((f) => f.id === id)?.family ?? id;
+  const fontStack = (id: string) => library.data!.fonts.find((f) => f.id === id)?.stack;
   const colorMode = colorModeChoice ?? (draft.branding.simple ? "simple" : "advanced");
   const tried = trying ? library.data.templates.find((t) => t.key === trying) : undefined;
   const shownDraft: DesignDraft = tried ? { template: tried.key, layout: tried.layout, branding: { ...tried.branding, logoUrl: draft.branding.logoUrl, social: draft.branding.social, note: draft.branding.note, features: draft.branding.features } } : draft;
@@ -348,6 +362,23 @@ export function Design() {
                   </label>
                 ))}
               </div>
+              <div className="field-row">
+                <span className="field-label">Menu density</span>
+                <div className="segmented small-seg" role="group" aria-label="Menu density">
+                  {(
+                    [
+                      ["compact", "Compact"],
+                      ["balanced", "Balanced"],
+                      ["spacious", "Spacious"],
+                    ] as const
+                  ).map(([v, label]) => (
+                    <button key={v} className={(draft.branding.density ?? "balanced") === v ? "on" : ""} aria-pressed={(draft.branding.density ?? "balanced") === v} onClick={() => setBranding({ density: v })}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <span className="muted small">Space between dishes and sections. Compact suits long casual menus; spacious suits short premium ones.</span>
+              </div>
             </section>
             </>
           )}
@@ -355,26 +386,79 @@ export function Design() {
             <>
             <section className="card">
               <h2>Typography</h2>
-              <p className="muted small">Fonts are used for both English and Arabic text.</p>
-              <div className="grid-2">
-                {(["display", "body"] as const).map((role) => (
-                  <label key={role}>
-                    {role === "display" ? "Headings font" : "Text font"}
-                    <Select value={draft.branding.fonts[role]} onChange={(e) => setBranding({ fonts: { ...draft.branding.fonts, [role]: e.target.value } })}>
-                      {library.data!.fonts
-                        .filter((f) => f.role === "both" || f.role === role)
-                        .map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.family}
-                          </option>
-                        ))}
-                    </Select>
+              <p className="muted small">Arabic is set on its own: pick Arabic fonts, or link them to the English ones. Check both languages with EN | AR above the preview.</p>
+              <div className="type-block">
+                <h3 className="eyebrow">English</h3>
+                <div className="grid-2">
+                  {(["display", "body"] as const).map((role) => (
+                    <label key={role}>
+                      {role === "display" ? "Heading font" : "Body font"}
+                      <FontSelect fonts={library.data!.fonts} role={role} value={draft.branding.fonts[role]} onChange={(v) => setBranding({ fonts: { ...draft.branding.fonts, [role]: v } })} />
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="type-block">
+                <div className="card-head">
+                  <h3 className="eyebrow">Arabic</h3>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={linkedFonts}
+                      onChange={(e) =>
+                        setBranding({
+                          fonts: e.target.checked
+                            ? { ...draft.branding.fonts, displayAr: null, bodyAr: null }
+                            : { ...draft.branding.fonts, displayAr: draft.branding.fonts.display, bodyAr: draft.branding.fonts.body },
+                        })
+                      }
+                    />
+                    Link English and Arabic fonts
                   </label>
-                ))}
-                <label>
-                  Text size ({Math.round(draft.branding.typeScale * 100)}%)
-                  <input type="range" min={0.9} max={1.2} step={0.05} value={draft.branding.typeScale} onChange={(e) => setBranding({ typeScale: Number(e.target.value) })} />
-                </label>
+                </div>
+                {linkedFonts ? (
+                  <p className="muted small">Arabic uses {fontName(draft.branding.fonts.display)} for headings and {fontName(draft.branding.fonts.body)} for text.</p>
+                ) : (
+                  <div className="grid-2">
+                    {(["displayAr", "bodyAr"] as const).map((role) => (
+                      <label key={role}>
+                        {role === "displayAr" ? "Heading font" : "Body font"}
+                        <FontSelect
+                          fonts={library.data!.fonts}
+                          role={role === "displayAr" ? "display" : "body"}
+                          value={draft.branding.fonts[role] ?? draft.branding.fonts[role === "displayAr" ? "display" : "body"]}
+                          onChange={(v) => setBranding({ fonts: { ...draft.branding.fonts, [role]: v } })}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                )}
+                <p className="type-sample" lang="ar" dir="rtl" style={{ fontFamily: fontStack(draft.branding.fonts.displayAr ?? draft.branding.fonts.display) }}>
+                  مشويات على الفحم · كفتة، ريش ضاني وفراخ مشوية
+                </p>
+              </div>
+              <div className="type-block">
+                <h3 className="eyebrow">Size and spacing</h3>
+                <div className="grid-2">
+                  <label>
+                    Base text size ({Math.round(draft.branding.typeScale * 100)}%)
+                    <input type="range" min={0.9} max={1.2} step={0.05} value={draft.branding.typeScale} onChange={(e) => setBranding({ typeScale: Number(e.target.value) })} />
+                  </label>
+                  <label>
+                    Heading scale ({Math.round((draft.branding.headingScale ?? 1) * 100)}%)
+                    <input type="range" min={0.85} max={1.3} step={0.05} value={draft.branding.headingScale ?? 1} onChange={(e) => setBranding({ headingScale: Number(e.target.value) })} />
+                  </label>
+                </div>
+                <div className="field-row">
+                  <span className="field-label">Line height</span>
+                  <div className="segmented small-seg" role="group" aria-label="Line height">
+                    {(["tight", "normal", "relaxed"] as const).map((v) => (
+                      <button key={v} className={(draft.branding.lineHeight ?? "normal") === v ? "on" : ""} aria-pressed={(draft.branding.lineHeight ?? "normal") === v} onClick={() => setBranding({ lineHeight: v })}>
+                        {v[0]!.toUpperCase() + v.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </section>
             </>
@@ -797,6 +881,20 @@ function MenuPreview({ branchId, draft, live, scheme, lang, device, fallback }: 
         )}
       </div>
     </div>
+  );
+}
+
+function FontSelect({ fonts, role, value, onChange }: { fonts: DesignLibrary["fonts"]; role: "display" | "body"; value: string; onChange: (id: string) => void }) {
+  return (
+    <Select value={value} onChange={(e) => onChange(e.target.value)}>
+      {fonts
+        .filter((f) => f.role === "both" || f.role === role)
+        .map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.family}
+          </option>
+        ))}
+    </Select>
   );
 }
 

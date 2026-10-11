@@ -50,7 +50,7 @@ export const cssFor = (design?: BrandDesign) => (design ? `${brandTokens(design)
 const BASE = `
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.5;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:var(--line-height,1.5);-webkit-tap-highlight-color:transparent}
 button{font:inherit;color:inherit;cursor:pointer}
 :focus-visible{outline:2px solid var(--ember);outline-offset:2px}
 .app{max-width:480px;margin-inline:auto;min-height:100vh;background:var(--bg);padding-bottom:68px;position:relative}
@@ -93,9 +93,9 @@ button{font:inherit;color:inherit;cursor:pointer}
 .chip[aria-current="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08),0 3px 6px -3px rgba(0,0,0,.18)}
 
 main{padding:4px 16px 0}
-.cat{scroll-margin-top:120px;padding-top:22px}
+.cat{scroll-margin-top:120px;padding-top:var(--section-gap,22px)}
 .cat h2{font-family:var(--font-display);font-size:22px;font-weight:700;margin:0 0 2px;display:flex;align-items:baseline;justify-content:space-between;gap:8px;text-wrap:balance}
-.dish{cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:14px;padding:14px 0;border:0;border-bottom:1px solid var(--line);width:100%;background:none;text-align:start}
+.dish{cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:14px;padding:var(--dish-pad,14px) 0;border:0;border-bottom:1px solid var(--line);width:100%;background:none;text-align:start}
 .cat .dish:last-child{border-bottom:0}
 .dish-text{min-width:0}
 .rolling main{clip-path:inset(0 -24px -40px -24px)}
@@ -258,7 +258,7 @@ body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.
 .app{background:var(--page-image,none) center/cover no-repeat fixed,var(--bg)}
 .paper .app{background:radial-gradient(rgb(0 0 0/.035) 1px,transparent 1px) 0 0/6px 6px,var(--bg)}
 .primary,.ghost{border-radius:var(--button-radius,12px)}
-.dish-text,.cat h2{zoom:var(--type-scale,1)}
+.dish-text{zoom:var(--type-scale,1)}.cat h2{zoom:calc(var(--type-scale,1)*var(--heading-scale,1))}.sheet h2{zoom:var(--heading-scale,1)}
 .wordmark .logo{display:block;max-height:52px;max-width:200px;object-fit:contain}
 
 /* promo carousel */

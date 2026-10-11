@@ -125,6 +125,24 @@ describe("the draft design", () => {
     expect((await design()).liveDesign).toMatchObject({ template: "charcoal-gold" });
   });
 
+  it("sets Arabic fonts, heading size, line height and density apart, applied by the guest page's CSS", async () => {
+    const d = await design();
+    const bad = (branding: unknown) => raw("owner", "PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding });
+    expect((await bad({ density: "huge" })).status).toBe(400);
+    expect((await bad({ headingScale: 2 })).status).toBe(400);
+    expect((await bad({ fonts: { displayAr: "nope" } })).status).toBe(400);
+    const saved = await owner<{ revision: number; css: string; fontsUrl: string }>("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { fonts: { displayAr: "aref-ruqaa", bodyAr: "tajawal" }, headingScale: 1.1, lineHeight: "relaxed", density: "compact" } });
+    expect(saved.css).toMatch(/:root:lang\(ar\)\{--font-display:"Aref Ruqaa"[^}]*--font-body:"Tajawal"/);
+    expect(saved.css).toContain("--heading-scale:1.1");
+    expect(saved.css).toContain("--line-height:1.65");
+    expect(saved.css).toContain("--dish-pad:10px");
+    expect(saved.fontsUrl).toContain("Aref+Ruqaa");
+    // Linked again, and back to the defaults.
+    const back = await owner<{ css: string }>("PATCH", `/brands/${seed.brandId}/design`, { revision: saved.revision, branding: { fonts: { displayAr: null, bodyAr: null }, headingScale: 1, lineHeight: "normal", density: "balanced" } });
+    expect(back.css).not.toContain(":lang(ar)");
+    expect(back.css).not.toContain("--dish-pad");
+  });
+
   it("keeps the brand's branding when switching templates, unless asked to take the template's", async () => {
     let d = await design();
     await brandMgr("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { light: { ink: "#1F1B18", accent: "#7A1F1F" } } });

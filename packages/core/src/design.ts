@@ -98,6 +98,12 @@ export const FONTS: FontInfo[] = [
 
 export const fontById = (id: string) => FONTS.find((f) => f.id === id) ?? null;
 
+/** Branding settings added after the first designs; older designs don't have them, which means the default. */
+export const OPTIONAL_BRANDING = ["features", "note", "simple", "headingScale", "lineHeight", "density"] as const;
+
+const LINE_HEIGHTS = { tight: "1.4", normal: "1.5", relaxed: "1.65" };
+const DENSITY = { compact: { dish: "10px", section: "14px" }, balanced: { dish: "14px", section: "22px" }, spacious: { dish: "18px", section: "32px" } };
+
 /** Everything about a brand's look that is not layout. Kept when switching templates. */
 export interface Branding {
   light: Palette;
@@ -105,9 +111,16 @@ export interface Branding {
   dark: Palette | null;
   /** light, dark, or follow the phone's setting (needs dark colors). */
   colorScheme: "light" | "dark" | "auto";
-  fonts: { display: string; body: string };
+  /** English (and default) fonts; displayAr and bodyAr, when set, are used for Arabic text instead. */
+  fonts: { display: string; body: string; displayAr?: string | null; bodyAr?: string | null };
   /** Multiplies every type size, 0.9–1.2. */
   typeScale: number;
+  /** Section and dish-sheet headings relative to the text size, 0.85–1.3. Missing: 1. */
+  headingScale?: number;
+  /** Body line height. Missing: normal. */
+  lineHeight?: "tight" | "normal" | "relaxed";
+  /** Spacing between dishes and sections. Missing: balanced. */
+  density?: "compact" | "balanced" | "spacious";
   /** Corner radius of cards and banners, 0–28 px. */
   radius: number;
   buttonShape: "pill" | "rounded" | "square";
@@ -330,6 +343,13 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
   if (!["light", "dark", "auto"].includes(b.colorScheme)) problems.push("colorScheme must be light, dark or auto");
   if (b.colorScheme !== "light" && !b.dark) problems.push("Dark or automatic color scheme needs dark colors");
   for (const role of ["display", "body"] as const) if (!fontById(b.fonts?.[role])) problems.push(`fonts.${role} must be one of ${FONTS.map((f) => f.id).join(", ")}`);
+  for (const role of ["displayAr", "bodyAr"] as const) {
+    const id = b.fonts?.[role];
+    if (id !== undefined && id !== null && !fontById(id)?.arabic) problems.push(`fonts.${role} must be an Arabic font: ${FONTS.filter((f) => f.arabic).map((f) => f.id).join(", ")}`);
+  }
+  if (b.headingScale !== undefined && !(typeof b.headingScale === "number" && b.headingScale >= 0.85 && b.headingScale <= 1.3)) problems.push("headingScale must be between 0.85 and 1.3");
+  if (b.lineHeight !== undefined && !(b.lineHeight in LINE_HEIGHTS)) problems.push("lineHeight must be tight, normal or relaxed");
+  if (b.density !== undefined && !(b.density in DENSITY)) problems.push("density must be compact, balanced or spacious");
   if (!(typeof b.typeScale === "number" && b.typeScale >= 0.9 && b.typeScale <= 1.2)) problems.push("typeScale must be between 0.9 and 1.2");
   if (!(Number.isInteger(b.radius) && b.radius >= 0 && b.radius <= 28)) problems.push("radius must be a whole number from 0 to 28");
   if (!["pill", "rounded", "square"].includes(b.buttonShape)) problems.push("buttonShape must be pill, rounded or square");
@@ -382,6 +402,12 @@ export function designTokens(design: Pick<BrandDesign, "branding">, scheme: "lig
   out["--font-display"] = fontById(b.fonts.display)?.stack ?? FONTS[0]!.stack;
   out["--font-body"] = fontById(b.fonts.body)?.stack ?? FONTS[4]!.stack;
   out["--type-scale"] = String(b.typeScale);
+  if (b.headingScale !== undefined && b.headingScale !== 1) out["--heading-scale"] = String(b.headingScale);
+  if (b.lineHeight && b.lineHeight !== "normal") out["--line-height"] = LINE_HEIGHTS[b.lineHeight];
+  if (b.density && b.density !== "balanced") {
+    out["--dish-pad"] = DENSITY[b.density].dish;
+    out["--section-gap"] = DENSITY[b.density].section;
+  }
   out["--radius"] = `${b.radius}px`;
   out["--button-radius"] = BUTTON_RADIUS[b.buttonShape];
   out["--shadow"] = (scheme === "dark" ? DARK_SHADOWS : SHADOWS)[b.shadow];
@@ -392,7 +418,8 @@ export function designTokens(design: Pick<BrandDesign, "branding">, scheme: "lig
 
 /** Google Fonts stylesheet URL for the design's two fonts. */
 export function fontsUrl(design: Pick<BrandDesign, "branding">): string {
-  const ids = [...new Set([design.branding.fonts.display, design.branding.fonts.body])];
+  const f = design.branding.fonts;
+  const ids = [...new Set([f.display, f.body, f.displayAr, f.bodyAr].filter((x): x is string => !!x))];
   return `https://fonts.googleapis.com/css2?${ids.map((id) => `family=${fontById(id)?.google ?? FONTS[4]!.google}`).join("&")}&display=swap`;
 }
 
@@ -404,6 +431,10 @@ const block = (sel: string, vars: Record<string, string>) => `${sel}{${Object.en
  * Values are validated hex colors, known font stacks and checked https URLs, so this is safe to inline.
  */
 export function designCss(design: Pick<BrandDesign, "branding">): string {
+  return schemeCss(design) + arabicFontsCss(design);
+}
+
+function schemeCss(design: Pick<BrandDesign, "branding">): string {
   const b = design.branding;
   const light = designTokens(design, "light");
   if (!b.dark) return block(":root", light);
@@ -411,6 +442,15 @@ export function designCss(design: Pick<BrandDesign, "branding">): string {
   if (b.colorScheme === "dark") return `${block(":root", dark)}${block(':root[data-theme="light"]', light)}`;
   if (b.colorScheme === "light") return `${block(":root", light)}${block(':root[data-theme="dark"]', dark)}`;
   return `${block(":root", light)}@media (prefers-color-scheme: dark){${block(':root:not([data-theme="light"])', dark)}}${block(':root[data-theme="dark"]', dark)}`;
+}
+
+/** Arabic fonts of their own, applied while the page is in Arabic (the page switches lang on <html>). Last, so it wins over the scheme blocks. */
+export function arabicFontsCss(design: Pick<BrandDesign, "branding">): string {
+  const f = design.branding.fonts;
+  const vars: Record<string, string> = {};
+  if (f.displayAr && f.displayAr !== f.display) vars["--font-display"] = fontById(f.displayAr)!.stack;
+  if (f.bodyAr && f.bodyAr !== f.body) vars["--font-body"] = fontById(f.bodyAr)!.stack;
+  return Object.keys(vars).length ? block(":root:lang(ar)", vars) : "";
 }
 
 /** Banners showing at a moment (schedule on), in order; one for a static banner, none when banners are off. */
