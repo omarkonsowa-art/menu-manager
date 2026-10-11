@@ -196,7 +196,8 @@ const EMBER_DARK: Palette = {
   tileA: "#2A2320", tileB: "#45352B", tileGlyph: "#F0B48A", paper: "#26221E", rule: "#3A342E",
 };
 
-export const TEMPLATES: Template[] = [
+// Wrapped as pure so bundles that never use templates (the guest page script) leave them out.
+export const TEMPLATES: Template[] = /* @__PURE__ */ (() => [
   {
     key: "charcoal-gold",
     name: { en: "Charcoal & gold", ar: "فحمي وذهبي" },
@@ -237,9 +238,9 @@ export const TEMPLATES: Template[] = [
       social: {},
     },
   },
-];
+])();
 
-export const DEFAULT_TEMPLATE = TEMPLATES[0]!;
+export const DEFAULT_TEMPLATE: Template = /* @__PURE__ */ (() => TEMPLATES[0]!)();
 export const templateByKey = (key: string) => TEMPLATES.find((t) => t.key === key) ?? null;
 
 /** The design a brand edits: template key, layout (from the template, adjustable) and branding. */

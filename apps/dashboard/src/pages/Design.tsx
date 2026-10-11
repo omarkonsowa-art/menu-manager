@@ -1,6 +1,6 @@
 import { Select } from "../Select";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { designTokens, fontById, fontsUrl, PALETTE_KEYS, type Palette } from "@menu/core";
 import { usePreviewPage } from "../guestPreview";
 import { ApiError, api, get, type Branding, type DesignDraft, type DesignLibrary, type DesignState, type DraftPreview, type Layout } from "../api";
@@ -32,6 +32,23 @@ const COLOR_LABELS: Record<keyof Palette, string> = {
   rule: "Order receipt lines",
 };
 
+/** The page's sections, in the order people work through a design. */
+const TABS = [
+  ["theme", "Theme"],
+  ["layout", "Layout"],
+  ["typography", "Typography"],
+  ["colors", "Colors"],
+  ["components", "Components"],
+  ["assets", "Brand Assets"],
+  ["features", "Guest Features"],
+  ["publish", "Publish"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
+/** Preview widths: the guest page is drawn at the device's width and scaled to fit. */
+const DEVICES = { mobile: { label: "Mobile", width: 390 }, tablet: { label: "Tablet", width: 768 }, desktop: { label: "Desktop", width: 1280 } } as const;
+type Device = keyof typeof DEVICES;
+
 const LAYOUT_CHOICES: { key: keyof Layout; label: string; options: Record<string, string> }[] = [
   { key: "card", label: "Dishes", options: { list: "Rows with a photo", grid: "Two-column grid", compact: "Text only" } },
   { key: "sections", label: "Sections", options: { plain: "Plain headings", cards: "Cards", covers: "Cover images" } },
@@ -53,8 +70,19 @@ export function Design() {
   const library = useLoad(() => get<DesignLibrary>("/design/templates"), []);
   const state = useLoad(() => get<DesignState>(`/brands/${brandId}/design`), [brandId]);
   const [draft, setDraft] = useState<DesignDraft | null>(null);
+  const { branches } = useOrg();
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = TABS.some(([k]) => k === params.get("tab")) ? (params.get("tab") as Tab) : "theme";
+  const setTab = (t: Tab) => setParams((p) => (p.set("tab", t), p), { replace: true });
+  // Which colors are being edited, and separately, how the preview shows the menu.
   const [scheme, setScheme] = useState<"light" | "dark">("light");
+  const [previewScheme, setPreviewScheme] = useState<"light" | "dark">("light");
+  useEffect(() => setPreviewScheme(scheme), [scheme]);
   const [lang, setLang] = useState<"ar" | "en">("ar");
+  const [device, setDevice] = useState<Device>("mobile");
+  const brandBranches = branches.filter((b) => b.brandId === brandId);
+  const [previewBranch, setPreviewBranch] = useState<string | undefined>(undefined);
+  const shownBranch = brandBranches.some((b) => b.id === previewBranch) ? previewBranch : brandBranches[0]?.id;
   const [saved, setSaved] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const { busy, error, setError, run } = useAction();
@@ -144,257 +172,303 @@ export function Design() {
         </Notice>
       )}
 
-      <div className="publish-grid">
-        <fieldset className="stack plain-fieldset" disabled={!mayEdit}>
-          <section className="card">
-            <h2>Template</h2>
-            <div className="templates">
-              {library.data.templates.map((t) => (
-                <div key={t.key} className={`template${draft.template === t.key ? " on" : ""}`}>
-                  <MiniSwatch palette={t.branding.light} />
-                  <strong>{t.name.en}</strong>
-                  <small className="muted">{t.description}</small>
-                  {draft.template === t.key ? (
-                    <span className="pill ok">In use</span>
-                  ) : (
-                    <div className="row-end">
-                      <button className="ghost" onClick={() => void useTemplate(t.key, true)}>
-                        Use with its colors
-                      </button>
-                      <button onClick={() => void useTemplate(t.key, false)}>Use, keep my colors</button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
+      <nav className="design-tabs tabs" role="tablist" aria-label="Design sections">
+        {TABS.map(([key, label]) => (
+          <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>
+            {label}
+            {key === "publish" && s.changes.length > 0 && <span className="tab-count">{s.changes.length}</span>}
+          </button>
+        ))}
+      </nav>
 
-          <section className="card">
-            <h2>Layout</h2>
-            <div className="grid-2">
-              {LAYOUT_CHOICES.map((c) => (
-                <label key={c.key}>
-                  {c.label}
-                  <Select value={draft.layout[c.key]} onChange={(e) => setLayout({ [c.key]: e.target.value } as Partial<Layout>)}>
-                    {Object.entries(c.options).map(([v, label]) => (
-                      <option key={v} value={v}>
-                        {label}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-              ))}
-            </div>
-          </section>
-
-          <section className="card">
-            <h2>Type and shapes</h2>
-            <div className="grid-2">
-              {(["display", "body"] as const).map((role) => (
-                <label key={role}>
-                  {role === "display" ? "Headings font" : "Text font"}
-                  <Select value={draft.branding.fonts[role]} onChange={(e) => setBranding({ fonts: { ...draft.branding.fonts, [role]: e.target.value } })}>
-                    {library.data!.fonts
-                      .filter((f) => f.role === "both" || f.role === role)
-                      .map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.family}
+      <div className="design-grid">
+        <fieldset className="stack plain-fieldset design-editor" disabled={!mayEdit && tab !== "publish"}>
+          {tab === "theme" && (
+            <>
+            <section className="card">
+              <h2>Template</h2>
+              <div className="templates">
+                {library.data.templates.map((t) => (
+                  <div key={t.key} className={`template${draft.template === t.key ? " on" : ""}`}>
+                    <MiniSwatch palette={t.branding.light} />
+                    <strong>{t.name.en}</strong>
+                    <small className="muted">{t.description}</small>
+                    {draft.template === t.key ? (
+                      <span className="pill ok">In use</span>
+                    ) : (
+                      <div className="row-end">
+                        <button className="ghost" onClick={() => void useTemplate(t.key, true)}>
+                          Use with its colors
+                        </button>
+                        <button onClick={() => void useTemplate(t.key, false)}>Use, keep my colors</button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+            </>
+          )}
+          {tab === "layout" && (
+            <>
+            <section className="card">
+              <h2>Layout</h2>
+              <div className="grid-2">
+                {LAYOUT_CHOICES.map((c) => (
+                  <label key={c.key}>
+                    {c.label}
+                    <Select value={draft.layout[c.key]} onChange={(e) => setLayout({ [c.key]: e.target.value } as Partial<Layout>)}>
+                      {Object.entries(c.options).map(([v, label]) => (
+                        <option key={v} value={v}>
+                          {label}
                         </option>
                       ))}
+                    </Select>
+                  </label>
+                ))}
+              </div>
+            </section>
+            </>
+          )}
+          {tab === "typography" && (
+            <>
+            <section className="card">
+              <h2>Typography</h2>
+              <p className="muted small">Fonts are used for both English and Arabic text.</p>
+              <div className="grid-2">
+                {(["display", "body"] as const).map((role) => (
+                  <label key={role}>
+                    {role === "display" ? "Headings font" : "Text font"}
+                    <Select value={draft.branding.fonts[role]} onChange={(e) => setBranding({ fonts: { ...draft.branding.fonts, [role]: e.target.value } })}>
+                      {library.data!.fonts
+                        .filter((f) => f.role === "both" || f.role === role)
+                        .map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.family}
+                          </option>
+                        ))}
+                    </Select>
+                  </label>
+                ))}
+                <label>
+                  Text size ({Math.round(draft.branding.typeScale * 100)}%)
+                  <input type="range" min={0.9} max={1.2} step={0.05} value={draft.branding.typeScale} onChange={(e) => setBranding({ typeScale: Number(e.target.value) })} />
+                </label>
+              </div>
+            </section>
+            </>
+          )}
+          {tab === "colors" && (
+            <>
+            <section className="card">
+              <h2>Colors</h2>
+              <div className="grid-2">
+                <label>
+                  Light or dark
+                  <Select
+                    value={draft.branding.colorScheme}
+                    onChange={(e) => {
+                      const colorScheme = e.target.value as Branding["colorScheme"];
+                      setBranding({ colorScheme, dark: colorScheme === "light" ? draft.branding.dark : (draft.branding.dark ?? structuredClone(draft.branding.light)) });
+                    }}
+                  >
+                    <option value="auto">Follow the guest's phone</option>
+                    <option value="light">Always light</option>
+                    <option value="dark">Always dark</option>
                   </Select>
                 </label>
-              ))}
-              <label>
-                Text size ({Math.round(draft.branding.typeScale * 100)}%)
-                <input type="range" min={0.9} max={1.2} step={0.05} value={draft.branding.typeScale} onChange={(e) => setBranding({ typeScale: Number(e.target.value) })} />
-              </label>
-              <label>
-                Corner roundness ({draft.branding.radius}px)
-                <input type="range" min={0} max={28} step={1} value={draft.branding.radius} onChange={(e) => setBranding({ radius: Number(e.target.value) })} />
-              </label>
-              <label>
-                Buttons
-                <Select value={draft.branding.buttonShape} onChange={(e) => setBranding({ buttonShape: e.target.value as Branding["buttonShape"] })}>
-                  <option value="pill">Pill</option>
-                  <option value="rounded">Rounded</option>
-                  <option value="square">Square</option>
-                </Select>
-              </label>
-              <label>
-                Shadows
-                <Select value={draft.branding.shadow} onChange={(e) => setBranding({ shadow: e.target.value as Branding["shadow"] })}>
-                  <option value="none">None</option>
-                  <option value="soft">Soft</option>
-                  <option value="deep">Deep</option>
-                </Select>
-              </label>
-            </div>
-          </section>
-
-          <section className="card">
-            <h2>Colors</h2>
-            <div className="grid-2">
-              <label>
-                Light or dark
-                <Select
-                  value={draft.branding.colorScheme}
-                  onChange={(e) => {
-                    const colorScheme = e.target.value as Branding["colorScheme"];
-                    setBranding({ colorScheme, dark: colorScheme === "light" ? draft.branding.dark : (draft.branding.dark ?? structuredClone(draft.branding.light)) });
-                  }}
-                >
-                  <option value="auto">Follow the guest's phone</option>
-                  <option value="light">Always light</option>
-                  <option value="dark">Always dark</option>
-                </Select>
-              </label>
-            </div>
-            <div className="tabs" role="tablist">
-              <button className={scheme === "light" ? "on" : ""} onClick={() => setScheme("light")} role="tab" aria-selected={scheme === "light"}>
-                Light colors
-              </button>
-              <button className={scheme === "dark" ? "on" : ""} onClick={() => setScheme("dark")} role="tab" aria-selected={scheme === "dark"}>
-                Dark colors
-              </button>
-            </div>
-            {scheme === "dark" && !draft.branding.dark ? (
-              <div className="stack">
-                <p className="muted">No dark colors, so the menu always shows light.</p>
-                <div>
-                  <button onClick={() => setBranding({ dark: structuredClone(draft.branding.light) })}>Add dark colors</button>
+              </div>
+              <div className="tabs" role="tablist">
+                <button className={scheme === "light" ? "on" : ""} onClick={() => setScheme("light")} role="tab" aria-selected={scheme === "light"}>
+                  Light colors
+                </button>
+                <button className={scheme === "dark" ? "on" : ""} onClick={() => setScheme("dark")} role="tab" aria-selected={scheme === "dark"}>
+                  Dark colors
+                </button>
+              </div>
+              {scheme === "dark" && !draft.branding.dark ? (
+                <div className="stack">
+                  <p className="muted">No dark colors, so the menu always shows light.</p>
+                  <div>
+                    <button onClick={() => setBranding({ dark: structuredClone(draft.branding.light) })}>Add dark colors</button>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className="colors">
-                {PALETTE_KEYS.map((k) => {
-                  const value = (draft.branding[scheme] ?? draft.branding.light)[k];
-                  return (
-                    <label key={k} className="color">
-                      <input type="color" value={value} onChange={(e) => setColor(scheme, k, e.target.value.toUpperCase())} />
-                      <span>
-                        {COLOR_LABELS[k]}
-                        <small className="muted block">{value}</small>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-            {scheme === "dark" && draft.branding.dark && draft.branding.colorScheme === "light" && (
-              <button className="ghost" onClick={() => setBranding({ dark: null })}>
-                Remove dark colors
-              </button>
-            )}
-          </section>
-
-          <section className="card">
-            <h2>Logo, background and links</h2>
-            <div className="grid-2">
-              <label>
-                Logo image link (https)
-                <input type="url" value={draft.branding.logoUrl?.startsWith("/media/") ? "" : (draft.branding.logoUrl ?? "")} onChange={(e) => setBranding({ logoUrl: e.target.value.trim() || null })} placeholder={draft.branding.logoUrl?.startsWith("/media/") ? "Uploaded logo" : "https://…"} />
-              </label>
-              <label>
-                Or upload the logo (PNG, JPG or WebP, up to 2 MB)
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  disabled={busy}
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = "";
-                    if (!file) return;
-                    const form = new FormData();
-                    form.append("logo", file);
-                    const r = await run(() => api<{ logoUrl: string }>("POST", `/brands/${brandId}/logo`, form));
-                    if (r) setDraft({ ...draft, layout: { ...draft.layout, header: "logo" }, branding: { ...draft.branding, logoUrl: r.logoUrl } });
-                  }}
-                />
-              </label>
-              <label>
-                Page background
-                <Select
-                  value={draft.branding.background.kind}
-                  onChange={(e) => setBranding({ background: e.target.value === "image" ? { kind: "image", imageUrl: "" } : { kind: e.target.value as "plain" | "paper" } })}
-                >
-                  <option value="plain">Plain</option>
-                  <option value="paper">Paper texture</option>
-                  <option value="image">An image</option>
-                </Select>
-              </label>
-              {draft.branding.background.kind === "image" && (
-                <label>
-                  Background image link (https)
-                  <input type="url" value={draft.branding.background.imageUrl} onChange={(e) => setBranding({ background: { kind: "image", imageUrl: e.target.value.trim() } })} />
-                </label>
+              ) : (
+                <div className="colors">
+                  {PALETTE_KEYS.map((k) => {
+                    const value = (draft.branding[scheme] ?? draft.branding.light)[k];
+                    return (
+                      <label key={k} className="color">
+                        <input type="color" value={value} onChange={(e) => setColor(scheme, k, e.target.value.toUpperCase())} />
+                        <span>
+                          {COLOR_LABELS[k]}
+                          <small className="muted block">{value}</small>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
               )}
-              {(["instagram", "facebook", "tiktok", "whatsapp", "phone", "website"] as const).map((k) => (
-                <label key={k}>
-                  {k === "whatsapp" ? "WhatsApp" : k === "tiktok" ? "TikTok" : k[0]!.toUpperCase() + k.slice(1)}
-                  <input value={draft.branding.social[k] ?? ""} onChange={(e) => setBranding({ social: { ...draft.branding.social, [k]: e.target.value.trim() || undefined } })} />
+              {scheme === "dark" && draft.branding.dark && draft.branding.colorScheme === "light" && (
+                <button className="ghost" onClick={() => setBranding({ dark: null })}>
+                  Remove dark colors
+                </button>
+              )}
+            </section>
+            </>
+          )}
+          {tab === "components" && (
+            <>
+            <section className="card">
+              <h2>Shape &amp; depth</h2>
+              <p className="muted small">Keep these restrained: small corners and soft or no shadows read best on a phone.</p>
+              <div className="grid-2">
+                <label>
+                  Corner roundness ({draft.branding.radius}px)
+                  <input type="range" min={0} max={28} step={1} value={draft.branding.radius} onChange={(e) => setBranding({ radius: Number(e.target.value) })} />
                 </label>
-              ))}
-            </div>
-          </section>
-
-          <section className="card">
-            <h2>Note at the end of the menu</h2>
-            <p className="muted small">One short line under every branch menu, for example about taxes and service. Leave both empty to show nothing.</p>
-            <div className="grid-2">
-              {(["en", "ar"] as const).map((l) => (
-                <label key={l}>
-                  {l === "en" ? "English" : "Arabic"}
+                <label>
+                  Buttons
+                  <Select value={draft.branding.buttonShape} onChange={(e) => setBranding({ buttonShape: e.target.value as Branding["buttonShape"] })}>
+                    <option value="pill">Pill</option>
+                    <option value="rounded">Rounded</option>
+                    <option value="square">Square</option>
+                  </Select>
+                </label>
+                <label>
+                  Shadows
+                  <Select value={draft.branding.shadow} onChange={(e) => setBranding({ shadow: e.target.value as Branding["shadow"] })}>
+                    <option value="none">None</option>
+                    <option value="soft">Soft</option>
+                    <option value="deep">Deep</option>
+                  </Select>
+                </label>
+                <label>
+                  Page background
+                  <Select
+                    value={draft.branding.background.kind}
+                    onChange={(e) => setBranding({ background: e.target.value === "image" ? { kind: "image", imageUrl: "" } : { kind: e.target.value as "plain" | "paper" } })}
+                  >
+                    <option value="plain">Plain</option>
+                    <option value="paper">Paper texture</option>
+                    <option value="image">An image</option>
+                  </Select>
+                </label>
+                {draft.branding.background.kind === "image" && (
+                  <label>
+                    Background image link (https)
+                    <input type="url" value={draft.branding.background.imageUrl} onChange={(e) => setBranding({ background: { kind: "image", imageUrl: e.target.value.trim() } })} />
+                  </label>
+                )}
+              </div>
+            </section>
+            </>
+          )}
+          {tab === "assets" && (
+            <>
+            <section className="card">
+              <h2>Logo and links</h2>
+              <div className="grid-2">
+                <label>
+                  Logo image link (https)
+                  <input type="url" value={draft.branding.logoUrl?.startsWith("/media/") ? "" : (draft.branding.logoUrl ?? "")} onChange={(e) => setBranding({ logoUrl: e.target.value.trim() || null })} placeholder={draft.branding.logoUrl?.startsWith("/media/") ? "Uploaded logo" : "https://…"} />
+                </label>
+                <label>
+                  Or upload the logo (PNG, JPG or WebP, up to 2 MB)
                   <input
-                    dir={l === "ar" ? "rtl" : "ltr"}
-                    lang={l}
-                    maxLength={300}
-                    value={draft.branding.note?.[l] ?? ""}
-                    placeholder={l === "en" ? "Prices include 14% VAT and 12% service charge." : "الأسعار تشمل ضريبة القيمة المضافة ١٤٪ وخدمة ١٢٪."}
-                    onChange={(e) => {
-                      const note = { en: draft.branding.note?.en ?? "", ar: draft.branding.note?.ar ?? "", [l]: e.target.value };
-                      setBranding({ note: note.en.trim() || note.ar.trim() ? note : undefined });
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={busy}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      const form = new FormData();
+                      form.append("logo", file);
+                      const r = await run(() => api<{ logoUrl: string }>("POST", `/brands/${brandId}/logo`, form));
+                      if (r) setDraft({ ...draft, layout: { ...draft.layout, header: "logo" }, branding: { ...draft.branding, logoUrl: r.logoUrl } });
                     }}
                   />
                 </label>
+                {(["instagram", "facebook", "tiktok", "whatsapp", "phone", "website"] as const).map((k) => (
+                  <label key={k}>
+                    {k === "whatsapp" ? "WhatsApp" : k === "tiktok" ? "TikTok" : k[0]!.toUpperCase() + k.slice(1)}
+                    <input value={draft.branding.social[k] ?? ""} onChange={(e) => setBranding({ social: { ...draft.branding.social, [k]: e.target.value.trim() || undefined } })} />
+                  </label>
+                ))}
+              </div>
+            </section>
+            <section className="card">
+              <h2>Menu footer</h2>
+              <p className="muted small">One short line under every branch menu, for example about taxes and service. Leave both empty to show nothing.</p>
+              <div className="grid-2">
+                {(["en", "ar"] as const).map((l) => (
+                  <label key={l}>
+                    {l === "en" ? "English" : "Arabic"}
+                    <input
+                      dir={l === "ar" ? "rtl" : "ltr"}
+                      lang={l}
+                      maxLength={300}
+                      value={draft.branding.note?.[l] ?? ""}
+                      placeholder={l === "en" ? "Prices include 14% VAT and 12% service charge." : "الأسعار تشمل ضريبة القيمة المضافة ١٤٪ وخدمة ١٢٪."}
+                      onChange={(e) => {
+                        const note = { en: draft.branding.note?.en ?? "", ar: draft.branding.note?.ar ?? "", [l]: e.target.value };
+                        setBranding({ note: note.en.trim() || note.ar.trim() ? note : undefined });
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+            </section>
+            </>
+          )}
+          {tab === "features" && (
+            <>
+            <section className="card">
+              <h2>Guest features</h2>
+              {(
+                [
+                  ["search", "Search", "Guests can search dishes by name or description."],
+                  ["order", "My Order (طلبي)", "Guests can save dishes, with sizes and quantities, to show their waiter. This does not send an order to the kitchen."],
+                ] as const
+              ).map(([k, label, hint]) => (
+                <label className="check" key={k}>
+                  <input type="checkbox" checked={draft.branding.features?.[k] !== false} onChange={(e) => setBranding({ features: { ...draft.branding.features, [k]: e.target.checked } })} />
+                  <span>
+                    {label}
+                    <span className="muted small"> · {hint}</span>
+                  </span>
+                </label>
               ))}
-            </div>
-          </section>
-
-          <section className="card">
-            <h2>Guest features</h2>
-            {(
-              [
-                ["search", "Search", "Guests can search dishes by name or description."],
-                ["order", "Order list (طلبي)", "Guests can save dishes, with sizes and quantities, to show their waiter. Nothing is sent to the kitchen."],
-              ] as const
-            ).map(([k, label, hint]) => (
-              <label className="check" key={k}>
-                <input type="checkbox" checked={draft.branding.features?.[k] !== false} onChange={(e) => setBranding({ features: { ...draft.branding.features, [k]: e.target.checked } })} />
-                <span>
-                  {label}
-                  <span className="muted small"> · {hint}</span>
-                </span>
-              </label>
-            ))}
-            <p className="muted small">Both are on unless you switch them off. Guests see the change once you publish the design.</p>
-          </section>
+              <p className="muted small">Both are on unless you switch them off. Guests see the change once you publish the design.</p>
+            </section>
+            </>
+          )}
+          {tab === "publish" && <Release brandId={brandId!} state={s} dirty={dirty} onDone={() => void state.reload()} />}
         </fieldset>
 
-        <section className="preview">
-          <div className="preview-head">
-            <h2>Preview</h2>
-            <div className="segmented" role="group" aria-label="Preview language">
-              <button className={lang === "ar" ? "on" : ""} aria-pressed={lang === "ar"} onClick={() => setLang("ar")}>
-                العربية
-              </button>
-              <button className={lang === "en" ? "on" : ""} aria-pressed={lang === "en"} onClick={() => setLang("en")}>
-                English
-              </button>
-            </div>
-          </div>
-          <MenuPreview brandId={brandId!} draft={draft} scheme={scheme} lang={lang} fallback={<ThemePreview draft={draft} scheme={scheme} lang={lang} brandName={lang === "ar" ? (brand?.nameAr ?? "") : (brand?.nameEn ?? "")} />} />
-          <p className="muted small">Updates as you edit, before saving. Showing {scheme} colors.</p>
-          <Release brandId={brandId!} state={s} dirty={dirty} onDone={() => void state.reload()} />
+        <section className="preview design-preview">
+          <PreviewToolbar
+            brandId={brandId!}
+            branchId={shownBranch}
+            setBranchId={setPreviewBranch}
+            device={device}
+            setDevice={setDevice}
+            scheme={previewScheme}
+            setScheme={setPreviewScheme}
+            hasDark={!!draft.branding.dark}
+            lang={lang}
+            setLang={setLang}
+          />
+          <MenuPreview
+            branchId={shownBranch}
+            draft={draft}
+            scheme={previewScheme}
+            lang={lang}
+            device={device}
+            fallback={<ThemePreview draft={draft} scheme={previewScheme} lang={lang} brandName={lang === "ar" ? (brand?.nameAr ?? "") : (brand?.nameEn ?? "")} />}
+          />
+          <p className="muted small">Updates as you edit, before saving. Scroll inside the preview to see the whole menu.</p>
         </section>
       </div>
     </>
@@ -411,14 +485,73 @@ function MiniSwatch({ palette }: { palette: Palette }) {
   );
 }
 
+function PreviewToolbar(props: {
+  brandId: string;
+  branchId: string | undefined;
+  setBranchId: (id: string) => void;
+  device: Device;
+  setDevice: (d: Device) => void;
+  scheme: "light" | "dark";
+  setScheme: (s: "light" | "dark") => void;
+  hasDark: boolean;
+  lang: "ar" | "en";
+  setLang: (l: "ar" | "en") => void;
+}) {
+  const { branches } = useOrg();
+  const mine = branches.filter((b) => b.brandId === props.brandId);
+  return (
+    <div className="preview-toolbar" role="toolbar" aria-label="Preview">
+      {mine.length > 1 ? (
+        <Select value={props.branchId ?? ""} onChange={(e) => props.setBranchId(e.target.value)} aria-label="Preview branch">
+          {mine.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.nameEn}
+            </option>
+          ))}
+        </Select>
+      ) : (
+        <span className="small muted">{mine[0]?.nameEn ?? "Sample menu"}</span>
+      )}
+      <div className="segmented small-seg" role="group" aria-label="Device">
+        {(Object.keys(DEVICES) as Device[]).map((d) => (
+          <button key={d} className={props.device === d ? "on" : ""} aria-pressed={props.device === d} onClick={() => props.setDevice(d)}>
+            {DEVICES[d].label}
+          </button>
+        ))}
+      </div>
+      <div className="segmented small-seg" role="group" aria-label="Light or dark">
+        <button className={props.scheme === "light" ? "on" : ""} aria-pressed={props.scheme === "light"} onClick={() => props.setScheme("light")}>
+          Light
+        </button>
+        <button
+          className={props.scheme === "dark" ? "on" : ""}
+          aria-pressed={props.scheme === "dark"}
+          disabled={!props.hasDark}
+          title={props.hasDark ? undefined : "This design has no dark colors yet (Colors tab)"}
+          onClick={() => props.setScheme("dark")}
+        >
+          Dark
+        </button>
+      </div>
+      <div className="segmented small-seg" role="group" aria-label="Preview language">
+        <button className={props.lang === "en" ? "on" : ""} aria-pressed={props.lang === "en"} onClick={() => props.setLang("en")}>
+          EN
+        </button>
+        <button className={props.lang === "ar" ? "on" : ""} aria-pressed={props.lang === "ar"} onClick={() => props.setLang("ar")} lang="ar">
+          AR
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * The real guest page of one of the brand's branches, drawn with the unsaved design, so the preview
- * shows the brand's own dishes, banners and logo exactly as guests will. Falls back to the sample
- * phone when the brand has no branch this person can open.
+ * shows the brand's own dishes, banners and logo exactly as guests will. It scrolls like the guest
+ * page does. Tablet and desktop are drawn at their real width and scaled down to fit. Falls back
+ * to the sample phone when no branch can be loaded.
  */
-function MenuPreview({ brandId, draft, scheme, lang, fallback }: { brandId: string; draft: DesignDraft; scheme: "light" | "dark"; lang: "ar" | "en"; fallback: ReactNode }) {
-  const { branches } = useOrg();
-  const branchId = branches.find((b) => b.brandId === brandId)?.id;
+function MenuPreview({ branchId, draft, scheme, lang, device, fallback }: { branchId: string | undefined; draft: DesignDraft; scheme: "light" | "dark"; lang: "ar" | "en"; device: Device; fallback: ReactNode }) {
   const menu = useLoad(() => (branchId ? get<DraftPreview>(`/branches/${branchId}/preview`) : Promise.resolve(null)), [branchId]);
   const page = usePreviewPage();
   // Redraw once a slider or color picker settles, not on every step of the drag.
@@ -431,13 +564,41 @@ function MenuPreview({ brandId, draft, scheme, lang, fallback }: { brandId: stri
     const m = menu.data;
     if (!m) return "";
     const base = m.brand.design ?? { version: 1 as const, banners: [] };
-    // The iframe follows the dashboard's own light or dark setting, so pin the scheme being edited.
+    // The iframe follows the dashboard's own light or dark setting, so pin the scheme shown.
     const branding = { ...shown.branding, colorScheme: scheme === "dark" && shown.branding.dark ? ("dark" as const) : ("light" as const) };
     const snap = { ...m, brand: { ...m.brand, design: { ...base, template: shown.template, layout: shown.layout, branding } } };
     return page(snap, lang, m.view ? new Date(m.view.at) : new Date());
   }, [menu.data, shown, scheme, lang, page]);
+  const box = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState({ w: 400, h: 720 });
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => e && setRoom({ w: e.contentRect.width, h: e.contentRect.height }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   if (!branchId || menu.error) return <>{fallback}</>;
-  return <div className="phone">{html ? <iframe title="Design preview" srcDoc={html} sandbox="allow-scripts" /> : <Loading />}</div>;
+  const width = DEVICES[device].width;
+  // The phone frame adds 20px; never draw the page larger than life.
+  const scale = Math.min(1, (room.w - (device === "mobile" ? 20 : 0)) / width);
+  const frameHeight = Math.max(320, room.h - (device === "mobile" ? 20 : 0)) / scale;
+  return (
+    <div className="preview-stage" ref={box}>
+      <div className={device === "mobile" ? "phone" : "screen"} style={{ width: width * scale + (device === "mobile" ? 20 : 2), height: device === "mobile" ? undefined : frameHeight * scale + 2 }}>
+        {html ? (
+          <iframe
+            title="Design preview"
+            srcDoc={html}
+            sandbox="allow-scripts"
+            style={{ width, height: device === "mobile" ? `${100 / scale}%` : frameHeight, transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: "0 0" }}
+          />
+        ) : (
+          <Loading />
+        )}
+      </div>
+    </div>
+  );
 }
 
 const SAMPLE = {
@@ -538,7 +699,13 @@ function Release({ brandId, state, dirty, onDone }: { brandId: string; state: De
       onDone();
     }
   };
-  if (!can("publish")) return null;
+  if (!can("publish"))
+    return (
+      <section className="card release">
+        <h2>Publish design</h2>
+        <p className="muted">Publishing the design needs a brand manager or an Owner. Your saved draft is ready for them.</p>
+      </section>
+    );
   return (
     <section className="card release">
       <h2>Publish design</h2>

@@ -406,6 +406,25 @@ tr.ended { opacity: 0.6; }
 .colors { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 14px; }
 label.color { flex-direction: row; align-items: center; gap: 10px; font-weight: 400; }
 label.color input { width: 40px; height: 32px; padding: 2px; flex: none; min-height: 0; }
+/* Menu Design: editor about 60%, the guest preview about 40%, sticky and scrollable inside. */
+.design-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(360px, 2fr); gap: 24px; align-items: start; }
+.design-editor { min-width: 0; }
+.design-preview { position: sticky; top: 72px; height: calc(100vh - 96px); min-height: 520px; display: flex; flex-direction: column; gap: 10px; }
+.design-preview > p { margin: 0; }
+.preview-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.preview-toolbar .select { min-width: 140px; }
+.preview-stage { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-start; overflow: hidden; }
+.design-preview .phone { height: 100%; max-width: none; margin: 0; flex: none; }
+.design-preview .phone iframe { display: block; }
+.design-preview .screen { flex: none; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 6px; background: #fff; }
+.design-preview .screen iframe { border: 0; display: block; }
+.design-tabs { overflow-x: auto; scrollbar-width: none; }
+.design-tabs button { white-space: nowrap; }
+.tab-count { margin-inline-start: 6px; font-size: 0.72rem; color: var(--accent-ink); font-weight: 600; }
+@media (max-width: 1100px) {
+  .design-grid { grid-template-columns: 1fr; }
+  .design-preview { position: static; height: 760px; }
+}
 .release { margin-top: 14px; }
 .quick-pick { display: flex; gap: 14px; margin: 10px 0 4px; }
 .release-changes { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
