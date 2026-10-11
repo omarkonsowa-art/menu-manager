@@ -7,13 +7,17 @@ import { Loading, Notice, dateTime, useAction, useLoad } from "../ui";
 const CHANGED = "menu-manager:notifications";
 const announceChange = () => window.dispatchEvent(new Event(CHANGED));
 
-/** Header link to the inbox with the unread count. Checks every minute and whenever the page changes. */
+/**
+ * Header link to the inbox with the unread count. Checks every minute while the tab is visible and
+ * whenever the page changes; a tab left open in the background must not keep the database awake.
+ */
 export function InboxLink() {
   const location = useLocation();
   const [unread, setUnread] = useState(0);
   useEffect(() => {
     let alive = true;
     const check = () =>
+      document.hidden ||
       void get<NotificationInbox>("/notifications?unread=1")
         .then((r) => alive && setUnread(r.unread))
         .catch(() => {
@@ -22,10 +26,12 @@ export function InboxLink() {
     check();
     const timer = window.setInterval(check, 60_000);
     window.addEventListener(CHANGED, check);
+    document.addEventListener("visibilitychange", check);
     return () => {
       alive = false;
       window.clearInterval(timer);
       window.removeEventListener(CHANGED, check);
+      document.removeEventListener("visibilitychange", check);
     };
   }, [location.pathname]);
   return (

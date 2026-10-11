@@ -36,13 +36,13 @@ Each line needs the named person's say-so. Nothing is switched on by default.
 - [ ] Fill in the privacy notice details as guest Worker variables (`PRIVACY_CONTROLLER_EN/_AR`,
       `PRIVACY_EMAIL`, `PRIVACY_PROVIDERS_EN/_AR`); until then the notice shows placeholders.
 - [ ] Analytics service (`apps/analytics/wrangler.toml`, Worker `menu-analytics`): set its Hyperdrive
-      id and `INGEST_TOKEN` (same value as the guest's), turn on its `*/5 * * * *` cron, deploy it.
+      id and `INGEST_TOKEN` (same value as the guest's), turn on its `0 * * * *` cron, deploy it.
       Its tables are created on first use by the service, not by `db:migrate`.
 - [ ] Create the `menu-analytics` queue and add the queue and `INGEST` bindings under
       `[env.production]` in `apps/guest/wrangler.toml`.
 - [ ] Set `ANALYTICS = "on"` in `apps/guest/wrangler.toml` for production and redeploy the guest menu.
 - [ ] Check staff phones are excluded and the first day's figures appear the next morning.
-- [x] Uptime checks (Omar, 10 October 2026): every 5 minutes from the API Worker's timer, results on
+- [x] Uptime checks (Omar, 10 October 2026): every 30 minutes (5 kept the free database awake) from the API Worker's timer, results on
       the Running costs and reliability page, email to the super admins when a menu fails two checks
       in a row and when it is back. It runs on Cloudflare, so for a Cloudflare-wide outage add one
       free outside monitor (for example UptimeRobot, 5-minute checks) on one production menu link.

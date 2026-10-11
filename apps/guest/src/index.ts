@@ -146,7 +146,7 @@ app.get("/m/:token", async (c) => {
   c.header("X-Menu-Expires", expires!.toISOString());
   try {
     // The service worker's own copy of a page the guest already loaded (x-menu-warm) isn't a second visit,
-    // and the uptime check (every 5 minutes per branch) isn't a guest.
+    // and the uptime check (every 30 minutes per branch) isn't a guest.
     if (c.req.header("x-menu-warm") !== "1" && !c.req.header("user-agent")?.startsWith("menu-uptime-check/")) c.env.MENUS_SERVED?.writeDataPoint({ indexes: [snap.branch.id], blobs: [snap.brand.id, snap.publicationId, token, lang], doubles: [1] });
   } catch {
     // Counting must never break the menu.

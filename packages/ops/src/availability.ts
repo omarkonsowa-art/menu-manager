@@ -13,8 +13,11 @@ export interface UptimeCheck {
 
 /** Target from PRD section 15: at least 99.9% per calendar month, about 43.2 minutes down in 30 days. */
 export const AVAILABILITY_TARGET = 0.999;
-/** A gap longer than this between checks is counted as unmeasured, never as up. */
-export const MAX_CHECK_GAP_MS = 5 * 60_000;
+/**
+ * A gap longer than this between checks is counted as unmeasured, never as up. The API Worker
+ * checks every 30 minutes (UPTIME_EVERY_MINUTES); the extra 5 allow for a late timer.
+ */
+export const MAX_CHECK_GAP_MS = 35 * 60_000;
 /** Publish freshness (PRD 15): guests should see a publish within 30 seconds at most. */
 export const MAX_PUBLISH_LAG_MS = 30_000;
 
