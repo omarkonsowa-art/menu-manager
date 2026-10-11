@@ -44,7 +44,7 @@ const invite = async (email: string, roleKey: string, scopeType: string, scopeId
 
 const live = (branchId: string): MenuSnapshot => store.liveSnapshot(branchId)!;
 const liveDesign = (branchId: string): BrandDesign => live(branchId).brand.design!;
-type DesignState = { revision: number; saved: boolean; design: { template: string; layout: Record<string, string>; branding: any }; warnings: string[]; css: string; fontsUrl: string; live: { version: number; publishedAt: string } | null; changes: string[]; branches: { branchId: string; upToDate: boolean; liveVersion: number | null }[] };
+type DesignState = { revision: number; saved: boolean; design: { template: string; layout: Record<string, string>; branding: any }; warnings: string[]; css: string; fontsUrl: string; live: { version: number; publishedAt: string } | null; liveDesign: { template: string } | null; changes: string[]; branches: { branchId: string; upToDate: boolean; liveVersion: number | null }[] };
 const design = () => owner<DesignState>("GET", `/brands/${seed.brandId}/design`);
 
 beforeAll(async () => {
@@ -109,6 +109,16 @@ describe("the draft design", () => {
     // Nothing reaches guests yet.
     expect(liveDesign(seed.branchA.id).branding.light.ink).toBe("#1F1B18");
     expect((await design()).branches.every((b) => !b.upToDate)).toBe(true);
+  });
+
+  it("takes the template key with a save, so an undo of a template switch can be saved", async () => {
+    const d = await design();
+    expect((await raw("owner", "PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, template: "nope" })).status).toBe(404);
+    const back = await owner<{ revision: number; design: DesignState["design"] }>("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, template: "classic-cards", layout: TEMPLATES[1]!.layout });
+    expect(back.design.template).toBe("classic-cards");
+    const again = await owner<{ design: DesignState["design"] }>("PATCH", `/brands/${seed.brandId}/design`, { revision: back.revision, template: "charcoal-gold", layout: TEMPLATES[0]!.layout });
+    expect(again.design).toMatchObject({ template: "charcoal-gold", layout: TEMPLATES[0]!.layout });
+    expect((await design()).liveDesign).toMatchObject({ template: "charcoal-gold" });
   });
 
   it("keeps the brand's branding when switching templates, unless asked to take the template's", async () => {

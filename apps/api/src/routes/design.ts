@@ -127,6 +127,7 @@ export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       css: designCss(draft),
       fontsUrl: fontsUrl(draft),
       live: latest ? { version: latest.version, publishedAt: latest.createdAt } : null,
+      liveDesign: baseline ?? null,
       changes: changes.map((x) => x.text),
       branches: status,
     });
@@ -140,8 +141,10 @@ export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const p = merchant(c);
     const { t, brand } = await loadBrand(p, c.req.param("brandId"));
     demand(p, "branding.edit", t);
-    const body = await c.req.json<{ revision?: number; layout?: Partial<Layout>; branding?: Partial<Branding> }>();
+    const body = await c.req.json<{ revision?: number; template?: string; layout?: Partial<Layout>; branding?: Partial<Branding> }>();
     const cur = draftOf(brand);
+    // The template key alone (an undo of a template switch); its layout comes in body.layout.
+    if (body.template !== undefined && (typeof body.template !== "string" || !templateByKey(body.template))) throw notFound("Template");
     const b = body.branding ?? {};
     const merge = <T extends object>(base: T, patch: unknown): T => (patch && typeof patch === "object" && !Array.isArray(patch) && base ? { ...base, ...(patch as object) } : (patch as T));
     const branding: Branding = { ...cur.branding };
@@ -158,7 +161,7 @@ export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       const missing = ids.filter((id) => !found.includes(id));
       if (missing.length) throw notFound(`Section ${missing.join(", ")}`);
     }
-    const next: DesignDraft = { template: cur.template, layout: { ...cur.layout, ...(body.layout ?? {}) }, branding };
+    const next: DesignDraft = { template: body.template ?? cur.template, layout: { ...cur.layout, ...(body.layout ?? {}) }, branding };
     return c.json(await saveDraft(p, brand, body.revision, next, "update"));
   });
 

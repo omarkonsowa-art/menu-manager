@@ -83,13 +83,26 @@ export function Design() {
   const brandBranches = branches.filter((b) => b.brandId === brandId);
   const [previewBranch, setPreviewBranch] = useState<string | undefined>(undefined);
   const shownBranch = brandBranches.some((b) => b.id === previewBranch) ? previewBranch : brandBranches[0]?.id;
-  const [saved, setSaved] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const { busy, error, setError, run } = useAction();
   const mayEdit = can("branding.edit");
+  const [compare, setCompare] = useState<"draft" | "live">("draft");
 
-  // What the last save sent, so edits made while it was saving survive the reload after it.
+  // Undo and redo, kept for this visit. Quick runs of edits (a slider drag, typing) count as one step.
+  const [past, setPast] = useState<DesignDraft[]>([]);
+  const [future, setFuture] = useState<DesignDraft[]>([]);
+  const lastEdit = useRef(0);
+
+  // Autosave: what the last save sent, so edits made while it was saving survive the reload after
+  // it; when the draft last saved; and whether a save is on its way.
   const sent = useRef<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 5000);
+    return () => clearInterval(t);
+  }, []);
 
   // Local edits start from the saved draft each time it loads.
   useEffect(() => {
@@ -102,37 +115,93 @@ export function Design() {
     }
   }, [state.data]);
 
-  if (state.error || library.error) return <Notice kind="error">{state.error ?? library.error}</Notice>;
-  if (!state.data || !library.data || !draft) return <Loading what="the design" />;
   const s = state.data;
-  const dirty = JSON.stringify(draft) !== JSON.stringify(s.design);
-  const setLayout = (l: Partial<Layout>) => setDraft({ ...draft, layout: { ...draft.layout, ...l } });
-  const setBranding = (b: Partial<Branding>) => setDraft({ ...draft, branding: { ...draft.branding, ...b } });
-  const setColor = (which: "light" | "dark", key: keyof Palette, value: string) =>
-    setBranding({ [which]: { ...(draft.branding[which] ?? draft.branding.light), [key]: value } } as Partial<Branding>);
+  const dirty = !!draft && !!s && JSON.stringify(draft) !== JSON.stringify(s.design);
 
   const save = async () => {
-    setSaved(null);
+    if (!draft || !s) return;
     sent.current = JSON.stringify(draft);
+    setSaving(true);
     try {
-      const r = await api<{ revision: number; warnings: string[] }>("PATCH", `/brands/${brandId}/design`, { revision: s.revision, layout: draft.layout, branding: draft.branding });
+      const r = await api<{ revision: number; warnings: string[] }>("PATCH", `/brands/${brandId}/design`, { revision: s.revision, template: draft.template, layout: draft.layout, branding: draft.branding });
       setWarnings(r.warnings);
-      setSaved("Draft saved. Guests see it only after you publish the design.");
+      setSavedAt(Date.now());
+      setError(null);
       await state.reload();
     } catch (e) {
       sent.current = null;
-      setError(e instanceof ApiError && e.status === 409 ? `${e.message} Your unsaved changes are still on screen.` : e instanceof Error ? e.message : String(e));
+      setError(e instanceof ApiError && e.status === 409 ? `${e.message} Your changes are still on screen.` : e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
     }
   };
 
-  const useTemplate = async (key: string, adoptBranding: boolean) => {
-    if (dirty && !(await ask({ title: "Switch template?", body: "Switching template discards your unsaved changes.", confirmLabel: "Switch template", danger: true }))) return;
-    const r = await run(() => api("POST", `/brands/${brandId}/design/template`, { revision: s.revision, template: key, adoptBranding }));
-    if (r) {
-      setSaved(adoptBranding ? "Template switched, with its colors and fonts." : "Template switched. Your colors and fonts are kept.");
-      await state.reload();
-    }
+  // Save a moment after the last edit. A save that fails waits for the next edit before trying again.
+  useEffect(() => {
+    if (!dirty || !mayEdit || saving || error) return;
+    const t = setTimeout(() => void save(), 1200);
+    return () => clearTimeout(t);
+  });
+
+  if (state.error || library.error) return <Notice kind="error">{state.error ?? library.error}</Notice>;
+  if (!s || !library.data || !draft) return <Loading what="the design" />;
+
+  const edit = (next: DesignDraft) => {
+    const now = Date.now();
+    if (now - lastEdit.current > 700) setPast((p) => [...p.slice(-49), draft]);
+    lastEdit.current = now;
+    setFuture([]);
+    setError(null);
+    setDraft(next);
   };
+  const undo = () => {
+    const prev = past.at(-1);
+    if (!prev) return;
+    setPast(past.slice(0, -1));
+    setFuture([draft, ...future]);
+    lastEdit.current = 0;
+    setError(null);
+    setDraft(prev);
+  };
+  const redo = () => {
+    const next = future[0];
+    if (!next) return;
+    setFuture(future.slice(1));
+    setPast([...past, draft]);
+    lastEdit.current = 0;
+    setError(null);
+    setDraft(next);
+  };
+  const setLayout = (l: Partial<Layout>) => edit({ ...draft, layout: { ...draft.layout, ...l } });
+  const setBranding = (b: Partial<Branding>) => edit({ ...draft, branding: { ...draft.branding, ...b } });
+  const setColor = (which: "light" | "dark", key: keyof Palette, value: string) =>
+    setBranding({ [which]: { ...(draft.branding[which] ?? draft.branding.light), [key]: value } } as Partial<Branding>);
+
+  const useTemplate = (key: string, adoptBranding: boolean) => {
+    const t = library.data!.templates.find((x) => x.key === key);
+    if (!t) return;
+    lastEdit.current = 0;
+    edit({ template: t.key, layout: { ...t.layout }, branding: adoptBranding ? structuredClone(t.branding) : draft.branding });
+  };
+  const resetToLive = async () => {
+    if (!s.liveDesign) return;
+    if (!(await ask({ title: "Reset the draft to the live design?", body: "Your draft goes back to what guests see now. You can still undo this.", confirmLabel: "Reset draft" }))) return;
+    lastEdit.current = 0;
+    edit(structuredClone(s.liveDesign));
+  };
+  const ago = (t: number) => {
+    const sec = Math.round((Date.now() - t) / 1000);
+    return sec < 10 ? "just now" : sec < 60 ? `${Math.floor(sec / 10) * 10} seconds ago` : sec < 3600 ? `${Math.floor(sec / 60)} min ago` : "earlier";
+  };
+  const draftLine = saving
+    ? "Saving…"
+    : error
+      ? "Not saved"
+      : dirty
+        ? "Unsaved changes"
+        : s.changes.length
+          ? `Draft · ${s.changes.length} ${s.changes.length === 1 ? "change" : "changes"}${savedAt ? ` · saved ${ago(savedAt)}` : ""}`
+          : "Draft matches live";
 
   return (
     <>
@@ -142,24 +211,36 @@ export function Design() {
           <h1>Menu Design</h1>
           <p className="muted">Brand-wide appearance of the guest menu.</p>
           <p className="design-status small">
-            <span>{dirty ? "Draft · unsaved changes" : s.changes.length ? `Draft · ${s.changes.length} ${s.changes.length === 1 ? "change" : "changes"} not published` : "Draft matches live"}</span>
+            <span>{draftLine}</span>
             <span className="muted">{s.live ? `Live v${s.live.version} · Published ${shortDate(s.live.publishedAt)}` : "No published version yet"}</span>
           </p>
         </div>
-        {mayEdit && (
-          <div className="row-end">
-            {dirty && (
-              <button className="ghost" onClick={() => setDraft(structuredClone(s.design))}>
-                Discard changes
+        <div className="row-end design-actions">
+          {mayEdit && (
+            <>
+              <button className="ghost" onClick={undo} disabled={!past.length} title="Undo">
+                Undo
               </button>
-            )}
-            <button className="primary" disabled={!dirty || busy} onClick={() => void run(save)}>
-              {busy ? "Saving…" : "Save draft"}
+              <button className="ghost" onClick={redo} disabled={!future.length} title="Redo">
+                Redo
+              </button>
+            </>
+          )}
+          <div className="segmented small-seg" role="group" aria-label="Compare with live">
+            <button className={compare === "draft" ? "on" : ""} aria-pressed={compare === "draft"} onClick={() => setCompare("draft")}>
+              Draft
+            </button>
+            <button className={compare === "live" ? "on" : ""} aria-pressed={compare === "live"} onClick={() => setCompare("live")}>
+              Live
             </button>
           </div>
-        )}
+          {mayEdit && s.liveDesign && s.changes.length + (dirty ? 1 : 0) > 0 && (
+            <button className="link quiet" onClick={() => void resetToLive()}>
+              Reset draft to live
+            </button>
+          )}
+        </div>
       </div>
-      <Notice kind="success">{saved}</Notice>
       <Notice kind="error">{error}</Notice>
       {s.problems.length > 0 && <Notice kind="error">{s.problems.join(" ")}</Notice>}
       {warnings.length > 0 && (
@@ -386,7 +467,7 @@ export function Design() {
                       const form = new FormData();
                       form.append("logo", file);
                       const r = await run(() => api<{ logoUrl: string }>("POST", `/brands/${brandId}/logo`, form));
-                      if (r) setDraft({ ...draft, layout: { ...draft.layout, header: "logo" }, branding: { ...draft.branding, logoUrl: r.logoUrl } });
+                      if (r) edit({ ...draft, layout: { ...draft.layout, header: "logo" }, branding: { ...draft.branding, logoUrl: r.logoUrl } });
                     }}
                   />
                 </label>
@@ -460,13 +541,15 @@ export function Design() {
             lang={lang}
             setLang={setLang}
           />
+          {compare === "live" && <p className="small preview-note">Showing the live design guests see now. Switch to Draft to see your changes.</p>}
           <MenuPreview
             branchId={shownBranch}
             draft={draft}
+            live={compare === "live"}
             scheme={previewScheme}
             lang={lang}
             device={device}
-            fallback={<ThemePreview draft={draft} scheme={previewScheme} lang={lang} brandName={lang === "ar" ? (brand?.nameAr ?? "") : (brand?.nameEn ?? "")} />}
+            fallback={<ThemePreview draft={compare === "live" && s.liveDesign ? s.liveDesign : draft} scheme={previewScheme} lang={lang} brandName={lang === "ar" ? (brand?.nameAr ?? "") : (brand?.nameEn ?? "")} />}
           />
           <p className="muted small">Updates as you edit, before saving. Scroll inside the preview to see the whole menu.</p>
         </section>
@@ -551,7 +634,7 @@ function PreviewToolbar(props: {
  * page does. Tablet and desktop are drawn at their real width and scaled down to fit. Falls back
  * to the sample phone when no branch can be loaded.
  */
-function MenuPreview({ branchId, draft, scheme, lang, device, fallback }: { branchId: string | undefined; draft: DesignDraft; scheme: "light" | "dark"; lang: "ar" | "en"; device: Device; fallback: ReactNode }) {
+function MenuPreview({ branchId, draft, live, scheme, lang, device, fallback }: { branchId: string | undefined; draft: DesignDraft; live: boolean; scheme: "light" | "dark"; lang: "ar" | "en"; device: Device; fallback: ReactNode }) {
   const menu = useLoad(() => (branchId ? get<DraftPreview>(`/branches/${branchId}/preview`) : Promise.resolve(null)), [branchId]);
   const page = usePreviewPage();
   // Redraw once a slider or color picker settles, not on every step of the drag.
@@ -565,10 +648,12 @@ function MenuPreview({ branchId, draft, scheme, lang, device, fallback }: { bran
     if (!m) return "";
     const base = m.brand.design ?? { version: 1 as const, banners: [] };
     // The iframe follows the dashboard's own light or dark setting, so pin the scheme shown.
-    const branding = { ...shown.branding, colorScheme: scheme === "dark" && shown.branding.dark ? ("dark" as const) : ("light" as const) };
-    const snap = { ...m, brand: { ...m.brand, design: { ...base, template: shown.template, layout: shown.layout, branding } } };
+    // Live: the design the branch shows guests now, as it comes with the branch's menu.
+    const look = live && m.brand.design ? m.brand.design : shown;
+    const branding = { ...look.branding, colorScheme: scheme === "dark" && look.branding.dark ? ("dark" as const) : ("light" as const) };
+    const snap = { ...m, brand: { ...m.brand, design: { ...base, template: look.template, layout: look.layout, branding } } };
     return page(snap, lang, m.view ? new Date(m.view.at) : new Date());
-  }, [menu.data, shown, scheme, lang, page]);
+  }, [menu.data, shown, live, scheme, lang, page]);
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ w: 400, h: 720 });
   useEffect(() => {
