@@ -1,3 +1,4 @@
+import { simpleProblems, type SimpleColors } from "./colors";
 import { isActive, type Schedule } from "./schedule";
 import type { Localized } from "./types";
 import { LOGO_PATH } from "./media";
@@ -120,6 +121,8 @@ export interface Branding {
   features?: GuestFeatures;
   /** A short line at the end of every branch menu, such as "Prices include VAT. 12% service charge." Missing: none. */
   note?: Localized;
+  /** Simple color mode: the accent and choices light and dark were derived from. Null or missing: colors were set one by one (advanced). */
+  simple?: SimpleColors | null;
 }
 
 export interface GuestFeatures {
@@ -196,6 +199,10 @@ const EMBER_DARK: Palette = {
   tileA: "#2A2320", tileB: "#45352B", tileGlyph: "#F0B48A", paper: "#26221E", rule: "#3A342E",
 };
 
+/** Warm paper and charcoal stock: simple colors with the #D2643A accent, written out so the guest page doesn't carry the color math (tests check they match derivePalettes). */
+export const PAPER_LIGHT: Palette = { bg: "#F3EEE6", surface: "#FBF8F2", ink: "#211C18", muted: "#6A6057", line: "#D8CFC3", accent: "#D2643A", accentSoft: "#F6DED3", onAccent: "#211C18", highlight: "#D2643A", onHighlight: "#211C18", deep: "#211C18", onDeep: "#F4EEE6", deepMuted: "#B5AAA0", sold: "#91867B", tileA: "#E6DDD0", tileB: "#EFE8DD", tileGlyph: "#B75935", paper: "#FFFDF9", rule: "#D8CFC3" };
+export const PAPER_DARK: Palette = { bg: "#191613", surface: "#211D19", ink: "#F4EEE6", muted: "#B5AAA0", line: "#342D27", accent: "#D2643A", accentSoft: "#482D20", onAccent: "#211C18", highlight: "#D2643A", onHighlight: "#211C18", deep: "#0E0C0A", onDeep: "#F4EEE6", deepMuted: "#83796F", sold: "#83796F", tileA: "#2A241F", tileB: "#302923", tileGlyph: "#D2643A", paper: "#2A241F", rule: "#342D27" };
+
 // Wrapped as pure so bundles that never use templates (the guest page script) leave them out.
 export const TEMPLATES: Template[] = /* @__PURE__ */ (() => [
   {
@@ -236,6 +243,27 @@ export const TEMPLATES: Template[] = /* @__PURE__ */ (() => [
       logoUrl: null,
       sectionCovers: {},
       social: {},
+    },
+  },
+  {
+    key: "warm-paper",
+    name: { en: "Warm paper", ar: "ورق دافئ" },
+    description: "Quiet rows on warm paper, charcoal stock in dark mode, one static banner and a single print-orange accent. Amiri headings with IBM Plex Sans Arabic.",
+    layout: { card: "list", sections: "plain", header: "wordmark", banner: "static" },
+    branding: {
+      light: PAPER_LIGHT,
+      dark: PAPER_DARK,
+      colorScheme: "auto",
+      fonts: { display: "amiri", body: "ibm-plex-sans-arabic" },
+      typeScale: 1,
+      radius: 6,
+      buttonShape: "rounded",
+      shadow: "none",
+      background: { kind: "paper" },
+      logoUrl: null,
+      sectionCovers: {},
+      social: {},
+      simple: { accent: "#D2643A", character: "warm", contrast: "standard" },
     },
   },
 ])();
@@ -317,6 +345,7 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
   }
   if (b.note !== undefined && (typeof b.note !== "object" || b.note === null || typeof b.note.en !== "string" || typeof b.note.ar !== "string")) problems.push("note must be { en, ar }");
   else if (b.note && (b.note.en.length > 300 || b.note.ar.length > 300)) problems.push("The menu note must be 300 characters or fewer");
+  problems.push(...simpleProblems(b.simple));
   const f = b.features;
   if (f !== undefined && (typeof f !== "object" || f === null || Array.isArray(f))) problems.push("features must be { search, order }");
   else for (const [k, v] of Object.entries(f ?? {})) {

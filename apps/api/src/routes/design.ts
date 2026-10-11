@@ -149,8 +149,8 @@ export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const merge = <T extends object>(base: T, patch: unknown): T => (patch && typeof patch === "object" && !Array.isArray(patch) && base ? { ...base, ...(patch as object) } : (patch as T));
     const branding: Branding = { ...cur.branding };
     for (const [k, v] of Object.entries(b)) {
-      // Guest features are optional, so designs saved before them don't have the key yet.
-      if (!(k in cur.branding) && k !== "features") throw bad(`Unknown branding setting "${k}"`);
+      // Guest features, the footer note and simple colors are optional, so older designs lack the keys.
+      if (!(k in cur.branding) && !["features", "note", "simple"].includes(k)) throw bad(`Unknown branding setting "${k}"`);
       (branding as unknown as Record<string, unknown>)[k] = ["light", "dark", "fonts", "social", "sectionCovers", "features"].includes(k) ? merge((cur.branding as unknown as Record<string, object>)[k] ?? {}, v) : v;
     }
     if (b.dark && !cur.branding.dark) branding.dark = merge(cur.branding.light, b.dark);

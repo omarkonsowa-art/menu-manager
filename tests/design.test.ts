@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { renderMenu } from "../apps/guest/src/render";
 import { setBrandLogo } from "../scripts/set-brand-logo";
-import { localToInstant, TEMPLATES, type BrandDesign, type MenuSnapshot } from "@menu/core";
+import { DEFAULT_SIMPLE, derivePalettes, localToInstant, PAPER_DARK, PAPER_LIGHT, TEMPLATES, type BrandDesign, type MenuSnapshot } from "@menu/core";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
@@ -71,8 +71,12 @@ afterAll(async () => {
 describe("templates", () => {
   it("lists the mockup look first, with the fonts to choose from", async () => {
     const lib = await owner<{ templates: { key: string }[]; fonts: { id: string }[] }>("GET", "/design/templates");
-    expect(lib.templates.map((t) => t.key)).toEqual(["charcoal-gold", "classic-cards"]);
+    expect(lib.templates.map((t) => t.key)).toEqual(["charcoal-gold", "classic-cards", "warm-paper"]);
     expect(lib.fonts.map((f) => f.id)).toEqual(expect.arrayContaining(["reem-kufi", "ibm-plex-sans-arabic"]));
+  });
+
+  it("include warm paper, whose colors are the simple-mode colors for the default accent", () => {
+    expect(derivePalettes(DEFAULT_SIMPLE)).toEqual({ light: PAPER_LIGHT, dark: PAPER_DARK });
   });
 
   it("are seeded on Seekh Mashwy and carried to guests as design tokens", async () => {
