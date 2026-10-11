@@ -1,7 +1,7 @@
 import { Select } from "../Select";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { designTokens, fontById, fontsUrl, PALETTE_KEYS, type Palette } from "@menu/core";
+import { contrastChecks, DEFAULT_SIMPLE, derivePalettes, designTokens, fontById, fontsUrl, PALETTE_KEYS, type Palette, type SimpleColors } from "@menu/core";
 import { usePreviewPage } from "../guestPreview";
 import { ApiError, api, get, type Branding, type DesignDraft, type DesignLibrary, type DesignState, type DraftPreview, type Layout } from "../api";
 import { useOrg } from "../Shell";
@@ -87,6 +87,7 @@ export function Design() {
   const { busy, error, setError, run } = useAction();
   const mayEdit = can("branding.edit");
   const [compare, setCompare] = useState<"draft" | "live">("draft");
+  const [colorModeChoice, setColorMode] = useState<"simple" | "advanced" | null>(null);
   // A theme shown in the preview without applying it.
   const [trying, setTrying] = useState<string | null>(null);
 
@@ -176,8 +177,15 @@ export function Design() {
   };
   const setLayout = (l: Partial<Layout>) => edit({ ...draft, layout: { ...draft.layout, ...l } });
   const setBranding = (b: Partial<Branding>) => edit({ ...draft, branding: { ...draft.branding, ...b } });
+  // Editing one color by hand leaves simple mode: the colors no longer follow the three choices.
   const setColor = (which: "light" | "dark", key: keyof Palette, value: string) =>
-    setBranding({ [which]: { ...(draft.branding[which] ?? draft.branding.light), [key]: value } } as Partial<Branding>);
+    setBranding({ [which]: { ...(draft.branding[which] ?? draft.branding.light), [key]: value }, simple: null } as Partial<Branding>);
+  const simple: SimpleColors = draft.branding.simple ?? { ...DEFAULT_SIMPLE, accent: /^#[0-9a-fA-F]{6}$/.test(draft.branding.light.accent) ? draft.branding.light.accent.toUpperCase() : DEFAULT_SIMPLE.accent };
+  const setSimple = (next: SimpleColors) => {
+    const derived = derivePalettes(next);
+    setBranding({ simple: next, light: derived.light, dark: draft.branding.colorScheme === "light" && !draft.branding.dark ? null : derived.dark });
+  };
+  const toSimple = () => setColorMode("simple");
 
   const applyTemplate = async (key: string, full: boolean) => {
     const t = library.data!.templates.find((x) => x.key === key);
@@ -205,6 +213,7 @@ export function Design() {
     lastEdit.current = 0;
     edit(structuredClone(s.liveDesign));
   };
+  const colorMode = colorModeChoice ?? (draft.branding.simple ? "simple" : "advanced");
   const tried = trying ? library.data.templates.find((t) => t.key === trying) : undefined;
   const shownDraft: DesignDraft = tried ? { template: tried.key, layout: tried.layout, branding: { ...tried.branding, logoUrl: draft.branding.logoUrl, social: draft.branding.social, note: draft.branding.note, features: draft.branding.features } } : draft;
   const ago = (t: number) => {
@@ -373,59 +382,135 @@ export function Design() {
           {tab === "colors" && (
             <>
             <section className="card">
-              <h2>Colors</h2>
-              <div className="grid-2">
-                <label>
-                  Light or dark
-                  <Select
-                    value={draft.branding.colorScheme}
-                    onChange={(e) => {
-                      const colorScheme = e.target.value as Branding["colorScheme"];
-                      setBranding({ colorScheme, dark: colorScheme === "light" ? draft.branding.dark : (draft.branding.dark ?? structuredClone(draft.branding.light)) });
-                    }}
-                  >
-                    <option value="auto">Follow the guest's phone</option>
-                    <option value="light">Always light</option>
-                    <option value="dark">Always dark</option>
-                  </Select>
-                </label>
+              <div className="card-head">
+                <h2>Colors</h2>
+                <div className="segmented small-seg" role="group" aria-label="Color editing">
+                  <button className={colorMode === "simple" ? "on" : ""} aria-pressed={colorMode === "simple"} onClick={() => toSimple()}>
+                    Simple
+                  </button>
+                  <button className={colorMode === "advanced" ? "on" : ""} aria-pressed={colorMode === "advanced"} onClick={() => setColorMode("advanced")}>
+                    Advanced
+                  </button>
+                </div>
               </div>
-              <div className="tabs" role="tablist">
-                <button className={scheme === "light" ? "on" : ""} onClick={() => setScheme("light")} role="tab" aria-selected={scheme === "light"}>
-                  Light colors
-                </button>
-                <button className={scheme === "dark" ? "on" : ""} onClick={() => setScheme("dark")} role="tab" aria-selected={scheme === "dark"}>
-                  Dark colors
-                </button>
+
+              <div className="field-row">
+                <span className="field-label">Guest appearance</span>
+                <div className="segmented small-seg" role="group" aria-label="Guest appearance">
+                  {(
+                    [
+                      ["auto", "Follow device"],
+                      ["light", "Always light"],
+                      ["dark", "Always dark"],
+                    ] as const
+                  ).map(([v, label]) => (
+                    <button
+                      key={v}
+                      className={draft.branding.colorScheme === v ? "on" : ""}
+                      aria-pressed={draft.branding.colorScheme === v}
+                      onClick={() => setBranding({ colorScheme: v, dark: v === "light" ? draft.branding.dark : (draft.branding.dark ?? (draft.branding.simple ? derivePalettes(draft.branding.simple).dark : structuredClone(draft.branding.light))) })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              {scheme === "dark" && !draft.branding.dark ? (
+
+              {colorMode === "simple" ? (
                 <div className="stack">
-                  <p className="muted">No dark colors, so the menu always shows light.</p>
-                  <div>
-                    <button onClick={() => setBranding({ dark: structuredClone(draft.branding.light) })}>Add dark colors</button>
+                  <div className="field-row">
+                    <span className="field-label">Brand accent</span>
+                    <label className="accent-pick">
+                      <input type="color" value={simple.accent} onChange={(e) => setSimple({ ...simple, accent: e.target.value.toUpperCase() })} />
+                      <input
+                        className="hex"
+                        aria-label="Brand accent hex"
+                        defaultValue={simple.accent}
+                        key={simple.accent}
+                        onBlur={(e) => /^#[0-9a-fA-F]{6}$/.test(e.target.value.trim()) && setSimple({ ...simple, accent: e.target.value.trim().toUpperCase() })}
+                      />
+                    </label>
+                    <span className="muted small">Used for prices on offer, the Order button and selected states, the same in light and dark.</span>
                   </div>
+                  <div className="field-row">
+                    <span className="field-label">Background character</span>
+                    <div className="segmented small-seg" role="group" aria-label="Background character">
+                      {(["warm", "neutral", "cool"] as const).map((v) => (
+                        <button key={v} className={simple.character === v ? "on" : ""} aria-pressed={simple.character === v} onClick={() => setSimple({ ...simple, character: v })}>
+                          {v[0]!.toUpperCase() + v.slice(1)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="field-row">
+                    <span className="field-label">Contrast</span>
+                    <div className="segmented small-seg" role="group" aria-label="Contrast">
+                      {(["soft", "standard", "strong"] as const).map((v) => (
+                        <button key={v} className={simple.contrast === v ? "on" : ""} aria-pressed={simple.contrast === v} onClick={() => setSimple({ ...simple, contrast: v })}>
+                          {v[0]!.toUpperCase() + v.slice(1)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="swatch-row" aria-hidden>
+                    {(["light", "dark"] as const).map((m) => {
+                      const pal = draft.branding[m] ?? draft.branding.light;
+                      return (
+                        <span key={m} className="swatch-set" title={`${m} colors`}>
+                          {[pal.bg, pal.surface, pal.line, pal.muted, pal.ink, pal.accent].map((c, i) => (
+                            <span key={i} style={{ background: c }} />
+                          ))}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  {!draft.branding.simple && <p className="muted small">Your colors were set one by one. Changing any choice here replaces them with derived colors (you can undo).</p>}
                 </div>
               ) : (
-                <div className="colors">
-                  {PALETTE_KEYS.map((k) => {
-                    const value = (draft.branding[scheme] ?? draft.branding.light)[k];
-                    return (
-                      <label key={k} className="color">
-                        <input type="color" value={value} onChange={(e) => setColor(scheme, k, e.target.value.toUpperCase())} />
-                        <span>
-                          {COLOR_LABELS[k]}
-                          <small className="muted block">{value}</small>
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
+                <>
+                  <div className="field-row">
+                    <span className="field-label">Editing</span>
+                    <div className="segmented small-seg" role="group" aria-label="Editing light or dark colors">
+                      <button className={scheme === "light" ? "on" : ""} aria-pressed={scheme === "light"} onClick={() => setScheme("light")}>
+                        Light
+                      </button>
+                      <button className={scheme === "dark" ? "on" : ""} aria-pressed={scheme === "dark"} onClick={() => setScheme("dark")}>
+                        Dark
+                      </button>
+                    </div>
+                  </div>
+                  {scheme === "dark" && !draft.branding.dark ? (
+                    <div className="stack">
+                      <p className="muted">No dark colors, so the menu always shows light.</p>
+                      <div>
+                        <button onClick={() => setBranding({ dark: structuredClone(draft.branding.light), simple: null })}>Add dark colors</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="colors">
+                      {PALETTE_KEYS.map((k) => {
+                        const value = (draft.branding[scheme] ?? draft.branding.light)[k];
+                        return (
+                          <label key={k} className="color">
+                            <input type="color" value={value} onChange={(e) => setColor(scheme, k, e.target.value.toUpperCase())} />
+                            <span>
+                              {COLOR_LABELS[k]}
+                              <small className="muted block">{value}</small>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {scheme === "dark" && draft.branding.dark && draft.branding.colorScheme === "light" && (
+                    <button className="ghost" onClick={() => setBranding({ dark: null, simple: null })}>
+                      Remove dark colors
+                    </button>
+                  )}
+                </>
               )}
-              {scheme === "dark" && draft.branding.dark && draft.branding.colorScheme === "light" && (
-                <button className="ghost" onClick={() => setBranding({ dark: null })}>
-                  Remove dark colors
-                </button>
-              )}
+
+              <Accessibility branding={draft.branding} />
             </section>
             </>
           )}
@@ -711,6 +796,46 @@ function MenuPreview({ branchId, draft, live, scheme, lang, device, fallback }: 
           <Loading />
         )}
       </div>
+    </div>
+  );
+}
+
+/** Readability of the colors guests read, in light and dark: a quiet summary that opens to details. */
+function Accessibility({ branding }: { branding: Branding }) {
+  const [open, setOpen] = useState(false);
+  const sets = (["light", "dark"] as const).flatMap((m) => {
+    const pal = m === "dark" ? branding.dark : branding.light;
+    return pal && (m === "light" ? branding.colorScheme !== "dark" : branding.colorScheme !== "light") ? [{ mode: m, checks: contrastChecks(pal) }] : [];
+  });
+  const all = sets.flatMap((x) => x.checks);
+  const passed = all.filter((c) => c.level === "pass").length;
+  const warned = all.filter((c) => c.level === "warn").length;
+  const failed = all.filter((c) => c.level === "fail").length;
+  return (
+    <div className="a11y">
+      <button className="link quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Accessibility: ✓ {passed} passed{warned ? ` · ⚠ ${warned} ${warned === 1 ? "warning" : "warnings"}` : ""}
+        {failed ? ` · ✕ ${failed} too low` : ""}
+      </button>
+      {open && (
+        <table className="a11y-table small">
+          <tbody>
+            {sets.flatMap(({ mode, checks }) =>
+              checks.map((c) => (
+                <tr key={mode + c.label} className={c.level}>
+                  <td>{c.level === "pass" ? "✓" : c.level === "warn" ? "⚠" : "✕"}</td>
+                  <td>
+                    {c.label} <span className="muted">({mode})</span>
+                  </td>
+                  <td className="num">
+                    {c.ratio}:1 <span className="muted">aim {c.target}</span>
+                  </td>
+                </tr>
+              )),
+            )}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }

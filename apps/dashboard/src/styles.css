@@ -1074,3 +1074,22 @@ input, textarea, button.select { border-radius: 11px; box-shadow: var(--well); }
   }
 }
 .segmented button { white-space: nowrap; }
+
+/* Menu Design: colors */
+.design-editor .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.design-editor .card-head h2 { margin: 0; }
+.field-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+.field-label { min-width: 160px; font-weight: 500; }
+.accent-pick { display: inline-flex; flex-direction: row !important; align-items: center; gap: 8px; }
+.accent-pick input[type=color] { width: 34px; height: 30px; padding: 0; border: 0; background: none; }
+.accent-pick .hex { width: 96px; font-family: var(--font-mono); text-transform: uppercase; }
+.swatch-row { display: flex; gap: 12px; padding-top: 4px; }
+.swatch-set { display: flex; height: 22px; width: 150px; border-radius: 4px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); }
+.swatch-set span { flex: 1; }
+.a11y { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+.a11y-table { width: 100%; margin-top: 8px; border-collapse: collapse; }
+.a11y-table td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.a11y-table td:first-child { width: 20px; }
+.a11y-table td.num { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.a11y-table tr.warn td:first-child { color: var(--warn); }
+.a11y-table tr.fail td:first-child { color: var(--danger); }
