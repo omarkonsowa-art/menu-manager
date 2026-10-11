@@ -27,7 +27,7 @@ import { branchTarget, brandTarget, demand, type Principal, type Target } from "
 import { toBanner } from "../catalog";
 import { editorsSince, mayApprove, rulesFor } from "../approvals/policy";
 import { stableStringify } from "../approvals/changes";
-import { livePublication, publishDesign } from "../publish";
+import { liveDesigns, livePublication, publishDesign } from "../publish";
 import { newId } from "../ids";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
 
@@ -95,13 +95,12 @@ export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const draft = draftOf(brand);
     const all = await brandBanners(brand.id);
     const branchRows = await db.select().from(branches).where(eq(branches.brandId, brand.id)).orderBy(asc(branches.createdAt));
-    const status = [];
-    for (const b of branchRows) {
-      const live = await livePublication(db, b.id);
-      const liveDesign = live?.source?.brand.design;
+    const lives = await liveDesigns(db, branchRows.map((b) => b.id));
+    const status = branchRows.map((b) => {
+      const live = lives.get(b.id);
       const wanted = brand.design || all.length ? resolveDesign(draft, all, b.id) : undefined;
-      status.push({ branchId: b.id, name: { en: b.nameEn, ar: b.nameAr }, published: !!live, upToDate: !!live && stableStringify(liveDesign) === stableStringify(wanted) });
-    }
+      return { branchId: b.id, name: { en: b.nameEn, ar: b.nameAr }, published: !!live, upToDate: !!live && stableStringify(live.design) === stableStringify(wanted) };
+    });
     return c.json({ revision: brand.designRevision, saved: !!brand.design, design: draft, ...designProblems(draft), css: designCss(draft), fontsUrl: fontsUrl(draft), branches: status });
   });
 
@@ -192,11 +191,12 @@ export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
 
     // Check every branch first, so a release never goes out to some branches and not others.
     const plan: { branchId: string; selfApproved: boolean }[] = [];
+    const lives = await liveDesigns(db, chosen.map((b) => b.id));
     for (const b of chosen) {
       const bt = { orgId: t.orgId, brandId: brand.id, branchId: b.id };
       demand(p, "publish", bt);
       const rules = await rulesFor(db, bt);
-      const live = await livePublication(db, b.id);
+      const live = lives.get(b.id);
       const authors = await editorsSince(db, bt, live?.createdAt ?? null, ["brand_design", "banner"]);
       if (rules.branding.required) {
         const ok = mayApprove(p, bt, ["branding"], rules, authors);

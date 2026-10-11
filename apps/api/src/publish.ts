@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { buildSnapshot, keys, type BranchProductState, type BrandDesign, type MenuSnapshot } from "@menu/core";
 import { schema, type Db } from "@menu/db";
 import { loadBranchStates } from "./catalog";
@@ -28,6 +28,20 @@ export async function livePublication(db: Db, branchId: string) {
     .innerJoin(schema.publications, eq(schema.publications.id, schema.branches.livePublicationId))
     .where(eq(schema.branches.id, branchId));
   return row ? { ...row.pub, source: (row.pub.source as MenuSource | null) ?? null } : null;
+}
+
+/**
+ * Each branch's live publication without its menu: when it went live and the brand design it
+ * shows. One small query, so screens that list a brand's branches never load whole menus.
+ */
+export async function liveDesigns(db: Db, branchIds: string[]): Promise<Map<string, { createdAt: Date; design: BrandDesign | undefined }>> {
+  if (!branchIds.length) return new Map();
+  const rows = await db
+    .select({ branchId: schema.branches.id, createdAt: schema.publications.createdAt, design: sql<BrandDesign | null>`${schema.publications.source}->'brand'->'design'` })
+    .from(schema.branches)
+    .innerJoin(schema.publications, eq(schema.publications.id, schema.branches.livePublicationId))
+    .where(inArray(schema.branches.id, branchIds));
+  return new Map(rows.map((r) => [r.branchId, { createdAt: r.createdAt, design: r.design ?? undefined }]));
 }
 
 export interface PublishOptions {
