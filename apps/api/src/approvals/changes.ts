@@ -226,6 +226,7 @@ export function diffDesign(out: Change[], live: BrandDesign | undefined, draft: 
   if (!same(lb.fonts, db.fonts) || lb.typeScale !== db.typeScale) out.push({ category: "branding", text: `Fonts changed: ${db.fonts.display} / ${db.fonts.body}${db.fonts.displayAr || db.fonts.bodyAr ? ` (Arabic ${db.fonts.displayAr ?? db.fonts.display} / ${db.fonts.bodyAr ?? db.fonts.body})` : ""}, size ×${db.typeScale}` });
   if ((lb.headingScale ?? 1) !== (db.headingScale ?? 1) || (lb.lineHeight ?? "normal") !== (db.lineHeight ?? "normal")) out.push({ category: "branding", text: "Heading size or line height changed" });
   if ((lb.density ?? "balanced") !== (db.density ?? "balanced")) out.push({ category: "branding", text: `Menu density: ${db.density ?? "balanced"}` });
+  if (!same(lb.components ?? {}, db.components ?? {})) out.push({ category: "branding", text: "Dish, section bar or sold-out styles changed" });
   if (!same([lb.radius, lb.buttonShape, lb.shadow, lb.background], [db.radius, db.buttonShape, db.shadow, db.background])) out.push({ category: "branding", text: "Shapes, shadows or background changed" });
   if (lb.logoUrl !== db.logoUrl) out.push({ category: "branding", text: db.logoUrl ? "Logo changed" : "Logo removed" });
   if (!same(lb.sectionCovers, db.sectionCovers)) out.push({ category: "branding", text: "Section covers changed" });

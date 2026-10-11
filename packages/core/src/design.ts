@@ -99,7 +99,7 @@ export const FONTS: FontInfo[] = [
 export const fontById = (id: string) => FONTS.find((f) => f.id === id) ?? null;
 
 /** Branding settings added after the first designs; older designs don't have them, which means the default. */
-export const OPTIONAL_BRANDING = ["features", "note", "simple", "headingScale", "lineHeight", "density"] as const;
+export const OPTIONAL_BRANDING = ["features", "note", "simple", "headingScale", "lineHeight", "density", "components"] as const;
 
 const LINE_HEIGHTS = { tight: "1.4", normal: "1.5", relaxed: "1.65" };
 const DENSITY = { compact: { dish: "10px", section: "14px" }, balanced: { dish: "14px", section: "22px" }, spacious: { dish: "18px", section: "32px" } };
@@ -130,12 +130,62 @@ export interface Branding {
   /** Section cover images by section id. */
   sectionCovers: Record<string, string>;
   social: { instagram?: string; facebook?: string; tiktok?: string; whatsapp?: string; phone?: string; website?: string };
+  /** Curated component styles (photos, section bar, prices, sold out). Missing: the default look. */
+  components?: Components | null;
   /** Guest features the merchant can switch off (PRD 6): search and the Order list. Missing means on. */
   features?: GuestFeatures;
   /** A short line at the end of every branch menu, such as "Prices include VAT. 12% service charge." Missing: none. */
   note?: Localized;
   /** Simple color mode: the accent and choices light and dark were derived from. Null or missing: colors were set one by one (advanced). */
   simple?: SimpleColors | null;
+}
+
+/**
+ * Curated styles for menu components. Every field is optional and missing means today's look, so
+ * older designs and existing guest pages don't change.
+ */
+export interface Components {
+  /** Dish photos in list rows: a small tile beside the text, or a large photo above it. Missing: thumb. */
+  photo?: "thumb" | "large";
+  /** Photo shape. Missing: the layout's own (square tiles, 4:3 grid cards). */
+  ratio?: "square" | "4:3" | "wide";
+  /** Fill the photo's frame (cropping) or show the whole photo. Missing: cover. */
+  fit?: "cover" | "contain";
+  /** What a dish without a photo shows: the section's drawn glyph, or a plain tile. Missing: glyph. */
+  placeholder?: "glyph" | "plain";
+  /** Section bar: chips with a filled current section, or tabs with an underline. Missing: chips. */
+  nav?: "chips" | "tabs";
+  /** Whether search and the section bar stay at the top while scrolling. Missing: true. */
+  sticky?: boolean;
+  /** Price under the dish name, or on the name's line at the end. Missing: below. */
+  price?: "below" | "beside";
+  /** Sold-out dishes: muted, a label only, a label over the photo, or the price crossed out. Missing: muted. */
+  soldOut?: "muted" | "label" | "overlay" | "crossed";
+}
+
+export const COMPONENT_CHOICES = {
+  photo: ["thumb", "large"],
+  ratio: ["square", "4:3", "wide"],
+  fit: ["cover", "contain"],
+  placeholder: ["glyph", "plain"],
+  nav: ["chips", "tabs"],
+  price: ["below", "beside"],
+  soldOut: ["muted", "label", "overlay", "crossed"],
+} as const;
+
+/** Classes on the guest page's <html> for the components that differ from the default look. */
+export function componentClasses(c: Components | null | undefined): string[] {
+  if (!c) return [];
+  const out: string[] = [];
+  if (c.photo === "large") out.push("c-photo-large");
+  if (c.ratio) out.push(`c-ratio-${c.ratio === "4:3" ? "43" : c.ratio}`);
+  if (c.fit === "contain") out.push("c-fit-contain");
+  if (c.placeholder === "plain") out.push("c-ph-plain");
+  if (c.nav === "tabs") out.push("c-nav-tabs");
+  if (c.sticky === false) out.push("c-unstick");
+  if (c.price === "beside") out.push("c-price-beside");
+  if (c.soldOut && c.soldOut !== "muted") out.push(`c-sold-${c.soldOut}`);
+  return out;
 }
 
 export interface GuestFeatures {
@@ -366,6 +416,13 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
   if (b.note !== undefined && (typeof b.note !== "object" || b.note === null || typeof b.note.en !== "string" || typeof b.note.ar !== "string")) problems.push("note must be { en, ar }");
   else if (b.note && (b.note.en.length > 300 || b.note.ar.length > 300)) problems.push("The menu note must be 300 characters or fewer");
   problems.push(...simpleProblems(b.simple));
+  const c = b.components;
+  if (c !== undefined && c !== null && (typeof c !== "object" || Array.isArray(c))) problems.push("components must be an object");
+  else for (const [k, v] of Object.entries(c ?? {})) {
+    if (k === "sticky") { if (typeof v !== "boolean") problems.push("components.sticky must be true or false"); }
+    else if (!(k in COMPONENT_CHOICES)) problems.push(`Unknown component setting "${k}"`);
+    else if (!(COMPONENT_CHOICES[k as keyof typeof COMPONENT_CHOICES] as readonly string[]).includes(v as string)) problems.push(`components.${k} must be one of ${COMPONENT_CHOICES[k as keyof typeof COMPONENT_CHOICES].join(", ")}`);
+  }
   const f = b.features;
   if (f !== undefined && (typeof f !== "object" || f === null || Array.isArray(f))) problems.push("features must be { search, order }");
   else for (const [k, v] of Object.entries(f ?? {})) {
