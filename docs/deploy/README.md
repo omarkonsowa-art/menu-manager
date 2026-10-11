@@ -49,7 +49,7 @@ workflow on the previous commit, or `npx wrangler rollback --env production -c a
 Migrations only add; a bad one is fixed with a new migration, never by editing an applied one.
 
 **Timers.** The API Worker runs every minute (`crons` in `apps/api/wrangler.toml`) to publish
-scheduled releases that are due; repeat runs are safe. Every 5 minutes the same timer loads each
+scheduled releases that are due; repeat runs are safe. Every 30 minutes the same timer loads each
 live branch's menu and records whether it is up (the uptime check), emailing the super admins when
 a menu goes down and when it is back. Without it, scheduled releases are saved but
 never go live. Once a day (01:30 UTC) the same Worker purges organizations whose scheduled

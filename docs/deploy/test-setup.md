@@ -16,7 +16,7 @@ Checked against the providers' published limits on 3 October 2026.
 | --- | --- | --- | --- |
 | Workers CPU per request | Free: **10 ms**. Paid: 30 s | Signing in hashes the password with PBKDF2 (100,000 rounds): about 48 ms measured. Spreadsheet and PDF imports take far longer | **No.** Take **Workers Paid, $5/month**. It covers every Worker in the account and includes 10M requests and 30M CPU-ms a month |
 | Workers requests | Free 100,000/day | A few hundred a day while testing | Yes |
-| Cron triggers | Free 5 per account (Paid: 250) | 3 (scheduled releases every minute, daily organization deletions, analytics rollup every 5 minutes) | Yes |
+| Cron triggers | Free 5 per account (Paid: 250) | 3 (scheduled releases every minute, daily organization deletions, analytics rollup hourly) | Yes |
 | KV | Free 100,000 reads and 1,000 writes a day, 1 GB | One read per menu view; writes only on publish | Yes |
 | R2 | 10 GB, 1M writes and 10M reads a month | Menu snapshots of a few hundred KB each | Yes. Cloudflare asks for a payment method to switch R2 on, which the $5 plan already needs |
 | Hyperdrive | Free 100,000 queries/day | Dashboard use only | Yes |
@@ -73,7 +73,7 @@ keep working. `admin.`/`menu.crumblabs.app` are kept for production (see the go-
 1. Omar switches on **Analytics Engine** once for the account (Storage & databases → Analytics
    Engine). Without it Cloudflare refuses the guest menu's `MENUS_SERVED` binding.
 2. Actions → Deploy → staging, Workers **analytics**. That run creates the `menu-analytics-staging`
-   queue, deploys the analytics service (rollup every 5 minutes), sets a fresh `INGEST_TOKEN` on it
+   queue, deploys the analytics service (rollup hourly), sets a fresh `INGEST_TOKEN` on it
    and on the guest menu, and redeploys the guest menu with `ANALYTICS = "on"`. Re-running it is
    safe; it just picks a new token.
 3. The API token needs *Account → Queues → Edit* if the "Edit Cloudflare Workers" template doesn't

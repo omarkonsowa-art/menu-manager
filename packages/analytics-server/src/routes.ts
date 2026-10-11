@@ -110,7 +110,7 @@ export function analyticsInternalRoutes(db: Db, token: string) {
 }
 
 /**
- * The scheduled job (every 5 minutes): rebuild today's and yesterday's rollups (or one given day),
+ * The scheduled job (hourly): rebuild today's and yesterday's rollups (or one given day),
  * then drop IP addresses past 30 days and raw events past 24 months.
  */
 export async function runRollup(db: Db, { day, now = Date.now() }: { day?: string; now?: number } = {}) {

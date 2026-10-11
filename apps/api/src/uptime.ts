@@ -7,9 +7,13 @@ import type { Mailer } from "./email/mailer";
 
 const { branches, brands, users } = schema;
 
-/** How often the API Worker's every-minute timer runs the check (Omar approved it 2026-10-10). */
-export const UPTIME_EVERY_MINUTES = 5;
-/** A menu counts as down for the alert after this many failed checks in a row (10 minutes). */
+/**
+ * How often the API Worker's every-minute timer runs the check. Each run reads and writes the
+ * database, and Neon's free plan only lets the database sleep after 5 idle minutes: checking every
+ * 5 minutes kept it awake around the clock and used up the month's free compute hours in 10 days.
+ */
+export const UPTIME_EVERY_MINUTES = 30;
+/** A menu counts as down for the alert after this many failed checks in a row (an hour). */
 const FAILS_FOR_ALERT = 2;
 
 const rows = <T>(r: unknown) => (Array.isArray(r) ? r : (r as { rows: T[] }).rows) as T[];

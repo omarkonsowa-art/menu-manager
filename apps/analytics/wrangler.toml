@@ -11,9 +11,10 @@ compatibility_date = "2026-09-01"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = false
 
-# The rollup and retention clean-up run every 5 minutes. Left off until analytics is switched on
-# together with the guest Worker's ANALYTICS="on", after Omar approves; then use
-#   crons = ["*/5 * * * *"]
+# The rollup and retention clean-up run hourly (more often keeps Neon's free database from ever
+# sleeping). Left off until analytics is switched on together with the guest Worker's
+# ANALYTICS="on", after Omar approves; then use
+#   crons = ["0 * * * *"]
 [triggers]
 crons = []
 
@@ -22,7 +23,7 @@ name = "menu-analytics-staging"
 
 # On in the test setup, where guest analytics is switched on (Omar, 2026-10-03).
 [env.staging.triggers]
-crons = ["*/5 * * * *"]
+crons = ["0 * * * *"]
 
 [[env.staging.hyperdrive]]
 binding = "HYPERDRIVE"

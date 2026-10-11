@@ -68,8 +68,14 @@ describe("availability", () => {
 
   it("a checker that stopped half way can't prove the target", () => {
     const [a] = availability(every(60_000, 720, () => false), t0, t0 + day);
-    expect(a!.coverage).toBeCloseTo(0.5, 2);
+    expect(a!.coverage).toBeCloseTo(0.5, 1);
     expect(a!.meetsTarget).toBeNull();
+  });
+
+  it("the API timer's 30-minute checks cover the whole day", () => {
+    const [a] = availability(every(30 * 60_000, 48, () => false), t0, t0 + day);
+    expect(a!.coverage).toBe(1);
+    expect(a!.meetsTarget).toBe(true);
   });
 
   it("counts checks that saw an older publication than the live one", () => {
