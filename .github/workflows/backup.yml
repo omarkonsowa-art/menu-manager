@@ -49,22 +49,28 @@ jobs:
             go=false
           fi
           echo "go=$go" >> "$GITHUB_OUTPUT"
-      - name: Install pg_dump 17 (matches Neon's Postgres)
+      - name: Install the pg_dump that matches the server's Postgres
         if: steps.due.outputs.go == 'true'
         run: |
+          set -euo pipefail
+          # pg_dump refuses a server newer than itself (Neon's new projects run 18), so ask the server.
+          major=$(psql "$DATABASE_URL" -Atc "SELECT current_setting('server_version_num')::int / 10000")
+          echo "Server runs Postgres $major"
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
-          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+          sudo apt-get update -qq && sudo apt-get install -y -qq "postgresql-client-$major"
+          echo "PG_DUMP=/usr/lib/postgresql/$major/bin/pg_dump" >> "$GITHUB_ENV"
       - name: Dump and encrypt
         if: steps.due.outputs.go == 'true'
         env:
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
+          set -euo pipefail  # a failed pg_dump must fail the run, not upload an empty file
           test -n "$DATABASE_URL" && test -n "$BACKUP_PASSPHRASE" || { echo "DATABASE_URL and BACKUP_PASSPHRASE must be set"; exit 1; }
           name="menu-db-${{ matrix.environment }}-$(date -u +%Y%m%dT%H%MZ)"
           # Raw IP addresses are kept 30 days for security only; they never go into a backup.
-          /usr/lib/postgresql/17/bin/pg_dump --format=custom --no-owner --no-privileges \
+          "$PG_DUMP" --format=custom --no-owner --no-privileges \
             --exclude-table-data=analytics_ip "$DATABASE_URL" \
             | gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase "$BACKUP_PASSPHRASE" -o "$name.dump.gpg"
           ls -l "$name.dump.gpg"
