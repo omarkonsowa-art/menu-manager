@@ -194,7 +194,7 @@ export function RestaurantShell() {
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/offers`}><NavIcon name="offers" /><span className="nav-label">Promotions</span></NavLink>}
               {can("catalog.view") && (
                 <NavLink className="has-sub" data-open={section === "design" || section === "banners"} to={`/brands/${brand.id}/design`}>
-                  <NavIcon name="design" /><span className="nav-label">Media &amp; Design</span>
+                  <NavIcon name="design" /><span className="nav-label">Menu Design</span>
                   <span className="nav-caret" aria-hidden />
                 </NavLink>
               )}
@@ -321,7 +321,9 @@ function ScopeLine({ scope, section, brandName, branchName }: { scope: "master" 
       <span className="eyebrow">{master ? "Master" : "Brand-wide"}</span>
       {master
         ? "Changes here become the default for every branch unless that branch has an override."
-        : `Applies across ${brandName} branches. Each branch shows changes after it publishes.`}
+        : section === "design"
+          ? `Applies across ${brandName} branches. Guests see design changes only after Publish design.`
+          : `Applies across ${brandName} branches. Each branch shows changes after it publishes.`}
     </p>
   );
 }
@@ -407,7 +409,7 @@ function Rail({ brandId, branchId, can }: { brandId?: string; branchId?: string;
     brandId && can("catalog.view") && { to: `/brands/${brandId}/catalog`, icon: "catalog", label: "Master Catalog" },
     branchId && { to: `/branches/${branchId}/menu`, icon: "branches", label: "Branch menu" },
     brandId && can("catalog.view") && { to: `/brands/${brandId}/offers`, icon: "offers", label: "Promotions" },
-    brandId && can("catalog.view") && { to: `/brands/${brandId}/design`, icon: "design", label: "Media & Design" },
+    brandId && can("catalog.view") && { to: `/brands/${brandId}/design`, icon: "design", label: "Menu Design" },
     can("analytics.view") && { to: "/analytics", icon: "analytics", label: "Analytics" },
     (can("access.grant") || can("roles.manage")) && { to: "/team", icon: "team", label: "Team & Roles" },
   ].filter(Boolean) as { to: string; icon: string; label: string }[];

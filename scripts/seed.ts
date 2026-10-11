@@ -84,6 +84,8 @@ export async function seedSeekhMashwy(call: ApiCall, xlsxPath: string) {
 
   // The guest menu mockup's look (charcoal and gold, Reem Kufi with IBM Plex Sans Arabic) as the brand's design.
   await call("POST", `/brands/${brand.id}/design/template`, { revision: 0, template: "charcoal-gold" });
+  // Published as the brand's design v1, so each branch's first publish starts from it.
+  await call("POST", `/brands/${brand.id}/design/release`, {});
 
   for (const b of [branchA, branchB]) {
     await call("POST", `/branches/${b.id}/activate-all`);

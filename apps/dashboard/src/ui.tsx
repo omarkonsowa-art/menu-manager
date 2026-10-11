@@ -121,7 +121,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   menu: "Which items and menus the branch runs",
   promotion: "Promotions",
   "promotion.zero_price": "Free promotions (Owner only)",
-  branding: "Media & design",
+  branding: "Menu design and banners",
 };
 
 /**

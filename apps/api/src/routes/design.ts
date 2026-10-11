@@ -24,14 +24,14 @@ import {
 import { schema } from "@menu/db";
 import { audit } from "../audit";
 import { branchTarget, brandTarget, demand, type Principal, type Target } from "../auth/access";
-import { toBanner } from "../catalog";
+import { latestDesignVersion, stylingOf, toBanner } from "../catalog";
 import { editorsSince, mayApprove, rulesFor } from "../approvals/policy";
-import { stableStringify } from "../approvals/changes";
+import { diffDesign, stableStringify, type Change } from "../approvals/changes";
 import { liveDesigns, livePublication, publishDesign } from "../publish";
 import { newId } from "../ids";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
 
-const { brands, branches, banners, categories, promotions } = schema;
+const { brands, branches, banners, categories, promotions, designVersions } = schema;
 
 const bad = (message: string) => new HTTPException(400, { message });
 const notFound = (what: string) => new HTTPException(404, { message: `${what} not found` });
@@ -45,9 +45,11 @@ const localized = (v: unknown, name: string): Localized => {
 
 /**
  * Brand visual design (PRD section 8; permissions plan: branding.edit at brand level only (D8),
- * banner.edit per branch). Everything here edits a draft. Guests see it when a branch publishes,
- * or through a design release that sends only the design to the brand's branches. Both follow the
- * branding approval rule: Marketing's changes need a brand manager or Owner; theirs don't.
+ * banner.edit per branch). Everything here edits a draft. Guests see the design only through
+ * "Publish design" (the release below), which sends only the design and banners to the chosen
+ * branches and records a numbered brand version; a branch publishing prices or dishes keeps the
+ * design it already shows. Banners also go out with a branch publish. Releases follow the branding
+ * approval rule: Marketing's changes need a brand manager or Owner; theirs don't.
  */
 export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   const { db, store } = deps;
@@ -87,7 +89,10 @@ export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
 
   /* ----- the brand's draft design ----- */
 
-  /** Draft design, its CSS, and which branches already show it. */
+  /**
+   * Draft design, its CSS, the published (live) version, what the draft changes against it, and
+   * which version each branch shows.
+   */
   app.get("/brands/:brandId/design", async (c) => {
     const p = merchant(c);
     const { t, brand } = await loadBrand(p, c.req.param("brandId"));
@@ -96,12 +101,35 @@ export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const all = await brandBanners(brand.id);
     const branchRows = await db.select().from(branches).where(eq(branches.brandId, brand.id)).orderBy(asc(branches.createdAt));
     const lives = await liveDesigns(db, branchRows.map((b) => b.id));
+    const versions = await db
+      .select({ version: designVersions.version, design: designVersions.design, createdAt: designVersions.createdAt })
+      .from(designVersions)
+      .where(eq(designVersions.brandId, brand.id))
+      .orderBy(asc(designVersions.version));
+    const versionOf = new Map(versions.map((v) => [stableStringify(v.design), v.version]));
+    const latest = versions.at(-1);
     const status = branchRows.map((b) => {
       const live = lives.get(b.id);
       const wanted = brand.design || all.length ? resolveDesign(draft, all, b.id) : undefined;
-      return { branchId: b.id, name: { en: b.nameEn, ar: b.nameAr }, published: !!live, upToDate: !!live && stableStringify(live.design) === stableStringify(wanted) };
+      const liveVersion = live?.design ? (versionOf.get(stableStringify(stylingOf(live.design))) ?? null) : null;
+      return { branchId: b.id, name: { en: b.nameEn, ar: b.nameAr }, published: !!live, upToDate: !!live && stableStringify(live.design) === stableStringify(wanted), liveVersion, livePublishedAt: live?.createdAt ?? null };
     });
-    return c.json({ revision: brand.designRevision, saved: !!brand.design, design: draft, ...designProblems(draft), css: designCss(draft), fontsUrl: fontsUrl(draft), branches: status });
+    // What the draft changes, measured against the published design (before the first "Publish
+    // design", against what the first published branch shows).
+    const baseline = (latest?.design as DesignDraft | undefined) ?? [...lives.values()].map((l) => l.design && stylingOf(l.design)).find(Boolean);
+    const changes: Change[] = [];
+    if (brand.design) diffDesign(changes, baseline ? { version: 1, ...baseline, banners: [] } : undefined, { version: 1, ...draft, banners: [] });
+    return c.json({
+      revision: brand.designRevision,
+      saved: !!brand.design,
+      design: draft,
+      ...designProblems(draft),
+      css: designCss(draft),
+      fontsUrl: fontsUrl(draft),
+      live: latest ? { version: latest.version, publishedAt: latest.createdAt } : null,
+      changes: changes.map((x) => x.text),
+      branches: status,
+    });
   });
 
   /**
@@ -204,13 +232,20 @@ export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       }
       plan.push({ branchId: b.id, selfApproved: authors.has(p.user.id) });
     }
+    // Every published design is a numbered brand version; releasing the same design again reuses it.
+    const latest = await latestDesignVersion(db, brand.id);
+    let version = latest?.version ?? 0;
+    if (brand.design && (!latest || stableStringify(latest.design) !== stableStringify(draft))) {
+      version += 1;
+      await db.insert(designVersions).values({ id: newId("dsv"), brandId: brand.id, version, design: draft, revision: brand.designRevision, publishedBy: p.user.id, branchIds: chosen.map((b) => b.id) });
+    }
     const results = [];
     for (const { branchId, selfApproved } of plan) {
       const r = await publishDesign(db, store, branchId, actorOf(p), resolveDesign(draft, bannerRows, branchId), { selfApproved });
       results.push({ branchId, publicationId: r?.publicationId ?? null, status: r ? "published" : (await livePublication(db, branchId)) ? "unchanged" : "never_published" });
     }
-    await audit(db, { ...actorOf(p), action: "design.release", entity: "brand_design", entityId: brand.id, after: { revision: brand.designRevision, results } });
-    return c.json({ revision: brand.designRevision, results });
+    await audit(db, { ...actorOf(p), action: "design.release", entity: "brand_design", entityId: brand.id, after: { revision: brand.designRevision, version: version || null, results } });
+    return c.json({ revision: brand.designRevision, version: version || null, results });
   });
 
   /* ----- banners ----- */

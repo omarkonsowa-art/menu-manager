@@ -8,7 +8,7 @@ import type { MenuStore } from "./store";
 const {
   organizations, brands, banners, branches, products, optionGroups, options, categories, placements, menus, branchMenus, promotions,
   branchProducts, branchOptionPrices, qrCodes, publications, importJobs, aiExtractions, auditLog, users, roles, grants, sessions,
-  emailTokens, approvalPolicies, approvalRequests, notifications, notificationPreferences, supportGrants, scheduledReleases,
+  emailTokens, approvalPolicies, approvalRequests, notifications, notificationPreferences, supportGrants, scheduledReleases, designVersions,
 } = schema;
 
 /** How long a scheduled deletion waits before the purge, so it can still be cancelled. */
@@ -88,6 +88,7 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     await wipe("menus", menus, menus.id, any(menus.brandId, brandIds));
     await wipe("promotions", promotions, promotions.id, any(promotions.brandId, brandIds));
     await wipe("banners", banners, banners.id, any(banners.brandId, brandIds));
+    await wipe("designVersions", designVersions, designVersions.id, any(designVersions.brandId, brandIds));
     await wipe("importJobs", importJobs, importJobs.id, any(importJobs.brandId, brandIds));
     await wipe("branches", branches, branches.id, any(branches.id, branchIds));
     await wipe("brands", brands, brands.id, eq(brands.organizationId, orgId));

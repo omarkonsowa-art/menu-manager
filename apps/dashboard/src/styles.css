@@ -407,6 +407,11 @@ tr.ended { opacity: 0.6; }
 label.color { flex-direction: row; align-items: center; gap: 10px; font-weight: 400; }
 label.color input { width: 40px; height: 32px; padding: 2px; flex: none; min-height: 0; }
 .release { margin-top: 14px; }
+.quick-pick { display: flex; gap: 14px; margin: 10px 0 4px; }
+.release-changes { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.release-changes p { margin: 0 0 4px; }
+.design-status { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; }
+.design-status span:first-child { font-weight: 600; }
 
 /* Sample phone in the design preview. Every color comes from the theme's variables. */
 .theme { height: 100%; overflow: hidden; background: var(--bg) var(--page-image) center / cover; color: var(--ink); font-family: var(--font-body); font-size: calc(14px * var(--type-scale)); display: flex; flex-direction: column; gap: 10px; padding-bottom: 70px; position: relative; }
