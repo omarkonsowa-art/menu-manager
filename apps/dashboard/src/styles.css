@@ -1093,3 +1093,8 @@ input, textarea, button.select { border-radius: 11px; box-shadow: var(--well); }
 .a11y-table td.num { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .a11y-table tr.warn td:first-child { color: var(--warn); }
 .a11y-table tr.fail td:first-child { color: var(--danger); }
+.type-block { padding: 12px 0; border-top: 1px solid var(--line); }
+.type-block:first-of-type { border-top: 0; }
+.type-block h3.eyebrow { margin: 0 0 8px; }
+.type-block .card-head { margin-bottom: 6px; }
+.type-sample { margin: 10px 0 0; font-size: 1.35rem; line-height: 1.5; color: var(--text); }

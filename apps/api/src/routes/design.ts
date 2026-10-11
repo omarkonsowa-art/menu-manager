@@ -10,6 +10,7 @@ import {
   DEFAULT_TIMEZONE,
   fontsUrl,
   FONTS,
+  OPTIONAL_BRANDING,
   resolveDesign,
   scheduleProblems,
   switchTemplate,
@@ -150,7 +151,7 @@ export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const branding: Branding = { ...cur.branding };
     for (const [k, v] of Object.entries(b)) {
       // Guest features, the footer note and simple colors are optional, so older designs lack the keys.
-      if (!(k in cur.branding) && !["features", "note", "simple"].includes(k)) throw bad(`Unknown branding setting "${k}"`);
+      if (!(k in cur.branding) && !(OPTIONAL_BRANDING as readonly string[]).includes(k)) throw bad(`Unknown branding setting "${k}"`);
       (branding as unknown as Record<string, unknown>)[k] = ["light", "dark", "fonts", "social", "sectionCovers", "features"].includes(k) ? merge((cur.branding as unknown as Record<string, object>)[k] ?? {}, v) : v;
     }
     if (b.dark && !cur.branding.dark) branding.dark = merge(cur.branding.light, b.dark);
