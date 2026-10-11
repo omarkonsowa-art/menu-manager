@@ -1,39 +1,80 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { Link, useLocation } from "react-router";
-import { ApiError, SAVED_EVENT, api, get, type Branch, type Change, type PendingChanges } from "./api";
+import { Link } from "react-router";
+import { ApiError, SAVED_EVENT, api, get, type Branch, type Change, type PendingChanges, type SavedDetail } from "./api";
 import { useSession } from "./session";
 import { Popover } from "./ui";
 
-/** Reloads on navigation and after every save, quietly; a failed count just hides the pill. */
+/**
+ * Saves that can't change what a branch would publish: the design draft (only Publish design
+ * reaches guests), the inbox and the admin's own account. Counting again after these would make
+ * the API rebuild every branch's whole menu for nothing.
+ */
+const NOT_MENU = [/^\/brands\/[^/]+\/design$/, /^\/notifications(\/|$)/, /^\/auth\//];
+const changesMenu = (e: Event) => {
+  const d = (e as CustomEvent<SavedDetail | undefined>).detail;
+  return !d || !NOT_MENU.some((re) => re.test(d.path));
+};
+
+/** Counts are kept this long when the tab comes back into view; edits made here refresh at once. */
+const FRESH_MS = 60_000;
+
+/**
+ * One count per branch, shared by everything on the page (the top-bar pill and the "Unpublished"
+ * tags on the Catalog and Branch menu pages), so a page asks the API once per branch, not once per
+ * part. Each count makes the API compare the branch's whole draft with the live menu, which is
+ * slow work, so it's asked again only after a menu save or when an old count comes back into view.
+ */
+const cache = new Map<string, { at: number; value: Promise<PendingChanges> }>();
+const countFor = (id: string) => {
+  const hit = cache.get(id);
+  if (hit && Date.now() - hit.at < FRESH_MS) return hit.value;
+  const value = get<PendingChanges>(`/branches/${id}/changes`);
+  cache.set(id, { at: Date.now(), value });
+  // A failed count isn't kept: the next look tries again.
+  value.catch(() => cache.get(id)?.value === value && cache.delete(id));
+  return value;
+};
+
+/** Counts for these branches; quietly reloads after menu saves. A failed count just hides the pill. */
 export function usePending(branchIds: string[]) {
-  const location = useLocation();
   const [data, setData] = useState<Map<string, PendingChanges> | null>(null);
   const [tick, setTick] = useState(0);
   const key = branchIds.join();
   useEffect(() => {
-    const bump = () => setTick((t) => t + 1);
-    window.addEventListener(SAVED_EVENT, bump);
-    window.addEventListener("focus", bump);
+    // Every part listening clears before any of them asks again (that waits a moment), so they share one count.
+    const saved = (e: Event) => changesMenu(e) && (cache.clear(), setTick((t) => t + 1));
+    const back = () => document.hidden || setTick((t) => t + 1);
+    window.addEventListener(SAVED_EVENT, saved);
+    document.addEventListener("visibilitychange", back);
     return () => {
-      window.removeEventListener(SAVED_EVENT, bump);
-      window.removeEventListener("focus", bump);
+      window.removeEventListener(SAVED_EVENT, saved);
+      document.removeEventListener("visibilitychange", back);
     };
   }, []);
   useEffect(() => {
     let live = true;
     if (!branchIds.length) return setData(null);
     // Saves often come in bursts (bulk edits); wait for a quiet moment before counting.
-    const t = setTimeout(() => {
-      Promise.all(branchIds.map((id) => get<PendingChanges>(`/branches/${id}/changes`)))
-        .then((all) => live && setData(new Map(branchIds.map((id, i) => [id, all[i]!]))))
-        .catch(() => live && setData(null));
-    }, 400);
+    const t = setTimeout(
+      () => {
+        Promise.all(branchIds.map(countFor))
+          .then((all) => live && setData(new Map(branchIds.map((id, i) => [id, all[i]!]))))
+          .catch(() => live && setData(null));
+      },
+      tick ? 800 : 0,
+    );
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [key, tick, location.pathname]);
-  return { data, refresh: () => setTick((t) => t + 1) };
+  }, [key, tick]);
+  return {
+    data,
+    refresh: () => {
+      cache.clear();
+      setTick((t) => t + 1);
+    },
+  };
 }
 
 /** Items with changes guests don't see yet, in any of these branches. */

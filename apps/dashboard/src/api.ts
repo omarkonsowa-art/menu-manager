@@ -41,12 +41,18 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
     throw new ApiError(typeof json.error === "string" ? json.error : `Request failed (${res.status})`, res.status, json);
   }
   // Lets always-visible parts of the page (the unpublished-changes count) refresh after any save.
-  if (method !== "GET") window.dispatchEvent(new Event(SAVED_EVENT));
+  if (method !== "GET") window.dispatchEvent(new CustomEvent<SavedDetail>(SAVED_EVENT, { detail: { method, path: route } }));
   return json as T;
 }
 
 /** Fired on the window after every successful change request. */
 export const SAVED_EVENT = "menu-manager:saved";
+
+/** What the SAVED_EVENT was for: the request's method and path (without its query). */
+export interface SavedDetail {
+  method: string;
+  path: string;
+}
 
 /** The server's `code` when a support request has no active grant behind it any more. */
 export const SUPPORT_ENDED = "support_ended";
