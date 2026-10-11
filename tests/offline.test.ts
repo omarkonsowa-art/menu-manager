@@ -155,9 +155,16 @@ describe("guest menu in Chromium", () => {
     const oldPub = await page.evaluate(() => JSON.parse(document.getElementById("menu-meta")!.textContent!).publicationId);
 
     const dish = await republishWithNewPrice();
-    // Coming back to the tab checks right away (otherwise every 30 seconds).
-    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await expect.poll(() => page.evaluate(() => JSON.parse(document.getElementById("menu-meta")!.textContent!).publicationId)).not.toBe(oldPub);
+    // Coming back to the tab checks right away (otherwise every 30 seconds). A check already in
+    // flight from before the republish ignores the event, so each poll comes back to the tab again.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          document.dispatchEvent(new Event("visibilitychange"));
+          return JSON.parse(document.getElementById("menu-meta")!.textContent!).publicationId;
+        }),
+      )
+      .not.toBe(oldPub);
     const shown = await page.locator(`#main .dish[data-product-id="${dish.id}"] .price`).first().textContent();
     expect(shown).toContain(formatMoney(dish.price, "EGP", "en"));
     expect(await page.evaluate(() => (window as unknown as { __samePage?: boolean }).__samePage)).toBe(true);

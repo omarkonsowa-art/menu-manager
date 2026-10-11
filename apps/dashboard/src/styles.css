@@ -401,6 +401,10 @@ tr.ended { opacity: 0.6; }
 .templates { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 .template { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 6px; }
 .template.on { border-color: var(--text-2); box-shadow: inset 0 0 0 1px var(--text-2); }
+.template.trying { border-color: var(--accent-ink); }
+.template-mini { height: 236px; overflow: hidden; border-radius: 6px; background: var(--surface-2, var(--pill)); display: flex; justify-content: center; pointer-events: none; }
+.template-mini .phone { flex: none; width: 390px; max-width: none; height: 560px; transform: scale(0.42); transform-origin: top center; margin: 8px 0 0; }
+.template-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
 .swatch { display: flex; height: 26px; border-radius: 6px; overflow: hidden; }
 .swatch span { flex: 1; }
 .colors { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 14px; }

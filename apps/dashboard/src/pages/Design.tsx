@@ -87,6 +87,8 @@ export function Design() {
   const { busy, error, setError, run } = useAction();
   const mayEdit = can("branding.edit");
   const [compare, setCompare] = useState<"draft" | "live">("draft");
+  // A theme shown in the preview without applying it.
+  const [trying, setTrying] = useState<string | null>(null);
 
   // Undo and redo, kept for this visit. Quick runs of edits (a slider drag, typing) count as one step.
   const [past, setPast] = useState<DesignDraft[]>([]);
@@ -177,11 +179,25 @@ export function Design() {
   const setColor = (which: "light" | "dark", key: keyof Palette, value: string) =>
     setBranding({ [which]: { ...(draft.branding[which] ?? draft.branding.light), [key]: value } } as Partial<Branding>);
 
-  const useTemplate = (key: string, adoptBranding: boolean) => {
+  const applyTemplate = async (key: string, full: boolean) => {
     const t = library.data!.templates.find((x) => x.key === key);
     if (!t) return;
+    const ok = await ask({
+      title: full ? `Apply the full ${t.name.en} theme?` : `Apply the ${t.name.en} layout?`,
+      body: full
+        ? "Changes the layout, colors, fonts and shapes to the theme's. Your logo, links, footer and guest features stay. You can undo this."
+        : "Changes how dishes, sections, the header and the banner are arranged. Your colors, fonts, shapes and logo stay. You can undo this.",
+      confirmLabel: full ? "Apply full theme" : "Apply layout",
+    });
+    if (!ok) return;
     lastEdit.current = 0;
-    edit({ template: t.key, layout: { ...t.layout }, branding: adoptBranding ? structuredClone(t.branding) : draft.branding });
+    setTrying(null);
+    const keep = draft.branding;
+    edit({
+      template: t.key,
+      layout: { ...t.layout },
+      branding: full ? { ...structuredClone(t.branding), logoUrl: keep.logoUrl, social: keep.social, note: keep.note, features: keep.features, sectionCovers: keep.sectionCovers } : keep,
+    });
   };
   const resetToLive = async () => {
     if (!s.liveDesign) return;
@@ -189,6 +205,8 @@ export function Design() {
     lastEdit.current = 0;
     edit(structuredClone(s.liveDesign));
   };
+  const tried = trying ? library.data.templates.find((t) => t.key === trying) : undefined;
+  const shownDraft: DesignDraft = tried ? { template: tried.key, layout: tried.layout, branding: { ...tried.branding, logoUrl: draft.branding.logoUrl, social: draft.branding.social, note: draft.branding.note, features: draft.branding.features } } : draft;
   const ago = (t: number) => {
     const sec = Math.round((Date.now() - t) / 1000);
     return sec < 10 ? "just now" : sec < 60 ? `${Math.floor(sec / 10) * 10} seconds ago` : sec < 3600 ? `${Math.floor(sec / 60)} min ago` : "earlier";
@@ -267,25 +285,38 @@ export function Design() {
           {tab === "theme" && (
             <>
             <section className="card">
-              <h2>Template</h2>
+              <h2>Themes</h2>
+              <p className="muted small">
+                <strong>Apply layout</strong> changes how the menu is arranged (dishes, sections, header, banner) and keeps your colors, fonts and logo.{" "}
+                <strong>Apply full theme</strong> also takes the theme's colors, fonts and shapes.
+              </p>
               <div className="templates">
-                {library.data.templates.map((t) => (
-                  <div key={t.key} className={`template${draft.template === t.key ? " on" : ""}`}>
-                    <MiniSwatch palette={t.branding.light} />
-                    <strong>{t.name.en}</strong>
-                    <small className="muted">{t.description}</small>
-                    {draft.template === t.key ? (
-                      <span className="pill ok">In use</span>
-                    ) : (
-                      <div className="row-end">
-                        <button className="ghost" onClick={() => void useTemplate(t.key, true)}>
-                          Use with its colors
-                        </button>
-                        <button onClick={() => void useTemplate(t.key, false)}>Use, keep my colors</button>
+                {library.data.templates.map((t) => {
+                  const inUse = draft.template === t.key;
+                  return (
+                    <div key={t.key} className={`template${inUse ? " on" : ""}${trying === t.key ? " trying" : ""}`}>
+                      <div className="template-mini" aria-hidden>
+                        <ThemePreview draft={{ template: t.key, layout: t.layout, branding: t.branding }} scheme="light" lang="en" brandName={t.name.en} />
                       </div>
-                    )}
-                  </div>
-                ))}
+                      <strong>
+                        {t.name.en}
+                        {inUse && <span className="muted small"> · in use</span>}
+                      </strong>
+                      <small className="muted">{t.description}</small>
+                      <div className="template-actions">
+                        <button className="ghost" aria-pressed={trying === t.key} onClick={() => setTrying(trying === t.key ? null : t.key)}>
+                          {trying === t.key ? "Stop preview" : "Preview"}
+                        </button>
+                        {mayEdit && (
+                          <>
+                            <button onClick={() => void applyTemplate(t.key, false)}>Apply layout</button>
+                            <button onClick={() => void applyTemplate(t.key, true)}>Apply full theme</button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </section>
             </>
@@ -541,30 +572,28 @@ export function Design() {
             lang={lang}
             setLang={setLang}
           />
+          {tried && compare === "draft" && (
+            <p className="small preview-note">
+              Previewing {tried.name.en}. Nothing is applied.{" "}
+              <button className="link" onClick={() => setTrying(null)}>
+                Stop preview
+              </button>
+            </p>
+          )}
           {compare === "live" && <p className="small preview-note">Showing the live design guests see now. Switch to Draft to see your changes.</p>}
           <MenuPreview
             branchId={shownBranch}
-            draft={draft}
+            draft={shownDraft}
             live={compare === "live"}
             scheme={previewScheme}
             lang={lang}
             device={device}
-            fallback={<ThemePreview draft={compare === "live" && s.liveDesign ? s.liveDesign : draft} scheme={previewScheme} lang={lang} brandName={lang === "ar" ? (brand?.nameAr ?? "") : (brand?.nameEn ?? "")} />}
+            fallback={<ThemePreview draft={compare === "live" && s.liveDesign ? s.liveDesign : shownDraft} scheme={previewScheme} lang={lang} brandName={lang === "ar" ? (brand?.nameAr ?? "") : (brand?.nameEn ?? "")} />}
           />
           <p className="muted small">Updates as you edit, before saving. Scroll inside the preview to see the whole menu.</p>
         </section>
       </div>
     </>
-  );
-}
-
-function MiniSwatch({ palette }: { palette: Palette }) {
-  return (
-    <span className="swatch" aria-hidden>
-      {[palette.deep, palette.highlight, palette.bg, palette.accent, palette.ink].map((c, i) => (
-        <span key={i} style={{ background: c }} />
-      ))}
-    </span>
   );
 }
 
