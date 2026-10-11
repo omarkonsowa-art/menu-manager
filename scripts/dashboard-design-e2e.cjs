@@ -83,6 +83,7 @@ const errors = [];
 
   await step('releases the design to both branches', async () => {
     await page.click('nav >> text=Menu Design');
+    await page.click('.design-tabs >> text=Publish');
     await page.waitForSelector('.release');
     await page.reload();
     await page.waitForSelector('.release');
