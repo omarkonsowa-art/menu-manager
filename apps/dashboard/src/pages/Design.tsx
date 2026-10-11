@@ -40,8 +40,9 @@ const LAYOUT_CHOICES: { key: keyof Layout; label: string; options: Record<string
 ];
 
 /**
- * The brand's look on the guest menu: template, layout, colors, fonts and shapes. Edits stay in a
- * draft until a branch publishes, or until someone releases the design to branches here.
+ * Menu Design: the brand's look on the guest menu (template, layout, colors, fonts and shapes).
+ * Edits stay in the design draft. Guests see them only after "Publish design", which makes a new
+ * numbered version; publishing a branch's prices or dishes never publishes the draft design.
  */
 export function Design() {
   const ask = useConfirm();
@@ -88,7 +89,7 @@ export function Design() {
     try {
       const r = await api<{ revision: number; warnings: string[] }>("PATCH", `/brands/${brandId}/design`, { revision: s.revision, layout: draft.layout, branding: draft.branding });
       setWarnings(r.warnings);
-      setSaved("Saved to the draft. Guests see it after a branch publishes or you release the design below.");
+      setSaved("Draft saved. Guests see it only after you publish the design.");
       await state.reload();
     } catch (e) {
       sent.current = null;
@@ -109,18 +110,23 @@ export function Design() {
     <>
       <div className="page-head">
         <div>
-          <h1>Media &amp; Design</h1>
-          <p className="muted">{brand?.nameEn}: how the guest menu looks. Changes stay in the draft until they're released or a branch publishes.</p>
+          <p className="eyebrow">{brand?.nameEn}</p>
+          <h1>Menu Design</h1>
+          <p className="muted">Brand-wide appearance of the guest menu.</p>
+          <p className="design-status small">
+            <span>{dirty ? "Draft · unsaved changes" : s.changes.length ? `Draft · ${s.changes.length} ${s.changes.length === 1 ? "change" : "changes"} not published` : "Draft matches live"}</span>
+            <span className="muted">{s.live ? `Live v${s.live.version} · Published ${shortDate(s.live.publishedAt)}` : "No published version yet"}</span>
+          </p>
         </div>
         {mayEdit && (
           <div className="row-end">
             {dirty && (
               <button className="ghost" onClick={() => setDraft(structuredClone(s.design))}>
-                Undo changes
+                Discard changes
               </button>
             )}
             <button className="primary" disabled={!dirty || busy} onClick={() => void run(save)}>
-              {busy ? "Saving…" : "Save design"}
+              {busy ? "Saving…" : "Save draft"}
             </button>
           </div>
         )}
@@ -370,7 +376,7 @@ export function Design() {
                 </span>
               </label>
             ))}
-            <p className="muted small">Both are on unless you switch them off. Guests see the change when a branch publishes or you release the design.</p>
+            <p className="muted small">Both are on unless you switch them off. Guests see the change once you publish the design.</p>
           </section>
         </fieldset>
 
@@ -499,44 +505,91 @@ function ThemePreview({ draft, scheme, lang, brandName }: { draft: DesignDraft; 
   );
 }
 
-/** Send the saved design to branches now, without the rest of their drafts. */
 /** An uploaded logo lives on the guest site; the dashboard reads the same file through the API. */
 const logoSrc = (url: string) => (url.startsWith("/media/") ? `/api${url}` : url);
 
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+const shortDateTime = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/** Publish the saved design to branches: a new design version, without the rest of their drafts. */
 function Release({ brandId, state, dirty, onDone }: { brandId: string; state: DesignState; dirty: boolean; onDone: () => void }) {
+  const ask = useConfirm();
   const { can } = useSession();
   const { branches } = useOrg();
-  const [chosen, setChosen] = useState<string[]>(state.branches.filter((b) => b.published && !b.upToDate).map((b) => b.branchId));
+  const outdated = state.branches.filter((b) => b.published && !b.upToDate).map((b) => b.branchId);
+  const [chosen, setChosen] = useState<string[]>(outdated);
   const [done, setDone] = useState<string | null>(null);
   const { busy, error, run } = useAction();
+  const nameOf = (b: DesignState["branches"][number]) => b.name.en || branches.find((x) => x.id === b.branchId)?.nameEn || "";
+  const next = state.changes.length || !state.live ? (state.live?.version ?? 0) + 1 : state.live.version;
   const release = async () => {
-    const r = await run(() => api<{ results: { branchId: string; status: string }[] }>("POST", `/brands/${brandId}/design/release`, { branchIds: chosen }));
+    const picked = state.branches.filter((b) => chosen.includes(b.branchId)).map(nameOf);
+    const ok = await ask({
+      title: `Publish design v${next}?`,
+      body: `To ${picked.join(", ")}. No menu items, prices or availability changes will be published.`,
+      confirmLabel: "Publish design",
+    });
+    if (!ok) return;
+    const r = await run(() => api<{ version: number | null; results: { branchId: string; status: string }[] }>("POST", `/brands/${brandId}/design/release`, { branchIds: chosen }));
     if (r) {
       const n = r.results.filter((x) => x.status === "published").length;
       const never = r.results.filter((x) => x.status === "never_published").length;
-      setDone(`Released to ${n} ${n === 1 ? "branch" : "branches"}.${never ? ` ${never} not yet published, so they'll get it at their first publish.` : ""}`);
+      setDone(`Design${r.version ? ` v${r.version}` : ""} published to ${n} ${n === 1 ? "branch" : "branches"}.${never ? ` ${never} not yet published, so they'll get it at their first publish.` : ""}`);
       onDone();
     }
   };
   if (!can("publish")) return null;
   return (
     <section className="card release">
-      <h2>Release to guests</h2>
-      <p className="muted small">Sends the saved design and banners to these branches now. Prices and dishes waiting in their drafts stay unpublished.</p>
+      <h2>Publish design</h2>
+      {state.changes.length > 0 && (
+        <div className="release-changes">
+          <p className="small">
+            <strong>
+              {state.changes.length} design {state.changes.length === 1 ? "change" : "changes"}
+            </strong>{" "}
+            <span className="muted">since {state.live ? `v${state.live.version}` : "the live menus"}</span>
+          </p>
+          <ul className="problems small">
+            {state.changes.map((c, i) => (
+              <li key={i}>{c}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="quick-pick small">
+        <button className="link" onClick={() => setChosen(state.branches.map((b) => b.branchId))}>
+          Select all
+        </button>
+        <button className="link" onClick={() => setChosen(outdated)}>
+          Select outdated
+        </button>
+        <button className="link" onClick={() => setChosen([])}>
+          Clear
+        </button>
+      </div>
       {state.branches.map((b) => (
         <label key={b.branchId} className="check">
           <input type="checkbox" checked={chosen.includes(b.branchId)} onChange={() => setChosen((c) => (c.includes(b.branchId) ? c.filter((x) => x !== b.branchId) : [...c, b.branchId]))} />
-          {b.name.en || branches.find((x) => x.id === b.branchId)?.nameEn}
-          {b.upToDate ? <span className="pill ok">Up to date</span> : b.published ? <span className="pill warn">Older design</span> : <span className="pill">Not published</span>}
+          <span>
+            {nameOf(b)}
+            <span className="muted small block">
+              {!b.published
+                ? "Not published yet"
+                : `${b.liveVersion ? `Live v${b.liveVersion}` : "Live: earlier design"}${b.livePublishedAt ? ` · ${shortDateTime(b.livePublishedAt)}` : ""}`}
+            </span>
+          </span>
+          {b.upToDate ? <span className="pill ok">Up to date</span> : b.published ? <span className="pill warn">Update available</span> : null}
         </label>
       ))}
-      {dirty && <Notice kind="warning">Save your changes first. Only the saved design is released.</Notice>}
+      <p className="muted small">No menu items, prices or availability changes will be published. Banners go out with the design.</p>
+      {dirty && <Notice kind="warning">Save the draft first. Only the saved draft is published.</Notice>}
       <Notice kind="success">{done}</Notice>
       <Notice kind="error">{error}</Notice>
       <div className="row-end">
         <Link to={`/brands/${brandId}/banners`}>Banners</Link>
         <button className="primary" disabled={busy || dirty || !chosen.length || !state.saved} onClick={() => void release()}>
-          {busy ? "Releasing…" : "Release design"}
+          {busy ? "Publishing…" : "Publish design"}
         </button>
       </div>
     </section>

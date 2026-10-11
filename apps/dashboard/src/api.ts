@@ -569,7 +569,11 @@ export interface DesignState {
   warnings: string[];
   css: string;
   fontsUrl: string;
-  branches: { branchId: string; name: Localized; published: boolean; upToDate: boolean }[];
+  /** The brand's newest published design version, or null before the first "Publish design". */
+  live: { version: number; publishedAt: string } | null;
+  /** What the saved draft changes against the live version, in plain words. */
+  changes: string[];
+  branches: { branchId: string; name: Localized; published: boolean; upToDate: boolean; liveVersion: number | null; livePublishedAt: string | null }[];
 }
 
 export interface DesignLibrary {

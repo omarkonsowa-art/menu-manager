@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { BADGES, DIETARY, cleanTags, defaultDesign, resolveDesign,type Banner, type BrandDesign, type DesignDraft } from "@menu/core";
 import type {
   BranchInfo,
@@ -227,9 +227,35 @@ export const toBanner = (r: typeof banners.$inferSelect): Banner => ({
   sort: r.sort,
 });
 
-/** The brand's draft design for one branch. Nothing until the brand saves a design or adds a banner, so older menus don't change. */
+/** Template, layout and branding of a design, without its banners. */
+export const stylingOf = (d: BrandDesign): DesignDraft => ({ template: d.template, layout: d.layout, branding: d.branding });
+
+/** The brand's newest published design (design_versions), or undefined before the first "Publish design". */
+export async function latestDesignVersion(db: Db, brandId: string) {
+  const [row] = await db.select().from(schema.designVersions).where(eq(schema.designVersions.brandId, brandId)).orderBy(desc(schema.designVersions.version)).limit(1);
+  return row;
+}
+
+/**
+ * The design a branch publish sends: the look already live on the branch (for its first publish,
+ * the brand's newest published design) with the brand's current banners. The draft design never
+ * rides along with prices or dishes; it reaches guests only through "Publish design". Nothing
+ * until the brand has a look or a banner, so older menus don't change.
+ */
 export async function loadBranchDesign(db: Db, brand: typeof brands.$inferSelect, branchId: string): Promise<{ design?: BrandDesign }> {
   const rows = await db.select().from(banners).where(and(eq(banners.brandId, brand.id), isNull(banners.archivedAt)));
-  if (!brand.design && !rows.length) return {};
-  return { design: resolveDesign((brand.design as DesignDraft | null) ?? defaultDesign(), rows.map(toBanner), branchId) };
+  const styling = await publishedStyling(db, brand.id, branchId);
+  if (!styling && !rows.length) return {};
+  return { design: resolveDesign(styling ?? defaultDesign(), rows.map(toBanner), branchId) };
+}
+
+async function publishedStyling(db: Db, brandId: string, branchId: string): Promise<DesignDraft | undefined> {
+  const [live] = await db
+    .select({ design: sql<BrandDesign | null>`${schema.publications.source}->'brand'->'design'` })
+    .from(schema.branches)
+    .innerJoin(schema.publications, eq(schema.publications.id, schema.branches.livePublicationId))
+    .where(eq(schema.branches.id, branchId));
+  if (live) return live.design ? stylingOf(live.design) : undefined;
+  const version = await latestDesignVersion(db, brandId);
+  return version ? (version.design as DesignDraft) : undefined;
 }

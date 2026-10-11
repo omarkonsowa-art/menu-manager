@@ -30,7 +30,7 @@ const errors = [];
   });
 
   await step('design page shows the charcoal-gold template in use', async () => {
-    await page.click('nav >> text=Design');
+    await page.click('nav >> text=Menu Design');
     await page.waitForSelector('.template.on >> text=Charcoal & gold');
     await page.screenshot({ path: `${shots}/01-design.png` });
   });
@@ -54,9 +54,9 @@ const errors = [];
   });
 
   await step('saves with the revision', async () => {
-    await page.click('button:has-text("Save design")');
-    await page.waitForSelector('.notice-success >> text=Saved to the draft');
-    if (!(await page.locator('button:has-text("Save design")').isDisabled())) throw new Error('still dirty after save');
+    await page.click('button:has-text("Save draft")');
+    await page.waitForSelector('.notice-success >> text=Draft saved');
+    if (!(await page.locator('button:has-text("Save draft")').isDisabled())) throw new Error('still dirty after save');
   });
 
   await step('a stale edit is refused, keeping the unsaved change', async () => {
@@ -64,7 +64,7 @@ const errors = [];
     const rev = await page.evaluate(() => fetch('/api/brands/' + location.pathname.split('/')[2] + '/design').then((r) => r.json()).then((d) => d.revision));
     await page.evaluate((revision) => fetch('/api/brands/' + location.pathname.split('/')[2] + '/design', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ revision, branding: { radius: 6 } }) }), rev);
     await page.locator('label:has-text("Shadows") select').selectOption('none');
-    await page.click('button:has-text("Save design")');
+    await page.click('button:has-text("Save draft")');
     await page.waitForSelector('.notice-error >> text=Someone else changed the design');
   });
 
@@ -82,13 +82,14 @@ const errors = [];
   });
 
   await step('releases the design to both branches', async () => {
-    await page.click('nav >> text=Design');
+    await page.click('nav >> text=Menu Design');
     await page.waitForSelector('.release');
     await page.reload();
     await page.waitForSelector('.release');
     for (const box of await page.locator('.release input[type=checkbox]').all()) await box.check();
-    await page.click('button:has-text("Release design")');
-    await page.waitForSelector('.release .notice-success >> text=Released to 2 branches');
+    await page.click('.release button:has-text("Publish design")');
+    await page.click('.dialog button:has-text("Publish design")');
+    await page.waitForSelector('.release .notice-success >> text=published to 2 branches');
     await page.waitForSelector('.release >> text=Up to date');
     await page.screenshot({ path: `${shots}/05-released.png`, fullPage: true });
   });

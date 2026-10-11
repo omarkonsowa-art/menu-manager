@@ -13,7 +13,7 @@ const STYLES = { highlight: "Gold", deep: "Charcoal", warm: "Warm" } as const;
 
 /**
  * Banners at the top of the guest menu: brand-wide or for chosen branches, on a schedule, opening a
- * section or an offer. Guests see them at the branch's next publish or design release.
+ * section or an offer. Guests see them at the branch's next publish or design publish.
  */
 export function Banners() {
   const ask = useConfirm();
@@ -30,7 +30,7 @@ export function Banners() {
   const { busy, error, run } = useAction();
 
   const remove = async (b: BannerRecord) => {
-    if (!(await ask({ title: `Remove "${b.headline.en || b.headline.ar}"?`, body: "Branches drop it at their next publish or design release.", confirmLabel: "Remove banner", danger: true }))) return;
+    if (!(await ask({ title: `Remove "${b.headline.en || b.headline.ar}"?`, body: "Branches drop it at their next publish or design publish.", confirmLabel: "Remove banner", danger: true }))) return;
     if (await run(() => api("POST", `/banners/${b.id}/archive`))) {
       setSaved("Banner removed from the draft.");
       await list.reload();
@@ -48,7 +48,7 @@ export function Banners() {
       <div className="page-head">
         <div>
           <h1>Banners</h1>
-          <p className="muted">{brand?.nameEn}: the slides at the top of the guest menu. Guests see changes when a branch publishes, or when the design is released.</p>
+          <p className="muted">{brand?.nameEn}: the slides at the top of the guest menu. Guests see changes when a branch publishes, or when the design is published.</p>
         </div>
         {can("banner.edit") && (
           <button className="primary" onClick={() => setEditing("new")}>

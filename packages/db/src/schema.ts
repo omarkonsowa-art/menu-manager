@@ -72,6 +72,29 @@ export const brands = pgTable("brands", {
   createdAt: createdAt(),
 });
 
+/**
+ * Each brand design published to guests, numbered v1, v2, … per brand. The newest is the brand's
+ * published design: a branch publishing its menu for the first time starts from it, and a normal
+ * branch publish never takes the draft design (that only goes out through "Publish design").
+ */
+export const designVersions = pgTable(
+  "design_versions",
+  {
+    id: id(),
+    brandId: text("brand_id").notNull().references(() => brands.id),
+    version: integer("version").notNull(),
+    /** Template, layout and branding, as in brands.design. Banners are content and aren't kept here. */
+    design: jsonb("design").notNull(),
+    /** Draft revision it was published from. */
+    revision: integer("revision").notNull(),
+    publishedBy: text("published_by").notNull(),
+    /** Branches it was sent to. */
+    branchIds: jsonb("branch_ids").$type<string[]>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("design_versions_brand_version").on(t.brandId, t.version)],
+);
+
 /** Promotional banners (one slide each). Draft until a branch publishes. */
 export const banners = pgTable("banners", {
   id: id(),

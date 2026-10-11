@@ -44,7 +44,7 @@ const invite = async (email: string, roleKey: string, scopeType: string, scopeId
 
 const live = (branchId: string): MenuSnapshot => store.liveSnapshot(branchId)!;
 const liveDesign = (branchId: string): BrandDesign => live(branchId).brand.design!;
-type DesignState = { revision: number; saved: boolean; design: { template: string; layout: Record<string, string>; branding: any }; warnings: string[]; css: string; fontsUrl: string; branches: { branchId: string; upToDate: boolean }[] };
+type DesignState = { revision: number; saved: boolean; design: { template: string; layout: Record<string, string>; branding: any }; warnings: string[]; css: string; fontsUrl: string; live: { version: number; publishedAt: string } | null; changes: string[]; branches: { branchId: string; upToDate: boolean; liveVersion: number | null }[] };
 const design = () => owner<DesignState>("GET", `/brands/${seed.brandId}/design`);
 
 beforeAll(async () => {
@@ -149,34 +149,54 @@ describe("the draft design", () => {
 });
 
 describe("releasing the design", () => {
-  it("shows as a branding change on each branch's pending changes", async () => {
-    const changes = await owner<{ changes: { category: string; text: string }[]; needsApproval: string[] }>("GET", `/branches/${seed.branchA.id}/changes`);
-    expect(changes.changes).toEqual(expect.arrayContaining([expect.objectContaining({ category: "branding", text: "Layout changed: template charcoal-gold → classic-cards" })]));
+  it("is summarized against the live version, and never rides along with a branch publish", async () => {
+    const d = await design();
+    expect(d.live).toMatchObject({ version: 1 });
+    expect(d.changes).toEqual(expect.arrayContaining(["Layout changed: template charcoal-gold → classic-cards", "Colors changed"]));
+    const changes = await owner<{ changes: { category: string; text: string }[] }>("GET", `/branches/${seed.branchA.id}/changes`);
+    expect(changes.changes.filter((c) => c.category === "branding")).toEqual([]);
+    // A price or dish publish keeps the design the branch already shows.
+    await owner("POST", `/branches/${seed.branchA.id}/publish`);
+    expect(liveDesign(seed.branchA.id).template).toBe("charcoal-gold");
   });
 
-  it("lets a brand manager release their own changes (no one else needed)", async () => {
-    const res = await brandMgr<{ results: { branchId: string; status: string }[] }>("POST", `/brands/${seed.brandId}/design/release`, {});
+  it("lets a brand manager publish their own changes (no one else needed) as a new version", async () => {
+    const res = await brandMgr<{ version: number; results: { branchId: string; status: string }[] }>("POST", `/brands/${seed.brandId}/design/release`, {});
+    expect(res.version).toBe(2);
     expect(res.results.map((r) => r.status)).toEqual(["published", "published"]);
     expect(liveDesign(seed.branchB.id).template).toBe("classic-cards");
-    expect((await design()).branches.every((b) => b.upToDate)).toBe(true);
-    const again = await brandMgr<{ results: { status: string }[] }>("POST", `/brands/${seed.brandId}/design/release`, {});
+    const d = await design();
+    expect(d.branches.every((b) => b.upToDate && b.liveVersion === 2)).toBe(true);
+    expect(d).toMatchObject({ live: { version: 2 }, changes: [] });
+    const again = await brandMgr<{ version: number; results: { status: string }[] }>("POST", `/brands/${seed.brandId}/design/release`, {});
+    expect(again.version).toBe(2);
     expect(again.results.map((r) => r.status)).toEqual(["unchanged", "unchanged"]);
   });
 
-  it("needs a brand manager or Owner to approve Marketing's changes", async () => {
+  it("needs a brand manager or Owner to publish Marketing's changes", async () => {
     const d = await design();
     await marketing("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { radius: 4 } });
-    const changes = await owner<{ needsApproval: string[] }>("GET", `/branches/${seed.branchA.id}/changes`);
-    expect(changes.needsApproval).toContain("branding");
-    // Marketing can't publish; a branch manager can publish but can't approve branding.
+    // Marketing can't publish the design, and a branch publish doesn't carry it either.
     expect((await raw("marketing@local.test", "POST", `/brands/${seed.brandId}/design/release`, {})).status).toBe(403);
-    expect((await raw("branch@local.test", "POST", `/branches/${seed.branchA.id}/publish`)).status).toBe(409);
-    const request = await marketing<{ id: string }>("POST", `/branches/${seed.branchA.id}/approval-requests`, {});
-    expect((await raw("marketing@local.test", "POST", `/approval-requests/${request.id}/approve`)).status).toBe(403);
-    await brandMgr("POST", `/approval-requests/${request.id}/approve`);
+    expect((await raw("branch@local.test", "POST", `/brands/${seed.brandId}/design/release`, {})).status).toBe(403);
     expect((await raw("branch@local.test", "POST", `/branches/${seed.branchA.id}/publish`)).status).toBe(200);
+    expect(liveDesign(seed.branchA.id).branding.radius).not.toBe(4);
+    await brandMgr("POST", `/brands/${seed.brandId}/design/release`, { branchIds: [seed.branchA.id] });
     expect(liveDesign(seed.branchA.id).branding.radius).toBe(4);
     expect(liveDesign(seed.branchB.id).branding.radius).not.toBe(4);
+    const after = await design();
+    expect(after.branches.map((b) => b.liveVersion)).toEqual([3, 2]);
+  });
+
+  it("starts a new branch from the published design, not the draft", async () => {
+    const d = await design();
+    await owner("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { radius: 12 } });
+    const c = await owner<{ id: string }>("POST", `/brands/${seed.brandId}/branches`, { slug: "test-c", nameEn: "Test Branch C", nameAr: "الفرع التجريبي ج" });
+    await owner("POST", `/branches/${c.id}/activate-all`);
+    await owner("POST", `/branches/${c.id}/publish`);
+    expect(liveDesign(c.id).branding.radius).toBe(4);
+    const back = await design();
+    await owner("PATCH", `/brands/${seed.brandId}/design`, { revision: back.revision, branding: { radius: 4 } });
   });
 
   it("goes to every chosen branch or none", async () => {

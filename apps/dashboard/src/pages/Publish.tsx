@@ -92,7 +92,7 @@ export function Publish() {
       body: (
         <>
           <p>Which dishes this branch sells, its own prices and its menus go back to what guests see now. Sold-out dishes stay sold out.</p>
-          <p className="muted small">Brand-wide edits (Master Catalog, offers and design) are shared by every branch, so they stay. Undo catalog edits from Catalog history.</p>
+          <p className="muted small">Brand-wide edits (Master Catalog, offers and banners) are shared by every branch, so they stay. Undo catalog edits from Catalog history.</p>
         </>
       ),
       confirmLabel: "Discard changes",
@@ -104,7 +104,7 @@ export function Publish() {
     setResult(
       r.remaining === 0
         ? "Changes discarded. The draft matches what guests see now."
-        : `This branch's own changes were discarded. ${r.remaining} brand-wide ${r.remaining === 1 ? "change is" : "changes are"} still waiting (Master Catalog, offers or design), because ${r.remaining === 1 ? "it's" : "they're"} shared by every branch.`,
+        : `This branch's own changes were discarded. ${r.remaining} brand-wide ${r.remaining === 1 ? "change is" : "changes are"} still waiting (Master Catalog, offers or banners), because ${r.remaining === 1 ? "it's" : "they're"} shared by every branch.`,
     );
     await refresh();
   };
