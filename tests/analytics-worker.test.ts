@@ -96,7 +96,7 @@ describe("the analytics Worker as deployed", () => {
     expect(await count("analytics_event")).toBe(2);
 
     const worker = await mf.getWorker();
-    const result = await worker.scheduled({ cron: "*/5 * * * *", scheduledTime: new Date() });
+    const result = await worker.scheduled({ cron: "0 * * * *", scheduledTime: new Date() });
     expect(result.outcome).toBe("ok");
     expect(await count("analytics_event")).toBe(1);
     const [today] = rowsOf<{ sessions: number }>(await db.execute(sql`SELECT sessions FROM analytics_daily_branch WHERE day = ${localDay(Date.now())}`));
@@ -108,7 +108,7 @@ describe("the analytics Worker as deployed", () => {
     const toml = readFileSync("apps/analytics/wrangler.toml", "utf8");
     const guest = readFileSync("apps/guest/wrangler.toml", "utf8");
     const section = (text: string, name: string) => text.split(`[${name}]`)[1]?.split(/^\[/m)[0] ?? "";
-    expect(section(toml, "env.staging.triggers")).toContain('crons = ["*/5 * * * *"]');
+    expect(section(toml, "env.staging.triggers")).toContain('crons = ["0 * * * *"]');
     expect(section(toml, "env.production.triggers")).toContain("crons = []");
     expect(section(guest, "env.staging.vars")).toContain('ANALYTICS = "on"');
     expect(section(guest, "env.production.vars")).toContain('ANALYTICS = "off"');
