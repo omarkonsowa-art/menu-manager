@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { renderMenu } from "../apps/guest/src/render";
 import { setBrandLogo } from "../scripts/set-brand-logo";
-import { DEFAULT_SIMPLE, derivePalettes, localToInstant, PAPER_DARK, PAPER_LIGHT, TEMPLATES, type BrandDesign, type MenuSnapshot } from "@menu/core";
+import { DEFAULT_SIMPLE, derivePalettes, localToInstant, PAPER_DARK, PAPER_LIGHT, TEMPLATES, type BrandDesign, type Branding, type MenuSnapshot } from "@menu/core";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
@@ -141,6 +141,30 @@ describe("the draft design", () => {
     const back = await owner<{ css: string }>("PATCH", `/brands/${seed.brandId}/design`, { revision: saved.revision, branding: { fonts: { displayAr: null, bodyAr: null }, headingScale: 1, lineHeight: "normal", density: "balanced" } });
     expect(back.css).not.toContain(":lang(ar)");
     expect(back.css).not.toContain("--dish-pad");
+  });
+
+  it("stores curated component styles, drawn on the guest page as classes, and only the ones that differ", async () => {
+    const d = await design();
+    const bad = (branding: unknown) => raw("owner", "PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding });
+    expect((await bad({ components: { soldOut: "hidden" } })).status).toBe(400);
+    expect((await bad({ components: { css: "x" } })).status).toBe(400);
+    expect((await bad({ components: { sticky: "no" } })).status).toBe(400);
+    const components = { photo: "large", ratio: "4:3", nav: "tabs", sticky: false, price: "beside", soldOut: "overlay" } as const;
+    const saved = await owner<{ revision: number; design: { branding: Branding } }>("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { components } });
+    expect(saved.design.branding.components).toEqual(components);
+
+    const snap = live(seed.branchA.id);
+    const plain = renderMenu(snap, "ar", "qr");
+    expect(/<html[^>]*class="([^"]*)"/.exec(plain)?.[1] ?? "").not.toContain("c-");
+    snap.brand.design = { ...snap.brand.design!, layout: { ...snap.brand.design!.layout, card: "list" }, branding: { ...snap.brand.design!.branding, components } };
+    const withPhoto = Object.values(snap.products)[0]!;
+    withPhoto.photo = { id: "a".repeat(32), brandId: seed.brandId, original: "jpeg", format: "webp", widths: [480, 960], width: 960, height: 720, focal: null };
+    const page = renderMenu(snap, "ar", "qr");
+    const classes = /<html[^>]*class="([^"]*)"/.exec(page)![1]!.split(" ");
+    expect(classes).toEqual(expect.arrayContaining(["c-photo-large", "c-ratio-43", "c-nav-tabs", "c-unstick", "c-price-beside", "c-sold-overlay"]));
+    // Large photos ask for files as wide as the screen.
+    expect(page).toContain('sizes="(max-width:480px) 100vw,480px"');
+    await owner("PATCH", `/brands/${seed.brandId}/design`, { revision: saved.revision, branding: { components: null } });
   });
 
   it("keeps the brand's branding when switching templates, unless asked to take the template's", async () => {

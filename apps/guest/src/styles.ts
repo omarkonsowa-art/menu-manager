@@ -300,6 +300,33 @@ html:not(.js) .dots span.on{background:var(--ember)}
 .cover::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.6),transparent 70%)}
 .cover h2{position:relative;z-index:1;color:#FFF;margin:0}
 @media (prefers-reduced-motion:reduce){.dots .pill{transition:none}.dish.glow{animation:none}}
+
+/* component styles from Menu Design (classes on <html>; none of them is set by default) */
+.c-photo-large .cards-list .dish{grid-template-columns:minmax(0,1fr);gap:10px}
+.c-ratio-square{--photo-ratio:1}.c-ratio-43{--photo-ratio:4/3}.c-ratio-wide{--photo-ratio:16/9}
+html[class*="c-ratio-"] main .dish .tile{height:auto;aspect-ratio:var(--photo-ratio)}
+.c-photo-large .cards-list .dish .tile{order:-1;width:100%;height:auto;aspect-ratio:var(--photo-ratio,4/3)}
+.c-fit-contain .tile img:not(.fr){object-fit:contain;background:var(--surface)}
+.c-ph-plain .tile>svg{display:none}
+.c-nav-tabs .chips{gap:2px}
+.c-nav-tabs .chip{border:0;border-radius:0;padding:6px 10px 9px}
+.c-nav-tabs .chip::before{display:none}
+.c-nav-tabs .chip[aria-current="true"]{background:none;color:var(--ink);box-shadow:inset 0 -2px 0 var(--ember)}
+.c-unstick .nav{position:static}
+.c-unstick .cat{scroll-margin-top:12px}
+.c-price-beside .dish-text{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:baseline}
+.c-price-beside .dish-text>h3{grid-area:1/1}
+.c-price-beside .dish-text>p{grid-area:2/1/3/3}
+.c-price-beside .price-row{display:contents}
+.c-price-beside .price{grid-area:1/2;justify-content:flex-end;text-align:end;max-width:11em}
+.c-price-beside .acts{grid-area:3/1/4/3;justify-self:end}
+.c-sold-label .dish.is-sold h3,.c-sold-label .dish.is-sold .price,.c-sold-crossed .dish.is-sold h3{color:var(--ink)}
+.c-sold-label .dish.is-sold .tile,.c-sold-crossed .dish.is-sold .tile{filter:none;opacity:1}
+.c-sold-label .tag.sold,.c-sold-crossed .tag.sold,.c-sold-overlay .tag.sold{background:var(--ink);color:var(--bg)}
+.c-sold-crossed .dish.is-sold .price>:not(.tag){text-decoration:line-through}
+.c-sold-overlay .dish.is-sold .tile{filter:none;opacity:1}
+.c-sold-overlay .dish.is-sold .tile::after{content:"Sold out";position:absolute;inset:0;display:grid;place-items:center;background:rgba(20,17,15,.62);color:#F5EEE6;font-size:13px;font-weight:700;letter-spacing:.04em}
+.c-sold-overlay:lang(ar) .dish.is-sold .tile::after{content:"نفد"}
 `;
 /** Comments and line breaks taken out once, at startup: about half a kilobyte off every page. */
 const tidy = (css: string) =>

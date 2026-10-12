@@ -1,4 +1,4 @@
-import { featureOn, fontsUrl, type BrandDesign, type Localized, type Locale, type MenuSnapshot } from "@menu/core";
+import { componentClasses, featureOn, fontsUrl, type BrandDesign, type Localized, type Locale, type MenuSnapshot } from "@menu/core";
 import { cssFor } from "./styles";
 import { menuExpiry } from "./freshness";
 import { GLYPH_DEFS, PAD, SEARCH, UI, bannersHTML, chipsHTML, dietChipsHTML, esc, infoHTML, layoutClass, menuData, menusLine, pick, scheduleMeta, sectionsHTML, updatedText, viewAt } from "./view";
@@ -55,7 +55,7 @@ export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: 
     : `<span class="ar" lang="ar">${esc(snap.brand.name.ar || snap.brand.name.en)}</span><span class="en" lang="en">${esc(snap.brand.name.en)}</span>`;
   const opt = (l: Locale, label: string) => `<span class="lopt${l === lang ? " on" : ""}" data-l="${l}">${label}</span>`;
   // Search and the Order list are merchant toggles; switched off, the page keeps their markup (the script expects it) and hides them.
-  const classes = [design?.branding.background.kind === "paper" && "paper", !featureOn(design, "search") && "no-search", !featureOn(design, "order") && "no-order"].filter(Boolean).join(" ");
+  const classes = [design?.branding.background.kind === "paper" && "paper", !featureOn(design, "search") && "no-search", !featureOn(design, "order") && "no-order", ...componentClasses(design?.branding.components)].filter(Boolean).join(" ");
 
   return `<!doctype html>
 <html lang="${lang}" dir="${dir}"${classes ? ` class="${classes}"` : ""}>

@@ -1,7 +1,7 @@
 import { Select } from "../Select";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { contrastChecks, DEFAULT_SIMPLE, derivePalettes, designTokens, fontById, fontsUrl, PALETTE_KEYS, type Palette, type SimpleColors } from "@menu/core";
+import { contrastChecks, DEFAULT_SIMPLE, type Components, derivePalettes, designTokens, fontById, fontsUrl, PALETTE_KEYS, type Palette, type SimpleColors } from "@menu/core";
 import { usePreviewPage } from "../guestPreview";
 import { ApiError, api, get, type Branding, type DesignDraft, type DesignLibrary, type DesignState, type DraftPreview, type Layout } from "../api";
 import { useOrg } from "../Shell";
@@ -188,6 +188,13 @@ export function Design() {
   };
   const setLayout = (l: Partial<Layout>) => edit({ ...draft, layout: { ...draft.layout, ...l } });
   const setBranding = (b: Partial<Branding>) => edit({ ...draft, branding: { ...draft.branding, ...b } });
+  const comp: Components = draft.branding.components ?? {};
+  // Defaults are left out, so a design that matches the default look stores no components at all.
+  const setComponents = (c: Partial<Components>) => {
+    const next: Components = { ...comp, ...c };
+    for (const k of Object.keys(next) as (keyof Components)[]) if (next[k] === undefined || next[k] === COMPONENT_DEFAULTS[k]) delete next[k];
+    setBranding({ components: Object.keys(next).length ? next : null });
+  };
   // Editing one color by hand leaves simple mode: the colors no longer follow the three choices.
   const setColor = (which: "light" | "dark", key: keyof Palette, value: string) =>
     setBranding({ [which]: { ...(draft.branding[which] ?? draft.branding.light), [key]: value }, simple: null } as Partial<Branding>);
@@ -601,6 +608,33 @@ export function Design() {
           {tab === "components" && (
             <>
             <section className="card">
+              <h2>Dishes</h2>
+              <p className="muted small">Curated looks for photos, the section bar, prices and sold-out dishes. Each one is checked in the preview.</p>
+              {draft.layout.card === "list" && (
+                <Choice label="Photos" value={comp.photo ?? "thumb"} onChange={(v) => setComponents({ photo: v })} options={[["thumb", "Small, beside the text"], ["large", "Large, above the text"]]} />
+              )}
+              {draft.layout.card !== "compact" && (
+                <>
+                  <Choice label="Photo shape" value={comp.ratio ?? "auto"} onChange={(v) => setComponents({ ratio: v === "auto" ? undefined : v })} options={[["auto", "Layout default"], ["square", "Square"], ["4:3", "4:3"], ["wide", "Wide"]]} />
+                  <Choice label="Photo fit" value={comp.fit ?? "cover"} onChange={(v) => setComponents({ fit: v })} options={[["cover", "Fill the shape"], ["contain", "Whole photo"]]} hint="Photos you framed on the dish page always show whole." />
+                  <Choice label="Dishes without a photo" value={comp.placeholder ?? "glyph"} onChange={(v) => setComponents({ placeholder: v })} options={[["glyph", "Section icon"], ["plain", "Plain tile"]]} />
+                </>
+              )}
+              <Choice label="Price" value={comp.price ?? "below"} onChange={(v) => setComponents({ price: v })} options={[["below", "Under the name"], ["beside", "Beside the name"]]} />
+              <Choice
+                label="Sold out"
+                value={comp.soldOut ?? "muted"}
+                onChange={(v) => setComponents({ soldOut: v })}
+                options={[["muted", "Muted"], ["label", "Label only"], ["overlay", "Over the photo"], ["crossed", "Price crossed out"]]}
+                hint="Every style keeps the “Sold out” label, so it never relies on colour alone."
+              />
+            </section>
+            <section className="card">
+              <h2>Section bar</h2>
+              <Choice label="Style" value={comp.nav ?? "chips"} onChange={(v) => setComponents({ nav: v })} options={[["chips", "Chips"], ["tabs", "Tabs with an underline"]]} />
+              <Choice label="While scrolling" value={comp.sticky === false ? "scroll" : "stick"} onChange={(v) => setComponents({ sticky: v === "stick" ? undefined : false })} options={[["stick", "Stays at the top"], ["scroll", "Scrolls away"]]} hint="The search box moves with the section bar." />
+            </section>
+            <section className="card">
               <h2>Shape &amp; depth</h2>
               <p className="muted small">Keep these restrained: small corners and soft or no shadows read best on a phone.</p>
               <div className="grid-2">
@@ -763,6 +797,25 @@ export function Design() {
         </section>
       </div>
     </>
+  );
+}
+
+const COMPONENT_DEFAULTS: Components = { photo: "thumb", fit: "cover", placeholder: "glyph", nav: "chips", sticky: true, price: "below", soldOut: "muted" };
+
+/** A labelled row of segmented choices. */
+function Choice<V extends string>({ label, value, options, onChange, hint }: { label: string; value: V | string; options: readonly (readonly [V, string])[]; onChange: (v: V) => void; hint?: string }) {
+  return (
+    <div className="field-row">
+      <span className="field-label">{label}</span>
+      <div className="segmented small-seg" role="group" aria-label={label}>
+        {options.map(([v, text]) => (
+          <button key={v} className={value === v ? "on" : ""} aria-pressed={value === v} onClick={() => onChange(v)}>
+            {text}
+          </button>
+        ))}
+      </div>
+      {hint && <span className="muted small">{hint}</span>}
+    </div>
   );
 }
 

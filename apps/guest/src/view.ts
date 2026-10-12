@@ -232,6 +232,8 @@ export const tagsHTML = (p: SnapshotProduct, lang: Locale) =>
 
 /** Photo display widths for the browser to choose a file by: list tile, grid card, dish sheet. */
 export const TILE_SIZES = { list: "92px", grid: "(max-width:480px) 50vw,240px", hero: "(max-width:480px) 100vw,480px" };
+const tileSizes = (data: MenuData) =>
+  data.brand.design?.layout.card === "grid" ? TILE_SIZES.grid : data.brand.design?.branding.components?.photo === "large" ? TILE_SIZES.hero : TILE_SIZES.list;
 /** Dishes near the top of the page whose photos load straight away; the rest load as guests scroll. */
 const EAGER_DISHES = 4;
 
@@ -269,7 +271,7 @@ export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData,
     `<div class="dish-text"><h3>${esc(pick(p.name, lang))}</h3>${desc ? `<p>${esc(desc)}</p>` : ""}` +
     `<div class="price-row"><div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}${tagsHTML(p, lang)}</div>` +
     `</div></div>` +
-    dishTile(p, kindOf(c), "", { eager, sizes: data.brand.design?.layout.card === "grid" ? TILE_SIZES.grid : TILE_SIZES.list }) +
+    dishTile(p, kindOf(c), "", { eager, sizes: tileSizes(data) }) +
     `</div>`;
 }
 
