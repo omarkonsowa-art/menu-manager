@@ -87,10 +87,9 @@ const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches || 
 const ms = (name: string, fallback: number) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || fallback;
 
 /**
- * Holds the language and draws the switch between them like the guest menu does: the sidebar and
- * top-bar items swipe sideways out of their bars, the page content lifts away blurred (up when going
- * to English, down when going to Arabic), the layout flips direction, and the translations come
- * back in from the other side. Everything inside re-renders, keeping what people were typing.
+ * Holds the language and draws the switch between them: the cards, sidebar, top bar and rail swipe
+ * sideways and fade, the whole layout mirrors, and the translations swipe in from the other side.
+ * Everything inside re-renders, keeping what people were typing.
  */
 export function LangProvider({ children }: { children: (lang: Lang) => ReactNode }) {
   const [value, setValue] = useState<Lang>(current);
@@ -114,10 +113,10 @@ export function LangProvider({ children }: { children: (lang: Lang) => ReactNode
 
       const OUT = ms("--switch-out-ms", 420);
       const IN = ms("--switch-in-ms", 680);
-      // Sideways the way the reading direction is about to go; vertically like the guest menu.
-      const d = next === "ar" ? 1 : -1;
-      const v = next === "en" ? 1 : -1;
-      const lift = Math.round(innerHeight * 0.12);
+      // One side swipe for everything (Omar, 2026-10-12): Arabic to English swipes right, English to
+      // Arabic swipes left. Items leave that way, the layout mirrors, the translations follow in from
+      // the other side and settle.
+      const d = next === "en" ? 1 : -1;
       const swipeOut = "cubic-bezier(.5,0,.75,.35)";
       const swipeIn = "cubic-bezier(.16,.84,.3,1)";
       const all = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
@@ -126,42 +125,28 @@ export function LangProvider({ children }: { children: (lang: Lang) => ReactNode
           const r = el.getBoundingClientRect();
           return r.bottom > 0 && r.top < innerHeight && r.width > 0;
         });
-      const side = () => onScreen(all(".sidebar > *, .topbar > *:not(.lang-switch), .auth-card > *:not(.lang-switch)"));
-      const page = () => onScreen(all(".shell > .page > *, .shell > .support-banner"));
-      const rail = () => all(".rail");
+      // How far each kind of part travels, and how much each next one in line waits.
+      const groups = () => [
+        { els: onScreen(all(".sidebar > *, .topbar > *:not(.lang-switch), .auth-card > *:not(.lang-switch)")), dx: 56, stagger: 10 },
+        { els: onScreen(all(".shell > .page > *, .shell > .support-banner")), dx: Math.round(Math.min(220, innerWidth * 0.14)), stagger: 35 },
+        { els: all(".rail"), dx: 32, stagger: 0 },
+      ];
+      const frames = (from: number, to: number) => [
+        { transform: `translateX(${from}px)`, opacity: from ? 0 : 1, filter: from ? "blur(3px)" : "blur(0)" },
+        { transform: `translateX(${to}px)`, opacity: to ? 0 : 1, filter: to ? "blur(3px)" : "blur(0)" },
+      ];
 
       document.body.classList.add("switching-lang");
-      const outs = [
-        ...side().map((el, k) =>
-          el.animate([{ transform: "none", opacity: 1 }, { transform: `translateX(${d * 28}px)`, opacity: 0, filter: "blur(2px)" }], { duration: OUT, delay: Math.min(k, 12) * 8, easing: swipeOut, fill: "forwards" }),
-        ),
-        ...page().map((el, k) =>
-          el.animate([{ transform: "none", opacity: 1, filter: "blur(0)" }, { opacity: 0.9, filter: "blur(0)", offset: 0.3 }, { transform: `translateY(${-v * lift}px)`, opacity: 0, filter: "blur(3px)" }], {
-            duration: OUT - 40 * Math.min(k, 1),
-            delay: 40 * Math.min(k, 1),
-            easing: swipeOut,
-            fill: "forwards",
-          }),
-        ),
-        ...rail().map((el) => el.animate([{ opacity: 1, filter: "blur(0)" }, { opacity: 0.4, filter: "blur(3px)" }], { duration: OUT, easing: "ease-in", fill: "forwards" })),
-      ];
+      const outs = groups().flatMap(({ els, dx, stagger }) =>
+        els.map((el, k) => el.animate(frames(0, d * dx), { duration: OUT, delay: Math.min(k, 8) * stagger, easing: swipeOut, fill: "forwards" })),
+      );
       setTimeout(() => {
         apply(next);
         outs.forEach((a) => a.cancel());
-        side().forEach((el, k) =>
-          el.animate([{ transform: `translateX(${-d * 28}px)`, opacity: 0, filter: "blur(2px)" }, { transform: "none", opacity: 1, filter: "blur(0)" }], { duration: IN, delay: Math.min(k, 12) * 12, easing: swipeIn, fill: "backwards" }),
-        );
-        page().forEach((el, k) =>
-          el.animate([{ transform: `translateY(${v * lift}px)`, opacity: 0, filter: "blur(3px)" }, { opacity: 0.85, filter: "blur(0)", offset: 0.5 }, { transform: "none", opacity: 1, filter: "blur(0)" }], {
-            duration: IN - 60 * Math.min(k, 1),
-            delay: 60 * Math.min(k, 1),
-            easing: swipeIn,
-            fill: "backwards",
-          }),
-        );
-        rail().forEach((el) => el.animate([{ opacity: 0.4, filter: "blur(3px)" }, { opacity: 1, filter: "blur(0)" }], { duration: IN, easing: "ease-out" }));
-        setTimeout(() => document.body.classList.remove("switching-lang"), IN + 160);
-      }, OUT);
+        for (const { els, dx, stagger } of groups())
+          els.forEach((el, k) => el.animate(frames(-d * dx, 0), { duration: IN, delay: Math.min(k, 8) * stagger, easing: swipeIn, fill: "backwards" }));
+        setTimeout(() => document.body.classList.remove("switching-lang"), IN + 8 * 35);
+      }, OUT + 8 * 35);
     },
     [apply],
   );
