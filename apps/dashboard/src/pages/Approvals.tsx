@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { api, get, type ApprovalRequest, type Member } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
-import { lang, nm, t, tn, tr } from "../i18n";
+import { lang, nm, t, tn, tr, trLine } from "../i18n";
 import { CATEGORY_LABELS, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
 
 const STATUS_LABEL: Record<ApprovalRequest["status"], string> = {
@@ -199,7 +199,7 @@ export function ApprovalDetail() {
         <ul>
           {data.changes.map((c, i) => (
             <li key={i}>
-              <span className="muted">{t("{category}:", { category: t(CATEGORY_LABELS[c.category] ?? c.category) })}</span> {c.text}
+              <span className="muted">{t("{category}:", { category: t(CATEGORY_LABELS[c.category] ?? c.category) })}</span> {trLine(c.text)}
             </li>
           ))}
         </ul>
