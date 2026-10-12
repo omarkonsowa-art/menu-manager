@@ -1137,3 +1137,5 @@ body.switching-lang .shell, body.switching-lang .auth { pointer-events: none; }
 /* The English second line under an Arabic name keeps the right edge of its cell. */
 [dir="rtl"] .item-ar[lang="en"], [dir="rtl"] .drawer-ar[lang="en"] { text-align: right; font-family: var(--font-ui); }
 [dir="rtl"] .group-ar[lang="en"] { font-family: var(--font-ui); }
+/* Colour codes read left to right ("#F4F3F1") inside the Arabic layout. */
+[dir="rtl"] label.color small { direction: ltr; text-align: right; }
