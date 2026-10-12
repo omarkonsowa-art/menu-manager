@@ -229,18 +229,6 @@ body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.
 .hint{font-size:12px;color:var(--muted);margin-top:10px;text-align:center}
 /* solid down to the bar, so the check never shows below it */
 .order-foot{position:sticky;bottom:0;z-index:1;background:var(--surface);padding-top:10px;margin-top:4px;padding-bottom:calc(30px + env(safe-area-inset-bottom,0px))}
-.order-foot .waiter-btn{width:100%;margin-bottom:10px;font-size:16px}
-.waiter{position:fixed;inset:0;z-index:60;overflow-y:auto;background:var(--surface);color:var(--ink);padding:max(16px,env(safe-area-inset-top,0px)) 20px calc(24px + env(safe-area-inset-bottom,0px))}
-.waiter-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:2px solid var(--ink)}
-.waiter-head strong{font-size:18px}
-.waiter-head .primary{flex:none;min-width:88px}
-.waiter ol{list-style:none;margin:0;padding:0}
-.waiter li{display:flex;gap:14px;align-items:baseline;padding:16px 0;border-bottom:1px solid var(--line)}
-.waiter .wq{flex:none;min-width:2.4ch;font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
-.waiter li strong{display:block;font-size:28px;line-height:1.2}
-.waiter li small{display:block;font-size:18px;color:var(--muted);margin-top:2px}
-.waiter .wd{display:block;font-size:19px;margin-top:6px}
-.waiter-hint{color:var(--muted);font-size:14px;text-align:center;margin:18px 0 0}
 .order-foot button{transition:transform .15s ease,filter .15s ease}
 .order-foot button:active{transform:scale(.96);filter:brightness(.94)}
 .scrim.under .sheet>.empty{padding-bottom:calc(70px + env(safe-area-inset-bottom,0px))}

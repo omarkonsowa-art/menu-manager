@@ -129,14 +129,7 @@ const pillOff = (page, i) => page.evaluate((i) => {
   const text = await page.locator('.sheet').innerText();
   check(!/checkout|pay|cart|دفع|سلة/i.test(text), 'Order has no cart, checkout or payment wording');
   await page.screenshot({ path: `${shots}/04-ar-order.png` });
-  // Show the waiter: the order full screen in big text, closed with Done or Escape.
-  await page.click('[data-waiter]');
-  await wait(300);
-  check(await page.locator('.waiter li').count() === 3, 'waiter view lists the three dishes');
-  check(await page.locator('.waiter li strong').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize)) >= 26, 'waiter view uses big text');
-  await page.screenshot({ path: `${shots}/04a-ar-waiter.png` });
-  await page.keyboard.press('Escape');
-  check(await page.locator('.waiter').count() === 0 && await page.locator('#scrim[hidden]').count() === 0, 'Escape closes the waiter view and keeps the Order open');
+  check(await page.locator('[data-waiter]').count() === 0, 'Order has no Show the waiter button');
   await page.locator('.line [data-d="1"]').first().click();
   check((await page.locator('#orderbtn .badge').count()) === 1, 'quantity change keeps the badge');
   // Remove slides one dish off in place.
