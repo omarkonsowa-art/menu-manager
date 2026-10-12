@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { renderMenu } from "../apps/guest/src/render";
 import { setBrandLogo } from "../scripts/set-brand-logo";
-import { DEFAULT_SIMPLE, derivePalettes, localToInstant, PAPER_DARK, PAPER_LIGHT, TEMPLATES, type BrandDesign, type Branding, type MenuSnapshot } from "@menu/core";
+import { DEFAULT_SIMPLE, derivePalettes, localToInstant, PAPER_DARK, PAPER_LIGHT, TEMPLATES, type BrandDesign, type Branding, type ContactLinks, type MenuSnapshot } from "@menu/core";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
@@ -196,6 +196,28 @@ describe("the draft design", () => {
     snap.brand.design = { ...snap.brand.design, layout: { ...snap.brand.design.layout, header: "wordmark" } };
     expect(renderMenu(snap, "en", "qr")).not.toContain('class="logo');
     await owner("PATCH", `/brands/${seed.brandId}/design`, { revision: saved.revision, branding: { logo: null } });
+  });
+
+  it("keeps contact links and footer lines, drops cleared links, and shows them at the end of the menu", async () => {
+    const d = await design();
+    expect((await raw("owner", "PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { links: { style: "loud" } } })).status).toBe(400);
+    const links: ContactLinks = { order: ["whatsapp", "instagram"], style: "icons", labels: { whatsapp: { en: "Chat with us" } } };
+    const footer = { tax: { en: "Prices include VAT.", ar: "الأسعار شاملة الضريبة." } };
+    const social = { instagram: "https://www.instagram.com/seekh", whatsapp: "+201012345678", website: "https://seekh.test" };
+    let saved = await owner<{ revision: number; design: { branding: Branding } }>("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { social, links, footer } });
+    expect(saved.design.branding).toMatchObject({ social, links, footer });
+    saved = await owner("PATCH", `/brands/${seed.brandId}/design`, { revision: saved.revision, branding: { social: { ...social, website: "" } } });
+    expect(saved.design.branding.social).toEqual({ instagram: social.instagram, whatsapp: social.whatsapp });
+
+    const snap = live(seed.branchA.id);
+    snap.brand.design = { ...snap.brand.design!, branding: { ...snap.brand.design!.branding, social, links, footer } };
+    const page = renderMenu(snap, "en", "qr");
+    const info = /<section class="info" id="links">([\s\S]*?)<\/section>/.exec(page)![1]!;
+    expect(info).toContain("info-links icons");
+    expect(info.indexOf("wa.me/201012345678")).toBeLessThan(info.indexOf("instagram.com/seekh"));
+    expect(info).toContain('<span lang="en">Chat with us</span><span lang="ar">واتساب</span>');
+    expect(page).toContain('<p class="info-note">Prices include VAT.</p>');
+    await owner("PATCH", `/brands/${seed.brandId}/design`, { revision: saved.revision, branding: { links: null, footer: null } });
   });
 
   it("keeps the brand's branding when switching templates, unless asked to take the template's", async () => {

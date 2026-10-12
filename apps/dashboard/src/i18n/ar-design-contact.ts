@@ -1,0 +1,36 @@
+import type { Dictionary } from "./phrase";
+
+/** Menu Design, Brand Assets tab: contact and social links, and the menu footer. */
+export const DESIGN_CONTACT: Dictionary = {
+  "Contact and social links": "روابط التواصل والسوشيال ميديا",
+  "Shown at the end of every branch menu, in this order. Drag a row or use the arrows to reorder. A branch's own phone and WhatsApp replace the brand's.":
+    "تظهر في آخر منيو كل فرع بهذا الترتيب. اسحب الصف أو استخدم الأسهم لتغيير الترتيب. رقم التليفون والواتساب الخاصين بالفرع يحلان محل أرقام البراند.",
+  "Show as": "طريقة العرض",
+  "Icons with text": "أيقونات مع نص",
+  "Icons only": "أيقونات فقط",
+  Instagram: "إنستجرام",
+  Facebook: "فيسبوك",
+  TikTok: "تيك توك",
+  WhatsApp: "واتساب",
+  "Phone|contact": "التليفون",
+  Website: "الموقع الإلكتروني",
+  "The handle or the page link.": "اسم الحساب أو رابط الصفحة.",
+  "The page name or the page link.": "اسم الصفحة أو رابطها.",
+  "The number guests chat with. The link is made for you.": "الرقم الذي يراسله الضيوف. الرابط يتعمل تلقائيًا.",
+  "A number or hotline. Guests tap it to call.": "رقم أو خط ساخن. يضغط عليه الضيف للاتصال.",
+  "The address, with or without https.": "العنوان، مع https أو بدونه.",
+  "Saved as {value}": "سيُحفظ كـ {value}",
+  "Label in English (optional)": "النص بالإنجليزية (اختياري)",
+  "Label in Arabic (optional)": "النص بالعربية (اختياري)",
+  Visible: "ظاهر",
+  "Move up": "تحريك لأعلى",
+  "Move down": "تحريك لأسفل",
+  "Menu footer": "تذييل المنيو",
+  "Short lines at the end of every branch menu. Fill only the ones you need; empty lines don't show.": "سطور قصيرة في آخر منيو كل فرع. املأ ما تحتاجه فقط؛ السطور الفارغة لا تظهر.",
+  "Tax and pricing": "الضريبة والأسعار",
+  "Service charge": "رسوم الخدمة",
+  Allergens: "مسببات الحساسية",
+  "Custom message": "رسالة خاصة",
+  English: "الإنجليزية",
+  Arabic: "العربية",
+};
