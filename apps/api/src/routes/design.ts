@@ -156,6 +156,8 @@ export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     }
     if (b.dark && !cur.branding.dark) branding.dark = merge(cur.branding.light, b.dark);
     if (b.sectionCovers) branding.sectionCovers = Object.fromEntries(Object.entries(branding.sectionCovers).filter(([, url]) => url));
+    // A cleared link comes as "" (JSON has no undefined), so it leaves the merged links.
+    if (b.social) branding.social = Object.fromEntries(Object.entries(branding.social).filter(([, v]) => v));
     if (b.sectionCovers) {
       const ids = Object.keys(branding.sectionCovers);
       const found = ids.length ? (await db.select({ id: categories.id }).from(categories).where(eq(categories.brandId, brand.id))).map((r) => r.id) : [];

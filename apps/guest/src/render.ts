@@ -1,7 +1,7 @@
 import { componentClasses, featureOn, fontsUrl, type BrandDesign, type Localized, type Locale, type MenuSnapshot } from "@menu/core";
 import { cssFor } from "./styles";
 import { menuExpiry } from "./freshness";
-import { GLYPH_DEFS, PAD, SEARCH, UI, bannersHTML, chipsHTML, dietChipsHTML, esc, infoHTML, layoutClass, menuData, menusLine, pick, scheduleMeta, sectionsHTML, updatedText, viewAt } from "./view";
+import { GLYPH_DEFS, PAD, SEARCH, UI, bannersHTML, chipsHTML, dietChipsHTML, esc, infoHTML, layoutClass, linksHTML, menuData, menusLine, pick, scheduleMeta, sectionsHTML, updatedText, viewAt } from "./view";
 
 /** The browser script, bundled from src/client.ts at build time (see apps/guest/build.ts). */
 declare const __CLIENT_JS__: string | undefined;
@@ -99,6 +99,7 @@ ${bannersHTML(data, lang, at, view.timezone)}
 <main id="main" data-menu="${esc(opts.preview ? `data:application/json,${encodeURIComponent(JSON.stringify(data))}` : `/m/${token}/menu.json?pub=${snap.publicationId}`)}" class="${layoutClass(data)}">${sectionsHTML(data, lang, view, at)}</main>
 <div class="empty" id="empty" hidden></div>
 <section class="info" id="info"${infoHTML(data, lang) ? "" : " hidden"}>${infoHTML(data, lang)}</section>
+${linksHTML(data) ? `<section class="info" id="links">${linksHTML(data)}</section>` : ""}
 <footer class="foot" id="foot">${opts.analytics ? `<a id="privacy" href="/m/${esc(token)}/privacy" data-en="${PRIVACY.en.link}" data-ar="${PRIVACY.ar.link}" style="color:inherit">${PRIVACY[lang].link}</a> · ` : ""}<span>${esc(updatedText(data, lang))}</span></footer>
 </div>
 <nav class="tabbar" id="tabbar" dir="ltr" hidden><div class="bar"><div class="side"></div>${HUMP}<div class="side"></div></div><div class="safe"></div><button type="button" class="orderbtn" id="orderbtn" aria-label="${ui.order}">${PAD()}</button></nav>

@@ -1,4 +1,4 @@
-import { BADGE_LABELS, DIETARY_LABELS, bannersAt, dietaryOnMenu, formatMoney, groupLimits, limitsLabel, menuAt, photoFrameVars, photoSrc, photoSrcset, photoZoom, priceAt, type Banner, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
+import { BADGE_LABELS, FOOTER_KEYS, shownLinks, type ShownLink, type SocialKey, DIETARY_LABELS, bannersAt, dietaryOnMenu, formatMoney, groupLimits, limitsLabel, menuAt, photoFrameVars, photoSrc, photoSrcset, photoZoom, priceAt, type Banner, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
 
 /**
  * Markup shared by the server (first paint) and the browser (language switch, search, sheets),
@@ -63,6 +63,7 @@ export const UI = {
     hours: "Opening hours",
     wifi: "Wi-Fi",
     wifiPassword: "Password",
+    contact: "Contact",
   },
   ar: {
     search: "ابحث عن طبق، مثل كفتة أو ملوخية",
@@ -121,6 +122,7 @@ export const UI = {
     hours: "مواعيد العمل",
     wifi: "واي فاي",
     wifiPassword: "كلمة السر",
+    contact: "تواصل معنا",
   },
 } as const;
 
@@ -306,10 +308,46 @@ export function infoHTML(data: MenuData, lang: Locale): string {
     rows.push(
       `<div class="info-row"><span class="info-k">${ui.wifi}</span><span class="info-v"><bdi dir="ltr">${esc(d.wifi.name)}</bdi>${d.wifi.password ? ` · ${ui.wifiPassword} <bdi dir="ltr" class="info-pass">${esc(d.wifi.password)}</bdi>` : ""}</span></div>`,
     );
+  const branding = data.brand.design?.branding;
+  for (const k of FOOTER_KEYS) {
+    const line = branding?.footer?.[k] && pick(branding.footer[k]!, lang);
+    if (line) rows.push(`<p class="info-note">${esc(line)}</p>`);
+  }
   const noteText = note && pick(note, lang);
   if (noteText) rows.push(`<p class="info-note">${esc(noteText)}</p>`);
   return rows.join("");
 }
+
+/**
+ * The brand's contact and social links, drawn once on the server in both languages (the page's
+ * lang picks one with CSS), so the guest script never carries them. Empty when there are none.
+ */
+export function linksHTML(data: MenuData): string {
+  const branding = data.brand.design?.branding;
+  const [en, ar] = (["en", "ar"] as const).map((l) => shownLinks(branding?.social, branding?.links, data.branch.contact, l)) as [ShownLink[], ShownLink[]];
+  if (!en.length) return "";
+  const text = (en: string, ar: string) => `<span lang="en">${en}</span><span lang="ar">${ar}</span>`;
+  const a = en.map((l, i) => {
+    const shown = (x: ShownLink, lang: Locale) => (x.label ? esc(x.label) : x.key === "phone" ? `<bdi dir="ltr">${esc(x.value)}</bdi>` : LINK_NAMES[lang][x.key]);
+    return `<a class="lnk" href="${esc(l.href)}"${l.href.startsWith("https:") ? ' target="_blank" rel="noopener"' : ""}>${LINK_ICON(l.key)}<span class="lnk-t">${text(shown(l, "en"), shown(ar[i]!, "ar"))}</span></a>`;
+  });
+  return `<div class="info-row"><span class="info-k">${text(UI.en.contact, UI.ar.contact)}</span><span class="info-v info-links${branding?.links?.style === "icons" ? " icons" : ""}">${a.join("")}</span></div>`;
+}
+
+const LINK_NAMES: Record<Locale, Record<SocialKey, string>> = {
+  en: { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", whatsapp: "WhatsApp", phone: "Phone", website: "Website" },
+  ar: { instagram: "إنستجرام", facebook: "فيسبوك", tiktok: "تيك توك", whatsapp: "واتساب", phone: "اتصل بنا", website: "الموقع" },
+};
+
+const ICON_PATHS: Record<SocialKey, string> = {
+  instagram: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".6"/>',
+  facebook: '<path d="M14 8h3V4h-3a4 4 0 0 0-4 4v3H7v4h3v6h4v-6h3l1-4h-4z"/>',
+  tiktok: '<path d="M14 3v11a4 4 0 1 1-4-4m4-7c1 3 3 4 5 4"/>',
+  whatsapp: '<path d="M4 20l1.5-4.2A8 8 0 1 1 8.3 18.7z"/>',
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+  website: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+};
+const LINK_ICON = (k: SocialKey) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k]}</svg>`;
 
 /** Digits with an optional leading +, as tel: and wa.me links want them. */
 const dial = (n: string) => n.replace(/[^\d+]/g, "");

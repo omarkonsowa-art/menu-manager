@@ -8,6 +8,7 @@ import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { useConfirm } from "../Confirm";
 import { BrandAssets } from "./DesignAssets";
+import { ContactLinksCard, MenuFooterCard } from "./DesignContact";
 import { Loading, Notice, useAction, useLoad } from "../ui";
 import { locale, nm, t, tn, tr, tx } from "../i18n";
 
@@ -226,7 +227,7 @@ export function Design() {
     edit({
       template: tpl.key,
       layout: { ...tpl.layout },
-      branding: full ? { ...structuredClone(tpl.branding), logoUrl: keep.logoUrl, logo: keep.logo, social: keep.social, note: keep.note, features: keep.features, sectionCovers: keep.sectionCovers } : keep,
+      branding: full ? { ...structuredClone(tpl.branding), logoUrl: keep.logoUrl, logo: keep.logo, social: keep.social, links: keep.links, footer: keep.footer, note: keep.note, features: keep.features, sectionCovers: keep.sectionCovers } : keep,
     });
   };
   const resetToLive = async () => {
@@ -240,7 +241,7 @@ export function Design() {
   const fontStack = (id: string) => library.data!.fonts.find((f) => f.id === id)?.stack;
   const colorMode = colorModeChoice ?? (draft.branding.simple ? "simple" : "advanced");
   const tried = trying ? library.data.templates.find((t) => t.key === trying) : undefined;
-  const shownDraft: DesignDraft = tried ? { template: tried.key, layout: tried.layout, branding: { ...tried.branding, logoUrl: draft.branding.logoUrl, logo: draft.branding.logo, social: draft.branding.social, note: draft.branding.note, features: draft.branding.features } } : draft;
+  const shownDraft: DesignDraft = tried ? { template: tried.key, layout: tried.layout, branding: { ...tried.branding, logoUrl: draft.branding.logoUrl, logo: draft.branding.logo, social: draft.branding.social, links: draft.branding.links, footer: draft.branding.footer, note: draft.branding.note, features: draft.branding.features } } : draft;
   const ago = (at: number) => {
     const sec = Math.round((Date.now() - at) / 1000);
     return sec < 10 ? t("just now") : sec < 60 ? tn(Math.floor(sec / 10) * 10, "{n} second ago", "{n} seconds ago") : sec < 3600 ? tn(Math.floor(sec / 60), "{n} min ago", "{n} mins ago") : t("earlier");
@@ -686,39 +687,8 @@ export function Design() {
           {tab === "assets" && (
             <>
             <BrandAssets brandId={brandId!} draft={draft} setBranding={setBranding} edit={edit} busy={busy} run={run} />
-            <section className="card">
-              <h2>{t("Links")}</h2>
-              <div className="grid-2">
-                {(["instagram", "facebook", "tiktok", "whatsapp", "phone", "website"] as const).map((k) => (
-                  <label key={k}>
-                    {k === "whatsapp" ? "WhatsApp" : k === "tiktok" ? "TikTok" : t(k[0]!.toUpperCase() + k.slice(1))}
-                    <input value={draft.branding.social[k] ?? ""} onChange={(e) => setBranding({ social: { ...draft.branding.social, [k]: e.target.value.trim() || undefined } })} />
-                  </label>
-                ))}
-              </div>
-            </section>
-            <section className="card">
-              <h2>{t("Menu footer")}</h2>
-              <p className="muted small">{t("One short line under every branch menu, for example about taxes and service. Leave both empty to show nothing.")}</p>
-              <div className="grid-2">
-                {(["en", "ar"] as const).map((l) => (
-                  <label key={l}>
-                    {l === "en" ? t("English") : t("Arabic")}
-                    <input
-                      dir={l === "ar" ? "rtl" : "ltr"}
-                      lang={l}
-                      maxLength={300}
-                      value={draft.branding.note?.[l] ?? ""}
-                      placeholder={l === "en" ? "Prices include 14% VAT and 12% service charge." : "الأسعار تشمل ضريبة القيمة المضافة ١٤٪ وخدمة ١٢٪."}
-                      onChange={(e) => {
-                        const note = { en: draft.branding.note?.en ?? "", ar: draft.branding.note?.ar ?? "", [l]: e.target.value };
-                        setBranding({ note: note.en.trim() || note.ar.trim() ? note : undefined });
-                      }}
-                    />
-                  </label>
-                ))}
-              </div>
-            </section>
+            <ContactLinksCard draft={draft} setBranding={setBranding} />
+            <MenuFooterCard draft={draft} setBranding={setBranding} />
             </>
           )}
           {tab === "features" && (

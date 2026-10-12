@@ -2,6 +2,7 @@ import { simpleProblems, type SimpleColors } from "./colors";
 import { isActive, type Schedule } from "./schedule";
 import type { Localized } from "./types";
 import { LOGO_PATH } from "./media";
+import { contactProblems, type ContactLinks, type MenuFooter, type Social } from "./contact";
 
 /**
  * Brand visual design (PRD section 8, permissions plan D8: branding is set per brand).
@@ -99,7 +100,7 @@ export const FONTS: FontInfo[] = [
 export const fontById = (id: string) => FONTS.find((f) => f.id === id) ?? null;
 
 /** Branding settings added after the first designs; older designs don't have them, which means the default. */
-export const OPTIONAL_BRANDING = ["features", "note", "simple", "headingScale", "lineHeight", "density", "components", "logo"] as const;
+export const OPTIONAL_BRANDING = ["features", "note", "simple", "headingScale", "lineHeight", "density", "components", "logo", "links", "footer"] as const;
 
 const LINE_HEIGHTS = { tight: "1.4", normal: "1.5", relaxed: "1.65" };
 const DENSITY = { compact: { dish: "10px", section: "14px" }, balanced: { dish: "14px", section: "22px" }, spacious: { dish: "18px", section: "32px" } };
@@ -132,7 +133,11 @@ export interface Branding {
   logo?: LogoSettings | null;
   /** Section cover images by section id. */
   sectionCovers: Record<string, string>;
-  social: { instagram?: string; facebook?: string; tiktok?: string; whatsapp?: string; phone?: string; website?: string };
+  social: Social;
+  /** Order, visibility, labels and style of the contact and social links. Missing: all filled links, icons with text. */
+  links?: ContactLinks | null;
+  /** Tax, service and allergen lines at the end of the menu (the custom message is `note`). */
+  footer?: MenuFooter | null;
   /** Curated component styles (photos, section bar, prices, sold out). Missing: the default look. */
   components?: Components | null;
   /** Guest features the merchant can switch off (PRD 6): search and the Order list. Missing means on. */
@@ -448,6 +453,7 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
   }
   if (b.note !== undefined && (typeof b.note !== "object" || b.note === null || typeof b.note.en !== "string" || typeof b.note.ar !== "string")) problems.push("note must be { en, ar }");
   else if (b.note && (b.note.en.length > 300 || b.note.ar.length > 300)) problems.push("The menu note must be 300 characters or fewer");
+  problems.push(...contactProblems(b.links, b.footer));
   problems.push(...simpleProblems(b.simple));
   const c = b.components;
   if (c !== undefined && c !== null && (typeof c !== "object" || Array.isArray(c))) problems.push("components must be an object");

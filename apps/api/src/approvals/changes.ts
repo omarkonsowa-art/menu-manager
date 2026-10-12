@@ -235,6 +235,8 @@ export function diffDesign(out: Change[], live: BrandDesign | undefined, draft: 
   if (!same([la.align, la.height, la.padding], [da.align, da.height, da.padding])) out.push({ category: "branding", text: "Logo size or position changed" });
   if (!same(lb.sectionCovers, db.sectionCovers)) out.push({ category: "branding", text: "Section covers changed" });
   if (!same(lb.social, db.social)) out.push({ category: "branding", text: "Social links changed" });
+  if (!same(lb.links ?? {}, db.links ?? {})) out.push({ category: "branding", text: "Order or look of the contact links changed" });
+  if (!same([lb.footer ?? {}, lb.note ?? null], [db.footer ?? {}, db.note ?? null])) out.push({ category: "branding", text: "Menu footer changed" });
   const liveBanners = new Map(live.banners.map((b) => [b.id, b]));
   const draftBanners = new Map(draft.banners.map((b) => [b.id, b]));
   for (const [id, b] of draftBanners) {
