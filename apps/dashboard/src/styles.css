@@ -1236,6 +1236,34 @@ button.layout-tile.on { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(
 .layout-tile.on .ink, .layout-tile.on .band { fill: var(--text); }
 /* The guest page mirrors in Arabic, so the sketches do too. */
 [dir="rtl"] .layout-tile svg { transform: scaleX(-1); }
+/* Guest features: a tile per feature with a sketch of where it sits, and a switch. */
+.feature-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.feature-tile { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto 1fr; gap: 10px 12px; padding: 12px; border-radius: 12px; background: var(--bg); cursor: pointer; transition: box-shadow 0.2s ease, background 0.2s ease; }
+.feature-tile:hover { background: var(--hover); }
+.feature-tile.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.feature-tile svg { grid-column: 1 / -1; width: 100%; height: auto; aspect-ratio: 64 / 40; border-radius: 8px; background: var(--raised); transition: opacity 0.2s ease, filter 0.2s ease; }
+.feature-tile:not(.on) svg { opacity: 0.45; filter: grayscale(1); }
+.feature-text { display: grid; gap: 4px; align-content: start; }
+.feature-text strong { font-weight: 600; font-size: 0.92rem; }
+.feature-tile .switch { align-self: start; }
+.feature-tile .ink { fill: var(--text-2); }
+.feature-tile .soft { fill: var(--line-strong); }
+.feature-tile .frame { fill: none; stroke: var(--line-strong); stroke-width: 1; }
+.feature-tile .band { fill: var(--text-2); }
+.feature-tile .on-band { fill: var(--raised); opacity: 0.85; }
+.feature-tile .hl { fill: var(--accent); }
+.feature-tile .hl-line { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-linecap: round; }
+.feature-tile .on-hl { fill: var(--raised); }
+.feature-tile .badge { fill: var(--text); }
+[dir="rtl"] .feature-tile svg { transform: scaleX(-1); }
+/* A checkbox drawn as an on/off switch. */
+input.switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 999px; background: var(--line-strong); box-shadow: var(--well, none); cursor: pointer; transition: background 0.2s ease; }
+input.switch::after { content: ""; position: absolute; top: 2px; inset-inline-start: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--raised); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 0.2s ease; }
+input.switch:checked { background: var(--accent); }
+input.switch:checked::after { transform: translateX(16px); }
+[dir="rtl"] input.switch:checked::after { transform: translateX(-16px); }
+input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .feature-tile, .feature-tile svg, input.switch, input.switch::after { transition: none; } }
 @media (max-width: 520px) { .layout-picks { gap: 6px; } button.layout-tile { padding: 6px; font-size: 0.76rem; } }
 
 /* Media library (Menu Design, Brand Assets) */

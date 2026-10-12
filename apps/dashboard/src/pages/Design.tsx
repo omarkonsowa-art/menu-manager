@@ -13,6 +13,7 @@ import { DesignHistory, type DesignVersion } from "./DesignHistory";
 import { DesignSchedules } from "./DesignSchedules";
 import { SurfaceCard } from "./DesignSurface";
 import { LayoutPick } from "./DesignLayoutPick";
+import { GuestFeaturesCard } from "./DesignFeatures";
 import { MediaLibraryCard } from "./MediaLibrary";
 import { cairoInputNow, cairoTime, SCHEDULE_TZ, zonedToUtc } from "./Publish";
 import { Loading, Notice, useAction, useLoad } from "../ui";
@@ -661,37 +662,7 @@ export function Design() {
             <MediaLibraryCard brandId={brandId!} />
             </>
           )}
-          {tab === "features" && (
-            <>
-            <section className="card">
-              <h2>{t("Guest features")}</h2>
-              {(
-                [
-                  ["search", "Search", "Guests can search dishes by name or description."],
-                  ["order", "My Order (طلبي)", "Guests can save dishes, with sizes and quantities, to show their waiter. This does not send an order to the kitchen."],
-                  ["favorites", "Favorites", "Guests can heart dishes and see only those. Saved on their phone, across the brand's branches."],
-                  ["diets", "Diet filters", "Chips such as Vegetarian or Vegan that show only matching dishes. They appear only when dishes carry those tags."],
-                  ["language", "Language switch", "The EN / عربي switch in the header. Off, guests get the language their phone asks for."],
-                ] as const
-              ).map(([k, label, hint]) => (
-                <label className="check" key={k}>
-                  <input type="checkbox" checked={draft.branding.features?.[k] !== false} onChange={(e) => setBranding({ features: { ...draft.branding.features, [k]: e.target.checked } })} />
-                  <span>
-                    {t(label)}
-                    <span className="muted small"> · {t(hint)}</span>
-                  </span>
-                </label>
-              ))}
-              <p className="muted small">{t("All are on unless you switch them off. Guests see the change once you publish the design.")}</p>
-              <p className="muted small">
-                {t("Whether the section bar stays at the top while guests scroll is under Components.")}{" "}
-                <button className="link" onClick={() => setTab("components")}>
-                  {t("Open Components")}
-                </button>
-              </p>
-            </section>
-            </>
-          )}
+          {tab === "features" && <GuestFeaturesCard draft={draft} setBranding={setBranding} openComponents={() => setTab("components")} />}
           {tab === "publish" && (
             <>
               <Release brandId={brandId!} state={s} dirty={dirty} onDone={() => void state.reload()} onScheduled={() => setScheduledKey((k) => k + 1)} />
