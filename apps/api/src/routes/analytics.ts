@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { asc, eq, inArray } from "drizzle-orm";
 import { schema, type Db } from "@menu/db";
-import { analyticsReadRoutes, ensureAnalyticsSchema, type Scope } from "@menu/analytics-server";
+import { analyticsReadRoutes, ensureAnalyticsSchema, refreshToday, type Scope } from "@menu/analytics-server";
 import { brandTarget, branchTarget, can, type Principal } from "../auth/access";
 import type { ApiDeps, AppEnv, Ctx } from "../env";
 
@@ -36,6 +36,7 @@ export async function authorizeAnalytics(db: Db, p: Principal, scope: Scope): Pr
  * Analytics for the dashboard, mounted at /api/analytics:
  *   GET /places                 brands and branches the person can see analytics for, with names
  *   GET /labels?brandId=        dish, section and promotion names of one brand, to label the figures
+ *   POST /refresh               rebuild today's figures when they are more than a couple of minutes old
  *   GET /branches/:id/…, /brands/:id/…, /platform/…   the read API from @menu/analytics-server
  */
 export function registerAnalyticsRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
@@ -101,6 +102,10 @@ export function registerAnalyticsRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const promotionRows = await db.select({ id: promotions.id, nameEn: promotions.nameEn, nameAr: promotions.nameAr }).from(promotions).where(eq(promotions.brandId, brandId));
     return c.json({ products: dishRows, categories: sectionRows, promotions: promotionRows });
   });
+
+  // Rebuilds every branch's today (cheap, and the hourly job does the same); the read routes still
+  // check who may see which figures.
+  app.post("/analytics/refresh", async (c) => c.json(await refreshToday(db)));
 
   app.route(
     "/analytics",

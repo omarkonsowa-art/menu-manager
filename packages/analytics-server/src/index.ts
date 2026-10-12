@@ -5,5 +5,5 @@ export * as queries from "./queries";
 export type { Scope, Range } from "./queries";
 export { purgeDeletedOrganizations, type OrgAnalyticsPurge } from "./org-purge";
 export { applyRetention, retentionCutoff, RAW_RETENTION_MONTHS } from "./retention";
-export { analyticsReadRoutes, analyticsInternalRoutes, runRollup, type Authorize } from "./routes";
+export { analyticsReadRoutes, analyticsInternalRoutes, runRollup, refreshToday, REFRESH_AFTER_MS, type Authorize } from "./routes";
 export { REPORTING_TZ, dayRange, localDay } from "./time";

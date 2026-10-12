@@ -7,6 +7,9 @@ import { applyRetention, retentionCutoff } from "./retention";
 import { purgeDeletedOrganizations } from "./org-purge";
 import { localDay } from "./time";
 
+/** Today's figures older than this are rebuilt when someone opens the dashboard. */
+export const REFRESH_AFTER_MS = 2 * 60_000;
+
 /**
  * Decides whether the caller may read a scope's analytics (`analytics.view` on that branch or
  * brand; super admin for `all`). Return false to answer 404.
@@ -121,4 +124,17 @@ export async function runRollup(db: Db, { day, now = Date.now() }: { day?: strin
   await purgeOldIps(db, now);
   const retention = await applyRetention(db, now);
   return { days, retention, deletedOrganizations };
+}
+
+/**
+ * Called when someone opens the analytics dashboard: rebuild today's rollup if it is older than
+ * REFRESH_AFTER_MS, so a dish opened a few minutes ago shows without waiting for the hourly job.
+ * Nothing runs while nobody looks, so the database can still sleep.
+ */
+export async function refreshToday(db: Db, now = Date.now()): Promise<{ refreshed: boolean; updatedAt: string | null }> {
+  const last = await q.lastRollup(db);
+  if (last && now - Date.parse(last) < REFRESH_AFTER_MS) return { refreshed: false, updatedAt: last };
+  await purgeDeletedOrganizations(db);
+  await rollupDay(db, localDay(now));
+  return { refreshed: true, updatedAt: await q.lastRollup(db) };
 }

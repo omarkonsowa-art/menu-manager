@@ -25,9 +25,18 @@ export async function loadDayEvents(db: Db, branchId: string, day: string, tz = 
 /**
  * Rebuild one local day's rollups for every branch that has events, from raw events, with the
  * same counting rules the accuracy tests check (computeMetrics). Safe to run repeatedly: each
- * run replaces that day's rows. Run every few minutes for today, and once more after midnight.
+ * run replaces that day's rows in one transaction, and two runs for the same day (the hourly
+ * job and a dashboard refresh) take turns instead of interleaving.
  */
-export async function rollupDay(db: Db, day: string, tz = REPORTING_TZ): Promise<{ branches: number }> {
+export async function rollupDay(outer: Db, day: string, tz = REPORTING_TZ): Promise<{ branches: number }> {
+  return outer.transaction(async (tx) => {
+    const db = tx as unknown as Db;
+    await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`analytics_rollup:${day}`}))`);
+    return rebuildDay(db, day, tz);
+  });
+}
+
+async function rebuildDay(db: Db, day: string, tz: string): Promise<{ branches: number }> {
   const { start, end } = dayRange(day, tz);
   const branches = rowsOf<{ branch_id: string; brand_id: string }>(
     await db.execute(sql`
