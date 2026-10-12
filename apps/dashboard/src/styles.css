@@ -1151,3 +1151,11 @@ body.switching-lang .shell, body.switching-lang .auth { pointer-events: none; }
 [dir="rtl"] .group-ar[lang="en"] { font-family: var(--font-ui); }
 /* Colour codes read left to right ("#F4F3F1") inside the Arabic layout. */
 [dir="rtl"] label.color small { direction: ltr; text-align: right; }
+
+/* Design history (Menu Design, Publish tab) */
+.design-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.design-history > li { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; }
+.design-history > li.on { border-color: var(--brand-accent); }
+.dh-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.dh-changes { margin: 0; padding-inline-start: 18px; }
+.dh-actions { display: flex; flex-wrap: wrap; gap: 8px; }

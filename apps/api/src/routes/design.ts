@@ -32,7 +32,7 @@ import { liveDesigns, livePublication, publishDesign } from "../publish";
 import { newId } from "../ids";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
 
-const { brands, branches, banners, categories, promotions, designVersions } = schema;
+const { brands, branches, banners, categories, promotions, designVersions, users } = schema;
 
 const bad = (message: string) => new HTTPException(400, { message });
 const notFound = (what: string) => new HTTPException(404, { message: `${what} not found` });
@@ -203,6 +203,33 @@ export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       draft: { design, css: designCss(design), fontsUrl: fontsUrl(design), banners: bannersAt(design, at, tz) },
       live: live ? { publicationId: live.id, design: liveDesign ?? null, css: liveDesign ? designCss(liveDesign) : null, banners: liveDesign ? bannersAt(liveDesign, at, tz) : [] } : null,
     });
+  });
+
+  /**
+   * Design history: every published version, newest first, with who published it, to how many
+   * branches, and what it changed against the version before. The design itself comes along so the
+   * dashboard can preview it or restore it as the draft (restoring never touches what guests see).
+   */
+  app.get("/brands/:brandId/design/versions", async (c) => {
+    const p = merchant(c);
+    const { t, brand } = await loadBrand(p, c.req.param("brandId"));
+    demand(p, "catalog.view", t);
+    const rows = await db
+      .select({ version: designVersions.version, design: designVersions.design, createdAt: designVersions.createdAt, branchIds: designVersions.branchIds, name: users.name, email: users.email })
+      .from(designVersions)
+      .leftJoin(users, eq(users.id, designVersions.publishedBy))
+      .where(eq(designVersions.brandId, brand.id))
+      .orderBy(asc(designVersions.version));
+    // Only what a draft holds: banners are kept and published on their own.
+    const draftPart = ({ template, layout, branding }: DesignDraft): DesignDraft => ({ template, layout, branding });
+    const versions = rows.map((r, i) => {
+      const changes: Change[] = [];
+      const before = rows[i - 1]?.design as DesignDraft | undefined;
+      const design = draftPart(r.design as DesignDraft);
+      diffDesign(changes, before ? { version: 1, ...draftPart(before), banners: [] } : undefined, { version: 1, ...design, banners: [] });
+      return { version: r.version, publishedAt: r.createdAt, publishedBy: r.name || r.email || null, branches: r.branchIds.length, changes: changes.map((x) => x.text), design };
+    });
+    return c.json({ versions: versions.reverse() });
   });
 
   /**

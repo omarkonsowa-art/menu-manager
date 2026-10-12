@@ -9,6 +9,7 @@ import { useSession } from "../session";
 import { useConfirm } from "../Confirm";
 import { BrandAssets } from "./DesignAssets";
 import { ContactLinksCard, MenuFooterCard } from "./DesignContact";
+import { DesignHistory, type DesignVersion } from "./DesignHistory";
 import { Loading, Notice, useAction, useLoad } from "../ui";
 import { locale, nm, t, tn, tr, trLine, tx } from "../i18n";
 
@@ -95,6 +96,9 @@ export function Design() {
   const [colorModeChoice, setColorMode] = useState<"simple" | "advanced" | null>(null);
   // A theme shown in the preview without applying it.
   const [trying, setTrying] = useState<string | null>(null);
+  // A published version shown in the preview from Design history; nothing is applied.
+  const [peek, setPeek] = useState<DesignVersion | null>(null);
+  useEffect(() => setPeek(null), [tab]);
 
   // Undo and redo, kept for this visit. Quick runs of edits (a slider drag, typing) count as one step.
   const [past, setPast] = useState<DesignDraft[]>([]);
@@ -241,7 +245,7 @@ export function Design() {
   const fontStack = (id: string) => library.data!.fonts.find((f) => f.id === id)?.stack;
   const colorMode = colorModeChoice ?? (draft.branding.simple ? "simple" : "advanced");
   const tried = trying ? library.data.templates.find((t) => t.key === trying) : undefined;
-  const shownDraft: DesignDraft = tried ? { template: tried.key, layout: tried.layout, branding: { ...tried.branding, logoUrl: draft.branding.logoUrl, logo: draft.branding.logo, social: draft.branding.social, links: draft.branding.links, footer: draft.branding.footer, note: draft.branding.note, features: draft.branding.features } } : draft;
+  const shownDraft: DesignDraft = tried ? { template: tried.key, layout: tried.layout, branding: { ...tried.branding, logoUrl: draft.branding.logoUrl, logo: draft.branding.logo, social: draft.branding.social, links: draft.branding.links, footer: draft.branding.footer, note: draft.branding.note, features: draft.branding.features } } : (peek?.design ?? draft);
   const ago = (at: number) => {
     const sec = Math.round((Date.now() - at) / 1000);
     return sec < 10 ? t("just now") : sec < 60 ? tn(Math.floor(sec / 10) * 10, "{n} second ago", "{n} seconds ago") : sec < 3600 ? tn(Math.floor(sec / 60), "{n} min ago", "{n} mins ago") : t("earlier");
@@ -722,7 +726,27 @@ export function Design() {
             </section>
             </>
           )}
-          {tab === "publish" && <Release brandId={brandId!} state={s} dirty={dirty} onDone={() => void state.reload()} />}
+          {tab === "publish" && (
+            <>
+              <Release brandId={brandId!} state={s} dirty={dirty} onDone={() => void state.reload()} />
+              <DesignHistory
+                brandId={brandId!}
+                liveVersion={s.live?.version ?? null}
+                reloadKey={s.live?.version}
+                peeking={peek?.version ?? null}
+                onPreview={(v) => {
+                  setTrying(null);
+                  setCompare("draft");
+                  setPeek(v);
+                }}
+                onRestore={(v) => {
+                  setPeek(null);
+                  edit(structuredClone(v.design));
+                }}
+                mayEdit={mayEdit}
+              />
+            </>
+          )}
         </fieldset>
 
         <section className="preview design-preview">
@@ -742,6 +766,14 @@ export function Design() {
             <p className="small preview-note">
               {t("Previewing {name}. Nothing is applied.", { name: ln(tried.name) })}{" "}
               <button className="link" onClick={() => setTrying(null)}>
+                {t("Stop preview")}
+              </button>
+            </p>
+          )}
+          {peek && !tried && compare === "draft" && (
+            <p className="small preview-note">
+              {t("Previewing published design v{version}. Nothing is applied.", { version: peek.version })}{" "}
+              <button className="link" onClick={() => setPeek(null)}>
                 {t("Stop preview")}
               </button>
             </p>
