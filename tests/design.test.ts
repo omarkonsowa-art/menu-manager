@@ -318,6 +318,24 @@ describe("releasing the design", () => {
     expect(liveDesign(seed.branchA.id).branding.radius).toBe(6);
     expect((await raw("owner", "POST", `/brands/${seed.brandId}/design/release`, { branchIds: ["brn_missing"] })).status).toBe(404);
   });
+
+  it("keeps every published version in the design history, newest first, to restore as the draft", async () => {
+    type V = { version: number; publishedBy: string | null; branches: number; changes: string[]; design: BrandDesign };
+    const { versions } = await marketing<{ versions: V[] }>("GET", `/brands/${seed.brandId}/design/versions`);
+    expect(versions.map((v) => v.version)).toEqual([4, 3, 2, 1]);
+    expect(versions[0]).toMatchObject({ branches: 1, changes: ["Shapes, shadows or background changed"] });
+    expect(versions[0]!.design.branding.radius).toBe(6);
+    expect(versions[0]!.publishedBy).toBeTruthy();
+    expect(versions[2]!.changes).toEqual(expect.arrayContaining(["Layout changed: template charcoal-gold → classic-cards"]));
+    expect(versions.at(-1)!.changes).toEqual(["Design set: template charcoal-gold"]);
+    expect(Object.keys(versions[0]!.design).sort()).toEqual(["branding", "layout", "template"]);
+    // Restoring is a draft save: guests keep the live design until the next release.
+    const d = await design();
+    await owner("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, ...versions[2]!.design });
+    expect((await design()).design.branding.radius).toBe(versions[2]!.design.branding.radius);
+    expect(liveDesign(seed.branchA.id).branding.radius).toBe(6);
+    expect((await raw("nobody", "GET", `/brands/${seed.brandId}/design/versions`)).status).toBe(401);
+  });
 });
 
 describe("the brand logo", () => {
