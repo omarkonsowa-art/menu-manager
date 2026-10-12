@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { api, get, type ApprovalRequest, type Member } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
+import { lang, nm, t, tn, tr } from "../i18n";
 import { CATEGORY_LABELS, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
 
 const STATUS_LABEL: Record<ApprovalRequest["status"], string> = {
@@ -19,9 +20,9 @@ function usePeople() {
   const { data } = useLoad(async () => (can("access.grant") ? get<Member[]>("/team/members") : []), [can]);
   return (id: string | null) => {
     if (!id) return "—";
-    if (id === me?.user.id) return "You";
+    if (id === me?.user.id) return t("You");
     const m = data?.find((x) => x.user.id === id);
-    return m ? m.user.name || m.user.email : "A teammate";
+    return m ? m.user.name || m.user.email : t("A teammate");
   };
 }
 
@@ -40,7 +41,8 @@ export function Approvals() {
     if (r) {
       const ok = r.results.filter((x) => x.ok).length;
       const failed = r.results.filter((x) => !x.ok);
-      setDone(`${approve ? "Approved" : "Rejected"} ${ok} request${ok === 1 ? "" : "s"}.${failed.length ? ` ${failed.length} couldn't be: ${[...new Set(failed.map((x) => x.error))].join("; ")}` : ""}`);
+      const summary = approve ? tn(ok, "Approved {n} request.", "Approved {n} requests.") : tn(ok, "Rejected {n} request.", "Rejected {n} requests.");
+      setDone(failed.length ? `${summary} ${t("{n} couldn't be: {errors}", { n: failed.length, errors: [...new Set(failed.map((x) => tr(x.error ?? "")))].join("; ") })}` : summary);
       setPicked([]);
       setReason("");
       await reload();
@@ -50,22 +52,22 @@ export function Approvals() {
   const nameOf = usePeople();
   const branchName = (id: string) => {
     const b = branches.find((x) => x.id === id);
-    return b ? `${brands.find((x) => x.id === b.brandId)?.nameEn ?? ""} · ${b.nameEn}` : "A branch";
+    return b ? `${nm(brands.find((x) => x.id === b.brandId))} · ${nm(b)}` : t("A branch");
   };
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Approvals</h1>
-          <p className="muted">Changes waiting for a second person, and the ones you asked for.</p>
+          <h1>{t("Approvals")}</h1>
+          <p className="muted">{t("Changes waiting for a second person, and the ones you asked for.")}</p>
         </div>
-        <div className="segmented" role="group" aria-label="Show">
+        <div className="segmented" role="group" aria-label={t("Show")}>
           <button className={status === "pending" ? "on" : ""} aria-pressed={status === "pending"} onClick={() => setStatus("pending")}>
-            Waiting
+            {t("Waiting")}
           </button>
           <button className={status === "all" ? "on" : ""} aria-pressed={status === "all"} onClick={() => setStatus("all")}>
-            All
+            {t("All")}
           </button>
         </div>
       </div>
@@ -80,16 +82,16 @@ export function Approvals() {
               checked={picked.length === decidable.length}
               onChange={(e) => setPicked(e.target.checked ? decidable.map((r) => r.id) : [])}
             />
-            <span>{picked.length ? `${picked.length} chosen` : "Choose all you can decide"}</span>
+            <span>{picked.length ? t("{n} chosen", { n: picked.length }) : t("Choose all you can decide")}</span>
           </label>
           {picked.length > 0 && (
             <>
-              <input aria-label="Reason (optional)" placeholder="Reason (optional, sent to the people who asked)" value={reason} onChange={(e) => setReason(e.target.value)} />
+              <input aria-label={t("Reason (optional)")} placeholder={t("Reason (optional, sent to the people who asked)")} value={reason} onChange={(e) => setReason(e.target.value)} />
               <button className="ghost danger" disabled={action.busy} onClick={() => void decideMany(false)}>
-                Reject {picked.length}
+                {t("Reject {n}", { n: picked.length })}
               </button>
               <button className="primary" disabled={action.busy} onClick={() => void decideMany(true)}>
-                Approve {picked.length}
+                {t("Approve {n}", { n: picked.length })}
               </button>
             </>
           )}
@@ -98,7 +100,7 @@ export function Approvals() {
       {!data ? (
         <Loading />
       ) : data.length === 0 ? (
-        <p className="muted">{status === "pending" ? "Nothing is waiting for approval." : "No approval requests yet."}</p>
+        <p className="muted">{status === "pending" ? t("Nothing is waiting for approval.") : t("No approval requests yet.")}</p>
       ) : (
         <ul className="request-list">
           {data.map((r) => (
@@ -107,7 +109,7 @@ export function Approvals() {
                 <input
                   type="checkbox"
                   className="pick"
-                  aria-label="Choose this request"
+                  aria-label={t("Choose this request")}
                   checked={picked.includes(r.id)}
                   onChange={() => setPicked((ids) => (ids.includes(r.id) ? ids.filter((x) => x !== r.id) : [...ids, r.id]))}
                 />
@@ -115,11 +117,12 @@ export function Approvals() {
               <Link to={`/approvals/${r.id}`} className="request-link">
                 <strong>
                   {branchName(r.branchId)}
-                  {r.kind === "rollback" && <span className="muted">: go back to an earlier version</span>}
+                  {r.kind === "rollback" && <span className="muted">{t(": go back to an earlier version")}</span>}
                 </strong>
-                <span className={`pill ${r.status === "pending" ? "warn" : r.status === "approved" || r.status === "published" ? "ok" : ""}`}>{STATUS_LABEL[r.status]}</span>
+                <span className={`pill ${r.status === "pending" ? "warn" : r.status === "approved" || r.status === "published" ? "ok" : ""}`}>{t(STATUS_LABEL[r.status])}</span>
                 <span className="muted">
-                  {r.categories.map((c) => CATEGORY_LABELS[c] ?? c).join(", ")} · {r.changes.length} change{r.changes.length === 1 ? "" : "s"} · asked by {nameOf(r.requestedBy)} {dateTime(r.createdAt)}
+                  {r.categories.map((c) => t(CATEGORY_LABELS[c] ?? c)).join(lang() === "ar" ? "، " : ", ")} · {tn(r.changes.length, "{n} change", "{n} changes")} ·{" "}
+                  {t("asked by {name} {when}", { name: nameOf(r.requestedBy), when: dateTime(r.createdAt) })}
                 </span>
               </Link>
             </li>
@@ -144,7 +147,7 @@ export function ApprovalDetail() {
 
   if (error) return <Notice kind="error">{error}</Notice>;
   if (loading && !data) return <Loading />;
-  if (!data) return <Notice kind="error">This request doesn't exist or isn't yours to see.</Notice>;
+  if (!data) return <Notice kind="error">{t("This request doesn't exist or isn't yours to see.")}</Notice>;
 
   const decide = async (approve: boolean) => {
     const r = await action.run(() => api("POST", `/approval-requests/${data.id}/${approve ? "approve" : "reject"}`, { reason }));
@@ -152,9 +155,9 @@ export function ApprovalDetail() {
       setDone(
         approve
           ? data.kind === "rollback"
-            ? "Approved. Anyone who can go back on this branch can now do it."
-            : "Approved. Anyone who can publish this branch can now make it live."
-          : "Rejected. The person who asked has been told.",
+            ? t("Approved. Anyone who can go back on this branch can now do it.")
+            : t("Approved. Anyone who can publish this branch can now make it live.")
+          : t("Rejected. The person who asked has been told."),
       );
       await reload();
     }
@@ -167,14 +170,19 @@ export function ApprovalDetail() {
       <div className="page-head">
         <div>
           <p>
-            <Link to="/approvals">← Approvals</Link>
+            <Link to="/approvals">{t("← Approvals")}</Link>
           </p>
           <h1>
-            {branch ? `${branch.nameEn}: ` : ""}
-            {data.kind === "rollback" ? "going back to an earlier version" : "approval request"}
+            {branch
+              ? data.kind === "rollback"
+                ? t("{branch}: going back to an earlier version", { branch: nm(branch) })
+                : t("{branch}: approval request", { branch: nm(branch) })
+              : data.kind === "rollback"
+                ? t("going back to an earlier version")
+                : t("approval request")}
           </h1>
           <p className="muted">
-            Asked by {nameOf(data.requestedBy)} {dateTime(data.createdAt)} · <span className="pill">{STATUS_LABEL[data.status]}</span>
+            {t("Asked by {name} {when}", { name: nameOf(data.requestedBy), when: dateTime(data.createdAt) })} · <span className="pill">{t(STATUS_LABEL[data.status])}</span>
           </p>
         </div>
       </div>
@@ -182,16 +190,16 @@ export function ApprovalDetail() {
       <Notice kind="error">{action.error}</Notice>
       {data.note && (
         <section className="card">
-          <h2>Note</h2>
+          <h2>{t("Note")}</h2>
           <p>{data.note}</p>
         </section>
       )}
       <section className="card">
-        <h2>Changes</h2>
+        <h2>{t("Changes")}</h2>
         <ul>
           {data.changes.map((c, i) => (
             <li key={i}>
-              <span className="muted">{CATEGORY_LABELS[c.category] ?? c.category}:</span> {c.text}
+              <span className="muted">{t("{category}:", { category: t(CATEGORY_LABELS[c.category] ?? c.category) })}</span> {c.text}
             </li>
           ))}
         </ul>
@@ -199,25 +207,25 @@ export function ApprovalDetail() {
       {data.status === "pending" && !mine && (
         <section className="card stack">
           <label>
-            Reason (optional, sent to the person who asked)
+            {t("Reason (optional, sent to the person who asked)")}
             <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
           </label>
           <div className="row-end">
             <button className="ghost danger" disabled={action.busy} onClick={() => void decide(false)}>
-              Reject
+              {t("Reject")}
             </button>
             <button className="primary" disabled={action.busy} onClick={() => void decide(true)}>
-              Approve
+              {t("Approve")}
             </button>
           </div>
-          <small className="muted">If anything in these changes is edited after you approve, it has to be approved again.</small>
+          <small className="muted">{t("If anything in these changes is edited after you approve, it has to be approved again.")}</small>
         </section>
       )}
-      {data.status === "pending" && mine && <Notice>Waiting for someone else to approve. You'll get an email when they decide.</Notice>}
-      {(data.status === "approved" || data.status === "rejected") && data.reason && <Notice>Reason: {data.reason}</Notice>}
+      {data.status === "pending" && mine && <Notice>{t("Waiting for someone else to approve. You'll get an email when they decide.")}</Notice>}
+      {(data.status === "approved" || data.status === "rejected") && data.reason && <Notice>{t("Reason: {reason}", { reason: data.reason })}</Notice>}
       {data.status === "approved" && branch && data.kind !== "rollback" && (
         <button className="primary" onClick={() => navigate(`/branches/${branch.id}/publish`)}>
-          Go to publish
+          {t("Go to publish")}
         </button>
       )}
       {data.status === "approved" && branch && data.kind === "rollback" && data.targetPublicationId && can("menu.rollback") && (
@@ -227,15 +235,15 @@ export function ApprovalDetail() {
           onClick={async () => {
             const r = await action.run(() => api("POST", `/branches/${branch.id}/rollback`, { publicationId: data.targetPublicationId }));
             if (r) {
-              setDone("Gone back. Guests see that version again now.");
+              setDone(t("Gone back. Guests see that version again now."));
               await reload();
             }
           }}
         >
-          Go back now
+          {t("Go back now")}
         </button>
       )}
-      {data.status === "published" && branch && data.kind === "rollback" && <Link to={`/branches/${branch.id}/history`}>See the version history</Link>}
+      {data.status === "published" && branch && data.kind === "rollback" && <Link to={`/branches/${branch.id}/history`}>{t("See the version history")}</Link>}
     </>
   );
 }

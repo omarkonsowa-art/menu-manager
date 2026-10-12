@@ -142,7 +142,7 @@ export function RestaurantShell() {
             <Glyph name="sidebar" />
           </button>
           <button className="ghost menu-toggle" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen} aria-controls="sidebar">
-            {t("Menu")}
+            {t("Menu|toggle")}
           </button>
           <span className="brand-mark">{t("Menu Manager")}</span>
           {brand && (

@@ -3,6 +3,7 @@ import { detectFrame, PHOTO_FRAME_CSS, PHOTO_LIMITS, photoFrameVars, photoSrc, s
 import { api } from "../api";
 import { Notice, useAction } from "../ui";
 import { useConfirm } from "../Confirm";
+import { t } from "../i18n";
 
 const ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
 
@@ -19,7 +20,7 @@ async function resized(bitmap: ImageBitmap, width: number): Promise<Blob> {
   const webp = await encode("image/webp", 0.8);
   if (webp?.type === "image/webp") return webp;
   const jpeg = await encode("image/jpeg", 0.85);
-  if (!jpeg) throw new Error("This browser couldn't resize the photo. Try another browser.");
+  if (!jpeg) throw new Error(t("This browser couldn't resize the photo. Try another browser."));
   return jpeg;
 }
 
@@ -29,10 +30,10 @@ async function resized(bitmap: ImageBitmap, width: number): Promise<Blob> {
  * can't; the API still checks every file's real format and size before keeping it.
  */
 export async function preparePhoto(file: File): Promise<FormData> {
-  if (file.size > PHOTO_LIMITS.bytes) throw new Error("The photo is larger than 10 MB. Choose a smaller one.");
+  if (file.size > PHOTO_LIMITS.bytes) throw new Error(t("The photo is larger than 10 MB. Choose a smaller one."));
   const head = sniffImage(new Uint8Array(await file.arrayBuffer()));
-  if (!head) throw new Error("Choose a JPG, PNG or WebP photo.");
-  if (head.width * head.height > PHOTO_LIMITS.pixels) throw new Error("The photo is larger than 25 megapixels. Choose a smaller one.");
+  if (!head) throw new Error(t("Choose a JPG, PNG or WebP photo."));
+  if (head.width * head.height > PHOTO_LIMITS.pixels) throw new Error(t("The photo is larger than 25 megapixels. Choose a smaller one."));
   // Upright, as guests will see it (phones save some photos sideways with a rotation flag).
   const bitmap = await createImageBitmap(file);
   const form = new FormData();
@@ -134,8 +135,8 @@ export function DishPhoto({ productId, name, photo: initial, onChanged }: { prod
     reset(next);
     changed(
       next.frame
-        ? `Photo saved for "${name}", framed to show the whole dish. Check the previews, and adjust the box if needed. Guests see it after each branch publishes.`
-        : `Photo saved for "${name}". Click the photo to choose what stays in view when it is cropped. Guests see it after each branch publishes.`,
+        ? t("Photo saved for \"{name}\", framed to show the whole dish. Check the previews, and adjust the box if needed. Guests see it after each branch publishes.", { name })
+        : t("Photo saved for \"{name}\". Click the photo to choose what stays in view when it is cropped. Guests see it after each branch publishes.", { name }),
     );
   };
 
@@ -168,7 +169,7 @@ export function DishPhoto({ productId, name, photo: initial, onChanged }: { prod
       // A plain background, but the dish already fills the photo: show it all.
       setFrame({ x: 0, y: 0, w: 100, h: 100 });
       setBg(found.bg);
-    } else setNote("This photo has no plain background to fill around the dish, so it works best with “Fill the frame”.");
+    } else setNote(t("This photo has no plain background to fill around the dish, so it works best with “Fill the frame”."));
   };
 
   const wholeDish = () => {
@@ -182,28 +183,28 @@ export function DishPhoto({ productId, name, photo: initial, onChanged }: { prod
     const next = await run(() => api<Photo>("PATCH", `/products/${productId}/photo`, { focal, frame, bg }));
     if (next) {
       reset(next);
-      changed("Framing saved. Guests see it after each branch publishes.");
+      changed(t("Framing saved. Guests see it after each branch publishes."));
     }
   };
 
   const remove = async () => {
-    if (!(await ask({ title: `Remove the photo from "${name}"?`, body: "Menus already published keep it until the branch publishes again.", confirmLabel: "Remove photo", danger: true }))) return;
+    if (!(await ask({ title: t("Remove the photo from \"{name}\"?", { name }), body: t("Menus already published keep it until the branch publishes again."), confirmLabel: t("Remove photo"), danger: true }))) return;
     if (await run(() => api("DELETE", `/products/${productId}/photo`))) {
       reset(null);
-      changed(`Photo removed from "${name}". Guests see the change after each branch publishes.`);
+      changed(t("Photo removed from \"{name}\". Guests see the change after each branch publishes.", { name }));
     }
   };
 
   const dirty = !!photo && ((focal?.x ?? null) !== (photo.focal?.x ?? null) || (focal?.y ?? null) !== (photo.focal?.y ?? null) || !sameFrame(frame, photo.frame) || (frame ? bg : null) !== (photo.frame ? (photo.bg ?? null) : null));
 
   return (
-    <div className="stack" aria-label="Dish photo" data-testid="dish-photo">
+    <div className="stack" aria-label={t("Dish photo")} data-testid="dish-photo">
       <style>{PHOTO_FRAME_CSS}</style>
       {photo && src ? (
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}>
           <div className="stack" style={{ gap: 6, maxWidth: 260, flex: "1 1 200px" }}>
             <div style={{ position: "relative", cursor: "crosshair", overflow: "hidden", borderRadius: 8 }}>
-              <img src={src} alt={frame ? `Photo of ${name}. Click to move the box onto the dish.` : `Photo of ${name}. Click to choose the focal point.`} width={photo.width} height={photo.height} style={{ width: "100%", height: "auto", display: "block", borderRadius: 8 }} onClick={pick} />
+              <img src={src} alt={frame ? t("Photo of {name}. Click to move the box onto the dish.", { name }) : t("Photo of {name}. Click to choose the focal point.", { name })} width={photo.width} height={photo.height} style={{ width: "100%", height: "auto", display: "block", borderRadius: 8 }} onClick={pick} />
               {frame ? (
                 <span
                   aria-hidden="true"
@@ -219,9 +220,9 @@ export function DishPhoto({ productId, name, photo: initial, onChanged }: { prod
                 )
               )}
             </div>
-            <div className="seg" role="group" aria-label="How the photo sits in the menu" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <div className="seg" role="group" aria-label={t("How the photo sits in the menu")} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <button type="button" className={frame ? "primary" : "ghost"} aria-pressed={!!frame} disabled={busy} onClick={wholeDish}>
-                Show the whole dish
+                {t("Show the whole dish")}
               </button>
               <button
                 type="button"
@@ -233,35 +234,35 @@ export function DishPhoto({ productId, name, photo: initial, onChanged }: { prod
                   edit();
                 }}
               >
-                Fill the frame
+                {t("Fill the frame")}
               </button>
             </div>
             {frame ? (
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                <button type="button" className="ghost" disabled={busy || frame.w <= 10} onClick={() => setFrame(resize(frame, 0.9))} aria-label="Zoom in: make the box smaller">
-                  Zoom in
+                <button type="button" className="ghost" disabled={busy || frame.w <= 10} onClick={() => setFrame(resize(frame, 0.9))} aria-label={t("Zoom in: make the box smaller")}>
+                  {t("Zoom in")}
                 </button>
-                <button type="button" className="ghost" disabled={busy || (frame.w >= 100 && frame.h >= 100)} onClick={() => setFrame(resize(frame, 1.1))} aria-label="Zoom out: make the box bigger">
-                  Zoom out
+                <button type="button" className="ghost" disabled={busy || (frame.w >= 100 && frame.h >= 100)} onClick={() => setFrame(resize(frame, 1.1))} aria-label={t("Zoom out: make the box bigger")}>
+                  {t("Zoom out")}
                 </button>
                 <button type="button" className="ghost" disabled={busy} onClick={() => void autoFrame()}>
-                  Find the dish
+                  {t("Find the dish")}
                 </button>
               </div>
             ) : (
               focal && (
                 <button type="button" className="ghost" disabled={busy} onClick={() => setFocal(null)} style={{ alignSelf: "flex-start" }}>
-                  Centre
+                  {t("Centre")}
                 </button>
               )
             )}
-            <small className="muted">{frame ? "The whole box shows in every frame; click to move it onto the dish." : "Each frame is filled; click the photo to choose what stays in view."}</small>
+            <small className="muted">{frame ? t("The whole box shows in every frame; click to move it onto the dish.") : t("Each frame is filled; click the photo to choose what stays in view.")}</small>
           </div>
           <div className="stack" style={{ gap: 6 }}>
-            <small className="muted">How guests see it</small>
+            <small className="muted">{t("How guests see it")}</small>
             <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
               {FRAMES.map((f) => (
-                <div key={f.label} className="pv" style={box(f.w, f.h)} title={f.label}>
+                <div key={f.label} className="pv" style={box(f.w, f.h)} title={t(f.label)}>
                   <img src={src} alt="" className={vars ? "fr" : undefined} style={{ ...fill, ...(vars ? varsStyle(vars) : { objectPosition: position }) }} />
                 </div>
               ))}
@@ -273,24 +274,24 @@ export function DishPhoto({ productId, name, photo: initial, onChanged }: { prod
         </div>
       ) : (
         <p className="muted" style={{ margin: 0 }}>
-          No photo yet. Guests see the section's drawing instead.
+          {t("No photo yet. Guests see the section's drawing instead.")}
         </p>
       )}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-        <input ref={input} type="file" accept={ACCEPT} disabled={busy} onChange={(e) => void upload(e.target.files?.[0])} aria-label={photo ? "Replace photo" : "Upload photo"} style={{ width: "auto" }} />
+        <input ref={input} type="file" accept={ACCEPT} disabled={busy} onChange={(e) => void upload(e.target.files?.[0])} aria-label={photo ? t("Replace photo") : t("Upload photo")} style={{ width: "auto" }} />
         {dirty && (
           <button type="button" className="primary" disabled={busy} onClick={() => void save()}>
-            Save framing
+            {t("Save framing")}
           </button>
         )}
         {photo && (
           <button type="button" className="ghost" disabled={busy} onClick={() => void remove()}>
-            Remove photo
+            {t("Remove photo")}
           </button>
         )}
-        {busy && <small className="muted">Working…</small>}
+        {busy && <small className="muted">{t("Working…")}</small>}
       </div>
-      <small className="muted">JPG, PNG or WebP, up to 10 MB and 25 megapixels.</small>
+      <small className="muted">{t("JPG, PNG or WebP, up to 10 MB and 25 megapixels.")}</small>
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{note ?? saved}</Notice>
     </div>

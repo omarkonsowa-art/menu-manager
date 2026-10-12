@@ -1,4 +1,9 @@
+import type { Localized } from "@menu/core";
 import type { BranchProduct } from "./api";
+import { nm, t } from "./i18n";
+
+/** The one name to show for something named in both languages, as {en, ar}. */
+export const lname = (n: Localized | { en: string; ar?: string }) => nm({ nameEn: n.en, nameAr: n.ar });
 
 /**
  * How one branch differs from the brand's Master Catalog. A branch inherits names, descriptions,
@@ -31,23 +36,23 @@ export const isUnavailable = (p: BranchProduct) => p.active && (p.availability =
 
 const AVAIL = { sold_out: "Sold out", hidden: "Hidden", available: "Available" } as const;
 
-/** Every deviation from the master catalog, one line each, in catalog order. */
+/** Every deviation from the master catalog, one line each, in catalog order, in the language on screen. */
 export function overridesOf(products: BranchProduct[], money: (n: number | null) => string): Override[] {
   const out: Override[] = [];
   for (const p of products) {
     if (!p.active) {
-      out.push({ kind: "not_sold", product: p, master: "On the menu", branch: "Not sold" });
+      out.push({ kind: "not_sold", product: p, master: t("On the menu"), branch: t("Not sold") });
       continue;
     }
     if (p.priceOverride !== null) out.push({ kind: "price", product: p, master: money(p.price), branch: money(p.priceOverride) });
     for (const g of p.optionGroups)
       for (const o of g.options) {
         const price = p.optionPriceOverrides?.[o.id];
-        if (price !== undefined) out.push({ kind: "option_price", product: p, optionId: o.id, optionName: `${g.name.en}: ${o.name.en}`, master: money(o.price), branch: money(price) });
+        if (price !== undefined) out.push({ kind: "option_price", product: p, optionId: o.id, optionName: `${lname(g.name)}: ${lname(o.name)}`, master: money(o.price), branch: money(price) });
         const state = p.optionAvailability?.[o.id];
-        if (state) out.push({ kind: "option_availability", product: p, optionId: o.id, optionName: `${g.name.en}: ${o.name.en}`, master: "Available", branch: AVAIL[state] });
+        if (state) out.push({ kind: "option_availability", product: p, optionId: o.id, optionName: `${lname(g.name)}: ${lname(o.name)}`, master: t("Available"), branch: t(AVAIL[state]) });
       }
-    if (p.availability === "sold_out" || p.availability === "hidden") out.push({ kind: "availability", product: p, master: "Available", branch: AVAIL[p.availability] });
+    if (p.availability === "sold_out" || p.availability === "hidden") out.push({ kind: "availability", product: p, master: t("Available"), branch: t(AVAIL[p.availability]) });
   }
   return out;
 }

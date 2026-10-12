@@ -7,7 +7,8 @@ import { Glyph, useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Loading, MenuItem, Notice, Popover, dateTime, money, parsePounds, toPounds, useLoad, useStored } from "../ui";
 import { normalize } from "../catalogModel";
-import { branchCounts, hasPriceOverride } from "../branchModel";
+import { branchCounts, hasPriceOverride, lname } from "../branchModel";
+import { nm, t, tn, tr, tx, useLang } from "../i18n";
 import { StatusMark } from "./Catalog";
 
 type Filter = "all" | "overridden" | "inherited" | "offer" | "sold_out" | "hidden" | "off";
@@ -19,6 +20,7 @@ interface Offer {
   names: string[];
 }
 
+/** Labels shown through t(). */
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "overridden", label: "Overridden" },
@@ -47,16 +49,18 @@ export function BranchMenu() {
   const catalog = useLoad(async () => (branch ? get<Catalog>(`/brands/${branch.brandId}/catalog`) : null), [branch?.brandId]);
   const ask = useConfirm();
   const pendingItems = usePendingItems(branchId ? [branchId] : []);
+  const { lang } = useLang();
   // Offers apply on top of the branch price; the draft preview has them worked out for right now.
   const offers = useLoad(async () => {
     if (!branch) return new Map<string, Offer>();
     const [preview, list] = await Promise.all([get<DraftPreview>(`/branches/${branch.id}/preview`), get<Promotion[]>(`/brands/${branch.brandId}/promotions?branchId=${branch.id}`)]);
-    const names = new Map(list.map((x) => [x.id, x.nameEn || x.nameAr]));
+    const names = new Map(list.map((x) => [x.id, nm(x)]));
     const out = new Map<string, Offer>();
     for (const [id, v] of Object.entries(preview.view?.prices ?? {}))
-      if (v.promotionIds.length) out.set(id, { price: v.displayPrice, was: v.wasPrice, names: v.promotionIds.map((x) => names.get(x) ?? "An offer") });
+      if (v.promotionIds.length) out.set(id, { price: v.displayPrice, was: v.wasPrice, names: v.promotionIds.map((x) => names.get(x) || t("An offer")) });
     return out;
-  }, [branch?.id, branch?.brandId]);
+    // The offer names are in the language on screen.
+  }, [branch?.id, branch?.brandId, lang]);
   useEffect(() => {
     let t: ReturnType<typeof setTimeout>;
     const again = () => {
@@ -89,7 +93,7 @@ export function BranchMenu() {
     return () => clearTimeout(t);
   }, [toast]);
   const say = (text: string) => setToast({ kind: "success", text });
-  const fail = (e: unknown) => setToast({ kind: "error", text: e instanceof Error ? e.message : String(e) });
+  const fail = (e: unknown) => setToast({ kind: "error", text: e instanceof Error ? tr(e.message) : String(e) });
 
   const visible = useMemo(() => {
     const words = normalize(query).split(/\s+/).filter(Boolean);
@@ -126,7 +130,7 @@ export function BranchMenu() {
   }, [data, catalog.data, visible]);
 
   if (error) return <Notice kind="error">{error}</Notice>;
-  if (!data) return <Loading what="the branch items" />;
+  if (!data) return <Loading what={t("the branch items")} />;
 
   const byId = new Map(data.map((p) => [p.id, p]));
   const counts = branchCounts(data);
@@ -161,22 +165,27 @@ export function BranchMenu() {
   // Sold out means "for today" unless asked otherwise: it comes back by itself at 5 am, so nobody has to remember.
   const setAvailability = (p: BranchProduct, availability: Availability, untilSwitchedBack = false) =>
     update(p, { availability, ...(availability === "sold_out" && !untilSwitchedBack ? { forToday: true } : {}) }, (live) => {
-      const what = availability === "sold_out" ? (untilSwitchedBack ? "sold out until you switch it back" : "sold out for today (back at 5 am)") : availability === "hidden" ? "hidden" : "available again";
-      return live ? `"${p.name.en}" is ${what}. Guests see it now.` : `"${p.name.en}" is ${what} in the draft. It goes live at the next publish.`;
+      const name = lname(p.name);
+      if (availability === "sold_out" && untilSwitchedBack)
+        return live ? t("\"{name}\" is sold out until you switch it back. Guests see it now.", { name }) : t("\"{name}\" is sold out until you switch it back in the draft. It goes live at the next publish.", { name });
+      if (availability === "sold_out")
+        return live ? t("\"{name}\" is sold out for today (back at 5 am). Guests see it now.", { name }) : t("\"{name}\" is sold out for today (back at 5 am) in the draft. It goes live at the next publish.", { name });
+      if (availability === "hidden") return live ? t("\"{name}\" is hidden. Guests see it now.", { name }) : t("\"{name}\" is hidden in the draft. It goes live at the next publish.", { name });
+      return live ? t("\"{name}\" is available again. Guests see it now.", { name }) : t("\"{name}\" is available again in the draft. It goes live at the next publish.", { name });
     });
 
   const setOverride = async (p: BranchProduct, text: string) => {
     const price = parsePounds(text);
-    if (price === undefined) return fail(new Error("Type the price as a number, for example 270 or 270.50."));
+    if (price === undefined) return fail(new Error(t("Type the price as a number, for example 270 or 270.50.")));
     // Typing the master price is the same as using it.
     const next = price === p.price ? null : price;
     if (next === p.priceOverride) return;
-    await update(p, { priceOverride: next }, () => (next === null ? `"${p.name.en}" uses the master price again in the draft.` : `"${p.name.en}" costs ${money(next)} at ${branch?.nameEn} in the draft. Publish to show it.`));
+    await update(p, { priceOverride: next }, () => (next === null ? t("\"{name}\" uses the master price again in the draft.", { name: lname(p.name) }) : t("\"{name}\" costs {price} at {branch} in the draft. Publish to show it.", { name: lname(p.name), price: money(next), branch: nm(branch) })));
   };
 
   const setOptionOverride = async (p: BranchProduct, optionId: string, text: string) => {
     const price = parsePounds(text);
-    if (price === undefined) return fail(new Error("Type the price as a number, for example 270 or 270.50."));
+    if (price === undefined) return fail(new Error(t("Type the price as a number, for example 270 or 270.50.")));
     if (price === (p.optionPriceOverrides[optionId] ?? null)) return;
     try {
       await api("PUT", `/branches/${branchId}/options/${optionId}/price`, { price });
@@ -184,21 +193,28 @@ export function BranchMenu() {
       if (price === null) delete next[optionId];
       else next[optionId] = price;
       patch(p.id, { optionPriceOverrides: next });
-      say(price === null ? "Modifier uses the master price again in the draft." : "Modifier price saved to the draft. Publish to show it.");
+      say(price === null ? t("Modifier uses the master price again in the draft.") : t("Modifier price saved to the draft. Publish to show it."));
     } catch (e) {
       fail(e);
     }
   };
 
-  const setOptionAvailability = async (p: BranchProduct, o: { id: string; name: { en: string } }, availability: Availability) => {
+  const setOptionAvailability = async (p: BranchProduct, o: { id: string; name: { en: string; ar?: string } }, availability: Availability) => {
     try {
       const res = await api<{ publishedAvailability: string | null }>("PUT", `/branches/${branchId}/options/${o.id}/availability`, { availability });
       const next = { ...p.optionAvailability };
       if (availability === "available") delete next[o.id];
       else next[o.id] = availability;
       patch(p.id, { optionAvailability: next });
-      const what = availability === "sold_out" ? "marked sold out" : availability === "hidden" ? "hidden" : "available again";
-      say(res.publishedAvailability ? `"${p.name.en}, ${o.name.en}" is ${what}. Guests see it now.` : `"${p.name.en}, ${o.name.en}" is ${what} in the draft.`);
+      const name = `${lname(p.name)}${lang === "ar" ? "، " : ", "}${lname(o.name)}`;
+      const live = !!res.publishedAvailability;
+      say(
+        availability === "sold_out"
+          ? live ? t("\"{name}\" is marked sold out. Guests see it now.", { name }) : t("\"{name}\" is marked sold out in the draft.", { name })
+          : availability === "hidden"
+            ? live ? t("\"{name}\" is hidden. Guests see it now.", { name }) : t("\"{name}\" is hidden in the draft.", { name })
+            : live ? t("\"{name}\" is available again. Guests see it now.", { name }) : t("\"{name}\" is available again in the draft.", { name }),
+      );
     } catch (e) {
       fail(e);
     }
@@ -225,64 +241,64 @@ export function BranchMenu() {
     <div className={`catalog density-${density}`}>
       <div className="page-head">
         <div>
-          <h1>Items &amp; Availability</h1>
+          <h1>{t("Items & Availability")}</h1>
           <p className="scope-counts">
-            <span>
-              <strong>{counts.sold}</strong> sold here
-            </span>
+            <span>{tx("{count} sold here", { count: <strong>{counts.sold}</strong> })}</span>
             <button className="link quiet" onClick={() => setFilter("inherited")}>
-              <strong>{counts.inherited}</strong> inherited
+              {tx("{count} inherited", { count: <strong>{counts.inherited}</strong> })}
             </button>
             <button className="link quiet" onClick={() => setFilter("overridden")}>
-              <strong>{counts.overridden}</strong> overridden
+              {tx("{count} overridden", { count: <strong>{counts.overridden}</strong> })}
             </button>
             <button className="link quiet" onClick={() => setFilter(counts.unavailable && data.some((p) => p.availability === "sold_out") ? "sold_out" : "hidden")}>
-              <strong>{counts.unavailable}</strong> unavailable
+              {tx("{count} unavailable", { count: <strong>{counts.unavailable}</strong> })}
             </button>
             <button className="link quiet" onClick={() => setFilter("off")}>
-              <strong>{counts.notSold}</strong> not sold here
+              {tx("{count} not sold here", { count: <strong>{counts.notSold}</strong> })}
             </button>
           </p>
         </div>
         <div className="head-actions">
           <Link className="button primary" to={`/branches/${branchId}/publish`}>
-            Preview &amp; Publish
+            {t("Preview & Publish")}
           </Link>
         </div>
       </div>
       <p className="muted small help-line">
-        Prices left empty use the master price. {can("availability.publish") ? "Sold out and hidden changes go live immediately; " : ""}price and menu changes wait for Preview &amp; Publish.
+        {can("availability.publish")
+          ? t("Prices left empty use the master price. Sold out and hidden changes go live immediately; price and menu changes wait for Preview & Publish.")
+          : t("Prices left empty use the master price. Price and menu changes wait for Preview & Publish.")}
       </p>
 
       <div className="filters">
         <div className="filter-row">
-          <input type="search" className="search" placeholder="Search items · English or عربي" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search items" />
-          <div className="segmented" role="group" aria-label="Show">
+          <input type="search" className="search" placeholder={t("Search items · English or عربي")} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("Search items")} />
+          <div className="segmented" role="group" aria-label={t("Show")}>
             {FILTERS.map((f) => (
               <button key={f.key} className={filter === f.key ? "on" : ""} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
-                {f.label}
+                {t(f.label)}
               </button>
             ))}
           </div>
           <span className="spacer" />
-          <div className="segmented density" role="group" aria-label="Row density">
+          <div className="segmented density" role="group" aria-label={t("Row density")}>
             {(["comfortable", "compact"] as const).map((d) => (
               <button key={d} className={density === d ? "on" : ""} aria-pressed={density === d} onClick={() => setDensity(d)}>
-                {d === "comfortable" ? "Comfortable" : "Compact"}
+                {d === "comfortable" ? t("Comfortable") : t("Compact")}
               </button>
             ))}
           </div>
         </div>
         <div className="filter-row secondary">
-          <span className="muted small">{visible.size} {visible.size === 1 ? "item" : "items"} shown</span>
+          <span className="muted small">{tn(visible.size, "{n} item shown", "{n} items shown")}</span>
           <span className="spacer" />
           <button className="link quiet" onClick={() => setAll(!allOpen)}>
-            {allOpen ? "Collapse all sections" : "Expand all sections"}
+            {allOpen ? t("Collapse all sections") : t("Expand all sections")}
           </button>
         </div>
       </div>
 
-      {shownGroups.length === 0 && <p className="muted empty">No items match.</p>}
+      {shownGroups.length === 0 && <p className="muted empty">{t("No items match.")}</p>}
       <div className="ledger-wrap" hidden={!shownGroups.length}>
         <table className="ledger catalog-ledger branch-ledger">
           <colgroup>
@@ -296,18 +312,20 @@ export function BranchMenu() {
           </colgroup>
           <thead>
             <tr>
-              <th aria-label="Select" />
-              <th>Item</th>
-              <th className="num">Master</th>
-              <th>{branch?.nameEn} price</th>
-              <th>Availability</th>
-              <th>Status</th>
-              <th aria-label="Actions" />
+              <th aria-label={t("Select")} />
+              <th>{t("Item")}</th>
+              <th className="num">{t("Master")}</th>
+              <th>{t("{branch} price", { branch: nm(branch) })}</th>
+              <th>{t("Availability")}</th>
+              <th>{t("Status")}</th>
+              <th aria-label={t("Actions")} />
             </tr>
           </thead>
           {shownGroups.map((g) => {
             const picked = g.ids.filter((id) => selected.includes(id));
             const all = g.ids.length > 0 && picked.length === g.ids.length;
+            // The catch-all group has an English name only; it is shown through t().
+            const title = g.id === OTHER ? t(g.name.en) : g.name.en || g.name.ar;
             return (
               <tbody key={g.id} className={`group${isOpen(g.id) ? " open" : ""}`}>
                 <tr className="group-row">
@@ -320,15 +338,15 @@ export function BranchMenu() {
                           if (el) el.indeterminate = picked.length > 0 && !all;
                         }}
                         onChange={(e) => setSelected((s) => (e.target.checked ? [...new Set([...s, ...g.ids])] : s.filter((x) => !g.ids.includes(x))))}
-                        aria-label={`Select every shown item in ${g.name.en}`}
+                        aria-label={t("Select every shown item in {section}", { section: g.id === OTHER ? title : lname(g.name) })}
                       />
                     )}
                   </td>
                   <td colSpan={6}>
                     <button className="group-toggle" onClick={() => toggleOpen(g.id)} aria-expanded={isOpen(g.id)}>
                       <Glyph name={isOpen(g.id) ? "caret-down" : "caret-right"} />
-                      <span className="group-title">{g.name.en || g.name.ar}</span>
-                      <span className="group-count">{filtering && g.ids.length !== g.total ? `${g.ids.length} of ${g.total}` : g.total}</span>
+                      <span className="group-title">{title}</span>
+                      <span className="group-count">{filtering && g.ids.length !== g.total ? t("{shown} of {total}", { shown: g.ids.length, total: g.total }) : g.total}</span>
                       {g.name.ar && (
                         <span className="group-ar" dir="rtl" lang="ar">
                           {g.name.ar}
@@ -345,7 +363,7 @@ export function BranchMenu() {
                         key={id}
                         p={p}
                         offer={offers.data?.get(id)}
-                        branchName={branch?.nameEn ?? "this branch"}
+                        branchName={branch ? nm(branch) : t("this branch")}
                         checked={selected.includes(id)}
                         onCheck={(on) => setSelected((s) => (on ? [...s, id] : s.filter((x) => x !== id)))}
                         expanded={open === id}
@@ -353,8 +371,8 @@ export function BranchMenu() {
                         mayAvailability={mayAvailability}
                         onAvailability={(a, keep) => void setAvailability(p, a, keep)}
                         onPrice={(t) => void setOverride(p, t)}
-                        onReset={() => void update(p, { priceOverride: null }, () => `"${p.name.en}" uses the master price again in the draft.`)}
-                        onActive={(active) => void update(p, { active }, () => (active ? `"${p.name.en}" added to ${branch?.nameEn}'s draft menu.` : `"${p.name.en}" taken off ${branch?.nameEn}'s draft menu. Master data is unchanged.`))}
+                        onReset={() => void update(p, { priceOverride: null }, () => t("\"{name}\" uses the master price again in the draft.", { name: lname(p.name) }))}
+                        onActive={(active) => void update(p, { active }, () => (active ? t("\"{name}\" added to {branch}'s draft menu.", { name: lname(p.name), branch: nm(branch) }) : t("\"{name}\" taken off {branch}'s draft menu. Master data is unchanged.", { name: lname(p.name), branch: nm(branch) })))}
                         onOptionPrice={(optionId, t) => void setOptionOverride(p, optionId, t)}
                         onOptionAvailability={(o, a) => void setOptionAvailability(p, o, a)}
                       />
@@ -367,28 +385,28 @@ export function BranchMenu() {
       </div>
 
       {n > 0 && (
-        <div className="bulk-bar" role="region" aria-label="Bulk actions">
-          <strong>{n} selected</strong>
+        <div className="bulk-bar" role="region" aria-label={t("Bulk actions")}>
+          <strong>{t("{n} selected", { n })}</strong>
           <span className="bulk-actions">
-            {can("branch.price.edit") && <button onClick={() => void bulk({ priceOverride: null }, `${n} ${n === 1 ? "item uses" : "items use"} the master price again in the draft.`)}>Reset to master price</button>}
-            {mayAvailability && <button title="Back at 5 am" onClick={() => void bulk({ availability: "sold_out", forToday: true }, `Marked ${n} sold out for today. ${n === 1 ? "It comes" : "They come"} back at 5 am.`)}>Sold out today</button>}
-            {mayAvailability && <button onClick={() => void bulk({ availability: "available" }, `Made ${n} available.`)}>Available</button>}
-            {mayAvailability && <button onClick={() => void bulk({ availability: "hidden" }, `Hid ${n}.`)}>Hide</button>}
-            {can("branch.assign") && <button onClick={() => void bulk({ active: true }, `${n} on ${branch?.nameEn}'s draft menu.`)}>Sell here</button>}
+            {can("branch.price.edit") && <button onClick={() => void bulk({ priceOverride: null }, tn(n, "{n} item uses the master price again in the draft.", "{n} items use the master price again in the draft."))}>{t("Reset to master price")}</button>}
+            {mayAvailability && <button title={t("Back at 5 am")} onClick={() => void bulk({ availability: "sold_out", forToday: true }, tn(n, "Marked {n} sold out for today. It comes back at 5 am.", "Marked {n} sold out for today. They come back at 5 am."))}>{t("Sold out today")}</button>}
+            {mayAvailability && <button onClick={() => void bulk({ availability: "available" }, tn(n, "Made {n} available.", "Made {n} available."))}>{t("Available")}</button>}
+            {mayAvailability && <button onClick={() => void bulk({ availability: "hidden" }, tn(n, "Hid {n}.", "Hid {n}."))}>{t("Hide")}</button>}
+            {can("branch.assign") && <button onClick={() => void bulk({ active: true }, tn(n, "{n} on {branch}'s draft menu.", "{n} on {branch}'s draft menu.", { branch: nm(branch) }))}>{t("Sell here")}</button>}
             {can("branch.assign") && (
               <button
                 className="ghost danger"
                 onClick={async () => {
-                  if (await ask({ title: `Stop selling ${n} ${n === 1 ? "item" : "items"} at ${branch?.nameEn}?`, body: "They leave this branch's menu on its next publish. The master catalog is unchanged.", confirmLabel: "Stop selling", danger: true })) await bulk({ active: false }, `Took ${n} off ${branch?.nameEn}'s draft menu.`);
+                  if (await ask({ title: tn(n, "Stop selling {n} item at {branch}?", "Stop selling {n} items at {branch}?", { branch: nm(branch) }), body: t("They leave this branch's menu on its next publish. The master catalog is unchanged."), confirmLabel: t("Stop selling"), danger: true })) await bulk({ active: false }, tn(n, "Took {n} off {branch}'s draft menu.", "Took {n} off {branch}'s draft menu.", { branch: nm(branch) }));
                 }}
               >
-                Stop selling
+                {t("Stop selling")}
               </button>
             )}
           </span>
           <span className="spacer" />
           <button className="ghost" onClick={() => setSelected([])}>
-            Clear selection
+            {t("Clear selection")}
           </button>
         </div>
       )}
@@ -396,7 +414,7 @@ export function BranchMenu() {
       {toast && (
         <div className={`toast toast-${toast.kind}`} role={toast.kind === "error" ? "alert" : "status"}>
           <span>{toast.text}</span>
-          <button className="ghost icon" onClick={() => setToast(null)} aria-label="Dismiss">
+          <button className="ghost icon" onClick={() => setToast(null)} aria-label={t("Dismiss")}>
             <Glyph name="close" />
           </button>
         </div>
@@ -435,7 +453,7 @@ function BranchRow({
   onReset: () => void;
   onActive: (active: boolean) => void;
   onOptionPrice: (optionId: string, text: string) => void;
-  onOptionAvailability: (o: { id: string; name: { en: string } }, a: Availability) => void;
+  onOptionAvailability: (o: { id: string; name: { en: string; ar?: string } }, a: Availability) => void;
 }) {
   const { can } = useSession();
   const ask = useConfirm();
@@ -443,7 +461,7 @@ function BranchRow({
   const hasOptions = p.optionGroups.some((g) => g.options.length);
   const optionOverrides = Object.keys(p.optionPriceOverrides ?? {}).length;
   const optionsOut = Object.keys(p.optionAvailability ?? {}).length;
-  const masterLabel = sizeGroup ? `from ${money(Math.min(...sizeGroup.options.map((o) => o.price)))}` : money(p.price);
+  const masterLabel = sizeGroup ? t("from {price}", { price: money(Math.min(...sizeGroup.options.map((o) => o.price))) }) : money(p.price);
   const state: Availability = (p.availability ?? "available") as Availability;
   // Availability has its own column, so the status column only adds what that one does not say.
   const status = !p.active ? null : hasPriceOverride(p) ? "override" : undefined;
@@ -452,7 +470,7 @@ function BranchRow({
     <>
       <tr className={`item${checked ? " picked" : ""}${!p.active ? " off" : ""}`}>
         <td className="c-check">
-          <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} aria-label={`Select ${p.name.en}`} />
+          <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} aria-label={t("Select {name}", { name: lname(p.name) })} />
         </td>
         <td className="c-item">
           <div className="item-cell">
@@ -470,7 +488,7 @@ function BranchRow({
             <span className="faint">—</span>
           ) : sizeGroup ? (
             <button className="link quiet" onClick={onExpand} aria-expanded={expanded}>
-              {optionOverrides ? `${optionOverrides} size ${optionOverrides === 1 ? "price" : "prices"} overridden` : "Sizes inherited"}
+              {optionOverrides ? tn(optionOverrides, "{n} size price overridden", "{n} size prices overridden") : t("Sizes inherited")}
             </button>
           ) : (
             <span className="price-cell">
@@ -478,27 +496,27 @@ function BranchRow({
                 <input
                   className={`num-input price-field${p.priceOverride !== null ? " overridden" : ""}`}
                   inputMode="decimal"
-                  placeholder={toPounds(p.price) || "Price"}
+                  placeholder={toPounds(p.price) || t("Price")}
                   defaultValue={toPounds(p.priceOverride)}
                   key={`${p.id}:${p.priceOverride}`}
                   onBlur={(e) => onPrice(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                  aria-label={`${branchName} price for ${p.name.en}. Leave empty to use the master price`}
+                  aria-label={t("{branch} price for {name}. Leave empty to use the master price", { branch: branchName, name: lname(p.name) })}
                 />
               ) : (
                 <strong>{money(p.priceOverride ?? p.price)}</strong>
               )}
               {p.priceOverride !== null ? (
                 <span className="price-note">
-                  <span className="ovr">Override</span>
+                  <span className="ovr">{t("Override")}</span>
                   {can("branch.price.edit") && (
                     <button className="link" onClick={onReset}>
-                      Reset to master
+                      {t("Reset to master")}
                     </button>
                   )}
                 </span>
               ) : (
-                <span className="price-note muted">Inherited</span>
+                <span className="price-note muted">{t("Inherited")}</span>
               )}
             </span>
           )}
@@ -508,58 +526,58 @@ function BranchRow({
           {!p.active ? (
             can("branch.assign") ? (
               <button className="link" onClick={() => onActive(true)}>
-                Sell here
+                {t("Sell here")}
               </button>
             ) : (
-              <span className="muted">Not sold here</span>
+              <span className="muted">{t("Not sold here")}</span>
             )
           ) : mayAvailability ? (
             <>
               {/* With a mouse the switch shows on hover or focus; on touch screens it is always there. */}
-              <span className={`avail-text avail-${state}`} title={state === "sold_out" && p.soldOutUntil ? `Back by itself ${dateTime(p.soldOutUntil)}` : undefined}>
-                {state === "sold_out" && p.soldOutUntil ? "Sold out today" : AVAIL_LABEL[state]}
+              <span className={`avail-text avail-${state}`} title={state === "sold_out" && p.soldOutUntil ? t("Back by itself {time}", { time: dateTime(p.soldOutUntil) }) : undefined}>
+                {state === "sold_out" && p.soldOutUntil ? t("Sold out today") : t(AVAIL_LABEL[state])}
               </span>
-              <div className="segmented small-seg avail-switch" role="group" aria-label={`Availability of ${p.name.en}`}>
+              <div className="segmented small-seg avail-switch" role="group" aria-label={t("Availability of {name}", { name: lname(p.name) })}>
                 {(["available", "sold_out", "hidden"] as const).map((a) => (
                   <button key={a} className={state === a ? "on" : ""} aria-pressed={state === a} onClick={() => state !== a && onAvailability(a)}>
-                    {AVAIL_LABEL[a]}
+                    {t(AVAIL_LABEL[a])}
                   </button>
                 ))}
               </div>
             </>
           ) : (
-            <span>{AVAIL_LABEL[state]}</span>
+            <span>{t(AVAIL_LABEL[state])}</span>
           )}
         </td>
         <td className="c-status">
-          {status === null ? <span className="status status-off"><span className="mark" aria-hidden />Not sold here</span> : status && <StatusMark status={status} />}
+          {status === null ? <span className="status status-off"><span className="mark" aria-hidden />{t("Not sold here")}</span> : status && <StatusMark status={status} />}
           <UnpublishedTag productId={p.id} />
-          {optionsOut > 0 && <span className="issue quiet">{optionsOut} {optionsOut === 1 ? "modifier" : "modifiers"} unavailable</span>}
+          {optionsOut > 0 && <span className="issue quiet">{tn(optionsOut, "{n} modifier unavailable", "{n} modifiers unavailable")}</span>}
         </td>
         <td className="c-more">
-          <Popover label={<Glyph name="more" />} title={`Actions for ${p.name.en}`} className="ghost icon row-more" align="end">
+          <Popover label={<Glyph name="more" />} title={t("Actions for {name}", { name: lname(p.name) })} className="ghost icon row-more" align="end">
             {(close) => (
               <div role="menu">
                 {p.active && hasOptions && (can("branch.price.edit") || mayAvailability) && (
-                  <MenuItem onClick={() => { close(); onExpand(); }}>{expanded ? "Hide modifiers" : "Modifier prices and availability"}</MenuItem>
+                  <MenuItem onClick={() => { close(); onExpand(); }}>{expanded ? t("Hide modifiers") : t("Modifier prices and availability")}</MenuItem>
                 )}
                 {p.active && mayAvailability && state === "sold_out" && p.soldOutUntil && (
-                  <MenuItem onClick={() => { close(); onAvailability("sold_out", true); }} hint="won't come back at 5 am">Keep sold out until switched back</MenuItem>
+                  <MenuItem onClick={() => { close(); onAvailability("sold_out", true); }} hint={t("won't come back at 5 am")}>{t("Keep sold out until switched back")}</MenuItem>
                 )}
                 {p.active && mayAvailability && state !== "sold_out" && (
-                  <MenuItem onClick={() => { close(); onAvailability("sold_out", true); }} hint="no 5 am reset">Sold out until switched back</MenuItem>
+                  <MenuItem onClick={() => { close(); onAvailability("sold_out", true); }} hint={t("no 5 am reset")}>{t("Sold out until switched back")}</MenuItem>
                 )}
-                {p.active && p.priceOverride !== null && can("branch.price.edit") && <MenuItem onClick={() => { close(); onReset(); }} hint={`master ${money(p.price)}`}>Reset to master price</MenuItem>}
-                {!p.active && can("branch.assign") && <MenuItem onClick={() => { close(); onActive(true); }}>Sell at {branchName}</MenuItem>}
+                {p.active && p.priceOverride !== null && can("branch.price.edit") && <MenuItem onClick={() => { close(); onReset(); }} hint={t("master {price}", { price: money(p.price) })}>{t("Reset to master price")}</MenuItem>}
+                {!p.active && can("branch.assign") && <MenuItem onClick={() => { close(); onActive(true); }}>{t("Sell at {branch}", { branch: branchName })}</MenuItem>}
                 {p.active && can("branch.assign") && (
                   <>
                     <div className="menu-sep" />
-                    <MenuItem danger onClick={async () => { close(); if (await ask({ title: `Stop selling "${p.name.en}" at ${branchName}?`, body: "It leaves this branch's menu on its next publish. The master item is unchanged.", confirmLabel: "Stop selling", danger: true })) onActive(false); }}>
-                      Stop selling at {branchName}…
+                    <MenuItem danger onClick={async () => { close(); if (await ask({ title: t("Stop selling \"{name}\" at {branch}?", { name: lname(p.name), branch: branchName }), body: t("It leaves this branch's menu on its next publish. The master item is unchanged."), confirmLabel: t("Stop selling"), danger: true })) onActive(false); }}>
+                      {t("Stop selling at {branch}…", { branch: branchName })}
                     </MenuItem>
                   </>
                 )}
-                {!can("branch.assign") && !can("branch.price.edit") && !mayAvailability && <p className="muted menu-empty">Nothing you can change here.</p>}
+                {!can("branch.assign") && !can("branch.price.edit") && !mayAvailability && <p className="muted menu-empty">{t("Nothing you can change here.")}</p>}
               </div>
             )}
           </Popover>
@@ -578,8 +596,8 @@ function BranchRow({
                     return (
                       <tr key={o.id}>
                         <td>
-                          <small className="muted">{g.name.en} · </small>
-                          {o.name.en}
+                          <small className="muted">{lname(g.name)} · </small>
+                          {lname(o.name)}
                         </td>
                         <td className="num muted">{money(o.price)}</td>
                         <td>
@@ -593,17 +611,17 @@ function BranchRow({
                                 key={`${o.id}:${ov ?? ""}`}
                                 onBlur={(e) => onOptionPrice(o.id, e.target.value)}
                                 onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                                aria-label={`${branchName} price for ${g.name.en} ${o.name.en}`}
+                                aria-label={t("{branch} price for {name}", { branch: branchName, name: `${lname(g.name)} ${lname(o.name)}` })}
                               />
                               {ov !== undefined ? (
                                 <span className="price-note">
-                                  <span className="ovr">Override</span>
+                                  <span className="ovr">{t("Override")}</span>
                                   <button className="link" onClick={() => onOptionPrice(o.id, "")}>
-                                    Reset
+                                    {t("Reset")}
                                   </button>
                                 </span>
                               ) : (
-                                <span className="price-note muted">Inherited</span>
+                                <span className="price-note muted">{t("Inherited")}</span>
                               )}
                             </span>
                           ) : (
@@ -612,15 +630,15 @@ function BranchRow({
                         </td>
                         <td>
                           {mayAvailability ? (
-                            <div className="segmented small-seg" role="group" aria-label={`Availability of ${o.name.en}`}>
+                            <div className="segmented small-seg" role="group" aria-label={t("Availability of {name}", { name: lname(o.name) })}>
                               {(["available", "sold_out", "hidden"] as const).map((a) => (
                                 <button key={a} className={s === a ? "on" : ""} aria-pressed={s === a} onClick={() => s !== a && onOptionAvailability(o, a)}>
-                                  {AVAIL_LABEL[a]}
+                                  {t(AVAIL_LABEL[a])}
                                 </button>
                               ))}
                             </div>
                           ) : (
-                            AVAIL_LABEL[s]
+                            t(AVAIL_LABEL[s])
                           )}
                         </td>
                       </tr>
@@ -629,7 +647,7 @@ function BranchRow({
                 )}
               </tbody>
             </table>
-            <small className="muted">A sold-out modifier stays on the menu greyed out; a hidden one is left off.</small>
+            <small className="muted">{t("A sold-out modifier stays on the menu greyed out; a hidden one is left off.")}</small>
           </td>
         </tr>
       )}
@@ -640,9 +658,9 @@ function BranchRow({
 /** A running promotion, set apart from overrides by its own label and shape, not colour alone. */
 function OfferNote({ offer }: { offer: Offer }) {
   return (
-    <span className="offer-note" title={`${offer.names.join(", ")}${offer.was != null ? `: was ${money(offer.was)}` : ""}`}>
+    <span className="offer-note" title={offer.was != null ? t("{names}: was {price}", { names: offer.names.join(", "), price: money(offer.was) }) : offer.names.join(", ")}>
       <span className="offer-mark" aria-hidden>%</span>
-      Offer{offer.price != null && <> · guests pay {money(offer.price)}</>}
+      {offer.price != null ? t("Offer · guests pay {price}", { price: money(offer.price) }) : t("Offer")}
     </span>
   );
 }

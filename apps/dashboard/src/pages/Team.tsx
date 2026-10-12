@@ -5,6 +5,7 @@ import { api, get, type ApprovalRule, type ChangeCategory, type Member, type Rol
 import { useConfirm } from "../Confirm";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
+import { nm, t, tn, tx } from "../i18n";
 import { CATEGORY_LABELS, Loading, Notice, ShareLink, dateTime, linkOf, useAction, useLoad } from "../ui";
 
 type Tab = "people" | "roles" | "rules" | "support";
@@ -13,37 +14,37 @@ type Tab = "people" | "roles" | "rules" | "support";
 export function Team() {
   const { can } = useSession();
   const tabs: { key: Tab; label: string; show: boolean }[] = [
-    { key: "people", label: "People", show: can("access.grant") },
-    { key: "roles", label: "Roles", show: can("access.grant") || can("roles.manage") },
-    { key: "rules", label: "Approval rules", show: can("roles.manage") },
-    { key: "support", label: "Support access", show: can("roles.manage") },
+    { key: "people", label: t("People"), show: can("access.grant") },
+    { key: "roles", label: t("Roles"), show: can("access.grant") || can("roles.manage") },
+    { key: "rules", label: t("Approval rules"), show: can("roles.manage") },
+    { key: "support", label: t("Support access"), show: can("roles.manage") },
   ];
-  const visible = tabs.filter((t) => t.show);
+  const visible = tabs.filter((x) => x.show);
   const [tab, setTab] = useState<Tab>(visible[0]?.key ?? "people");
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Team &amp; Roles</h1>
-          <p className="muted">Who can do what. Nobody can give more access than they have themselves.</p>
+          <h1>{t("Team & Roles")}</h1>
+          <p className="muted">{t("Who can do what. Nobody can give more access than they have themselves.")}</p>
           {can("data.export") && (
             <p className="muted">
-              Export all data: one JSON file with every brand's catalog, menus, prices, promotions, design, branches, QR codes, publish history, approvals, team and activity log. Guest analytics and passwords are not included.
+              {t("Export all data: one JSON file with every brand's catalog, menus, prices, promotions, design, branches, QR codes, publish history, approvals, team and activity log. Guest analytics and passwords are not included.")}
             </p>
           )}
         </div>
         {/* A plain link: the session cookie goes with it and the browser saves the attachment. Owners only (data.export). */}
         {can("data.export") && (
           <a className="button ghost" href="/api/organization/export" download>
-            Export all data
+            {t("Export all data")}
           </a>
         )}
       </div>
       <div className="tabs" role="tablist">
-        {visible.map((t) => (
-          <button key={t.key} role="tab" aria-selected={tab === t.key} className={tab === t.key ? "on" : ""} onClick={() => setTab(t.key)}>
-            {t.label}
+        {visible.map((x) => (
+          <button key={x.key} role="tab" aria-selected={tab === x.key} className={tab === x.key ? "on" : ""} onClick={() => setTab(x.key)}>
+            {x.label}
           </button>
         ))}
       </div>
@@ -73,7 +74,7 @@ function Support() {
     const body = { email, days, note, scopeType, ...(scopeType === "organization" ? {} : { scopeId }) };
     const g = await action.run(() => api<SupportGrant>("POST", "/team/support", body));
     if (g) {
-      setMessage(`${g.adminEmail} can read your menus until ${dateTime(g.expiresAt)}.`);
+      setMessage(t("{email} can read your menus until {date}.", { email: g.adminEmail, date: dateTime(g.expiresAt) }));
       setEmail("");
       setNote("");
       await list.reload();
@@ -81,9 +82,9 @@ function Support() {
   };
 
   const revoke = async (g: SupportGrant) => {
-    if (!confirm(`End support access for ${g.adminEmail} now?`)) return;
+    if (!confirm(t("End support access for {email} now?", { email: g.adminEmail }))) return;
     if (await action.run(() => api("POST", `/team/support/${g.id}/revoke`))) {
-      setMessage("Support access ended.");
+      setMessage(t("Support access ended."));
       await list.reload();
     }
   };
@@ -96,15 +97,16 @@ function Support() {
       <Notice kind="success">{message}</Notice>
       <Notice kind="error">{action.error}</Notice>
       <p className="muted">
-        Platform support can look at your menus, prices and activity to help you, but can never change, approve or publish anything. Nobody can sign in as you or your team. Everything support
-        opens is recorded in the activity log.
+        {t(
+          "Platform support can look at your menus, prices and activity to help you, but can never change, approve or publish anything. Nobody can sign in as you or your team. Everything support opens is recorded in the activity log.",
+        )}
       </p>
       <table className="table card">
         <thead>
           <tr>
-            <th>Platform admin</th>
-            <th>Covers</th>
-            <th>Until</th>
+            <th>{t("Platform admin")}</th>
+            <th>{t("Covers")}</th>
+            <th>{t("Until")}</th>
             <th />
           </tr>
         </thead>
@@ -112,7 +114,7 @@ function Support() {
           {list.data.length === 0 && (
             <tr>
               <td colSpan={4} className="muted">
-                Nobody from the platform has support access.
+                {t("Nobody from the platform has support access.")}
               </td>
             </tr>
           )}
@@ -125,12 +127,16 @@ function Support() {
               </td>
               <td>{g.scopeName}</td>
               <td>
-                {g.status === "active" ? <span className="pill warn">Until {dateTime(g.expiresAt)}</span> : <span className="pill">{g.status === "revoked" ? `Ended ${dateTime(g.revokedAt)}` : `Expired ${dateTime(g.expiresAt)}`}</span>}
+                {g.status === "active" ? (
+                  <span className="pill warn">{t("Until {date}", { date: dateTime(g.expiresAt) })}</span>
+                ) : (
+                  <span className="pill">{g.status === "revoked" ? t("Ended {date}", { date: dateTime(g.revokedAt) }) : t("Expired {date}", { date: dateTime(g.expiresAt) })}</span>
+                )}
               </td>
               <td className="actions">
                 {g.status === "active" && (
                   <button className="link danger" disabled={action.busy} onClick={() => void revoke(g)}>
-                    End now
+                    {t("End now")}
                   </button>
                 )}
               </td>
@@ -139,36 +145,35 @@ function Support() {
         </tbody>
       </table>
       <form className="card stack" onSubmit={open}>
-        <h2>Give support access</h2>
+        <h2>{t("Give support access")}</h2>
         <label>
-          Platform admin's email
+          {t("Platform admin's email")}
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="support@…" />
         </label>
         <ScopePicker
           scopeType={scopeType}
           scopeId={scopeId}
-          onChange={(t, id) => {
-            setScopeType(t);
+          onChange={(type, id) => {
+            setScopeType(type);
             setScopeId(id);
           }}
         />
         <label>
-          For how long
+          {t("For how long")}
           <Select value={days} onChange={(e) => setDays(Number(e.target.value))}>
             {[1, 2, 3, 5, 7, 10, 14].map((d) => (
               <option key={d} value={d}>
-                {d === 1 ? "1 day" : `${d} days`}
-                {d === 3 ? " (usual)" : d === 14 ? " (longest allowed)" : ""}
+                {d === 3 ? t("{n} days (usual)", { n: d }) : d === 14 ? t("{n} days (longest allowed)", { n: d }) : tn(d, "{n} day", "{n} days")}
               </option>
             ))}
           </Select>
         </label>
         <label>
-          What do you need help with? (optional)
+          {t("What do you need help with? (optional)")}
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
         </label>
         <button className="primary" disabled={action.busy}>
-          Give read-only access
+          {t("Give read-only access")}
         </button>
       </form>
     </>
@@ -184,32 +189,32 @@ function ScopePicker({ scopeType, scopeId, onChange, allowOrg = true }: { scopeT
   return (
     <div className="grid-2">
       <label>
-        Where
+        {t("Where")}
         <Select
           value={scopeType}
           onChange={(e) => {
-            const t = e.target.value as ScopeType;
-            onChange(t, t === "brand" ? brands[0]?.id ?? "" : t === "branch" ? branches[0]?.id ?? "" : "");
+            const type = e.target.value as ScopeType;
+            onChange(type, type === "brand" ? brands[0]?.id ?? "" : type === "branch" ? branches[0]?.id ?? "" : "");
           }}
         >
-          {allowOrg && <option value="organization">All brands and branches</option>}
-          <option value="brand">One brand (all its branches)</option>
-          <option value="branch">One branch</option>
+          {allowOrg && <option value="organization">{t("All brands and branches")}</option>}
+          <option value="brand">{t("One brand (all its branches)")}</option>
+          <option value="branch">{t("One branch")}</option>
         </Select>
       </label>
       {scopeType !== "organization" && (
         <label>
-          {scopeType === "brand" ? "Brand" : "Branch"}
+          {scopeType === "brand" ? t("Brand") : t("Branch")}
           <Select value={scopeId} onChange={(e) => onChange(scopeType, e.target.value)}>
             {scopeType === "brand"
               ? brands.map((b) => (
                   <option key={b.id} value={b.id}>
-                    {b.nameEn}
+                    {nm(b)}
                   </option>
                 ))
               : branches.map((b) => (
                   <option key={b.id} value={b.id}>
-                    {brands.find((x) => x.id === b.brandId)?.nameEn} · {b.nameEn}
+                    {nm(brands.find((x) => x.id === b.brandId))} · {nm(b)}
                   </option>
                 ))}
           </Select>
@@ -232,19 +237,24 @@ function People() {
   const ask = useConfirm();
 
   const removeGrant = async (m: Member, grantId: string, roleName: string) => {
-    if (!confirm(`Remove ${roleName} from ${m.user.name || m.user.email}? It takes effect on their next click.`)) return;
+    if (!confirm(t("Remove {role} from {name}? It takes effect on their next click.", { role: roleName, name: m.user.name || m.user.email }))) return;
     setLink(null);
     if (await action.run(() => api("DELETE", `/team/grants/${grantId}`))) {
-      setMessage("Access removed.");
+      setMessage(t("Access removed."));
       await members.reload();
     }
   };
 
   /** Lost phone: they sign in with their password alone and set two-step up again. */
   const resetTwoStep = async (m: Member) => {
-    if (!(await ask({ title: `Turn off two-step sign-in for ${m.user.name || m.user.email}?`, body: "For a lost phone. They're signed out everywhere, then sign in with their password alone and can set it up again from Your account.", confirmLabel: "Turn off", danger: true }))) return;
+    if (!(await ask({
+          title: t("Turn off two-step sign-in for {name}?", { name: m.user.name || m.user.email }),
+          body: t("For a lost phone. They're signed out everywhere, then sign in with their password alone and can set it up again from Your account."),
+          confirmLabel: t("Turn off"),
+          danger: true,
+        }))) return;
     if (await action.run(() => api("POST", `/team/members/${m.user.id}/two-step/reset`))) {
-      setMessage(`Two-step sign-in is off for ${m.user.email}.`);
+      setMessage(t("Two-step sign-in is off for {email}.", { email: m.user.email }));
       await members.reload();
     }
   };
@@ -254,7 +264,7 @@ function People() {
     const r = await action.run(() => api("POST", `/team/members/${m.user.id}/resend-invite`));
     if (!r) return;
     setLink(linkOf(r));
-    setMessage(linkOf(r) ? null : `Invitation sent again to ${m.user.email}.`);
+    setMessage(linkOf(r) ? null : t("Invitation sent again to {email}.", { email: m.user.email }));
   };
 
   if (members.error) return <Notice kind="error">{members.error}</Notice>;
@@ -264,7 +274,7 @@ function People() {
     <>
       {me && !me.user.twoStep && me.grants.some((g) => g.scopeType === "organization") && (
         <Notice kind="warning">
-          As an Owner you can change everything. Protect your account with <Link to="/account">two-step sign-in</Link>.
+          {tx("As an Owner you can change everything. Protect your account with {link}.", { link: <Link to="/account">{t("two-step sign-in")}</Link> })}
         </Notice>
       )}
       <Notice kind="success">{message}</Notice>
@@ -272,14 +282,14 @@ function People() {
       <Notice kind="error">{action.error}</Notice>
       <div className="row-end">
         <button className="primary" onClick={() => setAdding("new")}>
-          Add a person
+          {t("Add a person")}
         </button>
       </div>
       <table className="table card">
         <thead>
           <tr>
-            <th>Person</th>
-            <th>Access</th>
+            <th>{t("Person")}</th>
+            <th>{t("Access")}</th>
             <th />
           </tr>
         </thead>
@@ -289,19 +299,21 @@ function People() {
               <td>
                 <strong>{m.user.name || m.user.email}</strong>
                 <small className="muted block">{m.user.email}</small>
-                {m.user.status === "invited" && <span className="pill warn">Invited</span>}
-                {m.user.twoStep && <span className="pill ok" title="Signs in with a code from an authenticator app">Two-step</span>}
-                {m.user.status === "disabled" && <span className="pill">Disabled</span>}
+                {m.user.status === "invited" && <span className="pill warn">{t("Invited")}</span>}
+                {m.user.twoStep && <span className="pill ok" title={t("Signs in with a code from an authenticator app")}>
+                    {t("Two-step")}
+                  </span>}
+                {m.user.status === "disabled" && <span className="pill">{t("Disabled")}</span>}
               </td>
               <td>
                 <ul className="grants">
                   {m.grants.map((g) => (
                     <li key={g.id}>
                       <strong>{g.roleName}</strong> · {g.scopeName ?? g.scopeType}
-                      {g.expiresAt && <span className={`pill${g.expired ? "" : " warn"}`}>{g.expired ? "Expired" : `Until ${dateTime(g.expiresAt)}`}</span>}
+                      {g.expiresAt && <span className={`pill${g.expired ? "" : " warn"}`}>{g.expired ? t("Expired") : t("Until {date}", { date: dateTime(g.expiresAt) })}</span>}
                       {m.user.id !== me?.user.id && g.roleName !== "Owner" && (
                         <button className="link danger" onClick={() => void removeGrant(m, g.id, g.roleName)}>
-                          Remove
+                          {t("Remove")}
                         </button>
                       )}
                     </li>
@@ -311,17 +323,17 @@ function People() {
               <td className="actions">
                 {m.user.id !== me?.user.id && (
                   <button className="ghost" onClick={() => setAdding(m)}>
-                    Give access
+                    {t("Give access")}
                   </button>
                 )}
                 {m.user.twoStep && m.user.id !== me?.user.id && me?.grants.some((g) => g.scopeType === "organization") && (
                   <button className="ghost" onClick={() => void resetTwoStep(m)}>
-                    Turn off two-step…
+                    {t("Turn off two-step…")}
                   </button>
                 )}
                 {m.user.status === "invited" && (
                   <button className="ghost" onClick={() => void resend(m)}>
-                    Resend invite
+                    {t("Resend invite")}
                   </button>
                 )}
               </td>
@@ -365,29 +377,36 @@ function AddAccess({ member, roles, onClose, onDone }: { member: Member | null; 
       ? await run(() => api("POST", `/team/members/${member.user.id}/grants`, { grants: [grant] }))
       : await run(() => api<{ invited: boolean; link?: string }>("POST", "/team/members", { email, name, grants: [grant] }));
     if (!r) return;
-    if (member) return onDone(`Access given to ${member.user.name || member.user.email}.`);
+    if (member) return onDone(t("Access given to {name}.", { name: member.user.name || member.user.email }));
     const added = r as { invited: boolean; link?: string };
-    onDone(!added.invited ? `Access given to ${email}.` : added.link ? `Added ${email}.` : `Added ${email}. They've been emailed an invitation to set their password.`, added.link);
+    onDone(
+      !added.invited
+        ? t("Access given to {name}.", { name: email })
+        : added.link
+          ? t("Added {email}.", { email })
+          : t("Added {email}. They've been emailed an invitation to set their password.", { email }),
+      added.link,
+    );
   };
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-        <h2>{member ? `Give ${member.user.name || member.user.email} access` : "Add a person"}</h2>
+        <h2>{member ? t("Give {name} access", { name: member.user.name || member.user.email }) : t("Add a person")}</h2>
         {!member && (
           <div className="grid-2">
             <label>
-              Email
+              {t("Email")}
               <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
             </label>
             <label>
-              Name
+              {t("Name")}
               <input value={name} onChange={(e) => setName(e.target.value)} />
             </label>
           </div>
         )}
         <label>
-          Role
+          {t("Role")}
           <Select value={roleId} onChange={(e) => setRoleId(e.target.value)}>
             {roles.map((r) => (
               <option key={r.id} value={r.id}>
@@ -400,22 +419,22 @@ function AddAccess({ member, roles, onClose, onDone }: { member: Member | null; 
         <ScopePicker
           scopeType={scopeType}
           scopeId={scopeId}
-          onChange={(t, id) => {
-            setScopeType(t);
+          onChange={(type, id) => {
+            setScopeType(type);
             setScopeId(id);
           }}
         />
         <label className="narrow">
-          Until (optional)
+          {t("Until (optional)")}
           <input type="date" value={until} onChange={(e) => setUntil(e.target.value)} />
         </label>
         <Notice kind="error">{error}</Notice>
         <div className="row-end">
           <button type="button" className="ghost" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button className="primary" disabled={busy || !roleId}>
-            {member ? "Give access" : "Add and send invitation"}
+            {member ? t("Give access") : t("Add and send invitation")}
           </button>
         </div>
       </form>
@@ -432,7 +451,7 @@ const CAPABILITY_GROUPS: { title: string; prefixes: string[] }[] = [
   { title: "Sold out", prefixes: ["availability."] },
   { title: "Promotions and branding", prefixes: ["promotion.", "branding.", "banner."] },
   { title: "Approve and publish", prefixes: ["approve.", "publish", "menu.rollback", "qr."] },
-  { title: "Insights", prefixes: ["analytics.", "audit."] },
+  { title: "Insights|group", prefixes: ["analytics.", "audit."] },
 ];
 
 function Roles() {
@@ -447,9 +466,9 @@ function Roles() {
   if (!roles.data || !caps.data) return <Loading />;
 
   const archive = async (r: Role) => {
-    if (!confirm(`Archive the ${r.name} role?`)) return;
+    if (!confirm(t("Archive the {name} role?", { name: r.name }))) return;
     if (await action.run(() => api("POST", `/team/roles/${r.id}/archive`))) {
-      setMessage(`${r.name} archived.`);
+      setMessage(t("{name} archived.", { name: r.name }));
       await roles.reload();
     }
   };
@@ -461,16 +480,16 @@ function Roles() {
       {can("roles.manage") && (
         <div className="row-end">
           <button className="primary" onClick={() => setEditing("new")}>
-            New role
+            {t("New role")}
           </button>
         </div>
       )}
       <table className="table card">
         <thead>
           <tr>
-            <th>Role</th>
-            <th className="num">Permissions</th>
-            <th className="num">People</th>
+            <th>{t("Role")}</th>
+            <th className="num">{t("Permissions")}</th>
+            <th className="num">{t("People")}</th>
             <th />
           </tr>
         </thead>
@@ -481,18 +500,18 @@ function Roles() {
               <tr key={r.id}>
                 <td>
                   <strong>{r.name}</strong>
-                  {r.locked && <span className="pill">Set by the platform</span>}
+                  {r.locked && <span className="pill">{t("Set by the platform")}</span>}
                   <small className="muted block">{r.description}</small>
                 </td>
                 <td className="num">{r.capabilities.length}</td>
                 <td className="num">{r.assigned}</td>
                 <td className="actions">
                   <button className="ghost" onClick={() => setEditing(r)}>
-                    {can("roles.manage") && !r.locked ? "Edit" : "View"}
+                    {can("roles.manage") && !r.locked ? t("Edit") : t("View")}
                   </button>
                   {can("roles.manage") && !r.locked && r.assigned === 0 && (
                     <button className="ghost danger" onClick={() => void archive(r)}>
-                      Archive
+                      {t("Archive")}
                     </button>
                   )}
                 </td>
@@ -547,27 +566,27 @@ function RoleEditor({ role, capabilities, readOnly, onClose, onSaved }: { role: 
     e.preventDefault();
     const body = { name, description, capabilities: [...selected] };
     const r = role ? await run(() => api("PATCH", `/team/roles/${role.id}`, body)) : await run(() => api("POST", "/team/roles", body));
-    if (r) onSaved(role ? `${name} updated. Everyone with this role gets the change on their next click.` : `${name} created.`);
+    if (r) onSaved(role ? t("{name} updated. Everyone with this role gets the change on their next click.", { name }) : t("{name} created.", { name }));
   };
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <form className="dialog wide" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-        <h2>{role ? role.name : "New role"}</h2>
+        <h2>{role ? role.name : t("New role")}</h2>
         <div className="grid-2">
           <label>
-            Name
+            {t("Name")}
             <input value={name} onChange={(e) => setName(e.target.value)} disabled={readOnly} required />
           </label>
           <label>
-            Description
+            {t("Description")}
             <input value={description} onChange={(e) => setDescription(e.target.value)} disabled={readOnly} />
           </label>
         </div>
         <div className="cap-groups">
           {groups.map((g) => (
             <fieldset key={g.title}>
-              <legend>{g.title}</legend>
+              <legend>{t(g.title)}</legend>
               {g.items.map((c) => (
                 <label key={c.key} className="check">
                   <input type="checkbox" checked={selected.has(c.key)} onChange={() => toggle(c.key)} disabled={readOnly} />
@@ -580,11 +599,11 @@ function RoleEditor({ role, capabilities, readOnly, onClose, onSaved }: { role: 
         <Notice kind="error">{error}</Notice>
         <div className="row-end">
           <button type="button" className="ghost" onClick={onClose}>
-            {readOnly ? "Close" : "Cancel"}
+            {readOnly ? t("Close") : t("Cancel")}
           </button>
           {!readOnly && (
             <button className="primary" disabled={busy}>
-              Save role
+              {t("Save role")}
             </button>
           )}
         </div>
@@ -615,12 +634,12 @@ function Rules() {
 
   const scopeName = (r: { scopeType: ScopeType; scopeId: string }) =>
     r.scopeType === "organization"
-      ? "Everywhere"
+      ? t("Everywhere")
       : r.scopeType === "brand"
-        ? brands.find((b) => b.id === r.scopeId)?.nameEn ?? "A brand"
+        ? nm(brands.find((b) => b.id === r.scopeId)) || t("A brand")
         : (() => {
             const b = branches.find((x) => x.id === r.scopeId);
-            return b ? `${brands.find((x) => x.id === b.brandId)?.nameEn} · ${b.nameEn}` : "A branch";
+            return b ? `${nm(brands.find((x) => x.id === b.brandId))} · ${nm(b)}` : t("A branch");
           })();
 
   const orgRule = (c: ChangeCategory) => data.rules.find((r) => r.category === c && r.scopeType === "organization");
@@ -634,7 +653,7 @@ function Rules() {
 
   const remove = async (r: ApprovalRule) => {
     if (await action.run(() => api("DELETE", `/team/approval-rules/${r.id}`))) {
-      setMessage("Exception removed. The broader rule applies again.");
+      setMessage(t("Exception removed. The broader rule applies again."));
       await reload();
     }
   };
@@ -644,13 +663,13 @@ function Rules() {
       <Notice kind="success">{message}</Notice>
       <Notice kind="error">{action.error}</Notice>
       <section className="card">
-        <h2>Everywhere</h2>
+        <h2>{t("Everywhere")}</h2>
         <table className="table">
           <thead>
             <tr>
-              <th>Kind of change</th>
-              <th>Needs a second person</th>
-              <th>Author may approve their own</th>
+              <th>{t("Kind of change")}</th>
+              <th>{t("Needs a second person")}</th>
+              <th>{t("Author may approve their own")}</th>
             </tr>
           </thead>
           <tbody>
@@ -658,22 +677,22 @@ function Rules() {
               const rule = orgRule(c) ?? { ...data.defaults[c] };
               return (
                 <tr key={c}>
-                  <td>{CATEGORY_LABELS[c] ?? c}</td>
+                  <td>{t(CATEGORY_LABELS[c] ?? c)}</td>
                   <td>
                     <input
                       type="checkbox"
-                      aria-label={`${CATEGORY_LABELS[c]} needs approval`}
+                      aria-label={t("{category} needs approval", { category: t(CATEGORY_LABELS[c] ?? c) })}
                       checked={rule.required}
-                      onChange={(e) => void save({ category: c, scopeType: "organization", required: e.target.checked, allowSelfApproval: rule.allowSelfApproval }, "Rule saved.")}
+                      onChange={(e) => void save({ category: c, scopeType: "organization", required: e.target.checked, allowSelfApproval: rule.allowSelfApproval }, t("Rule saved."))}
                     />
                   </td>
                   <td>
                     <input
                       type="checkbox"
-                      aria-label={`${CATEGORY_LABELS[c]} self-approval`}
+                      aria-label={t("{category} self-approval", { category: t(CATEGORY_LABELS[c] ?? c) })}
                       checked={rule.allowSelfApproval}
                       disabled={!rule.required}
-                      onChange={(e) => void save({ category: c, scopeType: "organization", required: rule.required, allowSelfApproval: e.target.checked }, "Rule saved.")}
+                      onChange={(e) => void save({ category: c, scopeType: "organization", required: rule.required, allowSelfApproval: e.target.checked }, t("Rule saved."))}
                     />
                   </td>
                 </tr>
@@ -681,13 +700,13 @@ function Rules() {
             })}
           </tbody>
         </table>
-        <small className="muted">Owners can always approve their own changes; it's recorded in the activity log.</small>
+        <small className="muted">{t("Owners can always approve their own changes; it's recorded in the activity log.")}</small>
       </section>
 
       <section className="card">
-        <h2>Exceptions for a brand or branch</h2>
+        <h2>{t("Exceptions for a brand or branch")}</h2>
         {data.rules.filter((r) => r.scopeType !== "organization").length === 0 ? (
-          <p className="muted">None yet.</p>
+          <p className="muted">{t("None yet.")}</p>
         ) : (
           <table className="table">
             <tbody>
@@ -696,11 +715,11 @@ function Rules() {
                 .map((r) => (
                   <tr key={r.id}>
                     <td>{scopeName(r)}</td>
-                    <td>{CATEGORY_LABELS[r.category] ?? r.category}</td>
-                    <td>{r.required ? (r.allowSelfApproval ? "Approval, author may self-approve" : "Needs approval") : "No approval"}</td>
+                    <td>{t(CATEGORY_LABELS[r.category] ?? r.category)}</td>
+                    <td>{r.required ? (r.allowSelfApproval ? t("Approval, author may self-approve") : t("Needs approval")) : t("No approval")}</td>
                     <td className="actions">
                       <button className="link danger" onClick={() => void remove(r)}>
-                        Remove
+                        {t("Remove")}
                       </button>
                     </td>
                   </tr>
@@ -709,29 +728,29 @@ function Rules() {
           </table>
         )}
         <div className="stack">
-          <h3>Add an exception</h3>
+          <h3>{t("Add an exception")}</h3>
           <ScopePicker
             allowOrg={false}
             scopeType={scopeType}
             scopeId={scopeId}
-            onChange={(t, id) => {
-              setScopeType(t);
+            onChange={(type, id) => {
+              setScopeType(type);
               setScopeId(id);
             }}
           />
           <label>
-            Kind of change
+            {t("Kind of change")}
             <Select value={category} onChange={(e) => setCategory(e.target.value as ChangeCategory)}>
               {data.categories.map((c) => (
                 <option key={c} value={c}>
-                  {CATEGORY_LABELS[c] ?? c}
+                  {t(CATEGORY_LABELS[c] ?? c)}
                 </option>
               ))}
             </Select>
           </label>
           <div className="row-end">
-            <button onClick={() => void save({ category, scopeType, scopeId, required: false }, "Exception saved: no approval needed there.")}>No approval needed here</button>
-            <button onClick={() => void save({ category, scopeType, scopeId, required: true }, "Exception saved: approval needed there.")}>Approval needed here</button>
+            <button onClick={() => void save({ category, scopeType, scopeId, required: false }, t("Exception saved: no approval needed there."))}>{t("No approval needed here")}</button>
+            <button onClick={() => void save({ category, scopeType, scopeId, required: true }, t("Exception saved: approval needed there."))}>{t("Approval needed here")}</button>
           </div>
         </div>
       </section>

@@ -8,6 +8,10 @@ import { useSession } from "../session";
 import { useConfirm } from "../Confirm";
 import { ScheduleEditor, cleanSchedule, scheduleText } from "../schedule";
 import { Bilingual, Loading, Notice, useAction, useLoad } from "../ui";
+import { nm, t } from "../i18n";
+
+/** A catalog name ({ en, ar }) in the dashboard's language. */
+const ln = (n: Localized) => nm({ nameEn: n.en, nameAr: n.ar });
 
 const STYLES = { highlight: "Gold", deep: "Charcoal", warm: "Warm" } as const;
 
@@ -30,44 +34,50 @@ export function Banners() {
   const { busy, error, run } = useAction();
 
   const remove = async (b: BannerRecord) => {
-    if (!(await ask({ title: `Remove "${b.headline.en || b.headline.ar}"?`, body: "Branches drop it at their next publish or design publish.", confirmLabel: "Remove banner", danger: true }))) return;
+    if (!(await ask({ title: t("Remove \"{name}\"?", { name: ln(b.headline) }), body: t("Branches drop it at their next publish or design publish."), confirmLabel: t("Remove banner"), danger: true }))) return;
     if (await run(() => api("POST", `/banners/${b.id}/archive`))) {
-      setSaved("Banner removed from the draft.");
+      setSaved(t("Banner removed from the draft."));
       await list.reload();
     }
   };
 
   if (list.error || catalog.error) return <Notice kind="error">{list.error ?? catalog.error}</Notice>;
-  if (!list.data || !catalog.data) return <Loading what="banners" />;
-  const section = (id: string | null) => catalog.data!.categories.find((c) => c.id === id)?.name.en;
-  const offer = (id: string | null) => offers.data?.find((p) => p.id === id)?.nameEn;
-  const branchName = (id: string) => brandBranches.find((b) => b.id === id)?.nameEn ?? "Another branch";
+  if (!list.data || !catalog.data) return <Loading what={t("banners")} />;
+  const section = (id: string | null) => {
+    const c = catalog.data!.categories.find((c) => c.id === id);
+    return c ? ln(c.name) : undefined;
+  };
+  const offer = (id: string | null) => {
+    const p = offers.data?.find((p) => p.id === id);
+    return p ? nm(p) : undefined;
+  };
+  const branchName = (id: string) => nm(brandBranches.find((b) => b.id === id)) || t("Another branch");
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Banners</h1>
-          <p className="muted">{brand?.nameEn}: the slides at the top of the guest menu. Guests see changes when a branch publishes, or when the design is published.</p>
+          <h1>{t("Banners")}</h1>
+          <p className="muted">{t("{brand}: the slides at the top of the guest menu. Guests see changes when a branch publishes, or when the design is published.", { brand: nm(brand) })}</p>
         </div>
         {can("banner.edit") && (
           <button className="primary" onClick={() => setEditing("new")}>
-            New banner
+            {t("New banner")}
           </button>
         )}
       </div>
       <Notice kind="success">{saved}</Notice>
       <Notice kind="error">{error}</Notice>
       {list.data.length === 0 ? (
-        <p className="card muted">No banners.</p>
+        <p className="card muted">{t("No banners.")}</p>
       ) : (
         <table className="table card">
           <thead>
             <tr>
-              <th>Banner</th>
-              <th>Opens</th>
-              <th>Where and when</th>
-              <th className="num">Order</th>
+              <th>{t("Banner")}</th>
+              <th>{t("Opens")}</th>
+              <th>{t("Where and when")}</th>
+              <th className="num">{t("Order")}</th>
               <th />
             </tr>
           </thead>
@@ -75,14 +85,14 @@ export function Banners() {
             {list.data.map((b) => (
               <tr key={b.id}>
                 <td>
-                  <span className={`banner-chip banner-${b.style}`}>{b.badge || STYLES[b.style]}</span>
+                  <span className={`banner-chip banner-${b.style}`}>{b.badge || t(STYLES[b.style])}</span>
                   <Bilingual en={b.headline.en} ar={b.headline.ar} />
                 </td>
                 <td>
                   <small>{section(b.categoryId) ?? offer(b.promotionId) ?? "—"}</small>
                 </td>
                 <td>
-                  <small>{b.branchIds.length ? b.branchIds.map(branchName).join(", ") : "All branches"}</small>
+                  <small>{b.branchIds.length ? b.branchIds.map(branchName).join(t(", ")) : t("All branches")}</small>
                   <small className="muted block">{scheduleText(b.schedule)}</small>
                 </td>
                 <td className="num">{b.sort}</td>
@@ -90,10 +100,10 @@ export function Banners() {
                   {can("banner.edit") && (
                     <>
                       <button className="ghost" onClick={() => setEditing(b)}>
-                        Edit
+                        {t("Edit")}
                       </button>
                       <button className="ghost" disabled={busy} onClick={() => void remove(b)}>
-                        Remove
+                        {t("Remove")}
                       </button>
                     </>
                   )}
@@ -126,11 +136,11 @@ function LocalizedInputs({ label, value, onChange, placeholder }: { label: strin
   return (
     <div className="grid-2">
       <label>
-        {label} (English)
+        {t("{label} (English)", { label: t(label) })}
         <input value={value.en} maxLength={120} onChange={(e) => onChange({ ...value, en: e.target.value })} placeholder={placeholder?.[0]} />
       </label>
       <label>
-        {label} (عربي)
+        {t(label)} (عربي)
         <input dir="rtl" lang="ar" value={value.ar} maxLength={120} onChange={(e) => onChange({ ...value, ar: e.target.value })} placeholder={placeholder?.[1]} />
       </label>
     </div>
@@ -142,7 +152,7 @@ function EditBanner(props: {
   banner: BannerRecord | null;
   sections: Catalog["categories"];
   offers: Promotion[];
-  branches: { id: string; nameEn: string }[];
+  branches: { id: string; nameEn: string; nameAr?: string | null }[];
   onClose: () => void;
   onSaved: (msg: string) => void;
 }) {
@@ -162,9 +172,9 @@ function EditBanner(props: {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!headline.en.trim() && !headline.ar.trim()) return setError("Give the banner a headline.");
-    if (!/^-?\d+$/.test(sort.trim())) return setError("Order must be a whole number.");
-    if (schedule.weekly?.some((w) => !w.days.length)) return setError("Pick at least one day for each set of hours.");
+    if (!headline.en.trim() && !headline.ar.trim()) return setError(t("Give the banner a headline."));
+    if (!/^-?\d+$/.test(sort.trim())) return setError(t("Order must be a whole number."));
+    if (schedule.weekly?.some((w) => !w.days.length)) return setError(t("Pick at least one day for each set of hours."));
     const body = {
       kicker,
       headline,
@@ -179,57 +189,57 @@ function EditBanner(props: {
       sort: Number(sort),
     };
     const ok = await run(() => (b ? api("PATCH", `/banners/${b.id}`, body) : api("POST", `/brands/${brandId}/banners`, body)));
-    if (ok) onSaved(`Saved "${headline.en || headline.ar}" to the draft.`);
+    if (ok) onSaved(t("Saved \"{name}\" to the draft.", { name: ln(headline) }));
   };
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <form className="dialog wide" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={b ? "Edit banner" : "New banner"}>
-        <h2>{b ? "Edit banner" : "New banner"}</h2>
+      <form className="dialog wide" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={b ? t("Edit banner") : t("New banner")}>
+        <h2>{b ? t("Edit banner") : t("New banner")}</h2>
         <LocalizedInputs label="Small text above" value={kicker} onChange={setKicker} placeholder={["Today only", "اليوم فقط"]} />
         <LocalizedInputs label="Headline" value={headline} onChange={setHeadline} placeholder={["Lunch deal", "عرض الغداء"]} />
         <LocalizedInputs label="Details" value={meta} onChange={setMeta} placeholder={["Every day 12–5", "يوميًا ١٢–٥"]} />
         <div className="grid-3">
           <label>
-            Big badge text
+            {t("Big badge text")}
             <input value={badge} maxLength={12} onChange={(e) => setBadge(e.target.value)} placeholder="-20%" />
           </label>
           <label>
-            Color
+            {t("Color")}
             <Select value={style} onChange={(e) => setStyle(e.target.value as BannerRecord["style"])}>
               {Object.entries(STYLES).map(([k, v]) => (
                 <option key={k} value={k}>
-                  {v}
+                  {t(v)}
                 </option>
               ))}
             </Select>
           </label>
           <label>
-            Order
+            {t("Order")}
             <input inputMode="numeric" value={sort} onChange={(e) => setSort(e.target.value)} />
-            <small className="muted">Lower shows first.</small>
+            <small className="muted">{t("Lower shows first.")}</small>
           </label>
         </div>
         <label>
-          Image link (https, optional)
+          {t("Image link (https, optional)")}
           <input type="url" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://…" />
         </label>
         <label>
-          Tapping it opens
+          {t("Tapping it opens")}
           <Select value={opens} onChange={(e) => setOpens(e.target.value)}>
-            <option value="">Nothing</option>
-            <optgroup label="A section">
+            <option value="">{t("Nothing")}</option>
+            <optgroup label={t("A section")}>
               {sections.map((c) => (
                 <option key={c.id} value={`c:${c.id}`}>
-                  {c.name.en || c.name.ar}
+                  {ln(c.name)}
                 </option>
               ))}
             </optgroup>
             {offers.length > 0 && (
-              <optgroup label="An offer's dishes">
+              <optgroup label={t("An offer's dishes")}>
                 {offers.map((p) => (
                   <option key={p.id} value={`p:${p.id}`}>
-                    {p.nameEn || p.nameAr}
+                    {nm(p)}
                   </option>
                 ))}
               </optgroup>
@@ -237,10 +247,10 @@ function EditBanner(props: {
           </Select>
         </label>
         <div>
-          <p className="label">Branches</p>
+          <p className="label">{t("Branches")}</p>
           <div className="chips">
             <button type="button" className={`chip${branchIds.length === 0 ? " on" : ""}`} aria-pressed={branchIds.length === 0} onClick={() => setBranchIds([])}>
-              All branches
+              {t("All branches")}
             </button>
             {branches.map((br) => (
               <button
@@ -250,7 +260,7 @@ function EditBanner(props: {
                 aria-pressed={branchIds.includes(br.id)}
                 onClick={() => setBranchIds((x) => (x.includes(br.id) ? x.filter((y) => y !== br.id) : [...x, br.id]))}
               >
-                {br.nameEn}
+                {nm(br)}
               </button>
             ))}
           </div>
@@ -259,10 +269,10 @@ function EditBanner(props: {
         <Notice kind="error">{error}</Notice>
         <div className="row-end">
           <button type="button" className="ghost" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button className="primary" disabled={busy}>
-            {busy ? "Saving…" : "Save"}
+            {busy ? t("Saving…") : t("Save")}
           </button>
         </div>
       </form>

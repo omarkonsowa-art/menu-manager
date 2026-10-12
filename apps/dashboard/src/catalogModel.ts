@@ -1,5 +1,6 @@
 import { BADGE_LABELS, DIETARY_LABELS, type Badge, type Dietary } from "@menu/core";
 import type { EditorCatalog, EditorProduct, Product } from "./api";
+import { lang } from "./i18n";
 
 /**
  * What the Master Catalog screen knows about each item without asking the server again: where it
@@ -67,9 +68,14 @@ export function tagKeys(p: Product): string[] {
   return [...(p.badges ?? []), ...(p.dietary ?? [])];
 }
 
+/** A tag's name on screen, in the dashboard's language. */
 export function tagLabel(key: string): string {
-  return BADGE_LABELS[key as Badge]?.en ?? DIETARY_LABELS[key as Dietary]?.en ?? key;
+  const l = lang() === "ar" ? "ar" : "en";
+  return BADGE_LABELS[key as Badge]?.[l] ?? DIETARY_LABELS[key as Dietary]?.[l] ?? key;
 }
+
+/** A tag's English name, which search matches on whatever the dashboard's language. */
+const tagLabelEn = (key: string) => BADGE_LABELS[key as Badge]?.en ?? DIETARY_LABELS[key as Dietary]?.en ?? key;
 
 export function issuesOf(p: EditorProduct, placed: boolean): Issue[] {
   const out: Issue[] = [];
@@ -109,7 +115,7 @@ export function normalize(text: string): string {
 
 /** Everything search looks at for one item: both names and descriptions, SKU, POS reference, tags. */
 export function searchText(p: EditorProduct): string {
-  return normalize([p.name.en, p.name.ar, p.description.en, p.description.ar, p.sku ?? "", p.posRef ?? "", ...tagKeys(p).map(tagLabel)].join(" "));
+  return normalize([p.name.en, p.name.ar, p.description.en, p.description.ar, p.sku ?? "", p.posRef ?? "", ...tagKeys(p).map(tagLabelEn)].join(" "));
 }
 
 export interface Row {

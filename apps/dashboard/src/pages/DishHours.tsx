@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api, type Product, type Schedule } from "../api";
 import { ScheduleEditor, cleanSchedule, scheduleText } from "../schedule";
 import { Notice, useAction } from "../ui";
+import { nm, t } from "../i18n";
 
 /**
  * Hours for a single dish (PRD section 4): breakfast-only items, a seasonal week, weekend specials.
@@ -13,11 +14,11 @@ import { Notice, useAction } from "../ui";
 export function DishHoursDialog({ product, onClose, onSaved }: { product: Product; onClose: () => void; onSaved: (msg: string) => void }) {
   const [schedule, setSchedule] = useState<Schedule>(product.schedule ?? {});
   const { busy, error, run } = useAction();
-  const name = product.name.en || product.name.ar;
+  const name = nm({ nameEn: product.name.en, nameAr: product.name.ar });
 
   const save = async (next: Schedule | null) => {
     if (await run(() => api("PUT", `/products/${product.id}/schedule`, { schedule: next }))) {
-      onSaved(next ? `"${name}" is now on ${scheduleText(next)}. Guests see that after each branch publishes.` : `"${name}" is always on again after each branch publishes.`);
+      onSaved(next ? t("\"{name}\" is now on {hours}. Guests see that after each branch publishes.", { name, hours: scheduleText(next) }) : t("\"{name}\" is always on again after each branch publishes.", { name }));
     }
   };
   const submit = (e: FormEvent) => {
@@ -27,24 +28,24 @@ export function DishHoursDialog({ product, onClose, onSaved }: { product: Produc
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={`Availability schedule for ${name}`}>
-        <h2>Availability schedule: {name}</h2>
+      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={t("Availability schedule for {name}", { name })}>
+        <h2>{t("Availability schedule: {name}", { name })}</h2>
         <p className="muted">
-          Outside these hours guests don't see the dish, even when its section is on. Applies to every branch, in each branch's local time.
+          {t("Outside these hours guests don't see the dish, even when its section is on. Applies to every branch, in each branch's local time.")}
         </p>
         <ScheduleEditor value={schedule} onChange={setSchedule} />
         <Notice kind="error">{error}</Notice>
         <div className="row-end">
           {product.schedule && (
             <button type="button" className="ghost" disabled={busy} onClick={() => void save(null)}>
-              Always on
+              {t("Always on")}
             </button>
           )}
           <button type="button" className="ghost" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button className="primary" disabled={busy}>
-            {busy ? "Saving…" : "Save to draft"}
+            {busy ? t("Saving…") : t("Save to draft")}
           </button>
         </div>
       </form>

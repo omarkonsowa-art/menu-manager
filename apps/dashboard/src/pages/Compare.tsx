@@ -5,6 +5,8 @@ import { get, type BranchProduct, type Catalog } from "../api";
 import { useOrg } from "../Shell";
 import { Loading, Notice, money, useLoad, useStored } from "../ui";
 import { normalize } from "../catalogModel";
+import { lname } from "../branchModel";
+import { nm, t, tn, tx } from "../i18n";
 
 /**
  * Branch price comparison: each item's master price beside what every branch charges. Overrides
@@ -40,49 +42,50 @@ export function Compare() {
   }, [data, query, sectionId, onlyDiff, brandBranches]);
 
   if (error) return <Notice kind="error">{error}</Notice>;
-  if (!data) return <Loading what="every branch's prices" />;
+  if (!data) return <Loading what={t("every branch's prices")} />;
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Branch comparison</h1>
+          <h1>{t("Branch comparison")}</h1>
           <p className="muted">
-            {brand?.nameEn}: master prices beside each of {brandBranches.length} branches. <span className="ovr">Override</span> marks a branch's own price.
+            {tn(brandBranches.length, "{brand}: master prices beside each of {n} branch.", "{brand}: master prices beside each of {n} branches.", { brand: nm(brand) })}{" "}
+            {tx("{override} marks a branch's own price.", { override: <span className="ovr">{t("Override")}</span> })}
           </p>
         </div>
       </div>
       <div className="filters">
         <div className="filter-row">
-          <input type="search" className="search" placeholder="Search items · English or عربي" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search items" />
-          <Select value={sectionId} onChange={(e) => setSectionId(e.target.value)} aria-label="Section" className="filter-select">
-            <option value="">All sections</option>
+          <input type="search" className="search" placeholder={t("Search items · English or عربي")} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("Search items")} />
+          <Select value={sectionId} onChange={(e) => setSectionId(e.target.value)} aria-label={t("Section")} className="filter-select">
+            <option value="">{t("All sections")}</option>
             {data.catalog.categories.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name.en}
+                {lname(c.name)}
               </option>
             ))}
           </Select>
           <label className="check">
             <input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />
-            Only items that differ somewhere
+            {t("Only items that differ somewhere")}
           </label>
           <span className="spacer" />
-          <span className="muted small">{rows.length} items</span>
+          <span className="muted small">{tn(rows.length, "{n} item", "{n} items")}</span>
         </div>
       </div>
       {rows.length === 0 ? (
-        <p className="muted empty">{onlyDiff ? "Every branch matches the master catalog for these items." : "No items match."}</p>
+        <p className="muted empty">{onlyDiff ? t("Every branch matches the master catalog for these items.") : t("No items match.")}</p>
       ) : (
         <div className="ledger-wrap">
           <table className="ledger compare-ledger">
             <thead>
               <tr>
-                <th className="sticky-col">Item</th>
-                <th className="num">Master</th>
+                <th className="sticky-col">{t("Item")}</th>
+                <th className="num">{t("Master")}</th>
                 {brandBranches.map((b) => (
                   <th key={b.id} className="num">
-                    <Link to={`/branches/${b.id}/overrides`}>{b.nameEn}</Link>
+                    <Link to={`/branches/${b.id}/overrides`}>{nm(b)}</Link>
                   </th>
                 ))}
               </tr>
@@ -94,23 +97,23 @@ export function Compare() {
                 return (
                   <tr key={p.id}>
                     <td className="sticky-col">
-                      <span className="item-name static">{p.name.en || p.name.ar}</span>
+                      <span className="item-name static">{lname(p.name)}</span>
                     </td>
                     <td className="num">
-                      {sizes && <small className="muted">from </small>}
+                      {sizes && <small className="muted">{t("from")} </small>}
                       {money(master)}
                     </td>
                     {brandBranches.map((b) => {
                       const s = data.byBranch.get(b.id)?.get(p.id);
-                      if (!s || !s.active) return <td key={b.id} className="num faint" title="Not sold at this branch">Not sold</td>;
+                      if (!s || !s.active) return <td key={b.id} className="num faint" title={t("Not sold at this branch")}>{t("Not sold")}</td>;
                       const optionOverrides = Object.keys(s.optionPriceOverrides ?? {}).length;
                       const price = sizes ? Math.min(...sizes.options.map((o) => s.optionPriceOverrides?.[o.id] ?? o.price)) : (s.priceOverride ?? s.price);
                       const overridden = s.priceOverride !== null || optionOverrides > 0;
-                      const unavailable = s.availability === "sold_out" ? "Sold out" : s.availability === "hidden" ? "Hidden" : null;
+                      const unavailable = s.availability === "sold_out" ? t("Sold out") : s.availability === "hidden" ? t("Hidden") : null;
                       return (
-                        <td key={b.id} className={`num${overridden ? " cmp-ovr" : " muted"}`} title={overridden ? `Override (master ${money(master)})` : "Inherited from master"}>
-                          {overridden && <span className="ovr-mark" aria-label="Override">◆ </span>}
-                          {sizes && <small>from </small>}
+                        <td key={b.id} className={`num${overridden ? " cmp-ovr" : " muted"}`} title={overridden ? t("Override (master {price})", { price: money(master) }) : t("Inherited from master")}>
+                          {overridden && <span className="ovr-mark" aria-label={t("Override")}>◆ </span>}
+                          {sizes && <small>{t("from")} </small>}
                           {money(price)}
                           {unavailable && <small className="cmp-state">{unavailable}</small>}
                         </td>

@@ -5,6 +5,7 @@ import { api, type Branch } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Notice, useAction } from "../ui";
+import { nm, t, tn, tx } from "../i18n";
 
 const slugOf = (s: string) =>
   s
@@ -30,12 +31,12 @@ export function Branches() {
     <>
       <div className="page-head">
         <div>
-          <h1>Branches</h1>
-          <p className="muted">{brand?.nameEn}: each branch chooses which dishes it sells and can set its own prices.</p>
+          <h1>{t("Branches")}</h1>
+          <p className="muted">{t("{brand}: each branch chooses which dishes it sells and can set its own prices.", { brand: nm(brand) })}</p>
         </div>
         {can("branch.manage") && (
           <button className="primary" onClick={() => setCloning(true)}>
-            New branch
+            {t("New branch")}
           </button>
         )}
       </div>
@@ -44,18 +45,18 @@ export function Branches() {
           {done.text}{" "}
           {done.branchId && (
             <>
-              <Link to={`/branches/${done.branchId}/menu`}>Check its dishes</Link> or <Link to={`/branches/${done.branchId}/publish`}>publish it</Link>.
+              {tx("{check} or {publish}.", { check: <Link to={`/branches/${done.branchId}/menu`}>{t("Check its dishes")}</Link>, publish: <Link to={`/branches/${done.branchId}/publish`}>{t("publish it")}</Link> })}
             </>
           )}
         </Notice>
       )}
-      {brandBranches.length === 0 && <p className="card muted">No branches yet. Add the first one to get its QR code and menu link.</p>}
+      {brandBranches.length === 0 && <p className="card muted">{t("No branches yet. Add the first one to get its QR code and menu link.")}</p>}
       <table className="table card" hidden={brandBranches.length === 0}>
         <thead>
           <tr>
-            <th>Branch</th>
-            <th>Address in links</th>
-            <th>Guest contact and info</th>
+            <th>{t("Branch")}</th>
+            <th>{t("Address in links")}</th>
+            <th>{t("Guest contact and info")}</th>
             <th />
           </tr>
         </thead>
@@ -69,16 +70,16 @@ export function Branches() {
                 </div>
               </td>
               <td className="muted">{b.slug}</td>
-              <td className="muted small">{[b.phone && `Phone ${b.phone}`, b.whatsapp && `WhatsApp ${b.whatsapp}`, (b.hoursEn || b.hoursAr) && "Hours", b.wifiName && "Wi-Fi"].filter(Boolean).join(" · ") || "None"}</td>
+              <td className="muted small">{[b.phone && t("Phone {phone}", { phone: b.phone }), b.whatsapp && t("WhatsApp {phone}", { phone: b.whatsapp }), (b.hoursEn || b.hoursAr) && t("Hours"), b.wifiName && t("Wi-Fi")].filter(Boolean).join(" · ") || t("None")}</td>
               <td className="actions">
                 {can("branch.manage") && (
                   <button className="ghost" onClick={() => setContactOf(b)}>
-                    Edit contact and info
+                    {t("Edit contact and info")}
                   </button>
                 )}
                 {can("branch.assign") && brandBranches.length > 1 && (
                   <button className="ghost" onClick={() => setCopyTo(b)}>
-                    Copy setup from another branch
+                    {t("Copy setup from another branch")}
                   </button>
                 )}
               </td>
@@ -103,7 +104,7 @@ export function Branches() {
           branch={contactOf}
           onClose={() => setContactOf(null)}
           onDone={async () => {
-            setDone({ text: `${contactOf.nameEn}'s contact is saved. Guests see it after the branch's next publish.`, branchId: contactOf.id });
+            setDone({ text: t("{branch}'s contact is saved. Guests see it after the branch's next publish.", { branch: nm(contactOf) }), branchId: contactOf.id });
             setContactOf(null);
             await reload();
           }}
@@ -145,7 +146,7 @@ function CloneBranch({ brandId, from, onClose, onDone }: { brandId: string; from
       });
       if (fresh)
         onDone(
-          `${fresh.nameEn} is ready with ${fresh.dishes} dish${fresh.dishes === 1 ? "" : "es"} from the catalog. It has its own QR code, and guests see nothing until it's published.`,
+          tn(fresh.dishes, "{branch} is ready with {n} dish from the catalog. It has its own QR code, and guests see nothing until it's published.", "{branch} is ready with {n} dishes from the catalog. It has its own QR code, and guests see nothing until it's published.", { branch: nm({ nameEn: fresh.nameEn, nameAr: nameAr.trim() }) }),
           fresh.id,
         );
       return;
@@ -154,9 +155,12 @@ function CloneBranch({ brandId, from, onClose, onDone }: { brandId: string; from
       api<{ id: string; nameEn: string; dishes: number; branchPrices: number }>("POST", `/brands/${brandId}/branches/clone`, { nameEn: nameEn.trim(), nameAr: nameAr.trim(), slug, copyFrom, prices }),
     );
     if (r) {
-      const source = from.find((b) => b.id === copyFrom)?.nameEn ?? "the other branch";
+      const source = nm(from.find((b) => b.id === copyFrom)) || t("the other branch");
+      const vars = { branch: nm({ nameEn: r.nameEn, nameAr: nameAr.trim() }), source, dishes: r.dishes };
       onDone(
-        `${r.nameEn} is set up like ${source}: ${r.dishes} dishes${prices ? ` and ${r.branchPrices} branch price${r.branchPrices === 1 ? "" : "s"}` : ""}. It has its own QR code, and guests see nothing until it's published.`,
+        prices
+          ? tn(r.branchPrices, "{branch} is set up like {source}: {dishes} dishes and {n} branch price. It has its own QR code, and guests see nothing until it's published.", "{branch} is set up like {source}: {dishes} dishes and {n} branch prices. It has its own QR code, and guests see nothing until it's published.", vars)
+          : t("{branch} is set up like {source}: {dishes} dishes. It has its own QR code, and guests see nothing until it's published.", vars),
         r.id,
       );
     }
@@ -164,11 +168,11 @@ function CloneBranch({ brandId, from, onClose, onDone }: { brandId: string; from
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label="New branch">
-        <h2>New branch</h2>
+      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={t("New branch")}>
+        <h2>{t("New branch")}</h2>
         <div className="grid-2">
           <label>
-            Name (English)
+            {t("Name (English)")}
             <input
               value={nameEn}
               required
@@ -185,7 +189,7 @@ function CloneBranch({ brandId, from, onClose, onDone }: { brandId: string; from
           </label>
         </div>
         <label>
-          Address in links
+          {t("Address in links")}
           <input
             value={slug}
             required
@@ -195,33 +199,33 @@ function CloneBranch({ brandId, from, onClose, onDone }: { brandId: string; from
               setSlug(e.target.value);
             }}
           />
-          <small className="muted">Lowercase letters, numbers and dashes.</small>
+          <small className="muted">{t("Lowercase letters, numbers and dashes.")}</small>
         </label>
         <label>
-          Set it up like
+          {t("Set it up like")}
           <Select value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)} disabled={!can("branch.assign")}>
-            <option value="">Every dish in the catalog, master prices</option>
+            <option value="">{t("Every dish in the catalog, master prices")}</option>
             {can("branch.assign") && from.map((b) => (
               <option key={b.id} value={b.id}>
-                {b.nameEn}
+                {nm(b)}
               </option>
             ))}
           </Select>
         </label>
         <label className="check" hidden={!copyFrom}>
           <input type="checkbox" checked={prices} disabled={!can("branch.price.edit")} onChange={(e) => setPrices(e.target.checked)} />
-          <span>Copy its branch prices too</span>
+          <span>{t("Copy its branch prices too")}</span>
         </label>
         <p className="muted small">
-          {copyFrom ? "The new branch sells the same dishes, with the same sold-out states." : "Dishes added to the catalog later can be switched on per branch."} Nothing is published.
+          {copyFrom ? t("The new branch sells the same dishes, with the same sold-out states.") : t("Dishes added to the catalog later can be switched on per branch.")} {t("Nothing is published.")}
         </p>
         <Notice kind="error">{error}</Notice>
         <div className="row-end">
           <button type="button" className="ghost" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button className="primary" disabled={busy}>
-            {busy ? "Creating…" : "Create branch"}
+            {busy ? t("Creating…") : t("Create branch")}
           </button>
         </div>
       </form>
@@ -239,37 +243,46 @@ function CopySetup({ to, from, onClose, onDone }: { to: Branch; from: Branch[]; 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const r = await run(() => api<{ dishes: number; branchPrices: number }>("POST", `/branches/${to.id}/copy-setup`, { fromBranchId, prices }));
-    if (r) onDone(`${to.nameEn} now sells the same ${r.dishes} dishes as ${source?.nameEn}${prices ? `, with ${r.branchPrices} branch price${r.branchPrices === 1 ? "" : "s"}` : ""}. Guests see it after ${to.nameEn} publishes.`);
+    if (r) {
+      const vars = { to: nm(to), from: nm(source), dishes: r.dishes };
+      onDone(
+        prices
+          ? tn(r.branchPrices, "{to} now sells the same {dishes} dishes as {from}, with {n} branch price. Guests see it after {to} publishes.", "{to} now sells the same {dishes} dishes as {from}, with {n} branch prices. Guests see it after {to} publishes.", vars)
+          : t("{to} now sells the same {dishes} dishes as {from}. Guests see it after {to} publishes.", vars),
+      );
+    }
   };
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label="Copy setup">
-        <h2>Set up {to.nameEn} like another branch</h2>
+      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={t("Copy setup")}>
+        <h2>{t("Set up {branch} like another branch", { branch: nm(to) })}</h2>
         <label>
-          Copy from
+          {t("Copy from")}
           <Select value={fromBranchId} onChange={(e) => setFromBranchId(e.target.value)}>
             {from.map((b) => (
               <option key={b.id} value={b.id}>
-                {b.nameEn}
+                {nm(b)}
               </option>
             ))}
           </Select>
         </label>
         <label className="check">
           <input type="checkbox" checked={prices} disabled={!can("branch.price.edit")} onChange={(e) => setPrices(e.target.checked)} />
-          <span>Copy its branch prices too</span>
+          <span>{t("Copy its branch prices too")}</span>
         </label>
         <Notice kind="warning">
-          This replaces which dishes {to.nameEn} sells{prices ? " and its branch prices" : ""} in the draft. Guests keep seeing the current menu until it's published.
+          {prices
+            ? t("This replaces which dishes {branch} sells and its branch prices in the draft. Guests keep seeing the current menu until it's published.", { branch: nm(to) })
+            : t("This replaces which dishes {branch} sells in the draft. Guests keep seeing the current menu until it's published.", { branch: nm(to) })}
         </Notice>
         <Notice kind="error">{error}</Notice>
         <div className="row-end">
           <button type="button" className="ghost" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button className="primary" disabled={busy || !fromBranchId}>
-            {busy ? "Copying…" : "Copy setup"}
+            {busy ? t("Copying…") : t("Copy setup")}
           </button>
         </div>
       </form>
@@ -296,46 +309,46 @@ function EditContact({ branch, onClose, onDone }: { branch: Branch; onClose: () 
   };
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label="Guest contact">
-        <h2>Guest contact for {branch.nameEn}</h2>
-        <p className="muted small">Shown on the menu when nothing is available right now (outside menu hours, say). Leave both empty to show the brand's phone and WhatsApp from the design instead.</p>
+      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={t("Guest contact")}>
+        <h2>{t("Guest contact for {branch}", { branch: nm(branch) })}</h2>
+        <p className="muted small">{t("Shown on the menu when nothing is available right now (outside menu hours, say). Leave both empty to show the brand's phone and WhatsApp from the design instead.")}</p>
         <div className="grid-2">
           <label>
-            Phone
+            {t("Phone")}
             <input type="tel" dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+20 100 123 4567" />
           </label>
           <label>
-            WhatsApp
+            {t("WhatsApp")}
             <input type="tel" dir="ltr" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="+20 100 123 4567" />
           </label>
         </div>
-        <h3>Opening hours and Wi-Fi</h3>
-        <p className="muted small">Shown near the end of the menu. Leave a field empty to hide it. Guests see changes after the next publish.</p>
+        <h3>{t("Opening hours and Wi-Fi")}</h3>
+        <p className="muted small">{t("Shown near the end of the menu. Leave a field empty to hide it. Guests see changes after the next publish.")}</p>
         <div className="grid-2">
           <label>
-            Opening hours (English)
+            {t("Opening hours (English)")}
             <input value={hoursEn} maxLength={200} onChange={(e) => setHoursEn(e.target.value)} placeholder="Daily 12 pm – 2 am" />
           </label>
           <label>
-            Opening hours (Arabic)
+            {t("Opening hours (Arabic)")}
             <input dir="rtl" lang="ar" value={hoursAr} maxLength={200} onChange={(e) => setHoursAr(e.target.value)} placeholder="يوميًا من ١٢ ظهرًا حتى ٢ صباحًا" />
           </label>
           <label>
-            Wi-Fi network
+            {t("Wi-Fi network")}
             <input dir="ltr" value={wifiName} maxLength={64} onChange={(e) => setWifiName(e.target.value)} placeholder="SeekhMashwy-Guests" />
           </label>
           <label>
-            Wi-Fi password
-            <input dir="ltr" value={wifiPassword} maxLength={64} disabled={!wifiName.trim()} onChange={(e) => setWifiPassword(e.target.value)} placeholder="Optional" />
+            {t("Wi-Fi password")}
+            <input dir="ltr" value={wifiPassword} maxLength={64} disabled={!wifiName.trim()} onChange={(e) => setWifiPassword(e.target.value)} placeholder={t("Optional")} />
           </label>
         </div>
         <Notice kind="error">{error}</Notice>
         <div className="row-end">
           <button type="button" className="ghost" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button className="primary" disabled={busy}>
-            Save
+            {t("Save")}
           </button>
         </div>
       </form>

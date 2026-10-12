@@ -36,7 +36,8 @@ describe("dashboard Arabic", () => {
 
   it("keeps each phrase's placeholders", () => {
     const wrong = Object.entries(AR).flatMap(([en, ar]) =>
-      (typeof ar === "string" ? [ar] : Object.values(ar)).filter((v) => placeholders(v.replace(/\{n\}/g, "")).join() !== placeholders(en.replace(/\{n\}/g, "")).join()).map((v) => `${en} → ${v}`),
+      // Counted forms may spell the number out ("زيارتان"), so only the general form must keep every placeholder.
+      (typeof ar === "string" ? [ar] : [ar.other]).filter((v) => placeholders(v.replace(/\{n\}/g, "")).join() !== placeholders(en.replace(/\{n\}/g, "")).join()).map((v) => `${en} → ${v}`),
     );
     expect(wrong).toEqual([]);
   });

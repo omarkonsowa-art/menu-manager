@@ -5,6 +5,8 @@ import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { useConfirm } from "../Confirm";
 import { Bilingual, Loading, Notice, useAction, useLoad } from "../ui";
+import { lname } from "../branchModel";
+import { nm, t, tn, tx } from "../i18n";
 
 /**
  * Brand menus: named sets of sections, such as Breakfast or Ramadan. Each branch chooses which
@@ -24,49 +26,47 @@ export function Menus() {
   const firstBranch = branches.find((b) => b.brandId === brandId);
 
   const archive = async (m: MenuRecord) => {
-    if (!(await ask({ title: `Retire "${m.nameEn || m.nameAr}"?`, body: "Every branch drops it at its next publish.", confirmLabel: "Retire menu", danger: true }))) return;
+    if (!(await ask({ title: t("Retire \"{name}\"?", { name: nm(m) }), body: t("Every branch drops it at its next publish."), confirmLabel: t("Retire menu"), danger: true }))) return;
     if (await run(() => api("POST", `/menus/${m.id}/archive`))) {
-      setSaved(`Retired "${m.nameEn || m.nameAr}". Branches stop showing it when they next publish.`);
+      setSaved(t("Retired \"{name}\". Branches stop showing it when they next publish.", { name: nm(m) }));
       await menus.reload();
     }
   };
 
   if (menus.error || catalog.error) return <Notice kind="error">{menus.error ?? catalog.error}</Notice>;
-  if (!menus.data || !catalog.data) return <Loading what="menus" />;
-  const sectionName = new Map(catalog.data.categories.map((c) => [c.id, c.name.en || c.name.ar]));
+  if (!menus.data || !catalog.data) return <Loading what={t("menus")} />;
+  const sectionName = new Map(catalog.data.categories.map((c) => [c.id, lname(c.name)]));
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Menus</h1>
+          <h1>{t("Menus")}</h1>
           <p className="muted">
-            {brand?.nameEn}: group sections into menus such as Breakfast or Ramadan. Each branch picks which menus it runs and at what hours
-            {firstBranch && (
-              <>
-                {" "}
-                on <Link to={`/branches/${firstBranch.id}/schedule`}>Menus &amp; Scheduling</Link>
-              </>
-            )}
-            . A branch without menus shows every section all day.
+            {firstBranch
+              ? tx("{brand}: group sections into menus such as Breakfast or Ramadan. Each branch picks which menus it runs and at what hours on {link}. A branch without menus shows every section all day.", {
+                  brand: nm(brand),
+                  link: <Link to={`/branches/${firstBranch.id}/schedule`}>{t("Menus & Scheduling")}</Link>,
+                })
+              : t("{brand}: group sections into menus such as Breakfast or Ramadan. Each branch picks which menus it runs and at what hours. A branch without menus shows every section all day.", { brand: nm(brand) })}
           </p>
         </div>
         {can("menu.edit") && (
           <button className="primary" onClick={() => setEditing("new")}>
-            New menu
+            {t("New menu")}
           </button>
         )}
       </div>
       <Notice kind="success">{saved}</Notice>
       <Notice kind="error">{error}</Notice>
       {menus.data.length === 0 ? (
-        <p className="card muted">No menus yet. Guests see the whole catalog all day.</p>
+        <p className="card muted">{t("No menus yet. Guests see the whole catalog all day.")}</p>
       ) : (
         <table className="table card">
           <thead>
             <tr>
-              <th>Menu</th>
-              <th>Sections</th>
+              <th>{t("Menu")}</th>
+              <th>{t("Sections")}</th>
               <th />
             </tr>
           </thead>
@@ -77,16 +77,16 @@ export function Menus() {
                   <Bilingual en={m.nameEn} ar={m.nameAr} />
                 </td>
                 <td>
-                  <small className="muted">{m.categoryIds.map((id) => sectionName.get(id) ?? "Removed section").join(", ")}</small>
+                  <small className="muted">{m.categoryIds.map((id) => sectionName.get(id) ?? t("Removed section")).join(", ")}</small>
                 </td>
                 <td className="actions">
                   {can("menu.edit") && (
                     <>
                       <button className="ghost" onClick={() => setEditing(m)}>
-                        Edit
+                        {t("Edit")}
                       </button>
                       <button className="ghost" disabled={busy} onClick={() => void archive(m)}>
-                        Retire
+                        {t("Retire")}
                       </button>
                     </>
                   )}
@@ -125,19 +125,19 @@ function EditMenu({ brandId, menu, sections, onClose, onSaved }: { brandId: stri
     // Keep the catalog's section order so guests see sections in the usual order. Sections removed
     // from the catalog since the menu was saved drop out here.
     const categoryIds = sections.map((s) => s.id).filter((id) => chosen.includes(id));
-    if (!categoryIds.length) return setError("Choose at least one section.");
+    if (!categoryIds.length) return setError(t("Choose at least one section."));
     const body = { nameEn: nameEn.trim(), nameAr: nameAr.trim(), categoryIds };
     const ok = await run(() => (menu ? api("PATCH", `/menus/${menu.id}`, body) : api("POST", `/brands/${brandId}/menus`, body)));
-    if (ok) onSaved(`Saved "${body.nameEn || body.nameAr}". Branches running it show the change after they publish.`);
+    if (ok) onSaved(t("Saved \"{name}\". Branches running it show the change after they publish.", { name: nm(body) }));
   };
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={menu ? "Edit menu" : "New menu"}>
-        <h2>{menu ? "Edit menu" : "New menu"}</h2>
+      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={menu ? t("Edit menu") : t("New menu")}>
+        <h2>{menu ? t("Edit menu") : t("New menu")}</h2>
         <div className="grid-2">
           <label>
-            Name (English)
+            {t("Name (English)")}
             <input value={nameEn} onChange={(e) => setNameEn(e.target.value)} placeholder="Breakfast" />
           </label>
           <label>
@@ -146,13 +146,13 @@ function EditMenu({ brandId, menu, sections, onClose, onSaved }: { brandId: stri
           </label>
         </div>
         <div>
-          <p className="label">Sections in this menu ({chosen.length})</p>
+          <p className="label">{t("Sections in this menu ({n})", { n: chosen.length })}</p>
           <div className="check-list">
             {sections.map((s) => (
               <label key={s.id} className="check">
                 <input type="checkbox" checked={chosen.includes(s.id)} onChange={() => toggle(s.id)} />
                 <Bilingual en={s.name.en} ar={s.name.ar} />
-                <small className="muted">{s.productIds.length} dishes</small>
+                <small className="muted">{tn(s.productIds.length, "{n} dish", "{n} dishes")}</small>
               </label>
             ))}
           </div>
@@ -160,10 +160,10 @@ function EditMenu({ brandId, menu, sections, onClose, onSaved }: { brandId: stri
         <Notice kind="error">{error}</Notice>
         <div className="row-end">
           <button type="button" className="ghost" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button className="primary" disabled={busy}>
-            {busy ? "Saving…" : "Save"}
+            {busy ? t("Saving…") : t("Save")}
           </button>
         </div>
       </form>

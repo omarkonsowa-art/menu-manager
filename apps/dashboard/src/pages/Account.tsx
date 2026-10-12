@@ -1,7 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { api, get, type NotificationPreference } from "../api";
 import { useSession } from "../session";
+import { t, tn, tx } from "../i18n";
 import { CopyButton, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
+
+/** How each kind of access scope reads after the role name. */
+const SCOPE = { organization: "all brands", brand: "brand", branch: "branch" } as const;
 
 export function Account() {
   const { me } = useSession();
@@ -24,7 +28,7 @@ export function Account() {
     <>
       <div className="page-head">
         <div>
-          <h1>Your account</h1>
+          <h1>{t("Your account")}</h1>
           <p className="muted">
             {me?.user.name} · {me?.user.email}
           </p>
@@ -32,30 +36,32 @@ export function Account() {
       </div>
       {me && me.grants.length > 0 && (
         <section className="card">
-          <h2>Your access</h2>
+          <h2>{t("Your access")}</h2>
           <ul>
             {me.grants.map((g) => (
               <li key={g.id}>
-                {g.roleName} ({g.scopeType === "organization" ? "all brands" : g.scopeType}){g.expiresAt ? `, until ${dateTime(g.expiresAt)}` : ""}
+                {g.expiresAt
+                  ? t("{role} ({scope}), until {date}", { role: g.roleName, scope: t(SCOPE[g.scopeType]), date: dateTime(g.expiresAt) })
+                  : t("{role} ({scope})", { role: g.roleName, scope: t(SCOPE[g.scopeType]) })}
               </li>
             ))}
           </ul>
         </section>
       )}
       <form className="card stack narrow-form" onSubmit={submit}>
-        <h2>Change password</h2>
+        <h2>{t("Change password")}</h2>
         <label>
-          Current password
+          {t("Current password")}
           <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
         </label>
         <label>
-          New password
+          {t("New password")}
           <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required minLength={10} />
         </label>
         <Notice kind="error">{error}</Notice>
-        {done && <Notice kind="success">Password changed. You've been signed out on your other devices.</Notice>}
+        {done && <Notice kind="success">{t("Password changed. You've been signed out on your other devices.")}</Notice>}
         <button className="primary" disabled={busy}>
-          Change password
+          {t("Change password")}
         </button>
       </form>
       <TwoStep />
@@ -119,13 +125,13 @@ function TwoStep() {
   const s = status.data;
   return (
     <section className="card stack narrow-form">
-      <h2>Two-step sign-in</h2>
+      <h2>{t("Two-step sign-in")}</h2>
       {!s ? (
         <Loading />
       ) : codes ? (
         <>
-          <Notice kind="success">Two-step sign-in is on. Save these recovery codes somewhere safe, away from your phone.</Notice>
-          <p className="muted small">Each code works once, in place of the 6-digit code, if you lose your phone. They won't be shown again.</p>
+          <Notice kind="success">{t("Two-step sign-in is on. Save these recovery codes somewhere safe, away from your phone.")}</Notice>
+          <p className="muted small">{t("Each code works once, in place of the 6-digit code, if you lose your phone. They won't be shown again.")}</p>
           <ul className="recovery-codes" dir="ltr">
             {codes.map((c) => (
               <li key={c}>
@@ -136,33 +142,33 @@ function TwoStep() {
           <div className="row-end">
             <CopyButton text={codes.join("\n")} />
             <button className="primary" onClick={() => setCodes(null)}>
-              I've saved them
+              {t("I've saved them")}
             </button>
           </div>
         </>
       ) : s.enabled ? (
         <>
           <p>
-            <span className="pill ok">On</span> since {dateTime(s.enabledAt)}. You'll need a code from your authenticator app each time you sign in.
+            {tx("{on} since {date}. You'll need a code from your authenticator app each time you sign in.", { on: <span className="pill ok">{t("On")}</span>, date: dateTime(s.enabledAt) })}
           </p>
-          <p className="muted small">{s.recoveryCodesLeft} recovery {s.recoveryCodesLeft === 1 ? "code" : "codes"} left.</p>
+          <p className="muted small">{tn(s.recoveryCodesLeft, "{n} recovery code left.", "{n} recovery codes left.")}</p>
           <label>
-            Code from your app (to make new recovery codes or turn this off)
+            {t("Code from your app (to make new recovery codes or turn this off)")}
             <input inputMode="numeric" autoComplete="one-time-code" dir="ltr" value={code} onChange={(e) => setCode(e.target.value)} placeholder="123 456" />
           </label>
           {turningOff && (
             <form className="stack" onSubmit={disable}>
               <label>
-                Your password
+                {t("Your password")}
                 <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
               </label>
               <Notice kind="error">{error}</Notice>
               <div className="row-end">
                 <button type="button" className="ghost" onClick={() => setTurningOff(false)}>
-                  Cancel
+                  {t("Cancel")}
                 </button>
                 <button className="danger-solid" disabled={busy || !code.trim()}>
-                  Turn off two-step sign-in
+                  {t("Turn off two-step sign-in")}
                 </button>
               </div>
             </form>
@@ -171,49 +177,49 @@ function TwoStep() {
           {!turningOff && (
             <div className="row-end">
               <button className="ghost" disabled={busy || !code.trim()} onClick={() => void renew()}>
-                New recovery codes
+                {t("New recovery codes")}
               </button>
               <button className="ghost danger" onClick={() => setTurningOff(true)}>
-                Turn off…
+                {t("Turn off…")}
               </button>
             </div>
           )}
         </>
       ) : setup ? (
         <form className="stack" onSubmit={enable}>
-          <p>1. Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator or similar) and scan this code.</p>
+          <p>{t("1. Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator or similar) and scan this code.")}</p>
           <div className="totp-qr" dangerouslySetInnerHTML={{ __html: setup.qrSvg }} />
           <p className="muted small">
-            Can't scan? Type this key into the app instead: <code dir="ltr">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</code>
+            {tx("Can't scan? Type this key into the app instead: {key}", { key: <code dir="ltr">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</code> })}
           </p>
           <label>
-            2. Type the 6-digit code the app shows
+            {t("2. Type the 6-digit code the app shows")}
             <input inputMode="numeric" autoComplete="one-time-code" dir="ltr" value={code} onChange={(e) => setCode(e.target.value)} required placeholder="123 456" />
           </label>
           <Notice kind="error">{error}</Notice>
           <div className="row-end">
             <button type="button" className="ghost" onClick={() => setSetup(null)}>
-              Cancel
+              {t("Cancel")}
             </button>
             <button className="primary" disabled={busy}>
-              Turn on
+              {t("Turn on")}
             </button>
           </div>
         </form>
       ) : (
         <form className="stack" onSubmit={start}>
           <p className="muted">
-            After your password, you'll also type a 6-digit code from an app on your phone, so a stolen password alone can't get in.
-            {important && " Recommended for Owners and platform admins, who can change everything."}
+            {t("After your password, you'll also type a 6-digit code from an app on your phone, so a stolen password alone can't get in.")}
+            {important && ` ${t("Recommended for Owners and platform admins, who can change everything.")}`}
           </p>
           <label>
-            Your password, to start
+            {t("Your password, to start")}
             <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           </label>
           <Notice kind="error">{error}</Notice>
           <div className="row-end">
             <button className="primary" disabled={busy}>
-              Set up two-step sign-in
+              {t("Set up two-step sign-in")}
             </button>
           </div>
         </form>
@@ -234,11 +240,11 @@ function EmailPreferences() {
 
   return (
     <section className="card narrow-form">
-      <h2>Email notifications</h2>
-      <p className="muted">Everything always appears in your inbox. Choose what also comes by email.</p>
+      <h2>{t("Email notifications")}</h2>
+      <p className="muted">{t("Everything always appears in your inbox. Choose what also comes by email.")}</p>
       <Notice kind="error">{error ?? action.error}</Notice>
       {!data ? (
-        !error && <Loading what="your preferences" />
+        !error && <Loading what={t("your preferences")} />
       ) : (
         <ul className="prefs">
           {data.map((p) => (

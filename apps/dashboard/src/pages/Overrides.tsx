@@ -4,7 +4,8 @@ import { api, get, type BranchProduct } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Loading, Notice, money, useLoad } from "../ui";
-import { OVERRIDE_LABELS, overridesOf, type Override, type OverrideKind } from "../branchModel";
+import { OVERRIDE_LABELS, lname, overridesOf, type Override, type OverrideKind } from "../branchModel";
+import { nm, t, tn, tr, useLang } from "../i18n";
 import { useConfirm } from "../Confirm";
 
 const KINDS: OverrideKind[] = ["price", "option_price", "availability", "option_availability", "not_sold"];
@@ -26,10 +27,12 @@ export function Overrides() {
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
-  const all = useMemo(() => overridesOf(data ?? [], money), [data]);
+  const { lang } = useLang();
+  // The lines carry words and prices in the language on screen.
+  const all = useMemo(() => overridesOf(data ?? [], money), [data, lang]);
 
   if (error) return <Notice kind="error">{error}</Notice>;
-  if (!data || !branch) return <Loading what="the overrides" />;
+  if (!data || !branch) return <Loading what={t("the overrides")} />;
 
   const shown = all.filter((o) => kind === "all" || o.kind === kind);
   const count = (k: OverrideKind) => all.filter((o) => o.kind === k).length;
@@ -40,7 +43,7 @@ export function Overrides() {
   const reset = async () => {
     const chosen = all.filter((o) => selected.includes(keyOf(o)) && mayReset(o));
     if (!chosen.length) return;
-    if (!(await ask({ title: `Reset ${chosen.length} ${chosen.length === 1 ? "override" : "overrides"} to master?`, body: `${branch.nameEn} goes back to the Master Catalog for these. Price and menu changes reach guests when the branch publishes.`, confirmLabel: "Reset to master" }))) return;
+    if (!(await ask({ title: tn(chosen.length, "Reset {n} override to master?", "Reset {n} overrides to master?"), body: t("{branch} goes back to the Master Catalog for these. Price and menu changes reach guests when the branch publishes.", { branch: nm(branch) }), confirmLabel: t("Reset to master") }))) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -53,10 +56,10 @@ export function Overrides() {
       for (const o of chosen.filter((x) => x.kind === "option_availability")) await api("PUT", `/branches/${branch.id}/options/${o.optionId}/availability`, { availability: "available" });
       setSelected([]);
       await reload();
-      setMessage({ kind: "success", text: `Reset ${chosen.length} ${chosen.length === 1 ? "override" : "overrides"} to the master catalog. Price and menu changes reach guests after ${branch.nameEn} publishes.` });
+      setMessage({ kind: "success", text: tn(chosen.length, "Reset {n} override to the master catalog. Price and menu changes reach guests after {branch} publishes.", "Reset {n} overrides to the master catalog. Price and menu changes reach guests after {branch} publishes.", { branch: nm(branch) }) });
     } catch (e) {
       await reload();
-      setMessage({ kind: "error", text: e instanceof Error ? e.message : String(e) });
+      setMessage({ kind: "error", text: e instanceof Error ? tr(e.message) : String(e) });
     } finally {
       setBusy(false);
     }
@@ -68,28 +71,28 @@ export function Overrides() {
     <>
       <div className="page-head">
         <div>
-          <h1>Overrides</h1>
+          <h1>{t("Overrides")}</h1>
           <p className="muted">
-            {all.length} {all.length === 1 ? "place where" : "places where"} {branch.nameEn} differs from the Master Catalog.
+            {tn(all.length, "{n} place where {branch} differs from the Master Catalog.", "{n} places where {branch} differs from the Master Catalog.", { branch: nm(branch) })}
           </p>
         </div>
         <div className="head-actions">
           <Link className="button" to={`/brands/${branch.brandId}/compare`}>
-            Compare branches
+            {t("Compare branches")}
           </Link>
           <Link className="button" to={`/branches/${branch.id}/menu`}>
-            Items &amp; Availability
+            {t("Items & Availability")}
           </Link>
         </div>
       </div>
 
-      <div className="tally" role="group" aria-label="Show">
+      <div className="tally" role="group" aria-label={t("Show")}>
         <button className={kind === "all" ? "on" : ""} aria-pressed={kind === "all"} onClick={() => setKind("all")}>
-          <strong>{all.length}</strong> All overrides
+          <strong>{all.length}</strong> {t("All overrides")}
         </button>
         {KINDS.map((k) => (
           <button key={k} className={kind === k ? "on" : ""} aria-pressed={kind === k} onClick={() => setKind(k)} disabled={!count(k)}>
-            <strong>{count(k)}</strong> {OVERRIDE_LABELS[k]}
+            <strong>{count(k)}</strong> {t(OVERRIDE_LABELS[k])}
           </button>
         ))}
       </div>
@@ -97,31 +100,31 @@ export function Overrides() {
       {message && <Notice kind={message.kind}>{message.text}</Notice>}
 
       {shown.length === 0 ? (
-        <p className="muted empty">{all.length ? "None of this kind." : `${branch.nameEn} uses the Master Catalog as it is: no overrides.`}</p>
+        <p className="muted empty">{all.length ? t("None of this kind.") : t("{branch} uses the Master Catalog as it is: no overrides.", { branch: nm(branch) })}</p>
       ) : (
         <table className="ledger override-ledger">
           <thead>
             <tr>
               <th className="c-check">
-                <input type="checkbox" checked={allPicked} onChange={(e) => setSelected(e.target.checked ? [...new Set([...selected, ...shown.map(keyOf)])] : selected.filter((x) => !shown.some((o) => keyOf(o) === x)))} aria-label="Select every shown override" />
+                <input type="checkbox" checked={allPicked} onChange={(e) => setSelected(e.target.checked ? [...new Set([...selected, ...shown.map(keyOf)])] : selected.filter((x) => !shown.some((o) => keyOf(o) === x)))} aria-label={t("Select every shown override")} />
               </th>
-              <th>Item</th>
-              <th>Override</th>
-              <th className="num">Master</th>
-              <th className="num">{branch.nameEn}</th>
+              <th>{t("Item")}</th>
+              <th>{t("Override")}</th>
+              <th className="num">{t("Master")}</th>
+              <th className="num">{nm(branch)}</th>
             </tr>
           </thead>
           <tbody>
             {shown.map((o) => (
               <tr key={keyOf(o)} className={selected.includes(keyOf(o)) ? "picked" : ""}>
                 <td className="c-check">
-                  <input type="checkbox" checked={selected.includes(keyOf(o))} disabled={!mayReset(o)} onChange={(e) => setSelected(e.target.checked ? [...selected, keyOf(o)] : selected.filter((x) => x !== keyOf(o)))} aria-label={`Select ${o.product.name.en} ${OVERRIDE_LABELS[o.kind]}`} />
+                  <input type="checkbox" checked={selected.includes(keyOf(o))} disabled={!mayReset(o)} onChange={(e) => setSelected(e.target.checked ? [...selected, keyOf(o)] : selected.filter((x) => x !== keyOf(o)))} aria-label={t("Select {name} {kind}", { name: lname(o.product.name), kind: t(OVERRIDE_LABELS[o.kind]) })} />
                 </td>
                 <td>
-                  <span className="item-name static">{o.product.name.en || o.product.name.ar}</span>
+                  <span className="item-name static">{lname(o.product.name)}</span>
                   {o.optionName && <small className="muted"> · {o.optionName}</small>}
                 </td>
-                <td className="muted">{OVERRIDE_LABELS[o.kind]}</td>
+                <td className="muted">{t(OVERRIDE_LABELS[o.kind])}</td>
                 <td className="num muted">{o.master}</td>
                 <td className="num">
                   <span className="ovr-value">{o.branch}</span>
@@ -133,14 +136,14 @@ export function Overrides() {
       )}
 
       {selected.length > 0 && (
-        <div className="bulk-bar" role="region" aria-label="Bulk actions">
-          <strong>{selected.length} selected</strong>
+        <div className="bulk-bar" role="region" aria-label={t("Bulk actions")}>
+          <strong>{t("{n} selected", { n: selected.length })}</strong>
           <button disabled={busy} onClick={() => void reset()}>
-            {busy ? "Resetting…" : "Reset selected to master"}
+            {busy ? t("Resetting…") : t("Reset selected to master")}
           </button>
           <span className="spacer" />
           <button className="ghost" onClick={() => setSelected([])}>
-            Clear selection
+            {t("Clear selection")}
           </button>
         </div>
       )}

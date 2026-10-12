@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api, type OptionGroup, type Product } from "../api";
 import { useSession } from "../session";
 import { Notice, parsePounds, toPounds, useAction } from "../ui";
+import { nm, t } from "../i18n";
 
 type Kind = OptionGroup["kind"];
 
@@ -67,6 +68,8 @@ export function DishOptions({ product, onClose, onSaved }: { product: Product; o
   const editable = can("catalog.edit");
   const prices = can("price.edit");
   const hasSizes = groups.some((g) => g.kind === "size");
+  const dish = nm({ nameEn: product.name.en, nameAr: product.name.ar });
+  const groupName = (g: GroupRow) => nm({ nameEn: g.nameEn, nameAr: g.nameAr });
 
   const setGroup = (i: number, patch: Partial<GroupRow>) => setGroups((list) => list.map((g, k) => (k === i ? { ...g, ...patch } : g)));
   const setOption = (i: number, j: number, patch: Partial<OptionRow>) =>
@@ -86,7 +89,7 @@ export function DishOptions({ product, onClose, onSaved }: { product: Product; o
       return setError(x instanceof Error ? x.message : String(x));
     }
     if (await run(() => api("PUT", `/products/${product.id}/option-groups`, { groups: body }))) {
-      onSaved(`Saved sizes and extras for "${product.name.en}". Guests see them after each branch publishes.`);
+      onSaved(t("Saved sizes and extras for \"{name}\". Guests see them after each branch publishes.", { name: dish }));
     }
   };
 
@@ -94,15 +97,15 @@ export function DishOptions({ product, onClose, onSaved }: { product: Product; o
   const toBody = () => {
     const body = [];
     for (const g of groups) {
-      const limit = (v: string, what: string) => {
+      const limit = (v: string, what: "minimum" | "maximum") => {
         if (!v.trim()) return null;
-        if (!/^\d+$/.test(v.trim())) throw new Error(`${g.nameEn || g.nameAr}: the ${what} must be a whole number`);
+        if (!/^\d+$/.test(v.trim())) throw new Error(what === "minimum" ? t("{group}: the minimum must be a whole number", { group: groupName(g) }) : t("{group}: the maximum must be a whole number", { group: groupName(g) }));
         return Number(v);
       };
       const options = [];
       for (const o of g.options) {
         const price = parsePounds(o.price);
-        if (price === undefined || price === null) throw new Error(`${g.nameEn || g.nameAr}, ${o.nameEn || o.nameAr || "new option"}: type the price as a number, for example 30 or 0`);
+        if (price === undefined || price === null) throw new Error(t("{group}, {option}: type the price as a number, for example 30 or 0", { group: groupName(g), option: nm({ nameEn: o.nameEn, nameAr: o.nameAr }) || t("new option") }));
         options.push({ ...(o.id ? { id: o.id } : {}), nameEn: o.nameEn, nameAr: o.nameAr, price });
       }
       body.push({ ...(g.id ? { id: g.id } : {}), kind: g.kind, nameEn: g.nameEn, nameAr: g.nameAr, min: g.kind === "size" ? null : limit(g.min, "minimum"), max: g.kind === "size" ? null : limit(g.max, "maximum"), options });
@@ -116,30 +119,30 @@ export function DishOptions({ product, onClose, onSaved }: { product: Product; o
         className="dialog wide"
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => void submit(e)}
-        aria-label={`Modifiers for ${product.name.en}`}
+        aria-label={t("Modifiers for {name}", { name: dish })}
       >
-        <h2>Modifiers: {product.name.en}</h2>
-        {groups.length === 0 && <p className="muted">This dish has no sizes, choices or extras. Add a group below.</p>}
+        <h2>{t("Modifiers: {name}", { name: dish })}</h2>
+        {groups.length === 0 && <p className="muted">{t("This dish has no sizes, choices or extras. Add a group below.")}</p>}
         {groups.map((g, i) => (
           <fieldset key={g.key} className="option-group" disabled={!editable && !prices}>
             <legend>
-              {KIND_LABEL[g.kind]}
+              {t(KIND_LABEL[g.kind])}
               <span className="row-end inline">
-                <button type="button" className="ghost" aria-label={`Move ${g.nameEn} up`} disabled={!editable || i === 0} onClick={() => setGroups((l) => move(l, i, -1))}>
+                <button type="button" className="ghost" aria-label={t("Move {name} up", { name: groupName(g) })} disabled={!editable || i === 0} onClick={() => setGroups((l) => move(l, i, -1))}>
                   ↑
                 </button>
-                <button type="button" className="ghost" aria-label={`Move ${g.nameEn} down`} disabled={!editable || i === groups.length - 1} onClick={() => setGroups((l) => move(l, i, 1))}>
+                <button type="button" className="ghost" aria-label={t("Move {name} down", { name: groupName(g) })} disabled={!editable || i === groups.length - 1} onClick={() => setGroups((l) => move(l, i, 1))}>
                   ↓
                 </button>
                 <button type="button" className="ghost danger" disabled={!editable} onClick={() => setGroups((l) => l.filter((_, k) => k !== i))}>
-                  Remove group
+                  {t("Remove group")}
                 </button>
               </span>
             </legend>
-            <small className="muted">{KIND_HELP[g.kind]}</small>
+            <small className="muted">{t(KIND_HELP[g.kind])}</small>
             <div className="grid-2">
               <label>
-                Group name (English)
+                {t("Group name (English)")}
                 <input value={g.nameEn} onChange={(e) => setGroup(i, { nameEn: e.target.value })} disabled={!editable} />
               </label>
               <label>
@@ -150,21 +153,21 @@ export function DishOptions({ product, onClose, onSaved }: { product: Product; o
             {g.kind !== "size" && (
               <div className="limits">
                 <label>
-                  Guests choose at least
-                  <input inputMode="numeric" value={g.min} placeholder={g.kind === "choice" ? "1" : "0"} onChange={(e) => setGroup(i, { min: e.target.value })} disabled={!editable} aria-label={`Minimum for ${g.nameEn}`} />
+                  {t("Guests choose at least")}
+                  <input inputMode="numeric" value={g.min} placeholder={g.kind === "choice" ? "1" : "0"} onChange={(e) => setGroup(i, { min: e.target.value })} disabled={!editable} aria-label={t("Minimum for {name}", { name: groupName(g) })} />
                 </label>
                 <label>
-                  and at most
-                  <input inputMode="numeric" value={g.max} placeholder={g.kind === "choice" ? "1" : "no limit"} onChange={(e) => setGroup(i, { max: e.target.value })} disabled={!editable} aria-label={`Maximum for ${g.nameEn}`} />
+                  {t("and at most")}
+                  <input inputMode="numeric" value={g.max} placeholder={g.kind === "choice" ? "1" : t("no limit")} onChange={(e) => setGroup(i, { max: e.target.value })} disabled={!editable} aria-label={t("Maximum for {name}", { name: groupName(g) })} />
                 </label>
               </div>
             )}
             <table className="table option-table">
               <thead>
                 <tr>
-                  <th>Option (English)</th>
+                  <th>{t("Option (English)")}</th>
                   <th>الخيار (عربي)</th>
-                  <th className="num">{g.kind === "size" ? "Price (EGP)" : "Adds (EGP)"}</th>
+                  <th className="num">{g.kind === "size" ? t("Price (EGP)") : t("Adds (EGP)")}</th>
                   <th />
                 </tr>
               </thead>
@@ -172,22 +175,22 @@ export function DishOptions({ product, onClose, onSaved }: { product: Product; o
                 {g.options.map((o, j) => (
                   <tr key={o.key}>
                     <td>
-                      <input value={o.nameEn} onChange={(e) => setOption(i, j, { nameEn: e.target.value })} disabled={!editable} aria-label={`${g.nameEn} option ${j + 1} name`} />
+                      <input value={o.nameEn} onChange={(e) => setOption(i, j, { nameEn: e.target.value })} disabled={!editable} aria-label={t("{group} option {n} name", { group: groupName(g), n: j + 1 })} />
                     </td>
                     <td>
-                      <input dir="rtl" lang="ar" value={o.nameAr} onChange={(e) => setOption(i, j, { nameAr: e.target.value })} disabled={!editable} aria-label={`${g.nameEn} option ${j + 1} Arabic name`} />
+                      <input dir="rtl" lang="ar" value={o.nameAr} onChange={(e) => setOption(i, j, { nameAr: e.target.value })} disabled={!editable} aria-label={t("{group} option {n} Arabic name", { group: groupName(g), n: j + 1 })} />
                     </td>
                     <td className="num">
-                      <input className="price" inputMode="decimal" value={o.price} onChange={(e) => setOption(i, j, { price: e.target.value })} disabled={!prices} aria-label={`${g.nameEn} option ${j + 1} price`} />
+                      <input className="price" inputMode="decimal" value={o.price} onChange={(e) => setOption(i, j, { price: e.target.value })} disabled={!prices} aria-label={t("{group} option {n} price", { group: groupName(g), n: j + 1 })} />
                     </td>
                     <td className="actions">
-                      <button type="button" className="ghost" aria-label="Move up" disabled={!editable || j === 0} onClick={() => setGroup(i, { options: move(g.options, j, -1) })}>
+                      <button type="button" className="ghost" aria-label={t("Move up")} disabled={!editable || j === 0} onClick={() => setGroup(i, { options: move(g.options, j, -1) })}>
                         ↑
                       </button>
-                      <button type="button" className="ghost" aria-label="Move down" disabled={!editable || j === g.options.length - 1} onClick={() => setGroup(i, { options: move(g.options, j, 1) })}>
+                      <button type="button" className="ghost" aria-label={t("Move down")} disabled={!editable || j === g.options.length - 1} onClick={() => setGroup(i, { options: move(g.options, j, 1) })}>
                         ↓
                       </button>
-                      <button type="button" className="ghost danger" aria-label={`Remove ${o.nameEn || "option"}`} disabled={!editable} onClick={() => setGroup(i, { options: g.options.filter((_, m) => m !== j) })}>
+                      <button type="button" className="ghost danger" aria-label={o.nameEn || o.nameAr ? t("Remove {name}", { name: nm({ nameEn: o.nameEn, nameAr: o.nameAr }) }) : t("Remove option")} disabled={!editable} onClick={() => setGroup(i, { options: g.options.filter((_, m) => m !== j) })}>
                         ✕
                       </button>
                     </td>
@@ -198,7 +201,7 @@ export function DishOptions({ product, onClose, onSaved }: { product: Product; o
             {editable && (
               <div>
                 <button type="button" className="ghost" onClick={() => setGroup(i, { options: [...g.options, { key: key(), nameEn: "", nameAr: "", price: "0" }] })}>
-                  + Add option
+                  {t("+ Add option")}
                 </button>
               </div>
             )}
@@ -208,25 +211,25 @@ export function DishOptions({ product, onClose, onSaved }: { product: Product; o
           <div className="row-end" style={{ justifyContent: "flex-start" }}>
             {!hasSizes && (
               <button type="button" className="ghost" onClick={() => addGroup("size")}>
-                + Add sizes
+                {t("+ Add sizes")}
               </button>
             )}
             <button type="button" className="ghost" onClick={() => addGroup("choice")}>
-              + Add a choice
+              {t("+ Add a choice")}
             </button>
             <button type="button" className="ghost" onClick={() => addGroup("extra")}>
-              + Add extras
+              {t("+ Add extras")}
             </button>
           </div>
         )}
-        {!prices && <small className="muted">You can't change master prices, so option prices are read-only here.</small>}
+        {!prices && <small className="muted">{t("You can't change master prices, so option prices are read-only here.")}</small>}
         <Notice kind="error">{error}</Notice>
         <div className="row-end">
           <button type="button" className="ghost" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button className="primary" disabled={busy || (!editable && !prices)}>
-            {busy ? "Saving…" : "Save to draft"}
+            {busy ? t("Saving…") : t("Save to draft")}
           </button>
         </div>
       </form>

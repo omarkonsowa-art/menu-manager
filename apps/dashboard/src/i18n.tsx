@@ -29,13 +29,15 @@ export const lang = () => current;
 
 type Vars = Record<string, string | number>;
 const fill = (s: string, vars?: Vars) => (vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : s);
+/** "Views|saved": the same English word with a different meaning gets its own Arabic; the "|saved" never shows. */
+const plain = (en: string) => en.replace(/\|[a-z-]+$/, "");
 const rules = new Intl.PluralRules("ar");
 
 /** One phrase in the current language. {name} placeholders are filled from vars. */
 export function t(en: string, vars?: Vars): string {
-  if (current === "en") return fill(en, vars);
+  if (current === "en") return fill(plain(en), vars);
   const ar = AR[en];
-  if (ar == null) return fill(en, vars);
+  if (ar == null) return fill(plain(en), vars);
   if (typeof ar === "string") return fill(ar, vars);
   const n = Number(vars?.n ?? 0);
   return fill(ar[rules.select(n) as keyof Exclude<Phrase, string>] ?? ar.other, vars);

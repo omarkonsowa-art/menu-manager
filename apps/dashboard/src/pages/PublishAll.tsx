@@ -5,12 +5,13 @@ import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, Loading, Notice, useAction, useLoad } from "../ui";
 import { Dialog } from "./CatalogEditor";
+import { nm, t, tn } from "../i18n";
 
 type Blocked = { branchId: string; name: string; problems?: string[]; needsApproval?: ChangeCategory[] };
 type PublishResults = { results: { branchId: string; unchanged?: boolean; selfApproved?: boolean; approvalRequestId?: string }[] };
 type RequestResults = { results: { branchId: string; request: { id: string; status: string; notified?: number } | null; error?: string }[] };
 
-const labels = (cats: ChangeCategory[]) => cats.map((c) => (CATEGORY_LABELS[c] ?? c).toLowerCase()).join(", ");
+const labels = (cats: ChangeCategory[]) => cats.map((c) => (CATEGORY_LABELS[c] ? t(CATEGORY_LABELS[c]) : c).toLowerCase()).join(t(", "));
 
 /**
  * Publish several branches of a brand together, for example after a master price change. All or
@@ -37,7 +38,7 @@ export function PublishAll() {
   const withChanges = brandBranches.filter((b) => data?.[b.id]?.changes.length);
   const selected = chosen ?? withChanges.map((b) => b.id);
   const toggle = (id: string) => setChosen(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
-  const nameOf = (id: string) => brandBranches.find((b) => b.id === id)?.nameEn ?? "A branch";
+  const nameOf = (id: string) => nm(brandBranches.find((b) => b.id === id)) || t("A branch");
   const askable = selected.filter((id) => data?.[id]?.needsApproval.length && !data[id]!.approvalRequest && !data[id]!.problems?.length);
 
   const publish = async () => {
@@ -49,15 +50,17 @@ export function PublishAll() {
       const fresh = r.results.filter((x) => !x.unchanged);
       setResult(
         fresh.length
-          ? `Published ${fresh.map((x) => nameOf(x.branchId)).join(", ")}.${fresh.some((x) => x.selfApproved) ? " Your approval was recorded in the activity log." : ""}`
-          : "Nothing new to publish. Guests already see these menus.",
+          ? fresh.some((x) => x.selfApproved)
+            ? t("Published {branches}. Your approval was recorded in the activity log.", { branches: fresh.map((x) => nameOf(x.branchId)).join(t(", ")) })
+            : t("Published {branches}.", { branches: fresh.map((x) => nameOf(x.branchId)).join(t(", ")) })
+          : t("Nothing new to publish. Guests already see these menus."),
       );
       setChosen(null);
       await pending.reload();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body.blocked)) {
         setBlocked(e.body.blocked as Blocked[]);
-        setError("Nothing was published. These branches have to be sorted out first, or left out.");
+        setError(t("Nothing was published. These branches have to be sorted out first, or left out."));
       } else setError(e instanceof Error ? e.message : String(e));
     }
   };
@@ -69,8 +72,9 @@ export function PublishAll() {
       const failed = r.results.filter((x) => x.error);
       const notified = made.reduce((a, x) => a + (x.request?.notified ?? 0), 0);
       setResult(
-        `Approval requested for ${made.map((x) => nameOf(x.branchId)).join(", ") || "no branches"}${notified ? `. ${notified} email${notified === 1 ? "" : "s"} sent` : ""}.` +
-          (failed.length ? ` Not asked: ${failed.map((x) => `${nameOf(x.branchId)} (${x.error})`).join("; ")}.` : ""),
+        (made.length ? t("Approval requested for {branches}.", { branches: made.map((x) => nameOf(x.branchId)).join(t(", ")) }) : t("No approval was requested.")) +
+          (notified ? ` ${tn(notified, "{n} email sent.", "{n} emails sent.")}` : "") +
+          (failed.length ? ` ${t("Not asked: {list}.", { list: failed.map((x) => `${nameOf(x.branchId)} (${x.error})`).join(t("; ")) })}` : ""),
       );
       setNote("");
       setBlocked([]);
@@ -82,8 +86,8 @@ export function PublishAll() {
     <>
       <div className="page-head">
         <div>
-          <h1>Multi-branch Publishing</h1>
-          <p className="muted">{brand?.nameEn}: put several branches' drafts live in one step. If any can't go out yet, none of them does.</p>
+          <h1>{t("Multi-branch Publishing")}</h1>
+          <p className="muted">{t("{brand}: put several branches' drafts live in one step. If any can't go out yet, none of them does.", { brand: nm(brand) })}</p>
         </div>
       </div>
       <Notice kind="success">{result}</Notice>
@@ -93,7 +97,7 @@ export function PublishAll() {
           <ul className="problems">
             {blocked.map((b) => (
               <li key={b.branchId}>
-                <strong>{b.name}:</strong> {b.problems?.length ? `fix first: ${b.problems.join("; ")}` : `needs approval for ${labels(b.needsApproval ?? [])}`}
+                <strong>{b.name}:</strong> {b.problems?.length ? t("fix first: {problems}", { problems: b.problems.join(t("; ")) }) : t("needs approval for {categories}", { categories: labels(b.needsApproval ?? []) })}
               </li>
             ))}
           </ul>
@@ -107,9 +111,9 @@ export function PublishAll() {
             <thead>
               <tr>
                 <th />
-                <th>Branch</th>
-                <th>Waiting to go live</th>
-                <th>Approval</th>
+                <th>{t("Branch")}</th>
+                <th>{t("Waiting to go live")}</th>
+                <th>{t("Approval")}</th>
               </tr>
             </thead>
             <tbody>
@@ -119,26 +123,26 @@ export function PublishAll() {
                 return (
                   <tr key={b.id}>
                     <td>
-                      <input type="checkbox" aria-label={`Publish ${b.nameEn}`} checked={selected.includes(b.id)} disabled={!p.changes.length} onChange={() => toggle(b.id)} />
+                      <input type="checkbox" aria-label={t("Publish {branch}", { branch: nm(b) })} checked={selected.includes(b.id)} disabled={!p.changes.length} onChange={() => toggle(b.id)} />
                     </td>
                     <td>
-                      <Link to={`/branches/${b.id}/publish`}>{b.nameEn}</Link>
+                      <Link to={`/branches/${b.id}/publish`}>{nm(b)}</Link>
                     </td>
                     <td>
-                      {p.changes.length ? `${p.changes.length} change${p.changes.length === 1 ? "" : "s"}: ${labels(p.categories)}` : <span className="muted">Nothing, guests see the draft</span>}
-                      {p.problems?.length ? <div className="error small">Fix first: {p.problems.join("; ")}</div> : null}
+                      {p.changes.length ? tn(p.changes.length, "{n} change: {categories}", "{n} changes: {categories}", { categories: labels(p.categories) }) : <span className="muted">{t("Nothing, guests see the draft")}</span>}
+                      {p.problems?.length ? <div className="error small">{t("Fix first: {problems}", { problems: p.problems.join(t("; ")) })}</div> : null}
                     </td>
                     <td>
                       {!p.needsApproval.length ? (
-                        <span className="muted">Not needed</span>
+                        <span className="muted">{t("Not needed")}</span>
                       ) : req?.status === "approved" ? (
-                        <span className="pill ok">Approved</span>
+                        <span className="pill ok">{t("Approved")}</span>
                       ) : req?.status === "pending" ? (
                         <Link to={`/approvals/${req.id}`}>
-                          <span className="pill warn">Waiting</span>
+                          <span className="pill warn">{t("Waiting")}</span>
                         </Link>
                       ) : (
-                        <span className="pill warn">Needs approval</span>
+                        <span className="pill warn">{t("Needs approval")}</span>
                       )}
                     </td>
                   </tr>
@@ -148,17 +152,22 @@ export function PublishAll() {
           </table>
           {askable.length > 0 && (
             <section className="card stack">
-              <h2>Ask for approval</h2>
+              <h2>{t("Ask for approval")}</h2>
               <p className="muted">
-                {askable.map(nameOf).join(", ")} {askable.length === 1 ? "has" : "have"} changes that need someone else's approval. One request per branch is sent to the people who can approve it.
+                {tn(
+                  askable.length,
+                  "{branches} has changes that need someone else's approval. One request per branch is sent to the people who can approve it.",
+                  "{branches} have changes that need someone else's approval. One request per branch is sent to the people who can approve it.",
+                  { branches: askable.map(nameOf).join(t(", ")) },
+                )}
               </p>
               <label>
-                Note for the approvers (optional)
-                <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: new prices across all branches from Monday" />
+                {t("Note for the approvers (optional)")}
+                <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("For example: new prices across all branches from Monday")} />
               </label>
               <div className="row-end">
                 <button disabled={busy} onClick={() => void ask()}>
-                  Ask for approval for {askable.length} branch{askable.length === 1 ? "" : "es"}
+                  {tn(askable.length, "Ask for approval for {n} branch", "Ask for approval for {n} branches")}
                 </button>
               </div>
             </section>
@@ -166,14 +175,14 @@ export function PublishAll() {
           {can("publish") && (
             <div className="row-end">
               <button className="primary" disabled={busy || !selected.length} onClick={() => setConfirming(true)}>
-                Publish {selected.length} branch{selected.length === 1 ? "" : "es"}…
+                {tn(selected.length, "Publish {n} branch…", "Publish {n} branches…")}
               </button>
             </div>
           )}
           {confirming && (
             <Dialog
-              title={`Publish ${selected.length} branch${selected.length === 1 ? "" : "es"}?`}
-              submitLabel="Publish now"
+              title={tn(selected.length, "Publish {n} branch?", "Publish {n} branches?")}
+              submitLabel={t("Publish now")}
               busy={busy}
               error={null}
               onClose={() => setConfirming(false)}
@@ -190,13 +199,13 @@ export function PublishAll() {
                     <li key={id}>
                       <strong>{nameOf(id)}</strong>
                       <span className="muted">
-                        {n ? `${n} change${n === 1 ? "" : "s"}: ${labels(c!.categories)}` : "Nothing new"}
+                        {n ? tn(n, "{n} change: {categories}", "{n} changes: {categories}", { categories: labels(c!.categories) }) : t("Nothing new")}
                       </span>
                     </li>
                   );
                 })}
               </ul>
-              <p className="muted small">Guests see the new menus as soon as this finishes. If any branch can't go out yet, none of them does.</p>
+              <p className="muted small">{t("Guests see the new menus as soon as this finishes. If any branch can't go out yet, none of them does.")}</p>
             </Dialog>
           )}
         </>

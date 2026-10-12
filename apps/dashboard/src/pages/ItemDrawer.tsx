@@ -6,12 +6,13 @@ import { scheduleText } from "../schedule";
 import { Glyph } from "../Shell";
 import { Notice, money, parsePounds, toPounds, useAction } from "../ui";
 import { sizeGroup } from "../catalogModel";
-import { AFTER_PUBLISH, InternalRefsFields, nameOf, type Section } from "./CatalogEditor";
+import { InternalRefsFields, nameOf, type Section } from "./CatalogEditor";
 import { DishPhoto } from "./DishPhoto";
 import { DishOptions } from "./DishOptions";
 import { DishHoursDialog } from "./DishHours";
 import { ItemHistory, type Restorable } from "./ItemHistory";
 import { useConfirm } from "../Confirm";
+import { lang, t, tn } from "../i18n";
 
 const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -82,7 +83,7 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
   const dirty = body === "bad-price" || Object.keys(body).length > 0 || sectionsChanged;
 
   const close = async () => {
-    if (dirty && !(await ask({ title: "Close without saving?", body: "Your changes to this item will be lost.", confirmLabel: "Discard changes", danger: true }))) return;
+    if (dirty && !(await ask({ title: t("Close without saving?"), body: t("Your changes to this item will be lost."), confirmLabel: t("Discard changes"), danger: true }))) return;
     onClose();
   };
   useEffect(() => {
@@ -95,7 +96,7 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (body === "bad-price") return setError("Type the price as a number, for example 270 or 270.50.");
+    if (body === "bad-price") return setError(t("Type the price as a number, for example 270 or 270.50."));
     if (!dirty) return onClose();
     const start: Record<string, unknown> = { nameEn: product.name.en, nameAr: product.name.ar, descriptionEn: product.description.en, descriptionAr: product.description.ar, sku: product.sku ?? null, posRef: product.posRef ?? null, price: product.price, badges: product.badges ?? [], dietary: product.dietary ?? [] };
     const ok = await run(async () => {
@@ -105,39 +106,39 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
       return true;
     });
     if (!ok) return;
-    const name = form.nameEn || form.nameAr;
-    await onSaved("price" in body ? `Saved "${name}". The new master price needs approval, then reaches guests after each branch publishes.` : `Saved "${name}". ${AFTER_PUBLISH}`);
+    const name = nameOf({ en: form.nameEn, ar: form.nameAr });
+    await onSaved("price" in body ? t("Saved \"{name}\". The new master price needs approval, then reaches guests after each branch publishes.", { name }) : t("Saved \"{name}\". Guests see it after each branch publishes.", { name }));
   };
 
   return (
     <div className="drawer-layer">
       <div className="drawer-scrim" onClick={() => void close()} />
-      <form className="drawer" onSubmit={submit} aria-label={`Edit ${nameOf(product.name)}`}>
+      <form className="drawer" onSubmit={submit} aria-label={t("Edit {name}", { name: nameOf(product.name) })}>
         <header className="drawer-head">
           <div>
-            <p className="eyebrow">Master item</p>
-            <h2>{form.nameEn || form.nameAr || "Untitled item"}</h2>
+            <p className="eyebrow">{t("Master item")}</p>
+            <h2>{form.nameEn || form.nameAr || t("Untitled item")}</h2>
             {form.nameAr && form.nameEn && (
               <p className="drawer-ar" dir="rtl" lang="ar">
                 {form.nameAr}
               </p>
             )}
           </div>
-          <button type="button" className="ghost icon" onClick={() => void close()} aria-label="Close">
+          <button type="button" className="ghost icon" onClick={() => void close()} aria-label={t("Close")}>
             <Glyph name="close" />
           </button>
         </header>
         <div className="drawer-body">
-          <p className="muted small">Changes here are the default for every branch. A branch's own price or availability still wins.</p>
+          <p className="muted small">{t("Changes here are the default for every branch. A branch's own price or availability still wins.")}</p>
 
-          <DrawerSection title="General">
+          <DrawerSection title={t("General")}>
             <div className="bi-grid">
-              <span className="bi-head">English</span>
+              <span className="bi-head">{t("English")}</span>
               <span className="bi-head" dir="rtl" lang="ar">
                 العربية
               </span>
               <label>
-                Name
+                {t("Name")}
                 <input value={form.nameEn} onChange={set("nameEn")} disabled={!editText} className={!form.nameEn.trim() ? "missing" : ""} />
               </label>
               <label dir="rtl" lang="ar">
@@ -145,7 +146,7 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
                 <input value={form.nameAr} onChange={set("nameAr")} disabled={!editText} className={!form.nameAr.trim() ? "missing" : ""} />
               </label>
               <label>
-                Description
+                {t("Description")}
                 <textarea rows={3} value={form.descriptionEn} onChange={set("descriptionEn")} disabled={!editText} />
               </label>
               <label dir="rtl" lang="ar">
@@ -153,58 +154,58 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
                 <textarea rows={3} value={form.descriptionAr} onChange={set("descriptionAr")} disabled={!editText} />
               </label>
             </div>
-            {!form.nameAr.trim() && <small className="field-note">No Arabic name: guests reading Arabic will see the English one.</small>}
+            {!form.nameAr.trim() && <small className="field-note">{t("No Arabic name: guests reading Arabic will see the English one.")}</small>}
           </DrawerSection>
 
           {editText && (
-            <DrawerSection title="Photo">
-              <DishPhoto productId={product.id} name={form.nameEn || product.name.en} photo={product.photo ?? null} onChanged={() => void onChangedInPlace()} />
+            <DrawerSection title={t("Photo")}>
+              <DishPhoto productId={product.id} name={nameOf({ en: form.nameEn, ar: form.nameAr }) || nameOf(product.name)} photo={product.photo ?? null} onChanged={() => void onChangedInPlace()} />
             </DrawerSection>
           )}
 
-          <DrawerSection title="Pricing">
+          <DrawerSection title={t("Pricing")}>
             {sizes ? (
               <>
                 <p className="kv">
                   {sizes.options.map((o) => (
                     <span key={o.id}>
-                      {o.name.en} <strong>{money(o.price)}</strong>
+                      {nameOf(o.name)} <strong>{money(o.price)}</strong>
                     </span>
                   ))}
                 </p>
-                <small className="muted">Sizes carry the full price. Change them in Modifiers.</small>
+                <small className="muted">{t("Sizes carry the full price. Change them in Modifiers.")}</small>
               </>
             ) : (
               <label className="narrow">
-                Master price (EGP)
-                <input inputMode="decimal" value={form.price} onChange={set("price")} disabled={!editPrice} placeholder="No price" className={form.price.trim() ? "num-input" : "num-input missing"} />
+                {t("Master price (EGP)")}
+                <input inputMode="decimal" value={form.price} onChange={set("price")} disabled={!editPrice} placeholder={t("No price")} className={form.price.trim() ? "num-input" : "num-input missing"} />
               </label>
             )}
-            <small className="muted block">Branches without their own price use this. Master price changes need approval before they publish.</small>
+            <small className="muted block">{t("Branches without their own price use this. Master price changes need approval before they publish.")}</small>
           </DrawerSection>
 
-          <DrawerSection title="Menu sections" aside={`${form.sectionIds.length} of ${sections.length}`}>
+          <DrawerSection title={t("Menu sections")} aside={t("{shown} of {total}", { shown: form.sectionIds.length, total: sections.length })}>
             {sections.length ? (
               <div className="check-columns">
                 {sections.map((s) => (
                   <label key={s.id} className="check">
                     <input type="checkbox" checked={form.sectionIds.includes(s.id)} disabled={!editSections} onChange={() => setForm((f) => ({ ...f, sectionIds: toggle(f.sectionIds, s.id) }))} />
-                    <span>{s.name.en || s.name.ar}</span>
+                    <span>{nameOf(s.name)}</span>
                   </label>
                 ))}
               </div>
             ) : (
-              <p className="muted">There are no sections yet.</p>
+              <p className="muted">{t("There are no sections yet.")}</p>
             )}
-            {!form.sectionIds.length && <small className="field-note">In no section, guests can't find this item.</small>}
+            {!form.sectionIds.length && <small className="field-note">{t("In no section, guests can't find this item.")}</small>}
           </DrawerSection>
 
           <DrawerSection
-            title="Modifiers"
+            title={t("Modifiers")}
             aside={
               (editText || editPrice) && (
                 <button type="button" className="link" onClick={() => setDialog("modifiers")}>
-                  Manage modifiers
+                  {t("Manage modifiers")}
                 </button>
               )
             }
@@ -213,67 +214,67 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
               <ul className="plain-rows">
                 {product.optionGroups.map((g) => (
                   <li key={g.id}>
-                    <span>{g.name.en || g.name.ar}</span>
+                    <span>{nameOf(g.name)}</span>
                     <small className="muted">
-                      {g.kind === "size" ? "Size" : g.kind === "choice" ? "Choice" : "Extras"} · {g.options.length} {g.options.length === 1 ? "option" : "options"}
+                      {g.kind === "size" ? t("Size") : g.kind === "choice" ? t("Choice") : t("Extras")} · {tn(g.options.length, "{n} option", "{n} options")}
                     </small>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="muted">No modifier groups.</p>
+              <p className="muted">{t("No modifier groups.")}</p>
             )}
           </DrawerSection>
 
-          <DrawerSection title="Tags">
+          <DrawerSection title={t("Tags")}>
             <div className="tag-toggles">
               {BADGES.map((b: Badge) => (
                 <TagToggle key={b} on={form.badges.includes(b)} disabled={!editText} onClick={() => setForm((f) => ({ ...f, badges: toggle(f.badges, b) }))}>
-                  {BADGE_LABELS[b].en}
+                  {BADGE_LABELS[b][lang() === "ar" ? "ar" : "en"]}
                 </TagToggle>
               ))}
               {DIETARY.map((d: Dietary) => (
                 <TagToggle key={d} on={form.dietary.includes(d)} disabled={!editText} onClick={() => setForm((f) => ({ ...f, dietary: toggle(f.dietary, d) }))}>
-                  {DIETARY_LABELS[d].en}
+                  {DIETARY_LABELS[d][lang() === "ar" ? "ar" : "en"]}
                 </TagToggle>
               ))}
             </div>
-            <small className="muted">Only tick dietary tags the kitchen confirms. Guests can filter by them.</small>
+            <small className="muted">{t("Only tick dietary tags the kitchen confirms. Guests can filter by them.")}</small>
           </DrawerSection>
 
           <DrawerSection
-            title="Availability schedule"
+            title={t("Availability schedule")}
             aside={
               editText && (
                 <button type="button" className="link" onClick={() => setDialog("schedule")}>
-                  Edit schedule
+                  {t("Edit schedule")}
                 </button>
               )
             }
           >
-            <p className="muted">{product.schedule ? scheduleText(product.schedule) : "Always available"}</p>
-            <small className="muted">Each branch's sold out and hidden state is set in that branch.</small>
+            <p className="muted">{product.schedule ? scheduleText(product.schedule) : t("Always available")}</p>
+            <small className="muted">{t("Each branch's sold out and hidden state is set in that branch.")}</small>
           </DrawerSection>
 
-          <DrawerSection title="Internal references">
+          <DrawerSection title={t("Internal references")}>
             <InternalRefsFields sku={form.sku} posRef={form.posRef} onChange={(k, v) => setForm((f) => ({ ...f, [k]: v }))} disabled={!editText} />
           </DrawerSection>
 
-          <DrawerSection title="History">
+          <DrawerSection title={t("History")}>
             <ItemHistory key={product.id} productId={product.id} onRestore={editText || editPrice ? restore : undefined} />
-            <small className="muted">Branch prices and availability are in each branch's Publishing History.</small>
+            <small className="muted">{t("Branch prices and availability are in each branch's Publishing History.")}</small>
           </DrawerSection>
         </div>
         <footer className="drawer-foot">
           <Notice kind="error">{error}</Notice>
-          <span className="muted small">{viewOnly ? "View only: master items are changed by brand managers." : dirty ? "Unsaved changes" : "No changes"}</span>
+          <span className="muted small">{viewOnly ? t("View only: master items are changed by brand managers.") : dirty ? t("Unsaved changes") : t("No changes")}</span>
           <span className="spacer" />
           <button type="button" className="ghost" onClick={() => void close()}>
-            {dirty ? "Cancel" : "Close"}
+            {dirty ? t("Cancel") : t("Close")}
           </button>
           {!viewOnly && (
             <button className="primary" disabled={busy || !dirty}>
-              {busy ? "Saving…" : "Save changes"}
+              {busy ? t("Saving…") : t("Save changes")}
             </button>
           )}
         </footer>
