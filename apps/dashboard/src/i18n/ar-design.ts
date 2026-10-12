@@ -244,8 +244,6 @@ export const DESIGN: Dictionary = {
   "Both are on unless you switch them off. Guests see the change once you publish the design.": "الميزتان مفعّلتان إلا إذا أوقفتهما. يرى الضيوف التغيير بعد نشر التصميم.",
 
   // Preview
-  "Preview branch": "فرع المعاينة",
-  "Sample menu": "منيو تجريبي",
   Device: "الجهاز",
   Mobile: "موبايل",
   Tablet: "تابلت",

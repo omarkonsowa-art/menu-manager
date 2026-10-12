@@ -91,9 +91,9 @@ export function Design() {
   useEffect(() => setPreviewScheme(scheme), [scheme]);
   const [lang, setLang] = useState<"ar" | "en">("ar");
   const [device, setDevice] = useState<Device>("mobile");
-  const brandBranches = branches.filter((b) => b.brandId === brandId);
-  const [previewBranch, setPreviewBranch] = useState<string | undefined>(undefined);
-  const shownBranch = brandBranches.some((b) => b.id === previewBranch) ? previewBranch : brandBranches[0]?.id;
+  // The preview draws the brand's first branch: the design is the same at every branch, and the
+  // branches it goes to are picked when publishing.
+  const shownBranch = branches.find((b) => b.brandId === brandId)?.id;
   const [warnings, setWarnings] = useState<string[]>([]);
   const { busy, error, setError, run } = useAction();
   const mayEdit = can("branding.edit");
@@ -718,9 +718,6 @@ export function Design() {
 
         <section className="preview design-preview">
           <PreviewToolbar
-            brandId={brandId!}
-            branchId={shownBranch}
-            setBranchId={setPreviewBranch}
             device={device}
             setDevice={setDevice}
             scheme={previewScheme}
@@ -782,9 +779,6 @@ function Choice<V extends string>({ label, value, options, onChange, hint }: { l
 }
 
 function PreviewToolbar(props: {
-  brandId: string;
-  branchId: string | undefined;
-  setBranchId: (id: string) => void;
   device: Device;
   setDevice: (d: Device) => void;
   scheme: "light" | "dark";
@@ -793,21 +787,8 @@ function PreviewToolbar(props: {
   lang: "ar" | "en";
   setLang: (l: "ar" | "en") => void;
 }) {
-  const { branches } = useOrg();
-  const mine = branches.filter((b) => b.brandId === props.brandId);
   return (
     <div className="preview-toolbar" role="toolbar" aria-label={t("Preview")}>
-      {mine.length > 1 ? (
-        <Select value={props.branchId ?? ""} onChange={(e) => props.setBranchId(e.target.value)} aria-label={t("Preview branch")}>
-          {mine.map((b) => (
-            <option key={b.id} value={b.id}>
-              {nm(b)}
-            </option>
-          ))}
-        </Select>
-      ) : (
-        <span className="small muted">{nm(mine[0]) || t("Sample menu")}</span>
-      )}
       <div className="segmented small-seg" role="group" aria-label={t("Device")}>
         {(Object.keys(DEVICES) as Device[]).map((d) => (
           <button key={d} className={props.device === d ? "on" : ""} aria-pressed={props.device === d} onClick={() => props.setDevice(d)}>
