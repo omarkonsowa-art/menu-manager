@@ -5,6 +5,7 @@ import { BRANCH } from "./ar-branch";
 import { PUBLISH } from "./ar-publish";
 import { TEAM } from "./ar-team";
 import { ANALYTICS } from "./ar-analytics";
+import { SERVER } from "./ar-server";
 
 /**
  * Arabic for the dashboard, keyed by the English on screen. Each area keeps its own file so screens
@@ -12,4 +13,4 @@ import { ANALYTICS } from "./ar-analytics";
  * Terms follow the Arabic staff guide: منيو, المنيو الأساسي (Master Catalog), نشر, نفد, سعر خاص بالفرع.
  * Areas may repeat a phrase COMMON already has; the same English always gets the same Arabic.
  */
-export const AR: Dictionary = { ...CATALOG, ...BRANCH, ...PUBLISH, ...TEAM, ...ANALYTICS, ...COMMON };
+export const AR: Dictionary = { ...SERVER, ...CATALOG, ...BRANCH, ...PUBLISH, ...TEAM, ...ANALYTICS, ...COMMON };

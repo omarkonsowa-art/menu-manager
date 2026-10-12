@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, get, type NotificationPreference } from "../api";
 import { useSession } from "../session";
-import { t, tn, tx } from "../i18n";
+import { t, tn, tr, tx } from "../i18n";
 import { CopyButton, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
 
 /** How each kind of access scope reads after the role name. */
@@ -41,8 +41,8 @@ export function Account() {
             {me.grants.map((g) => (
               <li key={g.id}>
                 {g.expiresAt
-                  ? t("{role} ({scope}), until {date}", { role: g.roleName, scope: t(SCOPE[g.scopeType]), date: dateTime(g.expiresAt) })
-                  : t("{role} ({scope})", { role: g.roleName, scope: t(SCOPE[g.scopeType]) })}
+                  ? t("{role} ({scope}), until {date}", { role: tr(g.roleName), scope: t(SCOPE[g.scopeType]), date: dateTime(g.expiresAt) })
+                  : t("{role} ({scope})", { role: tr(g.roleName), scope: t(SCOPE[g.scopeType]) })}
               </li>
             ))}
           </ul>
@@ -252,8 +252,8 @@ function EmailPreferences() {
               <label>
                 <input type="checkbox" checked={p.email} disabled={action.busy} onChange={(e) => void toggle(p.event, e.target.checked)} />
                 <span>
-                  {p.label}
-                  <span className="block small muted">{p.description}</span>
+                  {tr(p.label)}
+                  <span className="block small muted">{tr(p.description)}</span>
                 </span>
               </label>
             </li>

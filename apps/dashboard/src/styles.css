@@ -1120,3 +1120,6 @@ body.switching-lang .shell, body.switching-lang .auth { pointer-events: none; }
 .lang-switch[data-lang="ar"] .lang-thumb { transform: translateX(100%); }
 @media (prefers-reduced-motion: reduce) { .lang-thumb { transition: none; } }
 .auth-card > .lang-switch { align-self: flex-end; }
+/* The English second line under an Arabic name keeps the right edge of its cell. */
+[dir="rtl"] .item-ar[lang="en"], [dir="rtl"] .drawer-ar[lang="en"] { text-align: right; font-family: var(--font-ui); }
+[dir="rtl"] .group-ar[lang="en"] { font-family: var(--font-ui); }

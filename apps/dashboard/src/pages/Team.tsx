@@ -5,7 +5,7 @@ import { api, get, type ApprovalRule, type ChangeCategory, type Member, type Rol
 import { useConfirm } from "../Confirm";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
-import { nm, t, tn, tx } from "../i18n";
+import { nm, t, tn, tr, tx } from "../i18n";
 import { CATEGORY_LABELS, Loading, Notice, ShareLink, dateTime, linkOf, useAction, useLoad } from "../ui";
 
 type Tab = "people" | "roles" | "rules" | "support";
@@ -125,7 +125,7 @@ function Support() {
                 <small className="muted block">{g.adminEmail}</small>
                 {g.note && <small className="muted block">{g.note}</small>}
               </td>
-              <td>{g.scopeName}</td>
+              <td>{tr(g.scopeName ?? "")}</td>
               <td>
                 {g.status === "active" ? (
                   <span className="pill warn">{t("Until {date}", { date: dateTime(g.expiresAt) })}</span>
@@ -237,7 +237,7 @@ function People() {
   const ask = useConfirm();
 
   const removeGrant = async (m: Member, grantId: string, roleName: string) => {
-    if (!confirm(t("Remove {role} from {name}? It takes effect on their next click.", { role: roleName, name: m.user.name || m.user.email }))) return;
+    if (!confirm(t("Remove {role} from {name}? It takes effect on their next click.", { role: tr(roleName), name: m.user.name || m.user.email }))) return;
     setLink(null);
     if (await action.run(() => api("DELETE", `/team/grants/${grantId}`))) {
       setMessage(t("Access removed."));
@@ -309,7 +309,7 @@ function People() {
                 <ul className="grants">
                   {m.grants.map((g) => (
                     <li key={g.id}>
-                      <strong>{g.roleName}</strong> · {g.scopeName ?? g.scopeType}
+                      <strong>{tr(g.roleName)}</strong> · {tr(g.scopeName ?? g.scopeType)}
                       {g.expiresAt && <span className={`pill${g.expired ? "" : " warn"}`}>{g.expired ? t("Expired") : t("Until {date}", { date: dateTime(g.expiresAt) })}</span>}
                       {m.user.id !== me?.user.id && g.roleName !== "Owner" && (
                         <button className="link danger" onClick={() => void removeGrant(m, g.id, g.roleName)}>
@@ -410,11 +410,11 @@ function AddAccess({ member, roles, onClose, onDone }: { member: Member | null; 
           <Select value={roleId} onChange={(e) => setRoleId(e.target.value)}>
             {roles.map((r) => (
               <option key={r.id} value={r.id}>
-                {r.name}
+                {tr(r.name)}
               </option>
             ))}
           </Select>
-          {role && <small className="muted">{role.description}</small>}
+          {role && <small className="muted">{tr(role.description)}</small>}
         </label>
         <ScopePicker
           scopeType={scopeType}
@@ -499,9 +499,9 @@ function Roles() {
             .map((r) => (
               <tr key={r.id}>
                 <td>
-                  <strong>{r.name}</strong>
+                  <strong>{tr(r.name)}</strong>
                   {r.locked && <span className="pill">{t("Set by the platform")}</span>}
-                  <small className="muted block">{r.description}</small>
+                  <small className="muted block">{tr(r.description)}</small>
                 </td>
                 <td className="num">{r.capabilities.length}</td>
                 <td className="num">{r.assigned}</td>
@@ -572,7 +572,7 @@ function RoleEditor({ role, capabilities, readOnly, onClose, onSaved }: { role: 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <form className="dialog wide" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-        <h2>{role ? role.name : t("New role")}</h2>
+        <h2>{role ? tr(role.name) : t("New role")}</h2>
         <div className="grid-2">
           <label>
             {t("Name")}
@@ -590,7 +590,7 @@ function RoleEditor({ role, capabilities, readOnly, onClose, onSaved }: { role: 
               {g.items.map((c) => (
                 <label key={c.key} className="check">
                   <input type="checkbox" checked={selected.has(c.key)} onChange={() => toggle(c.key)} disabled={readOnly} />
-                  {c.label}
+                  {tr(c.label)}
                 </label>
               ))}
             </fieldset>

@@ -8,7 +8,7 @@ import { useSession } from "../session";
 import { Loading, MenuItem, Notice, Popover, dateTime, money, parsePounds, toPounds, useLoad, useStored } from "../ui";
 import { normalize } from "../catalogModel";
 import { branchCounts, hasPriceOverride, lname } from "../branchModel";
-import { nm, t, tn, tr, tx, useLang } from "../i18n";
+import { mainName, nm, OtherName, t, tn, tr, tx, useLang } from "../i18n";
 import { StatusMark } from "./Catalog";
 
 type Filter = "all" | "overridden" | "inherited" | "offer" | "sold_out" | "hidden" | "off";
@@ -325,7 +325,7 @@ export function BranchMenu() {
             const picked = g.ids.filter((id) => selected.includes(id));
             const all = g.ids.length > 0 && picked.length === g.ids.length;
             // The catch-all group has an English name only; it is shown through t().
-            const title = g.id === OTHER ? t(g.name.en) : g.name.en || g.name.ar;
+            const title = g.id === OTHER ? t(g.name.en) : mainName(g.name.en, g.name.ar);
             return (
               <tbody key={g.id} className={`group${isOpen(g.id) ? " open" : ""}`}>
                 <tr className="group-row">
@@ -347,11 +347,7 @@ export function BranchMenu() {
                       <Glyph name={isOpen(g.id) ? "caret-down" : "caret-right"} />
                       <span className="group-title">{title}</span>
                       <span className="group-count">{filtering && g.ids.length !== g.total ? t("{shown} of {total}", { shown: g.ids.length, total: g.total }) : g.total}</span>
-                      {g.name.ar && (
-                        <span className="group-ar" dir="rtl" lang="ar">
-                          {g.name.ar}
-                        </span>
-                      )}
+                      {g.id !== OTHER && <OtherName en={g.name.en} ar={g.name.ar} className="group-ar" />}
                     </button>
                   </td>
                 </tr>
@@ -475,11 +471,9 @@ function BranchRow({
         <td className="c-item">
           <div className="item-cell">
             <span className="item-line">
-              <span className="item-name static">{p.name.en || p.name.ar}</span>
+              <span className="item-name static">{mainName(p.name.en, p.name.ar)}</span>
             </span>
-            <span className="item-ar" dir="rtl" lang="ar">
-              {p.name.ar}
-            </span>
+            <OtherName en={p.name.en} ar={p.name.ar} className="item-ar" />
           </div>
         </td>
         <td className="num c-master muted">{masterLabel}</td>

@@ -32,7 +32,7 @@ import { ItemDrawer } from "./ItemDrawer";
 import { BulkBar } from "./CatalogBulk";
 import { DishOptions } from "./DishOptions";
 import { DishHoursDialog } from "./DishHours";
-import { nm, t, tn, tx } from "../i18n";
+import { lang, mainName, nm, OtherName, t, tn, tx } from "../i18n";
 
 type Density = "comfortable" | "compact";
 type Dialogs =
@@ -605,15 +605,11 @@ function SectionGroup({
         <td colSpan={6}>
           <button className="group-toggle" onClick={onToggle} aria-expanded={open}>
             <Glyph name={open ? "caret-down" : "caret-right"} />
-            <span className="group-title">{section ? section.name.en || section.name.ar : name}</span>
+            <span className="group-title">{section ? mainName(section.name.en, section.name.ar) : name}</span>
             <span className="group-count">
               {filtering && group.items.length !== group.total ? t("{shown} of {total}", { shown: group.items.length, total: group.total }) : group.total}
             </span>
-            {section?.name.ar && (
-              <span className="group-ar" dir="rtl" lang="ar">
-                {section.name.ar}
-              </span>
-            )}
+            {section && <OtherName en={section.name.en} ar={section.name.ar} className="group-ar" />}
           </button>
           {!section && <span className="muted small"> {t("Guests can't see these until they are in a section.")}</span>}
         </td>
@@ -772,7 +768,7 @@ function ItemRow({
         <div className="item-cell">
         <span className="item-line">
           <button type="button" className="item-name" onClick={(e) => { stop(e); if (!arranging) onOpen(); }} tabIndex={arranging ? -1 : 0}>
-            {p.name.en || <em className="faint">{t("No English name")}</em>}
+            {lang() === "ar" ? p.name.ar || p.name.en : p.name.en || <em className="faint">{t("No English name")}</em>}
           </button>
           {tags.length > 0 && (
             <span className="tags">
@@ -789,9 +785,7 @@ function ItemRow({
             </button>
           )}
         </span>
-        <span className="item-ar" dir="rtl" lang="ar">
-          {p.name.ar || <em className="faint">لا يوجد اسم عربي</em>}
-        </span>
+        <OtherName en={p.name.en} ar={p.name.ar} className="item-ar" missing={<em className="faint">لا يوجد اسم عربي</em>} />
         </div>
       </td>
       <td className="c-sections">

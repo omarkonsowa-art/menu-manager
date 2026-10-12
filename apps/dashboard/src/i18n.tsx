@@ -171,3 +171,25 @@ export function LangSwitch({ className = "" }: { className?: string }) {
     </div>
   );
 }
+
+/** The name to show big when something has both: Arabic first in the Arabic dashboard. */
+export const mainName = (en: string | null | undefined, ar: string | null | undefined) => (current === "ar" ? ar || en : en || ar) ?? "";
+
+/**
+ * The small second line under a name: the Arabic under the English, or in the Arabic dashboard the
+ * English under the Arabic. `missing` shows in the English dashboard when there is no Arabic name.
+ */
+export function OtherName({ en, ar, className, missing }: { en?: string | null; ar?: string | null; className: string; missing?: ReactNode }) {
+  if (current === "ar")
+    return en && ar ? (
+      <span className={className} dir="ltr" lang="en">
+        {en}
+      </span>
+    ) : null;
+  if (!ar) return missing ? <span className={className}>{missing}</span> : null;
+  return (
+    <span className={className} dir="rtl" lang="ar">
+      {ar}
+    </span>
+  );
+}

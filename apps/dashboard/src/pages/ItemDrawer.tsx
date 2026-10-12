@@ -12,7 +12,7 @@ import { DishOptions } from "./DishOptions";
 import { DishHoursDialog } from "./DishHours";
 import { ItemHistory, type Restorable } from "./ItemHistory";
 import { useConfirm } from "../Confirm";
-import { lang, t, tn } from "../i18n";
+import { lang, mainName, OtherName, t, tn } from "../i18n";
 
 const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -117,12 +117,8 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
         <header className="drawer-head">
           <div>
             <p className="eyebrow">{t("Master item")}</p>
-            <h2>{form.nameEn || form.nameAr || t("Untitled item")}</h2>
-            {form.nameAr && form.nameEn && (
-              <p className="drawer-ar" dir="rtl" lang="ar">
-                {form.nameAr}
-              </p>
-            )}
+            <h2>{mainName(form.nameEn, form.nameAr) || t("Untitled item")}</h2>
+            {form.nameAr && form.nameEn && <OtherName en={form.nameEn} ar={form.nameAr} className="drawer-ar block" />}
           </div>
           <button type="button" className="ghost icon" onClick={() => void close()} aria-label={t("Close")}>
             <Glyph name="close" />

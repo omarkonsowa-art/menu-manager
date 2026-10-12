@@ -3,7 +3,7 @@ import { api, type EditorCatalog, type EditorProduct } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Bilingual, Notice, parsePounds, useAction } from "../ui";
-import { nm, t, tn } from "../i18n";
+import { mainName, nm, OtherName, t, tn } from "../i18n";
 
 /**
  * Pieces of the Master Catalog editor (PRD sections 3 and 4): adding items and sections, choosing
@@ -224,12 +224,8 @@ export function Archived({ data, onChanged }: { data: EditorCatalog; onChanged: 
           {[...archivedSections.map((c) => ({ kind: "categories" as const, id: c.id, name: c.name, what: "Section" })), ...archivedDishes.map((p) => ({ kind: "products" as const, id: p.id, name: p.name, what: "Item" }))].map((x) => (
             <tr key={x.id}>
               <td>
-                <span className="item-name">{x.name.en || x.name.ar}</span>
-                {x.name.ar && x.name.en && (
-                  <span className="item-ar" dir="rtl" lang="ar">
-                    {x.name.ar}
-                  </span>
-                )}
+                <span className="item-name">{mainName(x.name.en, x.name.ar)}</span>
+                <OtherName en={x.name.en} ar={x.name.ar} className="item-ar" />
               </td>
               <td className="muted">{t(x.what)}</td>
               <td className="actions">

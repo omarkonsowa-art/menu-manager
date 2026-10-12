@@ -39,7 +39,7 @@ function SupportAccessList() {
                 <strong>{s.organizationName}</strong>
                 {s.note && <small className="muted block">{s.note}</small>}
               </td>
-              <td>{s.scopeName}</td>
+              <td>{tr(s.scopeName ?? "")}</td>
               <td>{dateTime(s.expiresAt)}</td>
               <td className="actions">
                 <button className="ghost" onClick={() => view(s.organizationId)}>
