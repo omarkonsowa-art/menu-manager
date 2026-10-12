@@ -1,7 +1,7 @@
 import { Select } from "../Select";
 import { useState, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
-import { get } from "../api";
+import { api, get } from "../api";
 import { Loading, Notice, dateTime, useLoad } from "../ui";
 import { locale, nm, t, tn, tr, tx } from "../i18n";
 
@@ -306,7 +306,7 @@ function SummaryCards({ s, versus }: { s: Summary; versus: string }) {
   );
 }
 
-/** Figures are rebuilt every few minutes; say when they last were. */
+/** Today's figures are rebuilt when the page opens (at most every 2 minutes) and every hour; say when they last were. */
 function Freshness({ s }: { s: Summary }) {
   const at = s.updatedAt ?? s.builtAt;
   return <p className="muted small freshness">{at ? t("Figures updated at {time}", { time: dateTime(at) }) : t("No figures yet.")}</p>;
@@ -593,6 +593,8 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
 
   const { data, error } = useLoad(async () => {
     const q = (view: string) => get<unknown>(`/analytics${path}/${view}?${range.apiQuery}`);
+    // Bring today's figures up to the last few minutes first; old figures are still worth showing if it fails.
+    if (range.to >= cairoToday()) await api("POST", "/analytics/refresh").catch(() => undefined);
     const [summary, insights, distribution, daily, dishes, searches] = await Promise.all([q("summary"), q("insights"), q("distribution"), q("daily"), q("dishes"), q("searches")]);
     const extra =
       scope.kind === "platform"

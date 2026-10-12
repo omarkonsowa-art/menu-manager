@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
 import { createLocalDb } from "@menu/db/local";
 import { uuidv7, type AnalyticsEvent } from "@menu/analytics";
+import { sql } from "drizzle-orm";
 import { ensureAnalyticsSchema, ingest, localDay, rollupDay } from "@menu/analytics-server";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
@@ -22,6 +23,10 @@ let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
 const tokens: Record<string, string> = {};
 const today = localDay(Date.now());
 
+const post = async (token: string | null, path: string) => {
+  const res = await api.request(`/api/analytics${path}`, { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {} });
+  return { status: res.status, body: (await res.json()) as Record<string, any> };
+};
 const get = async (token: string | null, path: string) => {
   const res = await api.request(`/api/analytics${path}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
   return { status: res.status, body: (await res.json()) as Record<string, any> };
@@ -158,5 +163,26 @@ describe("analytics read access", () => {
     const promo = await seed.call<{ id: string }>("POST", `/brands/${seed.brandId}/promotions`, { nameEn: "Lunch deal", nameAr: "عرض الغداء", kind: "percent_off", value: 10, branchIds: [seed.branchA.id], productIds: [dish.id] });
     const after = await get(tokens.branchManager!, `/labels?brandId=${seed.brandId}`);
     expect(after.body.promotions).toEqual([{ id: promo.id, nameEn: "Lunch deal", nameAr: "عرض الغداء" }]);
+  });
+
+  it("opening the dashboard brings today's figures up to the last couple of minutes", async () => {
+    const products = await accounts.owner<{ id: string }[]>("GET", `/branches/${seed.branchA.id}/products`);
+    await ingest(dbHandle.db, { batch: { sent_at: Date.now(), events: visit(seed.branchA.id, seed.brandId, products[0]!.id, 4) }, received_at: Date.now() });
+    const views = async () => (await get(tokens.branchManager!, `/branches/${seed.branchA.id}/summary?from=${today}&to=${today}`)).body.dishViews;
+
+    // Rebuilt moments ago: nothing to do yet.
+    expect((await post(tokens.branchManager!, "/refresh")).body).toMatchObject({ refreshed: false });
+    expect(await views()).toBe(2);
+
+    // Older than two minutes: rebuilt, even when two people open the page at once.
+    await dbHandle.db.execute(sql`UPDATE analytics_rollup_run SET finished_at = now() - interval '5 minutes'`);
+    const both = await Promise.all([post(tokens.branchManager!, "/refresh"), post(tokens.owner!, "/refresh")]);
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    expect(both.some((r) => r.body.refreshed)).toBe(true);
+    expect(await views()).toBe(3);
+    expect(Date.now() - Date.parse(both[0]!.body.updatedAt)).toBeLessThan(60_000);
+
+    expect((await post(null, "/refresh")).status).toBe(401);
+    expect((await post(tokens.platformAdmin!, "/refresh")).status).toBe(403);
   });
 });

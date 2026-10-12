@@ -41,7 +41,8 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
     throw new ApiError(typeof json.error === "string" ? json.error : `Request failed (${res.status})`, res.status, json);
   }
   // Lets always-visible parts of the page (the unpublished-changes count) refresh after any save.
-  if (method !== "GET") window.dispatchEvent(new CustomEvent<SavedDetail>(SAVED_EVENT, { detail: { method, path: route } }));
+  // Rebuilding analytics figures changes no menu, so it doesn't count as one.
+  if (method !== "GET" && !route.startsWith("/analytics/")) window.dispatchEvent(new CustomEvent<SavedDetail>(SAVED_EVENT, { detail: { method, path: route } }));
   return json as T;
 }
 

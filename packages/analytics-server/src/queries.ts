@@ -143,7 +143,7 @@ async function periodFigures(db: Db, scope: Scope, range: Range, endAt: number |
 }
 
 /** When the rollup job last finished, for the "Figures updated at" line. */
-async function lastRollup(db: Db): Promise<string | null> {
+export async function lastRollup(db: Db): Promise<string | null> {
   const [r] = rowsOf<{ finished_at: unknown }>(await db.execute(sql`SELECT finished_at FROM analytics_rollup_run WHERE id = 1`));
   return r?.finished_at ? new Date(String(r.finished_at)).toISOString() : null;
 }
