@@ -6,6 +6,7 @@ import { ApiError, api, get, type CatalogRestoreResult, type CatalogVersion, typ
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
+import { nm, t, tn, tx } from "../i18n";
 
 const KIND_LABEL: Record<PublicationKind, string> = {
   full: "Published",
@@ -30,11 +31,11 @@ function ChangeList({ changes, needsApproval = [], max = 6 }: { changes: Change[
         return (
           <div key={cat} className="change-group">
             <h3>
-              {CATEGORY_LABELS[cat] ?? cat} {needsApproval.includes(cat) && <span className="pill warn">Needs approval</span>}
+              {CATEGORY_LABELS[cat] ? t(CATEGORY_LABELS[cat]) : cat} {needsApproval.includes(cat) && <span className="pill warn">{t("Needs approval")}</span>}
             </h3>
             <ul>
-              {shown.map((t, i) => (
-                <li key={i}>{t}</li>
+              {shown.map((line, i) => (
+                <li key={i}>{line}</li>
               ))}
             </ul>
           </div>
@@ -42,7 +43,7 @@ function ChangeList({ changes, needsApproval = [], max = 6 }: { changes: Change[
       })}
       {total > max && (
         <button className="link" onClick={() => setOpen((o) => !o)}>
-          {open ? "Show fewer" : `Show all ${total} changes`}
+          {open ? t("Show fewer") : tn(total, "Show {n} change", "Show all {n} changes")}
         </button>
       )}
     </>
@@ -65,15 +66,15 @@ export function BranchHistory() {
   const [result, setResult] = useState<string | null>(null);
   const when = (id: string | null) => {
     const v = history.data?.find((h) => h.id === id);
-    return v ? dateTime(v.publishedAt) : "an earlier version";
+    return v ? dateTime(v.publishedAt) : t("an earlier version");
   };
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Publishing History</h1>
-          <p className="muted">{branch?.nameEn}: every menu guests have seen, newest first. You can look at any of them and go back to it.</p>
+          <h1>{t("Publishing History")}</h1>
+          <p className="muted">{t("{branch}: every menu guests have seen, newest first. You can look at any of them and go back to it.", { branch: nm(branch) })}</p>
         </div>
       </div>
       <Notice kind="success">{result}</Notice>
@@ -81,7 +82,7 @@ export function BranchHistory() {
       {!history.data ? (
         <Loading />
       ) : history.data.length === 0 ? (
-        <p className="muted">Not published yet.</p>
+        <p className="muted">{t("Not published yet.")}</p>
       ) : (
         <ol className="versions">
           {history.data.map((h) => (
@@ -89,20 +90,20 @@ export function BranchHistory() {
               <div className="version-head">
                 <div>
                   <strong>{dateTime(h.publishedAt)}</strong>
-                  <span className="pill">{h.kind === "rollback" ? `Went back to ${when(h.restoredFrom)}` : KIND_LABEL[h.kind] ?? h.kind}</span>
-                  {h.live && <span className="pill ok">Live now</span>}
-                  {h.approvalRequestId && <span className="pill">Approved</span>}
-                  {h.selfApproved && <span className="pill">Self-approved</span>}
-                  <div className="muted small">by {h.publishedBy.name}</div>
+                  <span className="pill">{h.kind === "rollback" ? t("Went back to {when}", { when: when(h.restoredFrom) }) : KIND_LABEL[h.kind] ? t(KIND_LABEL[h.kind]) : h.kind}</span>
+                  {h.live && <span className="pill ok">{t("Live now")}</span>}
+                  {h.approvalRequestId && <span className="pill">{t("Approved")}</span>}
+                  {h.selfApproved && <span className="pill">{t("Self-approved")}</span>}
+                  <div className="muted small">{t("by {name}", { name: h.publishedBy.name })}</div>
                 </div>
                 <div className="row-end">
                   <button className="ghost" onClick={() => setPreviewing(h)}>
-                    Preview
+                    {t("Preview")}
                   </button>
-                  {h.canRestore && can("menu.rollback") && <button onClick={() => setGoingBack(h)}>Go back to this</button>}
+                  {h.canRestore && can("menu.rollback") && <button onClick={() => setGoingBack(h)}>{t("Go back to this")}</button>}
                 </div>
               </div>
-              {h.changes.length ? <ChangeList changes={h.changes} /> : <p className="muted small">No changes guests would notice.</p>}
+              {h.changes.length ? <ChangeList changes={h.changes} /> : <p className="muted small">{t("No changes guests would notice.")}</p>}
             </li>
           ))}
         </ol>
@@ -132,10 +133,10 @@ function VersionPreview({ branchId, version, onClose }: { branchId: string; vers
   const html = useMemo(() => (data?.snapshot ? page(data.snapshot, lang, new Date(version.publishedAt)) : ""), [data, lang, version.publishedAt, page]);
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <div className="dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Version preview">
+      <div className="dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("Version preview")}>
         <div className="preview-head">
           <h2>{dateTime(version.publishedAt)}</h2>
-          <div className="segmented" role="group" aria-label="Preview language">
+          <div className="segmented" role="group" aria-label={t("Preview language")}>
             <button className={lang === "ar" ? "on" : ""} aria-pressed={lang === "ar"} onClick={() => setLang("ar")}>
               العربية
             </button>
@@ -145,12 +146,12 @@ function VersionPreview({ branchId, version, onClose }: { branchId: string; vers
           </div>
         </div>
         <div className="phone">
-          {error ? <Notice kind="error">{error}</Notice> : !data ? <Loading /> : data.snapshot ? <iframe title="Version preview" srcDoc={html} sandbox="allow-scripts" /> : <Notice>This version's menu file is no longer stored.</Notice>}
+          {error ? <Notice kind="error">{error}</Notice> : !data ? <Loading /> : data.snapshot ? <iframe title={t("Version preview")} srcDoc={html} sandbox="allow-scripts" /> : <Notice>{t("This version's menu file is no longer stored.")}</Notice>}
         </div>
-        <p className="muted small">Offers and menus are shown as they were when this version was published.</p>
+        <p className="muted small">{t("Offers and menus are shown as they were when this version was published.")}</p>
         <div className="row-end">
           <button className="ghost" onClick={onClose}>
-            Close
+            {t("Close")}
           </button>
         </div>
       </div>
@@ -180,9 +181,10 @@ function GoBack({ branchId, version, onClose, onDone }: { branchId: string; vers
       const brandWide = p?.categories.some((c) => c === "price.master" || c === "catalog");
       onDone(
         r.unchanged
-          ? "Guests already see this menu."
-          : `Guests now see the menu from ${dateTime(version.publishedAt)}.${r.selfApproved ? " Your approval was recorded in the activity log." : ""}` +
-              (brandWide ? " The brand's catalog draft still has the newer dishes and prices. Put it back in Catalog history so the next publish doesn't bring them back." : ""),
+          ? t("Guests already see this menu.")
+          : t("Guests now see the menu from {when}.", { when: dateTime(version.publishedAt) }) +
+              (r.selfApproved ? ` ${t("Your approval was recorded in the activity log.")}` : "") +
+              (brandWide ? ` ${t("The brand's catalog draft still has the newer dishes and prices. Put it back in Catalog history so the next publish doesn't bring them back.")}` : ""),
       );
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
@@ -193,39 +195,39 @@ function GoBack({ branchId, version, onClose, onDone }: { branchId: string; vers
   };
   const requestApproval = async () => {
     const r = await run(() => api<{ notified?: number }>("POST", `/branches/${branchId}/rollback-requests`, { publicationId: version.id, note }));
-    if (r) onDone(r.notified ? `Approval requested. ${r.notified} ${r.notified === 1 ? "person was" : "people were"} emailed.` : "Approval requested.");
+    if (r) onDone(r.notified ? tn(r.notified, "Approval requested. {n} person was emailed.", "Approval requested. {n} people were emailed.") : t("Approval requested."));
   };
 
   return (
     <div className="dialog-backdrop" onClick={onClose}>
-      <div className="dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Go back to this version">
-        <h2>Go back to {dateTime(version.publishedAt)}</h2>
+      <div className="dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("Go back to this version")}>
+        <h2>{t("Go back to {when}", { when: dateTime(version.publishedAt) })}</h2>
         {plan.error && <Notice kind="error">{plan.error}</Notice>}
         {!p ? (
           <Loading />
         ) : (
           <>
-            <p className="muted">What guests will see change. Dishes keep today's sold-out state.</p>
-            {p.changes.length ? <ChangeList changes={p.changes} needsApproval={p.needsApproval} max={12} /> : <p className="muted">Nothing guests would notice.</p>}
+            <p className="muted">{t("What guests will see change. Dishes keep today's sold-out state.")}</p>
+            {p.changes.length ? <ChangeList changes={p.changes} needsApproval={p.needsApproval} max={12} /> : <p className="muted">{t("Nothing guests would notice.")}</p>}
             <label className="check">
               <input type="checkbox" checked={restoreDraft} onChange={(e) => setRestoreDraft(e.target.checked)} />
               <span>
-                Also put this branch's draft back (which dishes it sells and its prices)
-                <small className="muted"> so the next publish doesn't bring the change back. The brand's catalog stays as it is.</small>
+                {t("Also put this branch's draft back (which dishes it sells and its prices)")}
+                <small className="muted"> {t("so the next publish doesn't bring the change back. The brand's catalog stays as it is.")}</small>
               </span>
             </label>
             {request?.status === "pending" && (
               <Notice kind="warning">
-                Approval requested {dateTime(request.createdAt)}. Waiting for a decision. <Link to={`/approvals/${request.id}`}>View request</Link>
+                {tx("Approval requested {when}. Waiting for a decision. {link}", { when: dateTime(request.createdAt), link: <Link to={`/approvals/${request.id}`}>{t("View request")}</Link> })}
               </Notice>
             )}
-            {request?.status === "approved" && <Notice kind="success">Approved. You can go back now.</Notice>}
+            {request?.status === "approved" && <Notice kind="success">{t("Approved. You can go back now.")}</Notice>}
             {ask && (
               <>
-                <Notice kind="warning">Going back changes {p.needsApproval.map((c) => (CATEGORY_LABELS[c] ?? c).toLowerCase()).join(", ")}, which needs someone else's approval.</Notice>
+                <Notice kind="warning">{t("Going back changes {categories}, which needs someone else's approval.", { categories: p.needsApproval.map((c) => (CATEGORY_LABELS[c] ? t(CATEGORY_LABELS[c]) : c).toLowerCase()).join(t(", ")) })}</Notice>
                 <label>
-                  Note for the approver (optional)
-                  <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: yesterday's prices were wrong" />
+                  {t("Note for the approver (optional)")}
+                  <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("For example: yesterday's prices were wrong")} />
                 </label>
               </>
             )}
@@ -234,15 +236,15 @@ function GoBack({ branchId, version, onClose, onDone }: { branchId: string; vers
         <Notice kind="error">{error}</Notice>
         <div className="row-end">
           <button className="ghost" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           {p && (ask ? (
             <button className="primary" disabled={busy} onClick={() => void requestApproval()}>
-              Ask for approval
+              {t("Ask for approval")}
             </button>
           ) : (
             <button className="primary" disabled={busy || request?.status === "pending"} onClick={() => void run(goBack)}>
-              Go back now
+              {t("Go back now")}
             </button>
           ))}
         </div>
@@ -265,7 +267,7 @@ export function CatalogHistory() {
   const [result, setResult] = useState<CatalogRestoreResult | null>(null);
   const { busy, error, run } = useAction();
   const mayRestore = can("catalog.edit") && can("price.edit") && can("menu.edit");
-  const branchNames = (ids: string[]) => ids.map((id) => branches.find((b) => b.id === id)?.nameEn ?? "A branch").join(", ");
+  const branchNames = (ids: string[]) => ids.map((id) => nm(branches.find((b) => b.id === id)) || t("A branch")).join(t(", "));
   const brandBranches = branches.filter((b) => b.brandId === brandId);
 
   const restore = async (v: CatalogVersion) => {
@@ -281,31 +283,37 @@ export function CatalogHistory() {
     <>
       <div className="page-head">
         <div>
-          <h1>Catalog History</h1>
-          <p className="muted">{brand?.nameEn}: each version of the dishes, prices and sections your branches have published.</p>
+          <h1>{t("Catalog History")}</h1>
+          <p className="muted">{t("{brand}: each version of the dishes, prices and sections your branches have published.", { brand: nm(brand) })}</p>
         </div>
       </div>
       {result && (
         <Notice kind="success">
-          Catalog put back to {dateTime(versions.data?.find((v) => v.publicationId === result.restoredFrom)?.publishedAt)}: {result.dishesChanged.length} dish
-          {result.dishesChanged.length === 1 ? "" : "es"} and {result.sectionsChanged.length} section{result.sectionsChanged.length === 1 ? "" : "s"} changed in the draft.
+          {t("Catalog put back to {when}: {dishes} and {sections} changed in the draft.", {
+            when: dateTime(versions.data?.find((v) => v.publicationId === result.restoredFrom)?.publishedAt),
+            dishes: tn(result.dishesChanged.length, "{n} dish", "{n} dishes"),
+            sections: tn(result.sectionsChanged.length, "{n} section", "{n} sections"),
+          })}
           {result.dishesAddedSince.length + result.sectionsAddedSince.length > 0 &&
-            ` ${result.dishesAddedSince.length} dishes and ${result.sectionsAddedSince.length} sections added since then stay as they are.`}{" "}
-          Guests see it after each branch publishes:{" "}
-          {brandBranches.map((b, i) => (
-            <span key={b.id}>
-              {i > 0 && ", "}
-              <Link to={`/branches/${b.id}/publish`}>{b.nameEn}</Link>
-            </span>
-          ))}
-          .
+            ` ${t("{dishes} and {sections} added since then stay as they are.", {
+              dishes: tn(result.dishesAddedSince.length, "{n} dish", "{n} dishes"),
+              sections: tn(result.sectionsAddedSince.length, "{n} section", "{n} sections"),
+            })}`}{" "}
+          {tx("Guests see it after each branch publishes: {branches}.", {
+            branches: brandBranches.map((b, i) => (
+              <span key={b.id}>
+                {i > 0 && t(", ")}
+                <Link to={`/branches/${b.id}/publish`}>{nm(b)}</Link>
+              </span>
+            )),
+          })}
         </Notice>
       )}
       {versions.error && <Notice kind="error">{versions.error}</Notice>}
       {!versions.data ? (
         <Loading />
       ) : versions.data.length === 0 ? (
-        <p className="muted">No branch has published this brand yet.</p>
+        <p className="muted">{t("No branch has published this brand yet.")}</p>
       ) : (
         <ol className="versions">
           {versions.data.map((v) => (
@@ -313,14 +321,14 @@ export function CatalogHistory() {
               <div className="version-head">
                 <div>
                   <strong>{dateTime(v.publishedAt)}</strong>
-                  {v.matchesDraft && <span className="pill ok">Same as the draft now</span>}
+                  {v.matchesDraft && <span className="pill ok">{t("Same as the draft now")}</span>}
                   <div className="muted small">
-                    {v.dishes} dishes in {v.sections} sections · published at {branchNames(v.branchIds)}
+                    {t("{dishes} in {sections} · published at {branches}", { dishes: tn(v.dishes, "{n} dish", "{n} dishes"), sections: tn(v.sections, "{n} section", "{n} sections"), branches: branchNames(v.branchIds) })}
                   </div>
                 </div>
                 {mayRestore && !v.matchesDraft && (
                   <div className="row-end">
-                    <button onClick={() => setRestoring(v)}>Put the catalog back to this</button>
+                    <button onClick={() => setRestoring(v)}>{t("Put the catalog back to this")}</button>
                   </div>
                 )}
               </div>
@@ -328,7 +336,7 @@ export function CatalogHistory() {
                 {v.changes.slice(0, 8).map((c, i) => (
                   <li key={i}>{c}</li>
                 ))}
-                {v.changes.length > 8 && <li className="muted">and {v.changes.length - 8} more</li>}
+                {v.changes.length > 8 && <li className="muted">{t("and {n} more", { n: v.changes.length - 8 })}</li>}
               </ul>
             </li>
           ))}
@@ -336,20 +344,20 @@ export function CatalogHistory() {
       )}
       {restoring && (
         <div className="dialog-backdrop" onClick={() => setRestoring(null)}>
-          <div className="dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Put the catalog back">
-            <h2>Put the catalog back to {dateTime(restoring.publishedAt)}?</h2>
-            <p>Dish names, descriptions, photos, prices and option prices, and each section's name, order and dishes go back to how they were then.</p>
+          <div className="dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("Put the catalog back")}>
+            <h2>{t("Put the catalog back to {when}?", { when: dateTime(restoring.publishedAt) })}</h2>
+            <p>{t("Dish names, descriptions, photos, prices and option prices, and each section's name, order and dishes go back to how they were then.")}</p>
             <ul className="muted">
-              <li>Dishes and sections added since stay as they are.</li>
-              <li>Only the draft changes. Guests see it after each branch publishes, with the usual approvals for price and catalog changes.</li>
+              <li>{t("Dishes and sections added since stay as they are.")}</li>
+              <li>{t("Only the draft changes. Guests see it after each branch publishes, with the usual approvals for price and catalog changes.")}</li>
             </ul>
             <Notice kind="error">{error}</Notice>
             <div className="row-end">
               <button className="ghost" onClick={() => setRestoring(null)}>
-                Cancel
+                {t("Cancel")}
               </button>
               <button className="primary" disabled={busy} onClick={() => void restore(restoring)}>
-                {busy ? "Putting it back…" : "Put it back"}
+                {busy ? t("Putting it back…") : t("Put it back")}
               </button>
             </div>
           </div>

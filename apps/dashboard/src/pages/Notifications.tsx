@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
 import { api, get, type AppNotification, type NotificationInbox } from "../api";
+import { t } from "../i18n";
 import { Loading, Notice, dateTime, useAction, useLoad } from "../ui";
 
 /** Fired after notifications are read, so the header count follows without waiting for the next check. */
@@ -35,12 +36,12 @@ export function InboxLink() {
     };
   }, [location.pathname]);
   return (
-    <NavLink to="/notifications" className="inbox-link" aria-label={unread ? `Inbox, ${unread} unread` : "Inbox"}>
+    <NavLink to="/notifications" className="inbox-link" aria-label={unread ? t("Inbox, {n} unread", { n: unread }) : t("Inbox")}>
       <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
         <path d="M13.7 21a2 2 0 0 1-3.4 0" />
       </svg>
-      <span className="inbox-label">Inbox</span>
+      <span className="inbox-label">{t("Inbox")}</span>
       {unread > 0 && <span className="inbox-count">{unread > 99 ? "99+" : unread}</span>}
     </NavLink>
   );
@@ -61,7 +62,7 @@ export function Notifications() {
   }, [data?.items[0]?.id, onlyUnread]);
 
   if (error) return <Notice kind="error">{error}</Notice>;
-  if (!data) return <Loading what="your inbox" />;
+  if (!data) return <Loading what={t("your inbox")} />;
   const items = [...data.items, ...older];
 
   const markRead = async (ids: string[] | "all", unread = false) => {
@@ -92,43 +93,47 @@ export function Notifications() {
     <>
       <div className="page-head">
         <div>
-          <h1>Inbox</h1>
-          <p className="muted">{data.unread ? `${data.unread} unread` : "All caught up"}. Choose which of these also come by email on your account page.</p>
+          <h1>{t("Inbox")}</h1>
+          <p className="muted">
+            {data.unread
+              ? t("{n} unread. Choose which of these also come by email on your account page.", { n: data.unread })
+              : t("All caught up. Choose which of these also come by email on your account page.")}
+          </p>
         </div>
         <div className="row-end">
-          <div className="chips" role="group" aria-label="Show">
+          <div className="chips" role="group" aria-label={t("Show")}>
             <button className={`chip${onlyUnread ? "" : " on"}`} aria-pressed={!onlyUnread} onClick={() => setOnlyUnread(false)}>
-              All
+              {t("All")}
             </button>
             <button className={`chip${onlyUnread ? " on" : ""}`} aria-pressed={onlyUnread} onClick={() => setOnlyUnread(true)}>
-              Unread
+              {t("Unread")}
             </button>
           </div>
           <button disabled={action.busy || !data.unread} onClick={() => void markRead("all")}>
-            Mark all read
+            {t("Mark all read")}
           </button>
           <button className="ghost" onClick={() => void reload()}>
-            Refresh
+            {t("Refresh")}
           </button>
         </div>
       </div>
       <Notice kind="error">{action.error}</Notice>
       {items.length === 0 ? (
-        <Notice>{onlyUnread ? "Nothing unread." : "Nothing here yet. Approval requests, decisions, publications and access changes will show up here."}</Notice>
+        <Notice>{onlyUnread ? t("Nothing unread.") : t("Nothing here yet. Approval requests, decisions, publications and access changes will show up here.")}</Notice>
       ) : (
         <ul className="inbox-list">
           {items.map((n) => (
             <li key={n.id} className={`card inbox-item${n.readAt ? "" : " unread"}`}>
               <button className="inbox-open" onClick={() => void open(n)}>
                 <span className="inbox-title">
-                  {!n.readAt && <span className="sr-only">Unread: </span>}
+                  {!n.readAt && <span className="sr-only">{t("Unread:")} </span>}
                   {n.title}
                 </span>
                 {n.body && <span className="inbox-body muted">{n.body}</span>}
                 <span className="small muted">{dateTime(n.createdAt)}</span>
               </button>
               <button className="link small" disabled={action.busy} onClick={() => void markRead([n.id], !!n.readAt)}>
-                {n.readAt ? "Mark unread" : "Mark read"}
+                {n.readAt ? t("Mark unread") : t("Mark read")}
               </button>
             </li>
           ))}
@@ -137,7 +142,7 @@ export function Notifications() {
       {items.length >= 50 && !end && (
         <div className="row-end">
           <button disabled={action.busy} onClick={() => void loadOlder()}>
-            Show older
+            {t("Show older")}
           </button>
         </div>
       )}

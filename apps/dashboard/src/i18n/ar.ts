@@ -1,0 +1,16 @@
+import type { Dictionary } from "./phrase";
+import { COMMON } from "./ar-common";
+import { CATALOG } from "./ar-catalog";
+import { BRANCH } from "./ar-branch";
+import { PUBLISH } from "./ar-publish";
+import { TEAM } from "./ar-team";
+import { ANALYTICS } from "./ar-analytics";
+import { SERVER } from "./ar-server";
+
+/**
+ * Arabic for the dashboard, keyed by the English on screen. Each area keeps its own file so screens
+ * can be translated in parallel without touching each other's words. Western digits throughout.
+ * Terms follow the Arabic staff guide: منيو, المنيو الأساسي (Master Catalog), نشر, نفد, سعر خاص بالفرع.
+ * Areas may repeat a phrase COMMON already has; the same English always gets the same Arabic.
+ */
+export const AR: Dictionary = { ...SERVER, ...CATALOG, ...BRANCH, ...PUBLISH, ...TEAM, ...ANALYTICS, ...COMMON };

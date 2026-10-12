@@ -6,6 +6,7 @@ import { useConfirm } from "../Confirm";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, CopyButton, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
+import { locale, nm, t, tn, tx } from "../i18n";
 
 /**
  * What the draft changes compared with the live menu, a phone preview of the draft, and publishing
@@ -48,14 +49,14 @@ export function Publish() {
     setResult(null);
     try {
       const r = await api<{ unchanged?: boolean; selfApproved?: boolean }>("POST", `/branches/${branchId}/publish`);
-      setResult(r.unchanged ? "Nothing new to publish. Guests already see this menu." : r.selfApproved ? "Published. Your approval was recorded in the activity log." : "Published. Guests see the new menu now.");
+      setResult(r.unchanged ? t("Nothing new to publish. Guests already see this menu.") : r.selfApproved ? t("Published. Your approval was recorded in the activity log.") : t("Published. Guests see the new menu now."));
       await refresh();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body.problems)) {
-        setError("Fix the problems listed under the changes before publishing.");
+        setError(t("Fix the problems listed under the changes before publishing."));
         await changes.reload();
       } else if (e instanceof ApiError && e.status === 409) {
-        setError("These changes need someone else's approval before they can go live. Ask for approval below.");
+        setError(t("These changes need someone else's approval before they can go live. Ask for approval below."));
         await changes.reload();
       } else setError(e instanceof Error ? e.message : String(e));
     }
@@ -63,16 +64,16 @@ export function Publish() {
 
   const schedule = async () => {
     setResult(null);
-    if (!later) return setError("Pick a date and time first.");
+    if (!later) return setError(t("Pick a date and time first."));
     try {
       const at = zonedToUtc(later, SCHEDULE_TZ);
       await api("POST", `/branches/${branchId}/schedule-publish`, { at: at.toISOString() });
-      setResult(`Scheduled for ${cairoTime(at.toISOString())} (Cairo time). Edits you make from now on stay in the draft and don't go out with it.`);
+      setResult(t("Scheduled for {time} (Cairo time). Edits you make from now on stay in the draft and don't go out with it.", { time: cairoTime(at.toISOString()) }));
       setLater(null);
       await scheduled.reload();
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body.problems)) setError("Fix the problems listed under the changes before scheduling.");
-      else if (e instanceof ApiError && e.status === 409) setError("These changes need someone else's approval before they can be scheduled. Ask for approval below.");
+      if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body.problems)) setError(t("Fix the problems listed under the changes before scheduling."));
+      else if (e instanceof ApiError && e.status === 409) setError(t("These changes need someone else's approval before they can be scheduled. Ask for approval below."));
       else setError(e instanceof Error ? e.message : String(e));
       await changes.reload();
     }
@@ -80,7 +81,7 @@ export function Publish() {
 
   const cancelRelease = async (id: string) => {
     if (await run(() => api("POST", `/scheduled-releases/${id}/cancel`))) {
-      setResult("Scheduled release cancelled.");
+      setResult(t("Scheduled release cancelled."));
       await scheduled.reload();
     }
   };
@@ -88,14 +89,14 @@ export function Publish() {
   const discard = async () => {
     setResult(null);
     const ok = await ask({
-      title: `Discard unpublished changes at ${branch?.nameEn ?? "this branch"}?`,
+      title: branch ? t("Discard unpublished changes at {branch}?", { branch: nm(branch) }) : t("Discard unpublished changes at this branch?"),
       body: (
         <>
-          <p>Which dishes this branch sells, its own prices and its menus go back to what guests see now. Sold-out dishes stay sold out.</p>
-          <p className="muted small">Brand-wide edits (Master Catalog, offers and banners) are shared by every branch, so they stay. Undo catalog edits from Catalog history.</p>
+          <p>{t("Which dishes this branch sells, its own prices and its menus go back to what guests see now. Sold-out dishes stay sold out.")}</p>
+          <p className="muted small">{t("Brand-wide edits (Master Catalog, offers and banners) are shared by every branch, so they stay. Undo catalog edits from Catalog history.")}</p>
         </>
       ),
-      confirmLabel: "Discard changes",
+      confirmLabel: t("Discard changes"),
       danger: true,
     });
     if (!ok) return;
@@ -103,8 +104,12 @@ export function Publish() {
     if (!r) return;
     setResult(
       r.remaining === 0
-        ? "Changes discarded. The draft matches what guests see now."
-        : `This branch's own changes were discarded. ${r.remaining} brand-wide ${r.remaining === 1 ? "change is" : "changes are"} still waiting (Master Catalog, offers or banners), because ${r.remaining === 1 ? "it's" : "they're"} shared by every branch.`,
+        ? t("Changes discarded. The draft matches what guests see now.")
+        : tn(
+            r.remaining,
+            "This branch's own changes were discarded. {n} brand-wide change is still waiting (Master Catalog, offers or banners), because it's shared by every branch.",
+            "This branch's own changes were discarded. {n} brand-wide changes are still waiting (Master Catalog, offers or banners), because they're shared by every branch.",
+          ),
     );
     await refresh();
   };
@@ -112,7 +117,7 @@ export function Publish() {
   const requestApproval = async () => {
     const r = await run(() => api<{ notified?: number }>("POST", `/branches/${branchId}/approval-requests`, { note }));
     if (r) {
-      setResult(r.notified ? `Approval requested. ${r.notified} ${r.notified === 1 ? "person was" : "people were"} emailed.` : "Approval requested.");
+      setResult(r.notified ? tn(r.notified, "Approval requested. {n} person was emailed.", "Approval requested. {n} people were emailed.") : t("Approval requested."));
       setNote("");
       await changes.reload();
     }
@@ -133,8 +138,8 @@ export function Publish() {
     <>
       <div className="page-head">
         <div>
-          <h1>Preview &amp; Publish</h1>
-          <p className="muted">{branch?.nameEn}: check the draft, then make it live for guests.</p>
+          <h1>{t("Preview & Publish")}</h1>
+          <p className="muted">{t("{branch}: check the draft, then make it live for guests.", { branch: nm(branch) })}</p>
         </div>
       </div>
       <Notice kind="success">{result}</Notice>
@@ -142,11 +147,11 @@ export function Publish() {
       <div className="publish-grid">
         <div className="stack">
           <section className="card">
-            <h2>Changes waiting to go live</h2>
+            <h2>{t("Changes waiting to go live")}</h2>
             {changes.error && <Notice kind="error">{changes.error}</Notice>}
             {problems.length > 0 && (
               <Notice kind="error">
-                <strong>Fix these before publishing:</strong>
+                <strong>{t("Fix these before publishing:")}</strong>
                 <ul className="problems">
                   {problems.map((p, i) => (
                     <li key={i}>{p}</li>
@@ -156,10 +161,10 @@ export function Publish() {
             )}
             {warnings.length > 0 && (
               <Notice kind="warning">
-                <strong>Check these offers:</strong>
+                <strong>{t("Check these offers:")}</strong>
                 <ul className="problems">
-                  {[...new Set(warnings.map((w) => w.text))].slice(0, 15).map((t, i) => (
-                    <li key={i}>{t}</li>
+                  {[...new Set(warnings.map((w) => w.text))].slice(0, 15).map((w, i) => (
+                    <li key={i}>{w}</li>
                   ))}
                 </ul>
               </Notice>
@@ -167,52 +172,52 @@ export function Publish() {
             {!c ? (
               <Loading />
             ) : c.changes.length === 0 ? (
-              <p className="muted">None. Guests see the current draft.</p>
+              <p className="muted">{t("None. Guests see the current draft.")}</p>
             ) : (
               <>
                 {[...byCategory.entries()].map(([cat, lines]) => (
                   <div key={cat} className="change-group">
                     <h3>
-                      {CATEGORY_LABELS[cat] ?? cat} {c.needsApproval.includes(cat) && <span className="pill warn">Needs approval</span>}
+                      {CATEGORY_LABELS[cat] ? t(CATEGORY_LABELS[cat]) : cat} {c.needsApproval.includes(cat) && <span className="pill warn">{t("Needs approval")}</span>}
                     </h3>
                     <ul>
-                      {lines.slice(0, 30).map((t, i) => (
-                        <li key={i}>{t}</li>
+                      {lines.slice(0, 30).map((line, i) => (
+                        <li key={i}>{line}</li>
                       ))}
-                      {lines.length > 30 && <li className="muted">and {lines.length - 30} more</li>}
+                      {lines.length > 30 && <li className="muted">{t("and {n} more", { n: lines.length - 30 })}</li>}
                     </ul>
                   </div>
                 ))}
                 {request?.status === "pending" && (
                   <Notice kind="warning">
-                    Approval requested {dateTime(request.createdAt)}. Waiting for a decision. <Link to={`/approvals/${request.id}`}>View request</Link>
+                    {tx("Approval requested {when}. Waiting for a decision. {link}", { when: dateTime(request.createdAt), link: <Link to={`/approvals/${request.id}`}>{t("View request")}</Link> })}
                   </Notice>
                 )}
-                {request?.status === "approved" && <Notice kind="success">Approved. Ready to publish.</Notice>}
+                {request?.status === "approved" && <Notice kind="success">{t("Approved. Ready to publish.")}</Notice>}
                 {awaitsApproval && !request && problems.length === 0 && (
                   <div className="stack">
                     <label>
-                      Note for the approver (optional)
-                      <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: new supplier prices from Monday" />
+                      {t("Note for the approver (optional)")}
+                      <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("For example: new supplier prices from Monday")} />
                     </label>
                     <div className="row-end">
                       <button className="primary" disabled={busy} onClick={() => void requestApproval()}>
-                        Ask for approval
+                        {t("Ask for approval")}
                       </button>
                     </div>
                   </div>
                 )}
                 {c.selfApproves && request?.status !== "approved" && can("publish") && (
-                  <p className="muted small">These changes need approval. You can approve them yourself: publishing records your approval in the activity log.</p>
+                  <p className="muted small">{t("These changes need approval. You can approve them yourself: publishing records your approval in the activity log.")}</p>
                 )}
                 {can("publish") && !awaitsApproval && (
                   <div className="row-end">
                     <button className="primary" disabled={busy || problems.length > 0} onClick={() => void publish()}>
-                      Publish to guests
+                      {t("Publish to guests")}
                     </button>
                     {later === null && (
                       <button disabled={busy || problems.length > 0} onClick={() => setLater("")}>
-                        Schedule for later
+                        {t("Schedule for later")}
                       </button>
                     )}
                   </div>
@@ -220,25 +225,25 @@ export function Publish() {
                 {can("publish") && !awaitsApproval && later !== null && (
                   <div className="stack">
                     <label>
-                      Go live at (Cairo time)
+                      {t("Go live at (Cairo time)")}
                       <input type="datetime-local" value={later} min={cairoInputNow()} onChange={(e) => setLater(e.target.value)} />
                     </label>
-                    <p className="muted small">The menu is locked as it is now. Edits made after scheduling stay in the draft for a later publish.</p>
+                    <p className="muted small">{t("The menu is locked as it is now. Edits made after scheduling stay in the draft for a later publish.")}</p>
                     <div className="row-end">
                       <button className="primary" disabled={busy || !later || problems.length > 0} onClick={() => void schedule()}>
-                        Schedule
+                        {t("Schedule")}
                       </button>
                       <button className="ghost" onClick={() => setLater(null)}>
-                        Cancel
+                        {t("Cancel")}
                       </button>
                     </div>
                   </div>
                 )}
                 {can("menu.rollback") && c.livePublicationId && (
                   <div className="discard-row">
-                    <p className="muted small">Changed your mind? Put this branch back to what guests see now.</p>
+                    <p className="muted small">{t("Changed your mind? Put this branch back to what guests see now.")}</p>
                     <button className="ghost danger" disabled={busy} onClick={() => void discard()}>
-                      Discard changes…
+                      {t("Discard changes…")}
                     </button>
                   </div>
                 )}
@@ -248,22 +253,22 @@ export function Publish() {
 
           {(scheduled.data?.length ?? 0) > 0 && (
             <section className="card">
-              <h2>Scheduled releases</h2>
-              <p className="muted small">Times are Cairo time. Permissions, approvals and the menu are checked again just before each goes live.</p>
+              <h2>{t("Scheduled releases")}</h2>
+              <p className="muted small">{t("Times are Cairo time. Permissions, approvals and the menu are checked again just before each goes live.")}</p>
               <table className="table">
                 <tbody>
                   {scheduled.data!.slice(0, 10).map((r) => (
                     <tr key={r.id}>
                       <td>{cairoTime(r.scheduledAt)}</td>
                       <td>
-                        <span className={`pill ${RELEASE_STATUS[r.status].tone}`}>{RELEASE_STATUS[r.status].label}</span>
+                        <span className={`pill ${RELEASE_STATUS[r.status].tone}`}>{t(RELEASE_STATUS[r.status].label)}</span>
                         {r.reason && <div className="muted small">{r.reason}</div>}
-                        {r.scheduledByName && <div className="muted small">Scheduled by {r.scheduledByName}</div>}
+                        {r.scheduledByName && <div className="muted small">{t("Scheduled by {name}", { name: r.scheduledByName })}</div>}
                       </td>
                       <td className="actions">
                         {r.canCancel && (
                           <button className="ghost" disabled={busy} onClick={() => void cancelRelease(r.id)}>
-                            Cancel
+                            {t("Cancel")}
                           </button>
                         )}
                       </td>
@@ -276,13 +281,13 @@ export function Publish() {
 
           <section className="card">
             <div className="preview-head">
-              <h2>QR links</h2>
-              <Link to={`/branches/${branchId}/qr`}>Table codes and printing</Link>
+              <h2>{t("QR links")}</h2>
+              <Link to={`/branches/${branchId}/qr`}>{t("Table codes and printing")}</Link>
             </div>
-            <p className="muted">Printed codes always open the latest published menu, so they never need reprinting.</p>
+            <p className="muted">{t("Printed codes always open the latest published menu, so they never need reprinting.")}</p>
             {qr.data?.filter((q) => q.active && !q.table).map((q) => (
               <div key={q.token} className="qr-row">
-                <span>{q.label || "QR link"}</span>
+                <span>{q.label || t("QR link")}</span>
                 <a href={q.url} target="_blank" rel="noreferrer">
                   {q.url}
                 </a>
@@ -293,13 +298,13 @@ export function Publish() {
 
           <section className="card">
             <div className="preview-head">
-              <h2>Published versions</h2>
-              <Link to={`/branches/${branchId}/history`}>All versions and going back</Link>
+              <h2>{t("Published versions")}</h2>
+              <Link to={`/branches/${branchId}/history`}>{t("All versions and going back")}</Link>
             </div>
             {!history.data ? (
               <Loading />
             ) : history.data.length === 0 ? (
-              <p className="muted">Not published yet.</p>
+              <p className="muted">{t("Not published yet.")}</p>
             ) : (
               <table className="table">
                 <tbody>
@@ -307,8 +312,8 @@ export function Publish() {
                     <tr key={p.id}>
                       <td>{dateTime(p.createdAt)}</td>
                       <td>
-                        {p.kind === "availability" ? "Sold-out update" : p.kind === "design" ? "Design update" : p.kind === "rollback" ? "Went back to an earlier version" : "Full publish"}
-                        {p.id === c?.livePublicationId && <span className="pill ok">Live</span>}
+                        {p.kind === "availability" ? t("Sold-out update") : p.kind === "design" ? t("Design update") : p.kind === "rollback" ? t("Went back to an earlier version") : t("Full publish")}
+                        {p.id === c?.livePublicationId && <span className="pill ok">{t("Live")}</span>}
                       </td>
                     </tr>
                   ))}
@@ -320,8 +325,8 @@ export function Publish() {
 
         <section className="preview">
           <div className="preview-head">
-            <h2>Draft preview</h2>
-            <div className="segmented" role="group" aria-label="Preview language">
+            <h2>{t("Draft preview")}</h2>
+            <div className="segmented" role="group" aria-label={t("Preview language")}>
               <button className={lang === "ar" ? "on" : ""} aria-pressed={lang === "ar"} onClick={() => setLang("ar")}>
                 العربية
               </button>
@@ -331,27 +336,27 @@ export function Publish() {
             </div>
           </div>
           <div className="phone">
-            {preview.error ? <Notice kind="error">{preview.error}</Notice> : preview.data ? <iframe title="Draft menu preview" srcDoc={html} sandbox="allow-scripts" /> : <Loading />}
+            {preview.error ? <Notice kind="error">{preview.error}</Notice> : preview.data ? <iframe title={t("Draft menu preview")} srcDoc={html} sandbox="allow-scripts" /> : <Loading />}
           </div>
           <div className="preview-when">
             <label>
-              Show the menu at
+              {t("Show the menu at")}
               <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
             </label>
             {when && (
               <button className="ghost" onClick={() => setWhen("")}>
-                Now
+                {t("Now")}
               </button>
             )}
           </div>
           {view && (
             <p className="muted small">
-              {view.menus.length ? `Menus on: ${view.menus.map((m) => m.name.en || m.name.ar).join(", ")}. ` : ""}
-              {view.nextChange ? `Changes next at ${new Date(view.nextChange).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: view.timezone })}. ` : ""}
-              Times are {view.timezone}.
+              {view.menus.length ? `${t("Menus on: {menus}.", { menus: view.menus.map((m) => nm({ nameEn: m.name.en, nameAr: m.name.ar })).join(t(", ")) })} ` : ""}
+              {view.nextChange ? `${t("Changes next at {time}.", { time: new Date(view.nextChange).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: view.timezone }) })} ` : ""}
+              {t("Times are {zone}.", { zone: view.timezone })}
             </p>
           )}
-          <p className="muted small">Exactly what guests will see after publishing, including sold-out labels, branch prices and offers.</p>
+          <p className="muted small">{t("Exactly what guests will see after publishing, including sold-out labels, branch prices and offers.")}</p>
         </section>
       </div>
     </>
@@ -370,7 +375,7 @@ const RELEASE_STATUS: Record<ScheduledRelease["status"], { label: string; tone: 
   cancelled: { label: "Cancelled", tone: "" },
 };
 
-const cairoTime = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: SCHEDULE_TZ, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const cairoTime = (iso: string) => new Date(iso).toLocaleString(locale(), { timeZone: SCHEDULE_TZ, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** Now in Cairo as a datetime-local value, so the picker doesn't offer past times. */
 function cairoInputNow(): string {

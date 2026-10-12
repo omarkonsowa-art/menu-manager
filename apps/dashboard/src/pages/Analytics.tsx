@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { get } from "../api";
 import { Loading, Notice, dateTime, useLoad } from "../ui";
+import { locale, nm, t, tn, tr, tx } from "../i18n";
 
 /* ----- shapes returned by /api/analytics ----- */
 
@@ -131,16 +132,16 @@ const DAY_MS = 86_400_000;
 /** Today in Cairo, where every report day starts and ends. */
 const cairoToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
 const shiftDay = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
-const shortDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-const n = (v: number) => v.toLocaleString("en-GB");
+const shortDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString(locale(), { day: "numeric", month: "short", timeZone: "UTC" });
+const n = (v: number) => v.toLocaleString(locale());
 /** "1 visit", "2 visits". */
-const visits = (v: number) => `${n(v)} ${v === 1 ? "visit" : "visits"}`;
+const visits = (v: number) => tn(v, "{count} visit", "{count} visits", { count: n(v) });
 
 /** A rate, or the reason there isn't one: rates on fewer than 30 observations are not shown. */
 function Rate({ value }: { value: number | null }) {
-  return value == null ? <span className="muted" title="Fewer than 30 to measure against">Not enough data</span> : <>{value}%</>;
+  return value == null ? <span className="muted" title={t("Fewer than 30 to measure against")}>{t("Not enough data")}</span> : <>{value}%</>;
 }
-const rateText = (v: number | null) => (v == null ? "not enough data" : String(v));
+const rateText = (v: number | null) => (v == null ? t("not enough data") : String(v));
 
 /** CSV a spreadsheet opens safely: every cell quoted, nothing read as a formula. */
 function downloadCsv(name: string, rows: Record<string, unknown>[]) {
@@ -173,7 +174,7 @@ function useRange() {
   let versus: string;
   if (preset === "week") {
     from = shiftDay(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() - WEEK_START + 7) % 7));
-    versus = "last week";
+    versus = t("last week");
   } else if (preset === "month") {
     // This month so far against the same days of last month.
     const [y, m, d] = today.split("-").map(Number) as [number, number, number];
@@ -181,11 +182,11 @@ function useRange() {
     const pad = (v: number) => String(v).padStart(2, "0");
     from = `${y}-${pad(m)}-01`;
     compare = `&cmpFrom=${py}-${pad(pm)}-01&cmpTo=${py}-${pad(pm)}-${pad(Math.min(d, lastDayOfMonth(py, pm)))}`;
-    versus = "last month";
+    versus = t("last month");
   } else {
     if (preset) from = shiftDay(today, -(Number(preset) - 1));
     const days = Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) + 1;
-    versus = `the ${days === 1 ? "day" : `${days} days`} before`;
+    versus = tn(days, "the day before", "the {n} days before");
   }
   const set = (next: Record<string, string>) => setParams(next, { replace: true });
   const query = `from=${from}&to=${to}`;
@@ -198,9 +199,10 @@ function useRange() {
 function NotSales() {
   return (
     <Notice>
-      These figures show how guests <strong>browse</strong> the menu. They are never orders or sales: a dish view means a
-      guest opened the dish, and adding it to the Order list (طلبي) is a reminder on the guest's own phone. Staff phones
-      are left out.
+      {tx(
+        "These figures show how guests {browse} the menu. They are never orders or sales: a dish view means a guest opened the dish, and adding it to the Order list (طلبي) is a reminder on the guest's own phone. Staff phones are left out.",
+        { browse: <strong>{t("browse")}</strong> },
+      )}
     </Notice>
   );
 }
@@ -208,29 +210,29 @@ function NotSales() {
 function RangePicker({ range }: { range: ReturnType<typeof useRange> }) {
   return (
     <div className="toolbar">
-      <div className="segmented" role="group" aria-label="Period">
+      <div className="segmented" role="group" aria-label={t("Period")}>
         {[
-          ["week", "This week vs last week"],
-          ["month", "This month vs last month"],
+          ["week", t("This week vs last week")],
+          ["month", t("This month vs last month")],
         ].map(([d, label]) => (
           <button key={d} className={range.preset === d ? "on" : ""} onClick={() => range.set({ days: d! })}>
             {label}
           </button>
         ))}
       </div>
-      <div className="segmented" role="group" aria-label="Last days">
+      <div className="segmented" role="group" aria-label={t("Last days")}>
         {["7", "30", "90"].map((d) => (
           <button key={d} className={range.preset === d ? "on" : ""} onClick={() => range.set({ days: d })}>
-            {d} days
+            {tn(Number(d), "{n} day", "{n} days")}
           </button>
         ))}
       </div>
       <label className="inline-date">
-        From
+        {t("From")}
         <input type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && range.set({ from: e.target.value, to: range.to })} />
       </label>
       <label className="inline-date">
-        To
+        {t("To")}
         <input type="date" value={range.to} min={range.from} max={cairoToday()} onChange={(e) => e.target.value && range.set({ from: range.from, to: e.target.value })} />
       </label>
     </div>
@@ -245,13 +247,17 @@ function Delta({ c, versus, of }: { c: Change; versus: string; of?: string }) {
   const sign = c.change > 0 ? "+" : c.change < 0 ? "−" : "±";
   const dir = c.change > 0 ? "up" : c.change < 0 ? "down" : "flat";
   const arrow = c.change > 0 ? "▲" : c.change < 0 ? "▼" : "=";
-  const what = of ? `${of} ` : "";
+  const vars = { of: of ?? "", versus, previous: n(c.previous) };
   const text =
     c.changePct != null
-      ? `${what}${sign}${Math.abs(c.changePct)}% vs ${versus} (${n(c.previous)})`
-      : `${of ? `${of}: ` : ""}${n(c.previous)} ${versus} (${sign}${n(Math.abs(c.change))})`;
+      ? of
+        ? t("{of} {change}% vs {versus} ({previous})", { ...vars, change: `${sign}${Math.abs(c.changePct)}` })
+        : t("{change}% vs {versus} ({previous})", { ...vars, change: `${sign}${Math.abs(c.changePct)}` })
+      : of
+        ? t("{of}: {previous} {versus} ({change})", { ...vars, change: `${sign}${n(Math.abs(c.change))}` })
+        : t("{previous} {versus} ({change})", { ...vars, change: `${sign}${n(Math.abs(c.change))}` });
   return (
-    <p className={`kpi-delta ${dir}`} title={c.changePct == null ? "Too few in the earlier period for a fair percentage" : undefined}>
+    <p className={`kpi-delta ${dir}`} title={c.changePct == null ? t("Too few in the earlier period for a fair percentage") : undefined}>
       <span aria-hidden="true">{arrow}</span> {text}
     </p>
   );
@@ -270,25 +276,31 @@ function Kpi({ label, value, hint, delta }: { label: string; value: ReactNode; h
 
 function SummaryCards({ s, versus }: { s: Summary; versus: string }) {
   const c = s.comparison;
+  const period = c.range.to !== c.range.from ? t("{from} to {to}", { from: shortDay(c.range.from), to: shortDay(c.range.to) }) : shortDay(c.range.from);
   return (
     <>
       <div className="kpis">
-        <Kpi label="Menu visits" value={n(s.sessions)} delta={<Delta c={c.sessions} versus={versus} />} hint="Times the menu was opened (a visit ends after 30 idle minutes or at midnight)" />
-        <Kpi label="Browsers" value={n(s.uniqueBrowsers.count)} delta={<Delta c={c.uniqueBrowsers} versus={versus} />} hint={s.uniqueBrowsers.note} />
-        <Kpi label="Visits with interest" value={<Rate value={s.engagedRate} />} delta={<Delta c={c.engagedSessions} versus={versus} of="Visits" />} hint={`${visits(s.engagedSessions)} opened a dish, searched or used the Order list`} />
-        <Kpi label="Typical time with the menu" value={s.medianEngagedSeconds == null ? <span className="muted">Not enough data</span> : `${s.medianEngagedSeconds} s`} hint="Median active time per visit" />
-        <Kpi label="Dish views" value={n(s.dishViews)} delta={<Delta c={c.dishViews} versus={versus} />} hint={`Opened on purpose; ${n(s.quickCloses)} closed within a second are not counted`} />
-        <Kpi label="Opened after seeing" value={<Rate value={s.viewRate} />} hint={`Dish views out of ${n(s.dishSeen)} dishes seen`} />
-        <Kpi label="Searches" value={n(s.searches.total)} delta={<Delta c={c.searches} versus={versus} />} hint={`${n(s.searches.successful)} led to a dish`} />
-        <Kpi label="Searches that found nothing" value={<Rate value={s.searches.failedRate} />} delta={<Delta c={c.failedSearches} versus={versus} of="Searches" />} hint={`${n(s.searches.failedNotOnMenu)} not on the menu, ${n(s.searches.failedNotAvailableNow)} not available now`} />
-        <Kpi label="Visits that used the Order list" value={n(s.orderListSessions)} delta={<Delta c={c.orderListSessions} versus={versus} />} hint="A reminder list on the guest's phone, not an order" />
+        <Kpi label={t("Menu visits")} value={n(s.sessions)} delta={<Delta c={c.sessions} versus={versus} />} hint={t("Times the menu was opened (a visit ends after 30 idle minutes or at midnight)")} />
+        <Kpi label={t("Browsers")} value={n(s.uniqueBrowsers.count)} delta={<Delta c={c.uniqueBrowsers} versus={versus} />} hint={tr(s.uniqueBrowsers.note)} />
+        <Kpi label={t("Visits with interest")} value={<Rate value={s.engagedRate} />} delta={<Delta c={c.engagedSessions} versus={versus} of={t("Visits")} />} hint={t("{visits} opened a dish, searched or used the Order list", { visits: visits(s.engagedSessions) })} />
+        <Kpi label={t("Typical time with the menu")} value={s.medianEngagedSeconds == null ? <span className="muted">{t("Not enough data")}</span> : t("{n} s", { n: s.medianEngagedSeconds })} hint={t("Median active time per visit")} />
+        <Kpi label={t("Dish views")} value={n(s.dishViews)} delta={<Delta c={c.dishViews} versus={versus} />} hint={t("Opened on purpose; {count} closed within a second are not counted", { count: n(s.quickCloses) })} />
+        <Kpi label={t("Opened after seeing")} value={<Rate value={s.viewRate} />} hint={t("Dish views out of {count} dishes seen", { count: n(s.dishSeen) })} />
+        <Kpi label={t("Searches")} value={n(s.searches.total)} delta={<Delta c={c.searches} versus={versus} />} hint={t("{count} led to a dish", { count: n(s.searches.successful) })} />
+        <Kpi label={t("Searches that found nothing")} value={<Rate value={s.searches.failedRate} />} delta={<Delta c={c.failedSearches} versus={versus} of={t("Searches")} />} hint={t("{notOnMenu} not on the menu, {notNow} not available now", { notOnMenu: n(s.searches.failedNotOnMenu), notNow: n(s.searches.failedNotAvailableNow) })} />
+        <Kpi label={t("Visits that used the Order list")} value={n(s.orderListSessions)} delta={<Delta c={c.orderListSessions} versus={versus} />} hint={t("A reminder list on the guest's phone, not an order")} />
       </div>
       <p className="muted small">
-        Days run midnight to midnight, Cairo time. Compared with {shortDay(c.range.from)}
-        {c.range.to !== c.range.from && ` to ${shortDay(c.range.to)}`}
-        {c.endsAt && ` up to ${new Date(c.endsAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Cairo" })}, the same time as now`}
-        . Percentages are left out when the earlier figure is under 30. Left out of the figures: {n(s.excluded.staffEvents)} staff events,{" "}
-        {n(s.excluded.suspectSessions)} automated-looking visits, {n(s.excluded.quarantinedEvents)} unreadable events.
+        {t("Days run midnight to midnight, Cairo time.")}{" "}
+        {c.endsAt
+          ? t("Compared with {period} up to {time}, the same time as now.", { period, time: new Date(c.endsAt).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Cairo" }) })
+          : t("Compared with {period}.", { period })}{" "}
+        {t("Percentages are left out when the earlier figure is under 30.")}{" "}
+        {t("Left out of the figures: {staff} staff events, {suspect} automated-looking visits, {unreadable} unreadable events.", {
+          staff: n(s.excluded.staffEvents),
+          suspect: n(s.excluded.suspectSessions),
+          unreadable: n(s.excluded.quarantinedEvents),
+        })}
       </p>
     </>
   );
@@ -297,7 +309,7 @@ function SummaryCards({ s, versus }: { s: Summary; versus: string }) {
 /** Figures are rebuilt every few minutes; say when they last were. */
 function Freshness({ s }: { s: Summary }) {
   const at = s.updatedAt ?? s.builtAt;
-  return <p className="muted small freshness">{at ? `Figures updated at ${dateTime(at)}` : "No figures yet."}</p>;
+  return <p className="muted small freshness">{at ? t("Figures updated at {time}", { time: dateTime(at) }) : t("No figures yet.")}</p>;
 }
 
 /** Rule-based observations, each with the counts behind it. Never a claim about orders or sales. */
@@ -307,41 +319,62 @@ function Insights({ items, name, versus }: { items: Insight[]; name: (id: string
       case "rising_dish":
         return (
           <>
-            <strong>More interest in {name(i.productId) || "a removed dish"}</strong>: {n(i.views)} dish views, up {i.changePct}% from {n(i.previousViews)} {versus}.{" "}
-            <span className="muted">Based on {n(i.views + i.previousViews)} views.</span>
+            {tx("{headline}: {views} dish views, up {pct}% from {previous} {versus}.", {
+              headline: <strong>{t("More interest in {dish}", { dish: name(i.productId) || t("a removed dish") })}</strong>,
+              views: n(i.views),
+              pct: i.changePct,
+              previous: n(i.previousViews),
+              versus,
+            })}{" "}
+            <span className="muted">{t("Based on {count} views.", { count: n(i.views + i.previousViews) })}</span>
           </>
         );
       case "zero_result_search":
         return (
           <>
-            <strong>Guests looked for “{i.query}”</strong> and found nothing {n(i.failedSearches)} {i.failedSearches === 1 ? "time" : "times"} ({visits(i.sessions)}
-            {i.notAvailableNow ? `; ${n(i.notAvailableNow)} were for something not available at that time` : "; it is not on the menu"}).
+            {(() => {
+              const parts = {
+                headline: <strong>{t("Guests looked for “{query}”", { query: i.query })}</strong>,
+                times: tn(i.failedSearches, "{count} time", "{count} times", { count: n(i.failedSearches) }),
+                visits: visits(i.sessions),
+                count: n(i.notAvailableNow),
+              };
+              return i.notAvailableNow
+                ? tx("{headline} and found nothing {times} ({visits}; {count} were for something not available at that time).", parts)
+                : tx("{headline} and found nothing {times} ({visits}; it is not on the menu).", parts);
+            })()}
           </>
         );
       case "promotion_engagement":
         return (
           <>
-            <strong>{name(i.promotionId) || "A removed promotion"}</strong> drew interest in {i.engagementRate}% of the visits that saw it ({n(i.engagedSessions)} of{" "}
-            {n(i.exposedSessions)}): a banner tap, or opening or saving a dish on offer.
+            {tx("{promotion} drew interest in {pct}% of the visits that saw it ({engaged} of {exposed}): a banner tap, or opening or saving a dish on offer.", {
+              promotion: <strong>{name(i.promotionId) || t("A removed promotion")}</strong>,
+              pct: i.engagementRate,
+              engaged: n(i.engagedSessions),
+              exposed: n(i.exposedSessions),
+            })}
           </>
         );
-      case "order_list":
+      case "order_list": {
+        const headline = <strong>{t("{visits} added dishes to the Order list", { visits: visits(i.sessions) })}</strong>;
+        const start = i.ratePct != null ? tx("{headline} ({pct}% of {total})", { headline, pct: i.ratePct, total: visits(i.visits) }) : headline;
+        const vars = { start, pct: Math.abs(i.changePct ?? 0), previous: n(i.previousSessions), versus };
         return (
           <>
-            <strong>{visits(i.sessions)} added dishes to the Order list</strong>
-            {i.ratePct != null && ` (${i.ratePct}% of ${visits(i.visits)})`}
-            {i.changePct != null ? `, ${i.changePct >= 0 ? "up" : "down"} ${Math.abs(i.changePct)}% from ${n(i.previousSessions)} ${versus}` : `; ${n(i.previousSessions)} ${versus}`}.
-            {i.topProductId && ` Added most: ${name(i.topProductId) || "a removed dish"} (${visits(i.topProductAdds)}).`}{" "}
-            <span className="muted">A reminder on the guest's phone, not an order.</span>
+            {i.changePct == null ? tx("{start}; {previous} {versus}.", vars) : i.changePct >= 0 ? tx("{start}, up {pct}% from {previous} {versus}.", vars) : tx("{start}, down {pct}% from {previous} {versus}.", vars)}
+            {i.topProductId && ` ${t("Added most: {dish} ({visits}).", { dish: name(i.topProductId) || t("a removed dish"), visits: visits(i.topProductAdds) })}`}{" "}
+            <span className="muted">{t("A reminder on the guest's phone, not an order.")}</span>
           </>
         );
+      }
     }
   };
   return (
     <section className="card insights" aria-labelledby="insights-title">
-      <h2 id="insights-title">Insights</h2>
+      <h2 id="insights-title">{t("Insights")}</h2>
       {items.length === 0 ? (
-        <p className="muted">Nothing stands out yet. Trends need at least 100 views of a dish in both periods.</p>
+        <p className="muted">{t("Nothing stands out yet. Trends need at least 100 views of a dish in both periods.")}</p>
       ) : (
         <ul>
           {items.map((i, k) => (
@@ -398,12 +431,12 @@ function Shares({ rows, names }: { rows: { value: string; sessions: number }[]; 
         const pct = Math.round((r.sessions / total) * 100);
         return (
           <li key={r.value}>
-            <span>{names[r.value] ?? r.value.toUpperCase()}</span>
+            <span>{names[r.value] ? t(names[r.value]!) : r.value.toUpperCase()}</span>
             <span className="share-bar" aria-hidden="true">
               <span style={{ width: `${pct}%` }} />
             </span>
             <span className="num">
-              {n(r.sessions)} <span className="muted">· {total >= 30 ? `${pct}%` : "few visits"}</span>
+              {n(r.sessions)} <span className="muted">· {total >= 30 ? `${pct}%` : t("few visits")}</span>
             </span>
           </li>
         );
@@ -413,36 +446,37 @@ function Shares({ rows, names }: { rows: { value: string; sessions: number }[]; 
 }
 
 function When({ d }: { d: Distribution }) {
-  const tz = d.timezone === "Africa/Cairo" ? "Cairo time" : d.timezone;
+  const tz = d.timezone === "Africa/Cairo" ? t("Cairo time") : d.timezone;
   return (
-    <Section title="When and how guests visit" hint={`Times are ${tz} (${d.timezone}), by the hour each visit started.`}>
+    <Section title={t("When and how guests visit")} hint={t("Times are {tz} ({zone}), by the hour each visit started.", { tz, zone: d.timezone })}>
       <div className="dist-grid">
         <div className="card dist-wide">
-          <h3>By hour of day</h3>
+          <h3>{t("By hour of day")}</h3>
           <Bars
-            label={`Visits by hour of day, ${tz}`}
-            rows={d.byHour.map((h) => ({ key: String(h.hour), label: String(h.hour).padStart(2, "0"), value: h.sessions, title: `${String(h.hour).padStart(2, "0")}:00–${String(h.hour).padStart(2, "0")}:59: ${visits(h.sessions)}` }))}
+            label={t("Visits by hour of day, {tz}", { tz })}
+            rows={d.byHour.map((h) => ({ key: String(h.hour), label: String(h.hour).padStart(2, "0"), value: h.sessions, title: t("{hour}:00–{hour}:59: {visits}", { hour: String(h.hour).padStart(2, "0"), visits: visits(h.sessions) }) }))}
           />
         </div>
         <div className="card">
-          <h3>By day of the week</h3>
-          <p className="muted small">Average visits per day, so a weekday that occurs more often in the period isn't favoured.</p>
+          <h3>{t("By day of the week")}</h3>
+          <p className="muted small">{t("Average visits per day, so a weekday that occurs more often in the period isn't favoured.")}</p>
           <Bars
-            label="Average visits per weekday"
+            label={t("Average visits per weekday")}
             rows={[6, 7, 1, 2, 3, 4, 5].map((wd) => {
               const r = d.byWeekday.find((x) => x.weekday === wd)!;
               const avg = r.days ? Math.round(r.sessions / r.days) : 0;
-              return { key: String(wd), label: WEEKDAYS[wd - 1]!, value: avg, title: `${WEEKDAYS[wd - 1]}: ${visits(avg)} a day on average (${visits(r.sessions)} over ${r.days} days)` };
+              const day = t(WEEKDAYS[wd - 1]!);
+              return { key: String(wd), label: day, value: avg, title: tn(r.days, "{day}: {avg} a day on average ({total} over {n} day)", "{day}: {avg} a day on average ({total} over {n} days)", { day, avg: visits(avg), total: visits(r.sessions) }) };
             })}
           />
         </div>
         <div className="card">
-          <h3>Menu language</h3>
-          <p className="muted small">The language the menu opened in.</p>
+          <h3>{t("Menu language")}</h3>
+          <p className="muted small">{t("The language the menu opened in.")}</p>
           <Shares rows={d.languages} names={LANGUAGES} />
         </div>
         <div className="card">
-          <h3>Device</h3>
+          <h3>{t("Device")}</h3>
           <Shares rows={d.devices} names={DEVICES} />
         </div>
       </div>
@@ -462,7 +496,7 @@ const TREND_METRICS: { key: keyof Omit<Day, "day">; label: string }[] = [
 /** Daily bars for one figure, drawn inline (no chart library). */
 function Trend({ days }: { days: Day[] }) {
   const [metric, setMetric] = useState<(typeof TREND_METRICS)[number]["key"]>("sessions");
-  const label = TREND_METRICS.find((m) => m.key === metric)!.label;
+  const label = t(TREND_METRICS.find((m) => m.key === metric)!.label);
   const values = days.map((d) => d[metric]);
   const max = Math.max(1, ...values);
   const w = 720;
@@ -473,16 +507,16 @@ function Trend({ days }: { days: Day[] }) {
   return (
     <section className="card">
       <div className="page-head">
-        <h2>Day by day</h2>
-        <Select value={metric} onChange={(e) => setMetric(e.target.value as typeof metric)} aria-label="Figure to chart">
+        <h2>{t("Day by day")}</h2>
+        <Select value={metric} onChange={(e) => setMetric(e.target.value as typeof metric)} aria-label={t("Figure to chart")}>
           {TREND_METRICS.map((m) => (
             <option key={m.key} value={m.key}>
-              {m.label}
+              {t(m.label)}
             </option>
           ))}
         </Select>
       </div>
-      <svg className="trend" viewBox={`0 0 ${w} ${h + 22}`} role="img" aria-label={`${label} per day, highest ${max}`}>
+      <svg className="trend" viewBox={`0 0 ${w} ${h + 22}`} role="img" aria-label={t("{figure} per day, highest {max}", { figure: label, max: n(max) })}>
         <line x1="0" x2={w} y1={h} y2={h} className="trend-axis" />
         {days.map((d, i) => {
           const bh = (d[metric] / max) * (h - 14);
@@ -517,7 +551,7 @@ function Section({ title, hint, onCsv, children }: { title: string; hint?: strin
         </div>
         {onCsv && (
           <button className="ghost" onClick={onCsv}>
-            Download CSV
+            {t("Download CSV")}
           </button>
         )}
       </div>
@@ -526,7 +560,7 @@ function Section({ title, hint, onCsv, children }: { title: string; hint?: strin
   );
 }
 
-const Empty = () => <p className="muted">Nothing recorded in this period.</p>;
+const Empty = () => <p className="muted">{t("Nothing recorded in this period.")}</p>;
 
 /** Long lists start short; the whole list is one tap away (and always in the CSV). */
 const SHORT_LIST = 10;
@@ -537,7 +571,7 @@ function useShowAll() {
     more: (key: string, total: number) =>
       total > SHORT_LIST && (
         <button className="ghost" onClick={() => setAll((a) => ({ ...a, [key]: !a[key] }))}>
-          {all[key] ? "Show fewer" : `Show all ${total}`}
+          {all[key] ? t("Show fewer") : t("Show all {n}", { n: total })}
         </button>
       ),
   };
@@ -551,8 +585,10 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
   const brandOf = (branchId: string) => places.brands.find((b) => b.branches.some((x) => x.id === branchId));
   const brand = scope.kind === "brand" ? places.brands.find((b) => b.id === scope.id) : scope.kind === "branch" ? brandOf(scope.id) : undefined;
   const branch = scope.kind === "branch" ? brand?.branches.find((x) => x.id === scope.id) : undefined;
-  const title = scope.kind === "platform" ? "All restaurants" : scope.kind === "brand" ? (brand?.nameEn ?? "Brand") : `${branch?.nameEn ?? "Branch"} · ${brand?.nameEn ?? ""}`;
-  const slug = (scope.kind === "platform" ? "all-restaurants" : title).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const title = scope.kind === "platform" ? t("All restaurants") : scope.kind === "brand" ? nm(brand) || t("Brand") : `${nm(branch) || t("Branch")} · ${nm(brand)}`;
+  // File names stay English whatever the language on screen.
+  const titleEn = scope.kind === "brand" ? (brand?.nameEn ?? "Brand") : `${branch?.nameEn ?? "Branch"} · ${brand?.nameEn ?? ""}`;
+  const slug = (scope.kind === "platform" ? "all-restaurants" : titleEn).toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const csv = places.canExport ? (what: string, rows: Record<string, unknown>[]) => () => downloadCsv(`${slug}-${what}-${range.from}-to-${range.to}`, rows) : undefined;
 
   const { data, error } = useLoad(async () => {
@@ -583,19 +619,19 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
   }, [path, range.apiQuery]);
 
   const list = useShowAll();
-  const name = (id: string) => data?.names.get(id)?.nameEn || <span className="muted">Removed dish or section</span>;
-  const nameText = (id: string) => data?.names.get(id)?.nameEn ?? "";
-  const branchName = (id: string) => brandOf(id)?.branches.find((x) => x.id === id)?.nameEn ?? id;
-  const brandName = (id: string) => places.brands.find((b) => b.id === id)?.nameEn ?? id;
+  const name = (id: string) => nm(data?.names.get(id)) || <span className="muted">{t("Removed dish or section")}</span>;
+  const nameText = (id: string) => nm(data?.names.get(id));
+  const branchName = (id: string) => nm(brandOf(id)?.branches.find((x) => x.id === id)) || id;
+  const brandName = (id: string) => nm(places.brands.find((b) => b.id === id)) || id;
 
   return (
     <>
       <div className="page-head">
         <div>
           <p className="muted small crumbs">
-            {places.superAdmin && scope.kind !== "platform" && <Link to={`${base}?${range.query}`}>All restaurants</Link>}
+            {places.superAdmin && scope.kind !== "platform" && <Link to={`${base}?${range.query}`}>{t("All restaurants")}</Link>}
             {places.superAdmin && scope.kind !== "platform" && " / "}
-            {scope.kind === "branch" && brand?.wholeBrand && <Link to={`${base}/brands/${brand.id}?${range.query}`}>{brand.nameEn}</Link>}
+            {scope.kind === "branch" && brand?.wholeBrand && <Link to={`${base}/brands/${brand.id}?${range.query}`}>{nm(brand)}</Link>}
           </p>
           <h1>{title}</h1>
           {scope.kind !== "platform" && brand && places.superAdmin && <p className="muted">{brand.organizationName}</p>}
@@ -606,7 +642,7 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
       <RangePicker range={range} />
       {error && <Notice kind="error">{error}</Notice>}
       {!data ? (
-        <Loading what="figures" />
+        <Loading what={t("figures")} />
       ) : (
         <>
           <Freshness s={data.summary} />
@@ -616,18 +652,18 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
           <When d={data.distribution} />
 
           {data.brands && (
-            <Section title="Brands, ranked by visits" hint="Rates are per visit, so a busy brand doesn't rank first just for being busy." onCsv={csv?.("brands", data.brands.map((b) => ({ brand: brandName(b.brandId), branches: b.branches, visits: b.sessions, dishViews: b.dishViews, openedAfterSeeingPct: rateText(b.viewRate), visitsWithInterestPct: rateText(b.engagedRate), searchesFoundNothingPct: rateText(b.failedSearchRate), orderListVisits: b.orderListSessions })))}>
+            <Section title={t("Brands, ranked by visits")} hint={t("Rates are per visit, so a busy brand doesn't rank first just for being busy.")} onCsv={csv?.("brands", data.brands.map((b) => ({ brand: brandName(b.brandId), branches: b.branches, visits: b.sessions, dishViews: b.dishViews, openedAfterSeeingPct: rateText(b.viewRate), visitsWithInterestPct: rateText(b.engagedRate), searchesFoundNothingPct: rateText(b.failedSearchRate), orderListVisits: b.orderListSessions })))}>
               {data.brands.length === 0 ? <Empty /> : (
                 <table className="table card">
                   <thead>
                     <tr>
-                      <th>Brand</th>
-                      <th className="num">Branches</th>
-                      <th className="num">Visits</th>
-                      <th className="num">Dish views</th>
-                      <th className="num">Opened after seeing</th>
-                      <th className="num">Visits with interest</th>
-                      <th className="num">Searches that found nothing</th>
+                      <th>{t("Brand")}</th>
+                      <th className="num">{t("Branches")}</th>
+                      <th className="num">{t("Visits")}</th>
+                      <th className="num">{t("Dish views")}</th>
+                      <th className="num">{t("Opened after seeing")}</th>
+                      <th className="num">{t("Visits with interest")}</th>
+                      <th className="num">{t("Searches that found nothing")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -651,19 +687,19 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
           )}
 
           {data.branches && (
-            <Section title={scope.kind === "platform" ? "Branches, ranked by visits" : "Branches side by side"} hint="Rates are per visit, so a busy branch doesn't look better just for being busy." onCsv={csv?.("branches", data.branches.map((b) => ({ branch: branchName(b.branchId), brand: brandName(b.brandId), visits: b.sessions, dishViews: b.dishViews, openedAfterSeeingPct: rateText(b.viewRate), visitsWithInterestPct: rateText(b.engagedRate), searchesFoundNothingPct: rateText(b.failedSearchRate), orderListVisits: b.orderListSessions })))}>
+            <Section title={scope.kind === "platform" ? t("Branches, ranked by visits") : t("Branches side by side")} hint={t("Rates are per visit, so a busy branch doesn't look better just for being busy.")} onCsv={csv?.("branches", data.branches.map((b) => ({ branch: branchName(b.branchId), brand: brandName(b.brandId), visits: b.sessions, dishViews: b.dishViews, openedAfterSeeingPct: rateText(b.viewRate), visitsWithInterestPct: rateText(b.engagedRate), searchesFoundNothingPct: rateText(b.failedSearchRate), orderListVisits: b.orderListSessions })))}>
               {data.branches.length === 0 ? <Empty /> : (
                 <table className="table card">
                   <thead>
                     <tr>
-                      <th>Branch</th>
-                      {scope.kind === "platform" && <th>Brand</th>}
-                      <th className="num">Visits</th>
-                      <th className="num">Dish views</th>
-                      <th className="num">Opened after seeing</th>
-                      <th className="num">Visits with interest</th>
-                      <th className="num">Searches that found nothing</th>
-                      <th className="num">Order list visits</th>
+                      <th>{t("Branch")}</th>
+                      {scope.kind === "platform" && <th>{t("Brand")}</th>}
+                      <th className="num">{t("Visits")}</th>
+                      <th className="num">{t("Dish views")}</th>
+                      <th className="num">{t("Opened after seeing")}</th>
+                      <th className="num">{t("Visits with interest")}</th>
+                      <th className="num">{t("Searches that found nothing")}</th>
+                      <th className="num">{t("Order list visits")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -687,16 +723,16 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
             </Section>
           )}
 
-          <Section title="Most viewed dishes" hint="A view counts once per visit. 'Seen' means the dish was on screen for at least 2 seconds." onCsv={csv?.("dishes", data.dishes.map((d) => ({ dish: nameText(d.productId), views: d.views, seen: d.seen, openedAfterSeeingPct: rateText(d.viewRate), addedToOrderList: d.orderListAdds })))}>
+          <Section title={t("Most viewed dishes")} hint={t("A view counts once per visit. 'Seen' means the dish was on screen for at least 2 seconds.")} onCsv={csv?.("dishes", data.dishes.map((d) => ({ dish: nameText(d.productId), views: d.views, seen: d.seen, openedAfterSeeingPct: rateText(d.viewRate), addedToOrderList: d.orderListAdds })))}>
             {data.dishes.length === 0 ? <Empty /> : (
               <table className="table card">
                 <thead>
                   <tr>
-                    <th>Dish</th>
-                    <th className="num">Views</th>
-                    <th className="num">Seen</th>
-                    <th className="num">Opened after seeing</th>
-                    <th className="num">Added to Order list</th>
+                    <th>{t("Dish")}</th>
+                    <th className="num">{t("Views")}</th>
+                    <th className="num">{t("Seen")}</th>
+                    <th className="num">{t("Opened after seeing")}</th>
+                    <th className="num">{t("Added to Order list")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -716,13 +752,13 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
           </Section>
 
           {data.categories && (
-            <Section title="Sections read" hint="A section counts once per visit when a guest stayed on it for 3 seconds." onCsv={csv?.("sections", data.categories.map((c) => ({ section: nameText(c.categoryId), visits: c.views })))}>
+            <Section title={t("Sections read")} hint={t("A section counts once per visit when a guest stayed on it for 3 seconds.")} onCsv={csv?.("sections", data.categories.map((c) => ({ section: nameText(c.categoryId), visits: c.views })))}>
               {data.categories.length === 0 ? <Empty /> : (
                 <table className="table card">
                   <thead>
                     <tr>
-                      <th>Section</th>
-                      <th className="num">Visits that read it</th>
+                      <th>{t("Section")}</th>
+                      <th className="num">{t("Visits that read it")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -739,22 +775,22 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
             </Section>
           )}
 
-          <Section title="What guests searched for" hint="The words a guest settled on. Words searched in only one visit are grouped under 'Other searches' to protect privacy." onCsv={csv?.("searches", [...data.searches.queries, { ...data.searches.other, query: "Other searches" }].map((q) => ({ search: q.query, searches: q.searches, visits: q.sessions, notOnMenu: q.failedNotOnMenu, notAvailableNow: q.failedNotAvailableNow })))}>
+          <Section title={t("What guests searched for")} hint={t("The words a guest settled on. Words searched in only one visit are grouped under 'Other searches' to protect privacy.")} onCsv={csv?.("searches", [...data.searches.queries, { ...data.searches.other, query: t("Other searches") }].map((q) => ({ search: q.query, searches: q.searches, visits: q.sessions, notOnMenu: q.failedNotOnMenu, notAvailableNow: q.failedNotAvailableNow })))}>
             {data.searches.queries.length === 0 && data.searches.other.searches === 0 ? <Empty /> : (
               <table className="table card">
                 <thead>
                   <tr>
-                    <th>Search</th>
-                    <th className="num">Searches</th>
-                    <th className="num">Visits</th>
-                    <th className="num">Found nothing: not on the menu</th>
-                    <th className="num">Found nothing: not available now</th>
+                    <th>{t("Search")}</th>
+                    <th className="num">{t("Searches")}</th>
+                    <th className="num">{t("Visits")}</th>
+                    <th className="num">{t("Found nothing: not on the menu")}</th>
+                    <th className="num">{t("Found nothing: not available now")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {[...list.take("searches", data.searches.queries), ...(data.searches.other.searches ? [data.searches.other] : [])].map((q) => (
                     <tr key={q.query ?? "other"}>
-                      <td>{q.query ?? <em className="muted">Other searches</em>}</td>
+                      <td>{q.query ?? <em className="muted">{t("Other searches")}</em>}</td>
                       <td className="num">{n(q.searches)}</td>
                       <td className="num">{n(q.sessions)}</td>
                       <td className="num">{n(q.failedNotOnMenu)}</td>
@@ -768,22 +804,22 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
           </Section>
 
           {data.promotions && (
-            <Section title="Promotions" hint="Engaged = tapped the banner, or opened or saved a dish while it was on offer. Not a measure of sales." onCsv={csv?.("promotions", data.promotions.map((p) => ({ promotion: nameText(p.promotionId) || p.promotionId, visitsThatSawIt: p.exposedSessions, engagedVisits: p.engagedSessions, engagedPct: rateText(p.engagementRate), bannerTaps: p.bannerClicks })))}>
+            <Section title={t("Promotions")} hint={t("Engaged = tapped the banner, or opened or saved a dish while it was on offer. Not a measure of sales.")} onCsv={csv?.("promotions", data.promotions.map((p) => ({ promotion: nameText(p.promotionId) || p.promotionId, visitsThatSawIt: p.exposedSessions, engagedVisits: p.engagedSessions, engagedPct: rateText(p.engagementRate), bannerTaps: p.bannerClicks })))}>
               {data.promotions.length === 0 ? <Empty /> : (
                 <table className="table card">
                   <thead>
                     <tr>
-                      <th>Promotion</th>
-                      <th className="num">Visits that saw it</th>
-                      <th className="num">Engaged visits</th>
-                      <th className="num">Engaged</th>
-                      <th className="num">Banner taps</th>
+                      <th>{t("Promotion")}</th>
+                      <th className="num">{t("Visits that saw it")}</th>
+                      <th className="num">{t("Engaged visits")}</th>
+                      <th className="num">{t("Engaged")}</th>
+                      <th className="num">{t("Banner taps")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.promotions.map((p) => (
                       <tr key={p.promotionId}>
-                        <td>{data.names.get(p.promotionId)?.nameEn ?? <span className="muted">Removed promotion</span>}</td>
+                        <td>{nm(data.names.get(p.promotionId)) || <span className="muted">{t("Removed promotion")}</span>}</td>
                         <td className="num">{n(p.exposedSessions)}</td>
                         <td className="num">{n(p.engagedSessions)}</td>
                         <td className="num"><Rate value={p.engagementRate} /></td>
@@ -810,14 +846,14 @@ function PlacePicker({ places, base, scope, query }: { places: Places; base: str
     navigate(v ? `${base}/${kind === "brand" ? "brands" : "branches"}/${id}?${query}` : `${base}?${query}`);
   };
   return (
-    <Select value={current} onChange={(e) => go(e.target.value)} aria-label="Brand or branch">
-      {places.superAdmin && <option value="">All restaurants</option>}
+    <Select value={current} onChange={(e) => go(e.target.value)} aria-label={t("Brand or branch")}>
+      {places.superAdmin && <option value="">{t("All restaurants")}</option>}
       {places.brands.map((b) => (
-        <optgroup key={b.id} label={places.superAdmin ? `${b.nameEn} · ${b.organizationName}` : b.nameEn}>
-          {b.wholeBrand && <option value={`brand:${b.id}`}>{b.nameEn} (whole brand)</option>}
+        <optgroup key={b.id} label={places.superAdmin ? `${nm(b)} · ${b.organizationName}` : nm(b)}>
+          {b.wholeBrand && <option value={`brand:${b.id}`}>{t("{name} (whole brand)", { name: nm(b) })}</option>}
           {b.branches.map((x) => (
             <option key={x.id} value={`branch:${x.id}`}>
-              {x.nameEn}
+              {nm(x)}
             </option>
           ))}
         </optgroup>
@@ -836,7 +872,7 @@ function WithPlaces({ children }: { children: (places: Places) => ReactNode }) {
   const { data, error } = usePlaces();
   if (error) return <Notice kind="error">{error}</Notice>;
   if (!data) return <Loading />;
-  if (!data.superAdmin && data.brands.length === 0) return <Notice>You don't have access to analytics for any brand or branch. Ask an Owner if you need it.</Notice>;
+  if (!data.superAdmin && data.brands.length === 0) return <Notice>{t("You don't have access to analytics for any brand or branch. Ask an Owner if you need it.")}</Notice>;
   return <>{children(data)}</>;
 }
 
@@ -865,7 +901,7 @@ export function PlaceAnalytics({ base }: { base: string }) {
 export function PlatformAnalytics() {
   return (
     <WithPlaces>
-      {(places) => (places.superAdmin ? <AnalyticsView scope={{ kind: "platform" }} places={places} base="/console/analytics" /> : <Notice>Only a super admin can see every restaurant.</Notice>)}
+      {(places) => (places.superAdmin ? <AnalyticsView scope={{ kind: "platform" }} places={places} base="/console/analytics" /> : <Notice>{t("Only a super admin can see every restaurant.")}</Notice>)}
     </WithPlaces>
   );
 }

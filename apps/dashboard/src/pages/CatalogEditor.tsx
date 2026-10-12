@@ -3,6 +3,7 @@ import { api, type EditorCatalog, type EditorProduct } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Bilingual, Notice, parsePounds, useAction } from "../ui";
+import { mainName, nm, OtherName, t, tn } from "../i18n";
 
 /**
  * Pieces of the Master Catalog editor (PRD sections 3 and 4): adding items and sections, choosing
@@ -14,8 +15,8 @@ export type Section = EditorCatalog["categories"][number];
 /** Called after a change with a message for the page, which then reloads the catalog. */
 export type Changed = (message: string) => void | Promise<void>;
 
-export const nameOf = (n: { en: string; ar: string }) => n.en || n.ar;
-export const AFTER_PUBLISH = "Guests see it after each branch publishes.";
+/** The name to show, in the dashboard's language (the other one when it is missing). */
+export const nameOf = (n: { en: string; ar: string }) => nm({ nameEn: n.en, nameAr: n.ar });
 
 /** The catalog without archived dishes and sections, as branches will publish it. */
 export function liveCatalog(data: EditorCatalog) {
@@ -38,7 +39,7 @@ export function Dialog({ title, onClose, onSubmit, children, busy, error, submit
         <Notice kind="error">{error}</Notice>
         <div className="row-end">
           <button type="button" className="ghost" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button className={danger ? "danger-solid" : "primary"} disabled={busy}>
             {submitLabel}
@@ -50,7 +51,7 @@ export function Dialog({ title, onClose, onSubmit, children, busy, error, submit
 }
 
 export function SectionChecks({ sections, value, onChange }: { sections: Section[]; value: string[]; onChange: (ids: string[]) => void }) {
-  if (!sections.length) return <p className="muted">There are no sections yet. Add one first.</p>;
+  if (!sections.length) return <p className="muted">{t("There are no sections yet. Add one first.")}</p>;
   return (
     <div className="check-list">
       {sections.map((s) => (
@@ -68,11 +69,11 @@ export function InternalRefsFields({ sku, posRef, onChange, disabled }: { sku: s
   return (
     <div className="grid-2">
       <label>
-        SKU <small className="muted">(internal, optional)</small>
+        {t("SKU")} <small className="muted">{t("(internal, optional)")}</small>
         <input value={sku} maxLength={64} onChange={(e) => onChange("sku", e.target.value)} disabled={disabled} />
       </label>
       <label>
-        POS reference <small className="muted">(internal, optional)</small>
+        {t("POS reference")} <small className="muted">{t("(internal, optional)")}</small>
         <input value={posRef} maxLength={64} onChange={(e) => onChange("posRef", e.target.value)} disabled={disabled} />
       </label>
     </div>
@@ -92,8 +93,8 @@ export function AddItem({ brandId, sections, onClose, onSaved }: { brandId: stri
 
   const submit = async () => {
     const price = can("price.edit") ? parsePounds(form.price) : null;
-    if (price === undefined) return setError("Type the price as a number, for example 270 or 270.50.");
-    if (!form.nameEn.trim() && !form.nameAr.trim()) return setError("Give the item a name in English or Arabic.");
+    if (price === undefined) return setError(t("Type the price as a number, for example 270 or 270.50."));
+    if (!form.nameEn.trim() && !form.nameAr.trim()) return setError(t("Give the item a name in English or Arabic."));
     const created = await run(async () => {
       const dish = await api<{ id: string }>("POST", `/brands/${brandId}/products`, {
         nameEn: form.nameEn,
@@ -109,16 +110,20 @@ export function AddItem({ brandId, sections, onClose, onSaved }: { brandId: stri
       return dish;
     });
     if (created) {
-      const where = everyBranch ? `It is switched on in ${brandBranches.length === 1 ? "the branch" : `all ${brandBranches.length} branches`}.` : "Switch it on in each branch's Items & Availability.";
-      await onSaved(`Added "${form.nameEn || form.nameAr}". ${where} ${AFTER_PUBLISH}`);
+      const name = nameOf({ en: form.nameEn, ar: form.nameAr });
+      await onSaved(
+        everyBranch
+          ? tn(brandBranches.length, "Added \"{name}\". It is switched on in the branch. Guests see it after each branch publishes.", "Added \"{name}\". It is switched on in all {n} branches. Guests see it after each branch publishes.", { name })
+          : t("Added \"{name}\". Switch it on in each branch's Items & Availability. Guests see it after each branch publishes.", { name }),
+      );
     }
   };
 
   return (
-    <Dialog title="Add item" onClose={onClose} onSubmit={submit} busy={busy} error={error} submitLabel={busy ? "Saving…" : "Add to draft"}>
+    <Dialog title={t("Add item")} onClose={onClose} onSubmit={submit} busy={busy} error={error} submitLabel={busy ? t("Saving…") : t("Add to draft")}>
       <div className="grid-2">
         <label>
-          Name (English)
+          {t("Name (English)")}
           <input value={form.nameEn} onChange={set("nameEn")} autoFocus />
         </label>
         <label>
@@ -126,7 +131,7 @@ export function AddItem({ brandId, sections, onClose, onSaved }: { brandId: stri
           <input dir="rtl" lang="ar" value={form.nameAr} onChange={set("nameAr")} />
         </label>
         <label>
-          Description (English)
+          {t("Description (English)")}
           <textarea rows={3} value={form.descriptionEn} onChange={set("descriptionEn")} />
         </label>
         <label>
@@ -136,21 +141,21 @@ export function AddItem({ brandId, sections, onClose, onSaved }: { brandId: stri
       </div>
       {can("price.edit") && (
         <label className="narrow">
-          Master price (EGP)
-          <input inputMode="decimal" value={form.price} onChange={set("price")} placeholder="No price" />
+          {t("Master price (EGP)")}
+          <input inputMode="decimal" value={form.price} onChange={set("price")} placeholder={t("No price")} />
         </label>
       )}
       <InternalRefsFields sku={form.sku} posRef={form.posRef} onChange={(k, v) => setForm((f) => ({ ...f, [k]: v }))} />
       {can("menu.edit") && (
         <div>
-          <p className="label">Menu sections</p>
+          <p className="label">{t("Menu sections")}</p>
           <SectionChecks sections={sections} value={categoryIds} onChange={setCategoryIds} />
         </div>
       )}
       {can("branch.assign") && brandBranches.length > 0 && (
         <label className="check">
           <input type="checkbox" checked={everyBranch} onChange={(e) => setEveryBranch(e.target.checked)} />
-          Switch it on in every branch of this brand
+          {t("Switch it on in every branch of this brand")}
         </label>
       )}
     </Dialog>
@@ -162,15 +167,16 @@ export function SectionForm({ brandId, section, onClose, onSaved }: { brandId: s
   const [form, setForm] = useState({ nameEn: section?.name.en ?? "", nameAr: section?.name.ar ?? "" });
   const { busy, error, setError, run } = useAction();
   const submit = async () => {
-    if (!form.nameEn.trim() && !form.nameAr.trim()) return setError("Give the section a name in English or Arabic.");
+    if (!form.nameEn.trim() && !form.nameAr.trim()) return setError(t("Give the section a name in English or Arabic."));
     const ok = await run(() => (section ? api("PATCH", `/categories/${section.id}`, form) : api("POST", `/brands/${brandId}/categories`, form)));
-    if (ok) await onSaved(section ? `Renamed the section to "${form.nameEn || form.nameAr}". ${AFTER_PUBLISH}` : `Added the section "${form.nameEn || form.nameAr}". Add items to it from each item's Menu sections.`);
+    const name = nameOf({ en: form.nameEn, ar: form.nameAr });
+    if (ok) await onSaved(section ? t("Renamed the section to \"{name}\". Guests see it after each branch publishes.", { name }) : t("Added the section \"{name}\". Add items to it from each item's Menu sections.", { name }));
   };
   return (
-    <Dialog title={section ? "Rename section" : "Add section"} onClose={onClose} onSubmit={submit} busy={busy} error={error} submitLabel={busy ? "Saving…" : "Save to draft"}>
+    <Dialog title={section ? t("Rename section") : t("Add section")} onClose={onClose} onSubmit={submit} busy={busy} error={error} submitLabel={busy ? t("Saving…") : t("Save to draft")}>
       <div className="grid-2">
         <label>
-          Name (English)
+          {t("Name (English)")}
           <input value={form.nameEn} onChange={(e) => setForm((f) => ({ ...f, nameEn: e.target.value }))} autoFocus />
         </label>
         <label>
@@ -189,12 +195,12 @@ export function SectionsDialog({ product, sections, current, onClose, onSaved }:
   const name = nameOf(product.name);
   const submit = async () => {
     if (await run(() => api("PUT", `/products/${product.id}/sections`, { categoryIds: value }))) {
-      await onSaved(value.length ? `"${name}" now appears in ${value.length === 1 ? "1 section" : `${value.length} sections`}. ${AFTER_PUBLISH}` : `"${name}" is in no section now, so guests won't see it.`);
+      await onSaved(value.length ? tn(value.length, "\"{name}\" now appears in 1 section. Guests see it after each branch publishes.", "\"{name}\" now appears in {n} sections. Guests see it after each branch publishes.", { name }) : t("\"{name}\" is in no section now, so guests won't see it.", { name }));
     }
   };
   return (
-    <Dialog title={`Menu sections for ${name}`} onClose={onClose} onSubmit={submit} busy={busy} error={error} submitLabel={busy ? "Saving…" : "Save to draft"}>
-      <p className="muted">One item can appear in several sections. Its name, description and price stay the same everywhere.</p>
+    <Dialog title={t("Menu sections for {name}", { name })} onClose={onClose} onSubmit={submit} busy={busy} error={error} submitLabel={busy ? t("Saving…") : t("Save to draft")}>
+      <p className="muted">{t("One item can appear in several sections. Its name, description and price stay the same everywhere.")}</p>
       <SectionChecks sections={sections} value={value} onChange={setValue} />
     </Dialog>
   );
@@ -207,9 +213,9 @@ export function Archived({ data, onChanged }: { data: EditorCatalog; onChanged: 
   const archivedDishes = data.products.filter((p) => p.archivedAt);
   const archivedSections = data.categories.filter((c) => c.archivedAt);
   const restore = async (kind: "products" | "categories", id: string, name: string) => {
-    if (await run(() => api("POST", `/${kind}/${id}/restore`))) await onChanged(`Restored "${name}". ${AFTER_PUBLISH}`);
+    if (await run(() => api("POST", `/${kind}/${id}/restore`))) await onChanged(t("Restored \"{name}\". Guests see it after each branch publishes.", { name }));
   };
-  if (!archivedDishes.length && !archivedSections.length) return <p className="muted">Nothing is archived.</p>;
+  if (!archivedDishes.length && !archivedSections.length) return <p className="muted">{t("Nothing is archived.")}</p>;
   return (
     <>
       <Notice kind="error">{error}</Notice>
@@ -218,18 +224,14 @@ export function Archived({ data, onChanged }: { data: EditorCatalog; onChanged: 
           {[...archivedSections.map((c) => ({ kind: "categories" as const, id: c.id, name: c.name, what: "Section" })), ...archivedDishes.map((p) => ({ kind: "products" as const, id: p.id, name: p.name, what: "Item" }))].map((x) => (
             <tr key={x.id}>
               <td>
-                <span className="item-name">{x.name.en || x.name.ar}</span>
-                {x.name.ar && x.name.en && (
-                  <span className="item-ar" dir="rtl" lang="ar">
-                    {x.name.ar}
-                  </span>
-                )}
+                <span className="item-name">{mainName(x.name.en, x.name.ar)}</span>
+                <OtherName en={x.name.en} ar={x.name.ar} className="item-ar" />
               </td>
-              <td className="muted">{x.what}</td>
+              <td className="muted">{t(x.what)}</td>
               <td className="actions">
                 {can("catalog.edit") && (
                   <button className="ghost" disabled={busy} onClick={() => restore(x.kind, x.id, nameOf(x.name))}>
-                    Restore
+                    {t("Restore")}
                   </button>
                 )}
               </td>

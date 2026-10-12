@@ -6,6 +6,8 @@ import { api, get, type Catalog } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Loading, Notice, toPounds, useAction, useLoad } from "../ui";
+import { lname } from "../branchModel";
+import { nm, t, tn, tx } from "../i18n";
 
 /* ----- shapes returned by the bulk endpoints ----- */
 
@@ -16,7 +18,8 @@ type DishState = { active: boolean; availability: string | null; price: number |
 type BranchLine = { branchId: string; productId: string; name: Localized; before: DishState; after: DishState };
 type BranchResult = { applied: boolean; branches: { branchId: string; name: string; changes: number; publishedAvailability?: string | null }[]; changes: BranchLine[] };
 
-const egp = (minor: number | null) => (minor == null ? "no price" : toPounds(minor));
+const egp = (minor: number | null) => (minor == null ? t("no price") : toPounds(minor));
+/** Shown through t(). */
 const AVAILABILITY: Record<string, string> = { available: "available", sold_out: "sold out", hidden: "hidden" };
 
 /** Pick dishes by section or one by one. Sections pick every dish in them. */
@@ -30,31 +33,31 @@ function DishPicker({ catalog, productIds, categoryIds, onChange }: { catalog: C
   return (
     <div className="stack">
       <div>
-        <p className="label">Whole sections</p>
+        <p className="label">{t("Whole sections")}</p>
         <div className="chips">
           {catalog.categories.map((c) => (
             <button key={c.id} type="button" className={`chip${categoryIds.includes(c.id) ? " on" : ""}`} aria-pressed={categoryIds.includes(c.id)} onClick={() => onChange(productIds, toggle(categoryIds, c.id))}>
-              {c.name.en}
+              {lname(c.name)}
             </button>
           ))}
         </div>
       </div>
       <label>
-        Or single dishes
-        <input type="search" placeholder="Search dishes in English or Arabic" value={query} onChange={(e) => setQuery(e.target.value)} />
+        {t("Or single dishes")}
+        <input type="search" placeholder={t("Search dishes in English or Arabic")} value={query} onChange={(e) => setQuery(e.target.value)} />
       </label>
       {matches.length > 0 && (
         <div className="check-list">
           {matches.map((p) => (
             <label key={p.id} className="check">
               <input type="checkbox" checked={productIds.includes(p.id) || inSections.has(p.id)} disabled={inSections.has(p.id)} onChange={() => onChange(toggle(productIds, p.id), categoryIds)} />
-              <span>{p.name.en}</span>
+              <span>{lname(p.name)}</span>
               <small className="muted">{egp(p.price)}</small>
             </label>
           ))}
         </div>
       )}
-      <p className="muted small">{total ? `${total} dish${total === 1 ? "" : "es"} chosen.` : "No dishes chosen yet."}</p>
+      <p className="muted small">{total ? tn(total, "{n} dish chosen.", "{n} dishes chosen.") : t("No dishes chosen yet.")}</p>
     </div>
   );
 }
@@ -71,25 +74,25 @@ export function usePriceChange() {
   const ui = (
     <div className="grid-3">
       <label>
-        Change
+        {t("Change")}
         <Select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-          <option value="percent">Up or down by a percent</option>
-          <option value="amount">Up or down by an amount</option>
-          <option value="set">Set every price to</option>
+          <option value="percent">{t("Up or down by a percent")}</option>
+          <option value="amount">{t("Up or down by an amount")}</option>
+          <option value="set">{t("Set every price to")}</option>
         </Select>
       </label>
       <label>
-        {kind === "percent" ? "Percent (use − to lower)" : kind === "amount" ? "EGP (use − to lower)" : "EGP"}
+        {kind === "percent" ? t("Percent (use − to lower)") : kind === "amount" ? t("EGP (use − to lower)") : t("EGP")}
         <input inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder={kind === "percent" ? "10" : kind === "amount" ? "5" : "100"} />
       </label>
       <label>
-        Round to
+        {t("Round to")}
         <Select value={round} onChange={(e) => setRound(e.target.value)}>
-          <option value="">Don't round</option>
-          <option value="0.5">0.50 EGP</option>
-          <option value="1">1 EGP</option>
-          <option value="5">5 EGP</option>
-          <option value="10">10 EGP</option>
+          <option value="">{t("Don't round")}</option>
+          <option value="0.5">{t("{amount} EGP", { amount: "0.50" })}</option>
+          <option value="1">{t("{amount} EGP", { amount: 1 })}</option>
+          <option value="5">{t("{amount} EGP", { amount: 5 })}</option>
+          <option value="10">{t("{amount} EGP", { amount: 10 })}</option>
         </Select>
       </label>
     </div>
@@ -108,9 +111,9 @@ export function Bulk() {
   const { can } = useSession();
   const catalog = useLoad(() => get<Catalog>(`/brands/${brandId}/catalog`), [brandId]);
   const tabs = [
-    can("price.edit") && ["prices", "Master prices"],
-    (can("branch.assign") || can("branch.price.edit") || can("availability.submit") || can("availability.publish")) && ["branches", "Dishes at branches"],
-    can("catalog.edit") && can("price.edit") && can("menu.edit") && brands.length > 1 && ["reuse", "Sections from another brand"],
+    can("price.edit") && ["prices", t("Master prices")],
+    (can("branch.assign") || can("branch.price.edit") || can("availability.submit") || can("availability.publish")) && ["branches", t("Dishes at branches")],
+    can("catalog.edit") && can("price.edit") && can("menu.edit") && brands.length > 1 && ["reuse", t("Sections from another brand")],
   ].filter(Boolean) as [string, string][];
   const [tab, setTab] = useState(tabs[0]?.[0] ?? "prices");
 
@@ -118,11 +121,11 @@ export function Bulk() {
     <>
       <div className="page-head">
         <div>
-          <h1>Bulk edit</h1>
-          <p className="muted">{brand?.nameEn}: preview first, then save to the draft. Guests see it after the branches publish.</p>
+          <h1>{t("Bulk edit")}</h1>
+          <p className="muted">{t("{brand}: preview first, then save to the draft. Guests see it after the branches publish.", { brand: nm(brand) })}</p>
         </div>
         {tabs.length > 1 && (
-          <div className="segmented" role="group" aria-label="What to change">
+          <div className="segmented" role="group" aria-label={t("What to change")}>
             {tabs.map(([k, label]) => (
               <button key={k} className={tab === k ? "on" : ""} aria-pressed={tab === k} onClick={() => setTab(k)}>
                 {label}
@@ -133,9 +136,9 @@ export function Bulk() {
       </div>
       {catalog.error && <Notice kind="error">{catalog.error}</Notice>}
       {!catalog.data ? (
-        <Loading what="the catalog" />
+        <Loading what={t("the catalog")} />
       ) : tabs.length === 0 ? (
-        <Notice>You can't change prices or branch dishes for this brand.</Notice>
+        <Notice>{t("You can't change prices or branch dishes for this brand.")}</Notice>
       ) : tab === "prices" ? (
         <MasterPrices brandId={brandId!} catalog={catalog.data} onSaved={() => void catalog.reload()} />
       ) : tab === "branches" ? (
@@ -169,7 +172,7 @@ function MasterPrices({ brandId, catalog, onSaved }: { brandId: string; catalog:
     const r = await run(() => api<PricesResult>("POST", `/brands/${brandId}/bulk/prices`, body));
     if (r) {
       setPreviewed(null);
-      setDone(`${r.changes.length} master price${r.changes.length === 1 ? "" : "s"} changed in the draft.`);
+      setDone(tn(r.changes.length, "{n} master price changed in the draft.", "{n} master prices changed in the draft."));
       onSaved();
     }
   };
@@ -177,47 +180,49 @@ function MasterPrices({ brandId, catalog, onSaved }: { brandId: string; catalog:
   return (
     <div className="stack">
       <section className="card stack">
-        <h2>Which dishes</h2>
+        <h2>{t("Which dishes")}</h2>
         <DishPicker catalog={catalog} productIds={productIds} categoryIds={categoryIds} onChange={(p, c) => (setProductIds(p), setCategoryIds(c))} />
       </section>
       <section className="card stack">
-        <h2>How the price changes</h2>
+        <h2>{t("How the price changes")}</h2>
         {ui}
-        <p className="muted small">Size prices move with the dish. Add-on and choice prices stay as they are.</p>
+        <p className="muted small">{t("Size prices move with the dish. Add-on and choice prices stay as they are.")}</p>
         <div className="row-end">
           <button disabled={busy || !chosen || !change} onClick={() => void check()}>
-            Preview the new prices
+            {t("Preview the new prices")}
           </button>
         </div>
       </section>
       <Notice kind="error">{error}</Notice>
       {done && (
         <Notice kind="success">
-          {done} <Link to={`/brands/${brandId}/publish`}>Publish the branches</Link> when you're ready.
+          {done} {tx("{publish} when you're ready.", { publish: <Link to={`/brands/${brandId}/publish`}>{t("Publish the branches")}</Link> })}
         </Notice>
       )}
       {preview && (
         <section className="card stack">
           <h2>
-            {preview.changes.length} price{preview.changes.length === 1 ? "" : "s"} will change{preview.unchanged ? `, ${preview.unchanged} stay the same` : ""}
+            {preview.unchanged
+              ? tn(preview.changes.length, "{n} price will change, {unchanged} stay the same", "{n} prices will change, {unchanged} stay the same", { unchanged: preview.unchanged })
+              : tn(preview.changes.length, "{n} price will change", "{n} prices will change")}
           </h2>
           <table className="table">
             <thead>
               <tr>
-                <th>Dish</th>
-                <th>Now</th>
-                <th>New</th>
+                <th>{t("Dish")}</th>
+                <th>{t("Now")}</th>
+                <th>{t("New")}</th>
               </tr>
             </thead>
             <tbody>
               {preview.changes.slice(0, 100).map((x) => (
                 <tr key={x.productId}>
-                  <td>{x.name.en || x.name.ar}</td>
+                  <td>{lname(x.name)}</td>
                   <td>
                     {egp(x.before)}
                     {x.sizes.map((s) => (
                       <div key={s.optionId} className="muted small">
-                        {s.name.en}: {egp(s.before)}
+                        {lname(s.name)}: {egp(s.before)}
                       </div>
                     ))}
                   </td>
@@ -225,7 +230,7 @@ function MasterPrices({ brandId, catalog, onSaved }: { brandId: string; catalog:
                     <strong>{egp(x.after)}</strong>
                     {x.sizes.map((s) => (
                       <div key={s.optionId} className="small">
-                        {s.name.en}: {egp(s.after)}
+                        {lname(s.name)}: {egp(s.after)}
                       </div>
                     ))}
                   </td>
@@ -233,10 +238,10 @@ function MasterPrices({ brandId, catalog, onSaved }: { brandId: string; catalog:
               ))}
             </tbody>
           </table>
-          {preview.changes.length > 100 && <p className="muted small">and {preview.changes.length - 100} more</p>}
+          {preview.changes.length > 100 && <p className="muted small">{t("and {n} more", { n: preview.changes.length - 100 })}</p>}
           <div className="row-end">
             <button className="primary" disabled={busy || !preview.changes.length} onClick={() => void apply()}>
-              Save {preview.changes.length} new price{preview.changes.length === 1 ? "" : "s"} to the draft
+              {tn(preview.changes.length, "Save {n} new price to the draft", "Save {n} new prices to the draft")}
             </button>
           </div>
         </section>
@@ -248,7 +253,11 @@ function MasterPrices({ brandId, catalog, onSaved }: { brandId: string; catalog:
 type BranchAction = "add" | "remove" | "available" | "sold_out" | "hidden" | "price" | "master";
 
 /** What a dish looks like at a branch, in a few words. */
-const describe = (s: DishState) => (!s.active ? "not on the menu" : `${AVAILABILITY[s.availability ?? "available"]}${s.price != null ? `, branch price ${egp(s.price)}` : ""}`);
+const describe = (s: DishState) => {
+  if (!s.active) return t("not on the menu");
+  const state = t(AVAILABILITY[s.availability ?? "available"]!);
+  return s.price != null ? t("{state}, branch price {price}", { state, price: egp(s.price) }) : state;
+};
 
 function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog }) {
   const { branches } = useOrg();
@@ -264,13 +273,13 @@ function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog 
   const { busy, error, run } = useAction();
 
   const actions: [BranchAction, string, boolean][] = [
-    ["available", "Mark available", can("availability.publish") || can("availability.submit")],
-    ["sold_out", "Mark sold out for today (back at 5 am)", can("availability.publish") || can("availability.submit")],
-    ["hidden", "Hide from guests", can("availability.publish") || can("availability.submit")],
-    ["add", "Put on these branches' menus", can("branch.assign")],
-    ["remove", "Take off these branches' menus", can("branch.assign")],
-    ["price", "Change the branch price", can("branch.price.edit")],
-    ["master", "Go back to the master price", can("branch.price.edit")],
+    ["available", t("Mark available"), can("availability.publish") || can("availability.submit")],
+    ["sold_out", t("Mark sold out for today (back at 5 am)"), can("availability.publish") || can("availability.submit")],
+    ["hidden", t("Hide from guests"), can("availability.publish") || can("availability.submit")],
+    ["add", t("Put on these branches' menus"), can("branch.assign")],
+    ["remove", t("Take off these branches' menus"), can("branch.assign")],
+    ["price", t("Change the branch price"), can("branch.price.edit")],
+    ["master", t("Go back to the master price"), can("branch.price.edit")],
   ];
   const what =
     action === "add" ? { active: true } :
@@ -283,7 +292,7 @@ function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog 
   const ready = !!body && branchIds.length > 0 && productIds.length + categoryIds.length > 0;
   const key = JSON.stringify(body);
   const preview = previewed?.key === key ? previewed.result : null;
-  const branchName = (id: string) => brandBranches.find((b) => b.id === id)?.nameEn ?? "A branch";
+  const branchName = (id: string) => nm(brandBranches.find((b) => b.id === id)) || t("A branch");
 
   const check = async () => {
     setDone(null);
@@ -294,30 +303,31 @@ function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog 
     const r = await run(() => api<BranchResult>("POST", `/brands/${brandId}/bulk/branch-products`, body));
     if (r) {
       setPreviewed(null);
-      const live = r.branches.filter((b) => b.publishedAvailability).map((b) => b.name);
-      setDone(`${r.changes.length} change${r.changes.length === 1 ? "" : "s"} saved.${live.length ? ` Sold-out changes are already live at ${live.join(", ")}.` : ""}`);
+      const live = r.branches.filter((b) => b.publishedAvailability).map((b) => nm(brandBranches.find((x) => x.id === b.branchId)) || b.name);
+      const saved = tn(r.changes.length, "{n} change saved.", "{n} changes saved.");
+      setDone(live.length ? `${saved} ${t("Sold-out changes are already live at {branches}.", { branches: live.join(", ") })}` : saved);
     }
   };
 
   return (
     <div className="stack">
       <section className="card stack">
-        <h2>Which branches</h2>
+        <h2>{t("Which branches")}</h2>
         <div className="check-list">
           {brandBranches.map((b) => (
             <label key={b.id} className="check">
               <input type="checkbox" checked={branchIds.includes(b.id)} onChange={() => (setBranchIds((ids) => (ids.includes(b.id) ? ids.filter((x) => x !== b.id) : [...ids, b.id])))} />
-              <span>{b.nameEn}</span>
+              <span>{nm(b)}</span>
             </label>
           ))}
         </div>
       </section>
       <section className="card stack">
-        <h2>Which dishes</h2>
+        <h2>{t("Which dishes")}</h2>
         <DishPicker catalog={catalog} productIds={productIds} categoryIds={categoryIds} onChange={(p, c) => (setProductIds(p), setCategoryIds(c))} />
       </section>
       <section className="card stack">
-        <h2>What to do</h2>
+        <h2>{t("What to do")}</h2>
         <div className="chips">
           {actions
             .filter(([, , ok]) => ok)
@@ -330,41 +340,41 @@ function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog 
         {action === "price" && (
           <>
             {ui}
-            <p className="muted small">Works from each branch's current price (its own, or the master price).</p>
+            <p className="muted small">{t("Works from each branch's current price (its own, or the master price).")}</p>
           </>
         )}
         <div className="row-end">
           <button disabled={busy || !ready} onClick={() => void check()}>
-            Preview
+            {t("Preview")}
           </button>
         </div>
       </section>
       <Notice kind="error">{error}</Notice>
       {done && (
         <Notice kind="success">
-          {done} <Link to={`/brands/${brandId}/publish`}>Publish the branches</Link> for the rest to reach guests.
+          {done} {tx("{publish} for the rest to reach guests.", { publish: <Link to={`/brands/${brandId}/publish`}>{t("Publish the branches")}</Link> })}
         </Notice>
       )}
       {preview && (
         <section className="card stack">
-          <h2>{preview.branches.map((b) => `${b.name}: ${b.changes} change${b.changes === 1 ? "" : "s"}`).join(" · ")}</h2>
+          <h2>{preview.branches.map((b) => `${nm(brandBranches.find((x) => x.id === b.branchId)) || b.name}: ${tn(b.changes, "{n} change", "{n} changes")}`).join(" · ")}</h2>
           {preview.changes.length === 0 ? (
-            <p className="muted">Nothing would change. Dishes a branch doesn't sell are only touched by "Put on these branches' menus".</p>
+            <p className="muted">{t("Nothing would change. Dishes a branch doesn't sell are only touched by \"Put on these branches' menus\".")}</p>
           ) : (
             <table className="table">
               <thead>
                 <tr>
-                  <th>Branch</th>
-                  <th>Dish</th>
-                  <th>Now</th>
-                  <th>After</th>
+                  <th>{t("Branch")}</th>
+                  <th>{t("Dish")}</th>
+                  <th>{t("Now")}</th>
+                  <th>{t("After")}</th>
                 </tr>
               </thead>
               <tbody>
                 {preview.changes.slice(0, 100).map((x) => (
                   <tr key={`${x.branchId}:${x.productId}`}>
                     <td>{branchName(x.branchId)}</td>
-                    <td>{x.name.en || x.name.ar}</td>
+                    <td>{lname(x.name)}</td>
                     <td className="muted">{describe(x.before)}</td>
                     <td>{describe(x.after)}</td>
                   </tr>
@@ -372,10 +382,10 @@ function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog 
               </tbody>
             </table>
           )}
-          {preview.changes.length > 100 && <p className="muted small">and {preview.changes.length - 100} more</p>}
+          {preview.changes.length > 100 && <p className="muted small">{t("and {n} more", { n: preview.changes.length - 100 })}</p>}
           <div className="row-end">
             <button className="primary" disabled={busy || !preview.changes.length} onClick={() => void apply()}>
-              Save {preview.changes.length} change{preview.changes.length === 1 ? "" : "s"}
+              {tn(preview.changes.length, "Save {n} change", "Save {n} changes")}
             </button>
           </div>
         </section>
@@ -399,7 +409,9 @@ function ReuseSections({ brandId, onSaved }: { brandId: string; onSaved: () => v
     const r = await run(() => api<{ sections: { dishes: number; newDishes: number }[] }>("POST", `/brands/${brandId}/categories/copy`, { fromBrandId, categoryIds }));
     if (r) {
       const added = r.sections.reduce((a, s) => a + s.newDishes, 0);
-      setDone(`Copied ${r.sections.length} section${r.sections.length === 1 ? "" : "s"} with ${added} new dish${added === 1 ? "" : "es"}${added < dishes ? " (dishes copied before were reused)" : ""}. They're in the catalog draft now.`);
+      const copied = tn(r.sections.length, "Copied {n} section to the catalog draft.", "Copied {n} sections to the catalog draft.");
+      const fresh = added < dishes ? tn(added, "{n} new dish added; dishes copied before were reused.", "{n} new dishes added; dishes copied before were reused.") : tn(added, "{n} new dish added.", "{n} new dishes added.");
+      setDone(`${copied} ${fresh}`);
       setCategoryIds([]);
       onSaved();
     }
@@ -408,11 +420,11 @@ function ReuseSections({ brandId, onSaved }: { brandId: string; onSaved: () => v
   return (
     <section className="card stack">
       <label>
-        Copy from
+        {t("Copy from")}
         <Select value={fromBrandId} onChange={(e) => (setFromBrandId(e.target.value), setCategoryIds([]))}>
           {others.map((b) => (
             <option key={b.id} value={b.id}>
-              {b.nameEn}
+              {nm(b)}
             </option>
           ))}
         </Select>
@@ -425,18 +437,18 @@ function ReuseSections({ brandId, onSaved }: { brandId: string; onSaved: () => v
           {source.data.categories.map((c) => (
             <label key={c.id} className="check">
               <input type="checkbox" checked={categoryIds.includes(c.id)} onChange={() => setCategoryIds((ids) => (ids.includes(c.id) ? ids.filter((x) => x !== c.id) : [...ids, c.id]))} />
-              <span>{c.name.en}</span>
-              <small className="muted">{c.productIds.length} dishes</small>
+              <span>{lname(c.name)}</span>
+              <small className="muted">{tn(c.productIds.length, "{n} dish", "{n} dishes")}</small>
             </label>
           ))}
         </div>
       )}
-      <p className="muted small">Each section is copied with its dishes: names, descriptions, photos, prices and options. Later changes in one brand don't affect the other.</p>
+      <p className="muted small">{t("Each section is copied with its dishes: names, descriptions, photos, prices and options. Later changes in one brand don't affect the other.")}</p>
       <Notice kind="error">{error}</Notice>
       <Notice kind="success">{done}</Notice>
       <div className="row-end">
         <button className="primary" disabled={busy || !categoryIds.length} onClick={() => void copy()}>
-          Copy {categoryIds.length || ""} section{categoryIds.length === 1 ? "" : "s"}
+          {categoryIds.length ? tn(categoryIds.length, "Copy {n} section", "Copy {n} sections") : t("Copy sections")}
         </button>
       </div>
     </section>

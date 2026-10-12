@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { api, get } from "../api";
 import { Loading, Notice, dateTime, useAction, useLoad } from "../ui";
+import { locale, t, tn, tr } from "../i18n";
 
 /* ----- shapes returned by /api/platform/ops ----- */
 
@@ -61,7 +62,7 @@ interface PriceList {
 
 /** Money is kept in millionths of a dollar so per-request prices stay exact. */
 const usd = (micro: number | null | undefined, digits = 2) => (micro == null ? "—" : `$${(micro / 1e6).toFixed(digits)}`);
-const n = (v: number) => v.toLocaleString("en-GB");
+const n = (v: number) => v.toLocaleString(locale());
 const cairoToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
 const shift = (day: string, d: number) => new Date(Date.parse(`${day}T00:00:00Z`) + d * 86_400_000).toISOString().slice(0, 10);
 
@@ -82,8 +83,8 @@ export function Operations() {
     <>
       <div className="page-head">
         <div>
-          <h1>Running costs and reliability</h1>
-          <p className="muted">What the platform costs per branch, per 1,000 menu visits and per AI import, and whether guests can always open the menu.</p>
+          <h1>{t("Running costs and reliability")}</h1>
+          <p className="muted">{t("What the platform costs per branch, per 1,000 menu visits and per AI import, and whether guests can always open the menu.")}</p>
         </div>
       </div>
       <Reliability month={month} setMonth={(m) => set("month", m)} />
@@ -100,10 +101,10 @@ function Reliability({ month, setMonth }: { month: string; setMonth: (m: string)
     <section className="analytics-section">
       <div className="page-head">
         <div>
-          <h2>Public menu availability</h2>
-          <p className="muted small">Target: guests can open each branch's menu through its QR link at least 99.9% of the month (about 43 minutes down in 30 days), checked from outside the hosting provider.</p>
+          <h2>{t("Public menu availability")}</h2>
+          <p className="muted small">{t("Target: guests can open each branch's menu through its QR link at least 99.9% of the month (about 43 minutes down in 30 days), checked from outside the hosting provider.")}</p>
         </div>
-        <input type="month" value={month} max={cairoToday().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Month" className="narrow" />
+        <input type="month" value={month} max={cairoToday().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label={t("Month")} className="narrow" />
       </div>
       {error && <Notice kind="error">{error}</Notice>}
       {!data ? (
@@ -111,22 +112,22 @@ function Reliability({ month, setMonth }: { month: string; setMonth: (m: string)
       ) : (
         <>
           {!data.lastCheckAt ? (
-            <Notice kind="warning">No uptime checks have run yet. The checker is built but switched off until you approve where it runs (see the PR). Until then these figures stay empty.</Notice>
+            <Notice kind="warning">{t("No uptime checks have run yet. The checker is built but switched off until you approve where it runs (see the PR). Until then these figures stay empty.")}</Notice>
           ) : (
-            <p className="muted small">Last check {dateTime(data.lastCheckAt)}.</p>
+            <p className="muted small">{t("Last check {time}.", { time: dateTime(data.lastCheckAt) })}</p>
           )}
           <div className="table-scroll">
             <table className="table card">
               <thead>
                 <tr>
-                  <th>Branch</th>
-                  <th className="num">Availability</th>
-                  <th>Target</th>
-                  <th className="num">Down</th>
-                  <th className="num">Allowance left</th>
-                  <th className="num">Load time p95</th>
-                  <th className="num">Old menu served</th>
-                  <th>Last publish</th>
+                  <th>{t("Branch")}</th>
+                  <th className="num">{t("Availability")}</th>
+                  <th>{t("Target")}</th>
+                  <th className="num">{t("Down")}</th>
+                  <th className="num">{t("Allowance left")}</th>
+                  <th className="num">{t("Load time p95")}</th>
+                  <th className="num">{t("Old menu served")}</th>
+                  <th>{t("Last publish")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -136,28 +137,28 @@ function Reliability({ month, setMonth }: { month: string; setMonth: (m: string)
                     <tr key={b.branchId}>
                       <td>
                         {b.name}
-                        <small className="muted block">{b.brandName}{b.live ? "" : " · not published yet"}</small>
+                        <small className="muted block">{b.brandName}{b.live ? "" : ` · ${t("not published yet")}`}</small>
                       </td>
-                      <td className="num">{a?.availability == null ? <span className="muted">No checks</span> : `${(a.availability * 100).toFixed(3)}%`}</td>
+                      <td className="num">{a?.availability == null ? <span className="muted">{t("No checks")}</span> : `${(a.availability * 100).toFixed(3)}%`}</td>
                       <td>
                         {a?.meetsTarget == null ? (
-                          <span className="pill" title={a ? `Checks cover ${Math.round(a.coverage * 100)}% of the month` : undefined}>Not enough checks</span>
+                          <span className="pill" title={a ? t("Checks cover {pct}% of the month", { pct: Math.round(a.coverage * 100) }) : undefined}>{t("Not enough checks")}</span>
                         ) : a.meetsTarget ? (
-                          <span className="pill ok">Met</span>
+                          <span className="pill ok">{t("Met")}</span>
                         ) : (
-                          <span className="pill warn">Missed</span>
+                          <span className="pill warn">{t("Missed")}</span>
                         )}
-                        {a?.lastFailure && <small className="muted block">Last down {dateTime(new Date(a.lastFailure.at).toISOString())}: {a.lastFailure.error ?? a.lastFailure.status}</small>}
+                        {a?.lastFailure && <small className="muted block">{t("Last down {time}: {reason}", { time: dateTime(new Date(a.lastFailure.at).toISOString()), reason: a.lastFailure.error ?? a.lastFailure.status })}</small>}
                       </td>
-                      <td className="num">{a ? `${a.downMinutes} min` : "—"}</td>
-                      <td className="num">{a ? `${a.budgetLeftMinutes} min` : "—"}</td>
-                      <td className="num">{a?.p95LatencyMs == null ? "—" : `${a.p95LatencyMs} ms`}</td>
-                      <td className="num" title={`A check found the guest page still showing an older version than the one published. Target: new versions show within ${data.maxPublishLagSeconds} s.`}>
+                      <td className="num">{a ? t("{n} min", { n: a.downMinutes }) : "—"}</td>
+                      <td className="num">{a ? t("{n} min", { n: a.budgetLeftMinutes }) : "—"}</td>
+                      <td className="num">{a?.p95LatencyMs == null ? "—" : t("{n} ms", { n: a.p95LatencyMs })}</td>
+                      <td className="num" title={t("A check found the guest page still showing an older version than the one published. Target: new versions show within {n} s.", { n: data.maxPublishLagSeconds })}>
                         {a ? a.staleChecks : "—"}
                       </td>
                       <td>
                         {b.lastPublishedAt ? dateTime(b.lastPublishedAt) : "—"}
-                        <small className="muted block">{b.publishes} this month</small>
+                        <small className="muted block">{t("{n} this month", { n: b.publishes })}</small>
                       </td>
                     </tr>
                   );
@@ -177,16 +178,16 @@ function CostSection({ from, to, setRange }: { from: string; to: string; setRang
     <section className="analytics-section">
       <div className="page-head">
         <div>
-          <h2>Running cost</h2>
-          <p className="muted small">Estimated from what each branch used and the price list below. Menu delivery, photos, analytics and AI are kept apart.</p>
+          <h2>{t("Running cost")}</h2>
+          <p className="muted small">{t("Estimated from what each branch used and the price list below. Menu delivery, photos, analytics and AI are kept apart.")}</p>
         </div>
         <div className="toolbar">
           <label className="inline-date">
-            From
+            {t("From")}
             <input type="date" value={from} max={to} onChange={(e) => e.target.value && setRange(e.target.value, to)} />
           </label>
           <label className="inline-date">
-            To
+            {t("To")}
             <input type="date" value={to} min={from} max={cairoToday()} onChange={(e) => e.target.value && setRange(from, e.target.value)} />
           </label>
         </div>
@@ -196,38 +197,38 @@ function CostSection({ from, to, setRange }: { from: string; to: string; setRang
         <Loading />
       ) : (
         <>
-          <Notice>{data.note}</Notice>
-          {!data.visitsMeasured && <Notice kind="warning">Guest analytics is switched off, so menu visits aren't counted yet and costs aren't shared by visits. Fixed plans are split evenly until it's on.</Notice>}
+          <Notice>{tr(data.note)}</Notice>
+          {!data.visitsMeasured && <Notice kind="warning">{t("Guest analytics is switched off, so menu visits aren't counted yet and costs aren't shared by visits. Fixed plans are split evenly until it's on.")}</Notice>}
           <div className="kpis">
             <div className="card kpi">
-              <p className="kpi-label">Total for {data.days} days</p>
+              <p className="kpi-label">{tn(data.days, "Total for {n} day", "Total for {n} days")}</p>
               <p className="kpi-value">{usd(data.total.total)}</p>
             </div>
             <div className="card kpi">
-              <p className="kpi-label">Per 1,000 menu visits</p>
+              <p className="kpi-label">{t("Per 1,000 menu visits")}</p>
               <p className="kpi-value">{usd(data.per1000Visits)}</p>
-              <p className="muted small">{n(data.visits)} visits</p>
+              <p className="muted small">{tn(data.visits, "{count} visit", "{count} visits", { count: n(data.visits) })}</p>
             </div>
             <div className="card kpi">
-              <p className="kpi-label">AI imports</p>
+              <p className="kpi-label">{t("AI imports")}</p>
               <p className="kpi-value">{usd(data.aiJobs.costMicroUsd)}</p>
-              <p className="muted small">{data.aiCostRecorded ? `${data.aiJobs.count} paid jobs` : "Recorded once AI import is merged"}</p>
+              <p className="muted small">{data.aiCostRecorded ? tn(data.aiJobs.count, "{n} paid job", "{n} paid jobs") : t("Recorded once AI import is merged")}</p>
             </div>
           </div>
           <div className="table-scroll">
             <table className="table card">
               <thead>
                 <tr>
-                  <th>Branch</th>
-                  <th className="num">Visits</th>
-                  <th className="num">Menu delivery</th>
-                  <th className="num">Photos</th>
-                  <th className="num">Analytics</th>
-                  <th className="num">Publishing</th>
-                  <th className="num">Share of plans</th>
-                  <th className="num">AI</th>
-                  <th className="num">Total</th>
-                  <th className="num">Per 1,000 visits</th>
+                  <th>{t("Branch")}</th>
+                  <th className="num">{t("Visits")}</th>
+                  <th className="num">{t("Menu delivery")}</th>
+                  <th className="num">{t("Photos")}</th>
+                  <th className="num">{t("Analytics")}</th>
+                  <th className="num">{t("Publishing")}</th>
+                  <th className="num">{t("Share of plans")}</th>
+                  <th className="num">{t("AI")}</th>
+                  <th className="num">{t("Total")}</th>
+                  <th className="num">{t("Per 1,000 visits")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -253,14 +254,14 @@ function CostSection({ from, to, setRange }: { from: string; to: string; setRang
           </div>
           {data.aiJobs.jobs.length > 0 && (
             <>
-              <h3>AI import jobs</h3>
+              <h3>{t("AI import jobs")}</h3>
               <table className="table card">
                 <thead>
                   <tr>
-                    <th>When</th>
-                    <th>Model</th>
-                    <th>Result</th>
-                    <th className="num">Cost</th>
+                    <th>{t("When")}</th>
+                    <th>{t("Model")}</th>
+                    <th>{t("Result")}</th>
+                    <th className="num">{t("Cost")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -286,10 +287,10 @@ function CapacitySection() {
   const { data, error } = useLoad(() => get<Capacity>("/platform/ops/capacity"), []);
   return (
     <section className="analytics-section">
-      <h2>At 1.5 million visits a year</h2>
+      <h2>{t("At 1.5 million visits a year")}</h2>
       <p className="muted small">
-        The PRD's planning figure, at three levels of guests actually scanning. Busiest hour assumed 20:00 to 21:00 Cairo time, and a surge day twice as busy as average, until the pilot measures real hours.
-        {data && ` Monthly cost assumes today's ${data.branches} branches.`}
+        {t("The PRD's planning figure, at three levels of guests actually scanning. Busiest hour assumed 20:00 to 21:00 Cairo time, and a surge day twice as busy as average, until the pilot measures real hours.")}
+        {data && ` ${tn(data.branches, "Monthly cost assumes today's {n} branch.", "Monthly cost assumes today's {n} branches.")}`}
       </p>
       {error && <Notice kind="error">{error}</Notice>}
       {!data ? (
@@ -299,13 +300,13 @@ function CapacitySection() {
           <table className="table card">
             <thead>
               <tr>
-                <th>Guests scanning</th>
-                <th className="num">Visits a day</th>
-                <th className="num">Visits a month</th>
-                <th className="num">Busiest-hour visits a second</th>
-                <th className="num">Readers at once on a surge day</th>
-                <th className="num">Estimated monthly cost</th>
-                <th className="num">Per 1,000 visits</th>
+                <th>{t("Guests scanning")}</th>
+                <th className="num">{t("Visits a day")}</th>
+                <th className="num">{t("Visits a month")}</th>
+                <th className="num">{t("Busiest-hour visits a second")}</th>
+                <th className="num">{t("Readers at once on a surge day")}</th>
+                <th className="num">{t("Estimated monthly cost")}</th>
+                <th className="num">{t("Per 1,000 visits")}</th>
               </tr>
             </thead>
             <tbody>
@@ -323,7 +324,11 @@ function CapacitySection() {
             </tbody>
           </table>
           <p className="muted small">
-            The load test runs well above this: {data.stressTargets.menuStartsPerSecond} menu opens a second, {n(data.stressTargets.concurrentReaders)} readers at once and {data.stressTargets.eventIngestionsPerSecond} analytics batches a second.
+            {t("The load test runs well above this: {opens} menu opens a second, {readers} readers at once and {batches} analytics batches a second.", {
+              opens: data.stressTargets.menuStartsPerSecond,
+              readers: n(data.stressTargets.concurrentReaders),
+              batches: data.stressTargets.eventIngestionsPerSecond,
+            })}
           </p>
         </div>
       )}
@@ -370,29 +375,29 @@ function PriceEditor() {
   };
   return (
     <section className="analytics-section">
-      <h2>Price list</h2>
-      <p className="muted small">Monthly plans are shared between branches by visits. Replace them with real invoice amounts once the accounts exist. Usage per visit comes from the load test.</p>
+      <h2>{t("Price list")}</h2>
+      <p className="muted small">{t("Monthly plans are shared between branches by visits. Replace them with real invoice amounts once the accounts exist. Usage per visit comes from the load test.")}</p>
       <div className="grid-2">
         <fieldset>
-          <legend>Fixed monthly charges (US$)</legend>
+          <legend>{t("Fixed monthly charges (US$)")}</legend>
           <div className="stack">
             {rows.map(([k, v], i) => (
               <div key={i} className="toolbar" style={{ marginBottom: 0 }}>
-                <input value={k} aria-label="Charge" onChange={(e) => setFixed(rows.map((r, j) => (j === i ? [e.target.value, r[1]] : r)))} />
-                <input value={v} aria-label="US dollars a month" inputMode="decimal" className="narrow" onChange={(e) => setFixed(rows.map((r, j) => (j === i ? [r[0], e.target.value] : r)))} />
+                <input value={k} aria-label={t("Charge")} onChange={(e) => setFixed(rows.map((r, j) => (j === i ? [e.target.value, r[1]] : r)))} />
+                <input value={v} aria-label={t("US dollars a month")} inputMode="decimal" className="narrow" onChange={(e) => setFixed(rows.map((r, j) => (j === i ? [r[0], e.target.value] : r)))} />
               </div>
             ))}
             <button className="ghost" onClick={() => setFixed([...rows, ["", "0"]])}>
-              Add a charge
+              {t("Add a charge")}
             </button>
           </div>
         </fieldset>
         <fieldset>
-          <legend>Usage per menu visit</legend>
+          <legend>{t("Usage per menu visit")}</legend>
           <div className="stack">
             {Object.entries(pv).map(([k, v]) => (
               <label key={k}>
-                {PER_VISIT_LABELS[k] ?? k}
+                {PER_VISIT_LABELS[k] ? t(PER_VISIT_LABELS[k]!) : k}
                 <input value={v} inputMode="decimal" onChange={(e) => setPerVisit({ ...pv, [k]: e.target.value })} />
               </label>
             ))}
@@ -400,10 +405,10 @@ function PriceEditor() {
         </fieldset>
       </div>
       {save.error && <Notice kind="error">{save.error}</Notice>}
-      {saved && <Notice kind="success">Saved. The estimates above use the new prices next time they load.</Notice>}
+      {saved && <Notice kind="success">{t("Saved. The estimates above use the new prices next time they load.")}</Notice>}
       <div className="row-end">
         <button className="primary" disabled={save.busy} onClick={() => void submit()}>
-          Save price list
+          {t("Save price list")}
         </button>
       </div>
     </section>

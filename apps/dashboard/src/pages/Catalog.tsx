@@ -27,11 +27,12 @@ import {
   type SavedView,
   type Status,
 } from "../catalogModel";
-import { AFTER_PUBLISH, AddItem, Archived, SectionForm, SectionsDialog, liveCatalog, nameOf, type Section } from "./CatalogEditor";
+import { AddItem, Archived, SectionForm, SectionsDialog, liveCatalog, nameOf, type Section } from "./CatalogEditor";
 import { ItemDrawer } from "./ItemDrawer";
 import { BulkBar } from "./CatalogBulk";
 import { DishOptions } from "./DishOptions";
 import { DishHoursDialog } from "./DishHours";
+import { lang, mainName, nm, OtherName, t, tn, tx } from "../i18n";
 
 type Density = "comfortable" | "compact";
 type Dialogs =
@@ -42,6 +43,16 @@ type Dialogs =
   | { kind: "modifiers"; product: EditorProduct }
   | { kind: "schedule"; product: EditorProduct }
   | null;
+
+/** "3 missing Arabic": the count in front of each issue on the health line. */
+const ISSUE_COUNT: Record<Issue, string> = {
+  missing_ar: "{n} missing Arabic",
+  missing_en: "{n} missing English",
+  missing_desc: "{n} no description",
+  missing_photo: "{n} no photo",
+  missing_price: "{n} no price",
+  unplaced: "{n} not in any section",
+};
 
 const TAGS = ["new", "bestseller", "spicy", "vegetarian", "vegan"];
 const UNPLACED = "__unplaced";
@@ -129,7 +140,7 @@ export function Catalog() {
   };
 
   if (error) return <Notice kind="error">{error}</Notice>;
-  if (!all || !live) return <Loading what="the catalog" />;
+  if (!all || !live) return <Loading what={t("the catalog")} />;
 
   const liveRows = live.products.map((p) => rows.get(p.id)!).filter(Boolean);
   const issueCount = (i: Issue) => liveRows.filter((r) => r.issues.includes(i)).length;
@@ -143,10 +154,10 @@ export function Catalog() {
     setQuery(v.query ?? "");
   };
   const saveView = async () => {
-    const name = await ask({ title: "Save this view", body: "The search and filters you have now, kept on this device for next time.", confirmLabel: "Save view", field: { label: "Name", placeholder: "For example: Needs photos", required: true } });
+    const name = await ask({ title: t("Save this view"), body: t("The search and filters you have now, kept on this device for next time."), confirmLabel: t("Save view"), field: { label: t("Name"), placeholder: t("For example: Needs photos"), required: true } });
     if (!name) return;
     setSavedViews([...savedViews, { id: `v${Date.now()}`, name, filters, query }]);
-    setToast({ kind: "success", text: `Saved the view "${name}" on this device.` });
+    setToast({ kind: "success", text: t("Saved the view \"{name}\" on this device.", { name }) });
   };
 
   const toggleSelected = (ids: string[], on: boolean) => setSelected((s) => (on ? [...new Set([...s, ...ids])] : s.filter((x) => !ids.includes(x))));
@@ -156,39 +167,39 @@ export function Catalog() {
     <div className={`catalog density-${density}${arranging ? " arranging" : ""}`}>
       <div className="page-head">
         <div>
-          <h1>Master Catalog</h1>
+          <h1>{t("Master Catalog")}</h1>
           <p className="muted">
-            {brand?.nameEn} · {live.products.length} items · {live.categories.length} sections · used by {brandBranches.length} {brandBranches.length === 1 ? "branch" : "branches"}
+            {nm(brand)} · {tn(live.products.length, "{n} item", "{n} items")} · {tn(live.categories.length, "{n} section", "{n} sections")} · {tn(brandBranches.length, "used by {n} branch", "used by {n} branches")}
           </p>
         </div>
         <div className="head-actions">
           {can("catalog.edit") && (
             <button className="primary" onClick={() => setDialog({ kind: "add" })}>
-              + Add item
+              {t("+ Add item")}
             </button>
           )}
-          {can("catalog.edit") && <button onClick={() => setDialog({ kind: "add-section" })}>+ Add section</button>}
+          {can("catalog.edit") && <button onClick={() => setDialog({ kind: "add-section" })}>{t("+ Add section")}</button>}
           {can("menu.edit") && (
             <button className={arranging ? "on-toggle" : ""} aria-pressed={arranging} onClick={() => { setArranging(!arranging); setSelected([]); }}>
-              {arranging ? "Done arranging" : "Arrange"}
+              {arranging ? t("Done arranging") : t("Arrange")}
             </button>
           )}
-          <Popover label={<Glyph name="more" />} title="More catalog actions" className="ghost icon" align="end">
+          <Popover label={<Glyph name="more" />} title={t("More catalog actions")} className="ghost icon" align="end">
             {(close) => (
               <div role="menu">
                 {can("import.run") && (
                   <Link className="menu-item" to={`/brands/${brandId}/import`} onClick={close}>
-                    Import from Excel, CSV or PDF
+                    {t("Import from Excel, CSV or PDF")}
                   </Link>
                 )}
                 <Link className="menu-item" to={`/brands/${brandId}/bulk`} onClick={close}>
-                  Open Bulk edit
+                  {t("Open Bulk edit")}
                 </Link>
                 <Link className="menu-item" to={`/brands/${brandId}/history`} onClick={close}>
-                  Catalog History
+                  {t("Catalog History")}
                 </Link>
                 <MenuItem onClick={() => { close(); setShowArchived(true); setTimeout(() => document.getElementById("archived")?.scrollIntoView({ behavior: "smooth" }), 50); }}>
-                  Archived items
+                  {t("Archived items")}
                 </MenuItem>
               </div>
             )}
@@ -200,13 +211,13 @@ export function Catalog() {
 
       {arranging ? (
         <div className="arrange-hint">
-          <strong>Arrange mode.</strong> Drag items within a section, or drag a section by its handle. Each drop saves to the draft; branches show the new order after they publish.
+          <strong>{t("Arrange mode.")}</strong> {t("Drag items within a section, or drag a section by its handle. Each drop saves to the draft; branches show the new order after they publish.")}
         </div>
       ) : (
         <FilterBar query={query} setQuery={setQuery} filters={filters} setFilters={setFilters} sections={live.categories} views={savedViews} applyView={applyView} saveView={saveView} deleteView={(id) => setSavedViews(savedViews.filter((v) => v.id !== id))} density={density} setDensity={setDensity} allOpen={allOpen} setAll={setAll} count={shownIds.length} />
       )}
 
-      {groups.length === 0 && !archivedRows.length && <p className="muted empty">No items match. <button className="link" onClick={() => { setQuery(""); setFilters(NO_FILTERS); }}>Clear filters</button></p>}
+      {groups.length === 0 && !archivedRows.length && <p className="muted empty">{t("No items match.")} <button className="link" onClick={() => { setQuery(""); setFilters(NO_FILTERS); }}>{t("Clear filters")}</button></p>}
 
       <div className="ledger-wrap" hidden={!groups.length}>
         <table className="ledger catalog-ledger">
@@ -222,14 +233,14 @@ export function Catalog() {
           </colgroup>
           <thead>
             <tr>
-              <th aria-label="Select" />
-              <th>Item</th>
-              <th>Menu sections</th>
-              <th className="num">Master price</th>
-              <th>Availability</th>
-              <th>Modifiers</th>
-              <th>Status</th>
-              <th aria-label="Actions" />
+              <th aria-label={t("Select")} />
+              <th>{t("Item")}</th>
+              <th>{t("Menu sections")}</th>
+              <th className="num">{t("Master price")}</th>
+              <th>{t("Availability")}</th>
+              <th>{t("Modifiers")}</th>
+              <th>{t("Status")}</th>
+              <th aria-label={t("Actions")} />
             </tr>
           </thead>
           {groups.map((g) => (
@@ -258,12 +269,12 @@ export function Catalog() {
       {(showArchived || filters.status.includes("archived")) && (
         <section id="archived" className="archived-block">
           <div className="group-head static">
-            <h2 className="group-title">Archived — {all.products.filter((p) => p.archivedAt).length + all.categories.filter((c) => c.archivedAt).length}</h2>
+            <h2 className="group-title">{t("Archived — {n}", { n: all.products.filter((p) => p.archivedAt).length + all.categories.filter((c) => c.archivedAt).length })}</h2>
             <button className="ghost" onClick={() => setShowArchived(false)}>
-              Hide
+              {t("Hide")}
             </button>
           </div>
-          <p className="muted small">Archived items and sections keep their history. They leave branch menus on the next publish, and Restore brings them back where they were.</p>
+          <p className="muted small">{t("Archived items and sections keep their history. They leave branch menus on the next publish, and Restore brings them back where they were.")}</p>
           <Archived data={all} onChanged={changed} />
         </section>
       )}
@@ -295,7 +306,7 @@ export function Catalog() {
       {toast && (
         <div className={`toast toast-${toast.kind}`} role={toast.kind === "error" ? "alert" : "status"}>
           <span>{toast.text}</span>
-          <button className="ghost icon" onClick={() => setToast(null)} aria-label="Dismiss">
+          <button className="ghost icon" onClick={() => setToast(null)} aria-label={t("Dismiss")}>
             <Glyph name="close" />
           </button>
         </div>
@@ -311,17 +322,17 @@ function HealthLine({ health, attention, counts, onPick }: { health: number; att
   return (
     <div className="health-line">
       <span className="health-score">
-        Catalog health <strong>{health}%</strong>
+        {tx("Catalog health {score}", { score: <strong>{health}%</strong> })}
       </span>
-      {!shown.length && <span className="muted">Every item has names in both languages, a price and a section.</span>}
+      {!shown.length && <span className="muted">{t("Every item has names in both languages, a price and a section.")}</span>}
       {attention > 0 && (
         <button className="link" onClick={() => onPick("attention")}>
-          {attention} need attention
+          {tn(attention, "{n} needs attention", "{n} need attention")}
         </button>
       )}
       {shown.map(([i, n]) => (
         <button key={i} className="link quiet" onClick={() => onPick(i)}>
-          {n} {ISSUE_LABELS[i].toLowerCase()}
+          {t(ISSUE_COUNT[i], { n })}
         </button>
       ))}
     </div>
@@ -363,13 +374,13 @@ function FilterBar({
     const list = filters[k] as string[];
     setFilters({ ...filters, [k]: list.includes(v as string) ? list.filter((x) => x !== v) : [...list, v] });
   };
-  const sectionName = (id: string) => nameOf(sections.find((s) => s.id === id)?.name ?? { en: "Section", ar: "" });
+  const sectionName = (id: string) => nameOf(sections.find((s) => s.id === id)?.name ?? { en: t("Section"), ar: "" });
   const active: { label: string; clear: () => void }[] = [
     ...filters.sections.map((id) => ({ label: sectionName(id), clear: () => flip("sections", id) })),
-    ...filters.status.map((s) => ({ label: STATUS_LABELS[s], clear: () => flip("status", s) })),
+    ...filters.status.map((s) => ({ label: t(STATUS_LABELS[s]), clear: () => flip("status", s) })),
     ...filters.tags.map((t) => ({ label: tagLabel(t), clear: () => flip("tags", t) })),
-    ...filters.issues.map((i) => ({ label: ISSUE_FILTER_LABELS[i], clear: () => flip("issues", i) })),
-    ...(filters.modifiers ? [{ label: filters.modifiers === "with" ? "Has modifiers" : "No modifiers", clear: () => setFilters({ ...filters, modifiers: "" }) }] : []),
+    ...filters.issues.map((i) => ({ label: t(ISSUE_FILTER_LABELS[i]), clear: () => flip("issues", i) })),
+    ...(filters.modifiers ? [{ label: filters.modifiers === "with" ? t("Has modifiers") : t("No modifiers"), clear: () => setFilters({ ...filters, modifiers: "" }) }] : []),
   ];
   const n = (k: keyof Filters) => (Array.isArray(filters[k]) ? (filters[k] as string[]).length : filters[k] ? 1 : 0);
   const label = (text: string, k: keyof Filters) => (
@@ -382,8 +393,8 @@ function FilterBar({
   return (
     <div className="filters">
       <div className="filter-row">
-        <input type="search" className="search" placeholder="Search items, SKU or tags · English or عربي" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search items" />
-        <Popover label={label("Sections", "sections")} className="filter-btn" panelClass="filter-panel">
+        <input type="search" className="search" placeholder={t("Search items, SKU or tags · English or عربي")} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("Search items")} />
+        <Popover label={label(t("Sections"), "sections")} className="filter-btn" panelClass="filter-panel">
           {() => (
             <div className="menu-scroll check-menu">
               {sections.map((s) => (
@@ -396,19 +407,19 @@ function FilterBar({
             </div>
           )}
         </Popover>
-        <Popover label={label("Status", "status")} className="filter-btn" panelClass="filter-panel">
+        <Popover label={label(t("Status"), "status")} className="filter-btn" panelClass="filter-panel">
           {() => (
             <div className="check-menu">
               {(Object.keys(STATUS_LABELS) as Status[]).map((s) => (
                 <label key={s} className="check">
                   <input type="checkbox" checked={filters.status.includes(s)} onChange={() => flip("status", s)} />
-                  <span>{STATUS_LABELS[s]}</span>
+                  <span>{t(STATUS_LABELS[s])}</span>
                 </label>
               ))}
             </div>
           )}
         </Popover>
-        <Popover label={label("Tags", "tags")} className="filter-btn" panelClass="filter-panel">
+        <Popover label={label(t("Tags"), "tags")} className="filter-btn" panelClass="filter-panel">
           {() => (
             <div className="check-menu">
               {TAGS.map((t) => (
@@ -420,71 +431,71 @@ function FilterBar({
             </div>
           )}
         </Popover>
-        <Popover label={<>More filters{n("issues") + n("modifiers") > 0 && <span className="count">{n("issues") + n("modifiers")}</span>}<Glyph name="chevron" /></>} className="filter-btn" panelClass="filter-panel">
+        <Popover label={<>{t("More filters")}{n("issues") + n("modifiers") > 0 && <span className="count">{n("issues") + n("modifiers")}</span>}<Glyph name="chevron" /></>} className="filter-btn" panelClass="filter-panel">
           {() => (
             <div className="check-menu">
-              <p className="eyebrow menu-heading">Content</p>
+              <p className="eyebrow menu-heading">{t("Content")}</p>
               {(Object.keys(ISSUE_FILTER_LABELS) as IssueFilter[]).map((i) => (
                 <label key={i} className="check">
                   <input type="checkbox" checked={filters.issues.includes(i)} onChange={() => flip("issues", i)} />
-                  <span>{ISSUE_FILTER_LABELS[i]}</span>
+                  <span>{t(ISSUE_FILTER_LABELS[i])}</span>
                 </label>
               ))}
-              <p className="eyebrow menu-heading">Modifiers</p>
+              <p className="eyebrow menu-heading">{t("Modifiers")}</p>
               {(["", "with", "without"] as const).map((m) => (
                 <label key={m} className="check">
                   <input type="radio" name="mods" checked={filters.modifiers === m} onChange={() => setFilters({ ...filters, modifiers: m })} />
-                  <span>{m === "" ? "Any" : m === "with" ? "Has modifiers" : "No modifiers"}</span>
+                  <span>{m === "" ? t("Any") : m === "with" ? t("Has modifiers") : t("No modifiers")}</span>
                 </label>
               ))}
-              <p className="muted small menu-note">Branch filters (overrides, sold out, promotional prices) are on each branch's Items &amp; Availability.</p>
+              <p className="muted small menu-note">{t("Branch filters (overrides, sold out, promotional prices) are on each branch's Items & Availability.")}</p>
             </div>
           )}
         </Popover>
         <span className="spacer" />
-        <Popover label={<>Views<Glyph name="chevron" /></>} className="ghost" align="end">
+        <Popover label={<>{t("Views|saved")}<Glyph name="chevron" /></>} className="ghost" align="end">
           {(close) => (
             <div role="menu">
               {[...BUILT_IN_VIEWS, ...views].map((v) => (
                 <div key={v.id} className="view-row">
-                  <MenuItem onClick={() => { close(); applyView(v); }}>{v.name}</MenuItem>
+                  <MenuItem onClick={() => { close(); applyView(v); }}>{BUILT_IN_VIEWS.includes(v) ? t(v.name) : v.name}</MenuItem>
                   {views.includes(v) && (
-                    <button className="ghost icon" aria-label={`Delete view ${v.name}`} onClick={() => deleteView(v.id)}>
+                    <button className="ghost icon" aria-label={t("Delete view {name}", { name: v.name })} onClick={() => deleteView(v.id)}>
                       <Glyph name="close" />
                     </button>
                   )}
                 </div>
               ))}
               <div className="menu-sep" />
-              <MenuItem onClick={() => { close(); saveView(); }} disabled={!isFiltered(filters) && !query.trim()} hint="this device">
-                Save current view…
+              <MenuItem onClick={() => { close(); saveView(); }} disabled={!isFiltered(filters) && !query.trim()} hint={t("this device")}>
+                {t("Save current view…")}
               </MenuItem>
             </div>
           )}
         </Popover>
-        <div className="segmented density" role="group" aria-label="Row density">
+        <div className="segmented density" role="group" aria-label={t("Row density")}>
           {(["comfortable", "compact"] as const).map((d) => (
             <button key={d} className={density === d ? "on" : ""} aria-pressed={density === d} onClick={() => setDensity(d)}>
-              {d === "comfortable" ? "Comfortable" : "Compact"}
+              {d === "comfortable" ? t("Comfortable") : t("Compact")}
             </button>
           ))}
         </div>
       </div>
       <div className="filter-row secondary">
-        <span className="muted small">{count} {count === 1 ? "item" : "items"} shown</span>
+        <span className="muted small">{tn(count, "{n} item shown", "{n} items shown")}</span>
         {active.map((a) => (
-          <button key={a.label} className="active-filter" onClick={a.clear} aria-label={`Remove filter ${a.label}`}>
+          <button key={a.label} className="active-filter" onClick={a.clear} aria-label={t("Remove filter {name}", { name: a.label })}>
             {a.label} <Glyph name="close" />
           </button>
         ))}
         {(active.length > 0 || query) && (
           <button className="link" onClick={() => { setFilters(NO_FILTERS); setQuery(""); }}>
-            Clear all
+            {t("Clear all")}
           </button>
         )}
         <span className="spacer" />
         <button className="link quiet" onClick={() => setAll(!allOpen)}>
-          {allOpen ? "Collapse all sections" : "Expand all sections"}
+          {allOpen ? t("Collapse all sections") : t("Expand all sections")}
         </button>
       </div>
     </div>
@@ -539,7 +550,7 @@ function SectionGroup({
   const saving = useRef(false);
   const picked = group.items.filter((id) => selected.includes(id));
   const allPicked = group.items.length > 0 && picked.length === group.items.length;
-  const name = section ? nameOf(section.name) : "Not in any section";
+  const name = section ? nameOf(section.name) : t("Not in any section");
 
   const reorderItems = async (productId: string, to: number) => {
     if (!section || saving.current) return;
@@ -549,7 +560,7 @@ function SectionGroup({
     saving.current = true;
     try {
       await api("PUT", `/categories/${section.id}/products`, { productIds: ids });
-      await onChanged(`Moved "${nameOf(rows.get(productId)!.product.name)}" in ${name}. ${AFTER_PUBLISH}`);
+      await onChanged(t("Moved \"{item}\" in {section}. Guests see it after each branch publishes.", { item: nameOf(rows.get(productId)!.product.name), section: name }));
     } catch (e) {
       onFailed(e);
     } finally {
@@ -562,7 +573,7 @@ function SectionGroup({
     ids.splice(ids.indexOf(section.id), 0, moving);
     try {
       await api("PUT", `/brands/${brandId}/categories/order`, { categoryIds: ids });
-      await onChanged(`Moved the section "${nameOf(allSections.find((s) => s.id === moving)!.name)}". ${AFTER_PUBLISH}`);
+      await onChanged(t("Moved the section \"{name}\". Guests see it after each branch publishes.", { name: nameOf(allSections.find((s) => s.id === moving)!.name) }));
     } catch (e) {
       onFailed(e);
     }
@@ -586,47 +597,43 @@ function SectionGroup({
       >
         <td className="c-check">
           {arranging ? (
-            headDrag && <span className="grip" title="Drag to move this section"><Glyph name="grip" /></span>
+            headDrag && <span className="grip" title={t("Drag to move this section")}><Glyph name="grip" /></span>
           ) : (
-            mayChange && group.items.length > 0 && <input type="checkbox" checked={allPicked} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !allPicked; }} onChange={(e) => onSelect(group.items, e.target.checked)} aria-label={`Select every shown item in ${name}`} />
+            mayChange && group.items.length > 0 && <input type="checkbox" checked={allPicked} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !allPicked; }} onChange={(e) => onSelect(group.items, e.target.checked)} aria-label={t("Select every shown item in {name}", { name })} />
           )}
         </td>
         <td colSpan={6}>
           <button className="group-toggle" onClick={onToggle} aria-expanded={open}>
             <Glyph name={open ? "caret-down" : "caret-right"} />
-            <span className="group-title">{name}</span>
+            <span className="group-title">{section ? mainName(section.name.en, section.name.ar) : name}</span>
             <span className="group-count">
-              {filtering && group.items.length !== group.total ? `${group.items.length} of ${group.total}` : group.total}
+              {filtering && group.items.length !== group.total ? t("{shown} of {total}", { shown: group.items.length, total: group.total }) : group.total}
             </span>
-            {section?.name.ar && (
-              <span className="group-ar" dir="rtl" lang="ar">
-                {section.name.ar}
-              </span>
-            )}
+            {section && <OtherName en={section.name.en} ar={section.name.ar} className="group-ar" />}
           </button>
-          {!section && <span className="muted small"> Guests can't see these until they are in a section.</span>}
+          {!section && <span className="muted small"> {t("Guests can't see these until they are in a section.")}</span>}
         </td>
         <td className="c-more">
           {section && can("catalog.edit") && (
-            <Popover label={<Glyph name="more" />} title={`Actions for the section ${name}`} className="ghost icon row-more" align="end">
+            <Popover label={<Glyph name="more" />} title={t("Actions for the section {name}", { name })} className="ghost icon row-more" align="end">
               {(close) => (
                 <div role="menu">
-                  <MenuItem onClick={() => { close(); onDialog({ kind: "rename", section }); }}>Rename section</MenuItem>
+                  <MenuItem onClick={() => { close(); onDialog({ kind: "rename", section }); }}>{t("Rename section")}</MenuItem>
                   <div className="menu-sep" />
                   <MenuItem
                     danger
                     onClick={async () => {
                       close();
-                      if (!(await ask({ title: `Archive the section "${name}"?`, body: "It leaves branch menus on their next publish. Its items stay in the catalog and in their other sections.", confirmLabel: "Archive section", danger: true }))) return;
+                      if (!(await ask({ title: t("Archive the section \"{name}\"?", { name }), body: t("It leaves branch menus on their next publish. Its items stay in the catalog and in their other sections."), confirmLabel: t("Archive section"), danger: true }))) return;
                       try {
                         await api("POST", `/categories/${section.id}/archive`);
-                        await onChanged(`Archived the section "${name}". Restore it from Archived.`);
+                        await onChanged(t("Archived the section \"{name}\". Restore it from Archived.", { name }));
                       } catch (e) {
                         onFailed(e);
                       }
                     }}
                   >
-                    Archive section…
+                    {t("Archive section…")}
                   </MenuItem>
                 </div>
               )}
@@ -750,18 +757,18 @@ function ItemRow({
     >
       <td className="c-check" onClick={stop}>
         {arranging ? (
-          <span className="grip" title="Drag to reorder">
+          <span className="grip" title={t("Drag to reorder")}>
             <Glyph name="grip" />
           </span>
         ) : (
-          mayChange && <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} aria-label={`Select ${name}`} />
+          mayChange && <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} aria-label={t("Select {name}", { name })} />
         )}
       </td>
       <td className="c-item">
         <div className="item-cell">
         <span className="item-line">
           <button type="button" className="item-name" onClick={(e) => { stop(e); if (!arranging) onOpen(); }} tabIndex={arranging ? -1 : 0}>
-            {p.name.en || <em className="faint">No English name</em>}
+            {lang() === "ar" ? p.name.ar || p.name.en : p.name.en || <em className="faint">{t("No English name")}</em>}
           </button>
           {tags.length > 0 && (
             <span className="tags">
@@ -774,13 +781,11 @@ function ItemRow({
           )}
           {!tags.length && can("catalog.edit") && !arranging && (
             <button type="button" className="add-tag link" onClick={(e) => { stop(e); onOpen(); }}>
-              + Tag
+              {t("+ Tag")}
             </button>
           )}
         </span>
-        <span className="item-ar" dir="rtl" lang="ar">
-          {p.name.ar || <em className="faint">لا يوجد اسم عربي</em>}
-        </span>
+        <OtherName en={p.name.en} ar={p.name.ar} className="item-ar" missing={<em className="faint">لا يوجد اسم عربي</em>} />
         </div>
       </td>
       <td className="c-sections">
@@ -794,18 +799,18 @@ function ItemRow({
         )}
       </td>
       <td className="num c-price">
-        {price.amount == null ? <span className="faint">No price</span> : <>{price.from && <small className="muted">from </small>}{money(price.amount)}</>}
+        {price.amount == null ? <span className="faint">{t("No price")}</span> : <>{price.from && <small className="muted">{t("from")} </small>}{money(price.amount)}</>}
       </td>
-      <td className="c-avail">{p.schedule ? <span title={scheduleText(p.schedule)}>{scheduleText(p.schedule)}</span> : <span className="muted">Always</span>}</td>
+      <td className="c-avail">{p.schedule ? <span title={scheduleText(p.schedule)}>{scheduleText(p.schedule)}</span> : <span className="muted">{t("Always")}</span>}</td>
       <td className="c-mods">
-        {mods.length ? <span title={mods.map((g) => `${g.name.en}: ${g.options.length}`).join(" · ")}>{mods.length} {mods.length === 1 ? "group" : "groups"}</span> : <span className="faint">—</span>}
+        {mods.length ? <span title={mods.map((g) => `${nameOf(g.name)}: ${g.options.length}`).join(" · ")}>{tn(mods.length, "{n} group", "{n} groups")}</span> : <span className="faint">—</span>}
       </td>
       <td className="c-status">
         <StatusMark status={row.status} />
         <UnpublishedTag productId={p.id} />
         {serious.length > 0 && (
-          <span className="issue" title={serious.map((i) => ISSUE_LABELS[i]).join(", ")}>
-            {ISSUE_LABELS[serious[0]!]}
+          <span className="issue" title={serious.map((i) => t(ISSUE_LABELS[i])).join(t(", "))}>
+            {t(ISSUE_LABELS[serious[0]!])}
             {serious.length > 1 ? ` +${serious.length - 1}` : ""}
           </span>
         )}
@@ -814,31 +819,31 @@ function ItemRow({
         {arranging ? (
           section && (
             <span className="arrow-pair">
-              <button className="ghost icon" aria-label={`Move ${name} up`} onClick={() => onMove(-1)}>
+              <button className="ghost icon" aria-label={t("Move {name} up", { name })} onClick={() => onMove(-1)}>
                 ↑
               </button>
-              <button className="ghost icon" aria-label={`Move ${name} down`} onClick={() => onMove(1)}>
+              <button className="ghost icon" aria-label={t("Move {name} down", { name })} onClick={() => onMove(1)}>
                 ↓
               </button>
             </span>
           )
         ) : (
-          <Popover label={<Glyph name="more" />} title={`Actions for ${name}`} className="ghost icon row-more" align="end">
+          <Popover label={<Glyph name="more" />} title={t("Actions for {name}", { name })} className="ghost icon row-more" align="end">
             {(close) => (
               <div role="menu">
-                <MenuItem onClick={() => { close(); onOpen(); }}>{mayChange ? "Edit details" : "View details"}</MenuItem>
-                {(can("catalog.edit") || can("price.edit")) && <MenuItem onClick={() => { close(); onDialog({ kind: "modifiers", product: p }); }}>Manage modifiers</MenuItem>}
-                {can("catalog.edit") && <MenuItem onClick={() => { close(); onDialog({ kind: "schedule", product: p }); }}>Availability schedule</MenuItem>}
-                {can("menu.edit") && <MenuItem onClick={() => { close(); onDialog({ kind: "sections", product: p }); }}>Manage menu sections</MenuItem>}
+                <MenuItem onClick={() => { close(); onOpen(); }}>{mayChange ? t("Edit details") : t("View details")}</MenuItem>
+                {(can("catalog.edit") || can("price.edit")) && <MenuItem onClick={() => { close(); onDialog({ kind: "modifiers", product: p }); }}>{t("Manage modifiers")}</MenuItem>}
+                {can("catalog.edit") && <MenuItem onClick={() => { close(); onDialog({ kind: "schedule", product: p }); }}>{t("Availability schedule")}</MenuItem>}
+                {can("menu.edit") && <MenuItem onClick={() => { close(); onDialog({ kind: "sections", product: p }); }}>{t("Manage menu sections")}</MenuItem>}
                 {can("catalog.edit") && (p.price == null || can("price.edit")) && (memberOf.length === 0 || can("menu.edit")) && (
-                  <MenuItem onClick={() => { close(); void act(() => api("POST", `/products/${p.id}/duplicate`), `Duplicated "${name}". The copy sits right below it, named "${name} (copy)": rename it, then turn it on in the branches that sell it.`); }}>
-                    Duplicate item
+                  <MenuItem onClick={() => { close(); void act(() => api("POST", `/products/${p.id}/duplicate`), t("Duplicated \"{name}\". The copy sits right below it, named \"{name} (copy)\": rename it, then turn it on in the branches that sell it.", { name })); }}>
+                    {t("Duplicate item")}
                   </MenuItem>
                 )}
                 {(can("menu.edit") && section) || can("catalog.edit") ? <div className="menu-sep" /> : null}
                 {can("menu.edit") && section && (
-                  <MenuItem onClick={() => { close(); void act(() => api("DELETE", `/categories/${section.id}/products/${p.id}`), `Removed "${name}" from ${nameOf(section.name)}. It stays in the catalog${memberOf.length > 1 ? " and its other sections" : ""}. ${AFTER_PUBLISH}`); }}>
-                    Remove from {nameOf(section.name)}
+                  <MenuItem onClick={() => { close(); void act(() => api("DELETE", `/categories/${section.id}/products/${p.id}`), memberOf.length > 1 ? t("Removed \"{name}\" from {section}. It stays in the catalog and its other sections. Guests see it after each branch publishes.", { name, section: nameOf(section.name) }) : t("Removed \"{name}\" from {section}. It stays in the catalog. Guests see it after each branch publishes.", { name, section: nameOf(section.name) })); }}>
+                    {t("Remove from {section}", { section: nameOf(section.name) })}
                   </MenuItem>
                 )}
                 {can("catalog.edit") && (
@@ -846,11 +851,11 @@ function ItemRow({
                     danger
                     onClick={async () => {
                       close();
-                      if (!(await ask({ title: `Archive "${name}"?`, body: "It leaves every branch menu on the next publish. You can restore it from Archived items.", confirmLabel: "Archive item", danger: true }))) return;
-                      void act(() => api("POST", `/products/${p.id}/archive`), `Archived "${name}". It leaves every branch menu on the next publish; restore it from Archived.`);
+                      if (!(await ask({ title: t("Archive \"{name}\"?", { name }), body: t("It leaves every branch menu on the next publish. You can restore it from Archived items."), confirmLabel: t("Archive item"), danger: true }))) return;
+                      void act(() => api("POST", `/products/${p.id}/archive`), t("Archived \"{name}\". It leaves every branch menu on the next publish; restore it from Archived.", { name }));
                     }}
                   >
-                    Archive item…
+                    {t("Archive item…")}
                   </MenuItem>
                 )}
               </div>
@@ -868,7 +873,7 @@ export function StatusMark({ status }: { status: Status | "sold_out" | "hidden" 
   return (
     <span className={`status status-${status}`}>
       <span className="mark" aria-hidden />
-      {label[status]}
+      {t(label[status]!)}
     </span>
   );
 }

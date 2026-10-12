@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "./api";
+import { locale, t, tr } from "./i18n";
 
 /** Load data for a screen, with loading and error state, and a way to reload after a change. */
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
@@ -14,7 +15,7 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
       setData(await run());
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(tr(e instanceof Error ? e.message : String(e)));
     } finally {
       setLoading(false);
     }
@@ -35,7 +36,7 @@ export function useAction() {
     try {
       return await fn();
     } catch (e) {
-      setError(e instanceof ApiError || e instanceof Error ? e.message : String(e));
+      setError(tr(e instanceof ApiError || e instanceof Error ? e.message : String(e)));
       return undefined;
     } finally {
       setBusy(false);
@@ -55,10 +56,10 @@ export function parsePounds(text: string): number | null | undefined {
   return Math.round(Number(t) * 100);
 }
 
-export const money = (minor: number | null | undefined, currency = "EGP") => (minor == null ? "—" : `${currency} ${toPounds(minor)}`);
+export const money = (minor: number | null | undefined, currency = "EGP") => (minor == null ? "—" : `${currency === "EGP" ? t("EGP") : currency} ${toPounds(minor)}`);
 
 export const dateTime = (iso: string | null | undefined) =>
-  iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
+  iso ? new Date(iso).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
 
 export function Notice({ kind = "info", children }: { kind?: "info" | "error" | "success" | "warning"; children: ReactNode }) {
   if (!children) return null;
@@ -86,11 +87,11 @@ export function ShareLink({ link }: { link: string | null }) {
   };
   return (
     <div className="notice notice-warning stack" role="status">
-      <span>Email isn't set up yet, so nothing was sent. Copy this link and send it to them yourself. It works once.</span>
+      <span>{t("Email isn't set up yet, so nothing was sent. Copy this link and send it to them yourself. It works once.")}</span>
       <div className="share-link">
-        <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label="Link to send" />
+        <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label={t("Link to send")} />
         <button type="button" className="ghost" onClick={() => void copy()}>
-          {copied ? "Copied" : "Copy"}
+          {copied ? t("Copied") : t("Copy")}
         </button>
       </div>
     </div>
@@ -98,14 +99,14 @@ export function ShareLink({ link }: { link: string | null }) {
 }
 
 export function Loading({ what }: { what?: string }) {
-  return <p className="muted">Loading{what ? ` ${what}` : ""}…</p>;
+  return <p className="muted">{what ? t("Loading {what}…", { what }) : t("Loading…")}</p>;
 }
 
 /** Text shown in English with its Arabic beside it, Arabic set right-to-left. */
 export function Bilingual({ en, ar }: { en: string; ar: string }) {
   return (
     <span className="bilingual">
-      <span>{en || <em className="muted">No English</em>}</span>
+      <span>{en || <em className="muted">{t("No English")}</em>}</span>
       <span dir="rtl" lang="ar" className="ar">
         {ar || <em className="muted">لا يوجد</em>}
       </span>
@@ -211,7 +212,7 @@ export function CopyButton({ text, className = "ghost" }: { text: string; classN
   }, [copied]);
   return (
     <button type="button" className={className} onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false))}>
-      {copied ? "Copied" : "Copy"}
+      {copied ? t("Copied") : t("Copy")}
     </button>
   );
 }

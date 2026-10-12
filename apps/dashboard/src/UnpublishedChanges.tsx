@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { ApiError, SAVED_EVENT, api, get, type Branch, type Change, type PendingChanges, type SavedDetail } from "./api";
 import { useSession } from "./session";
 import { Popover } from "./ui";
+import { nm, t, tn, tr } from "./i18n";
 
 /**
  * Saves that can't change what a branch would publish: the design draft (only Publish design
@@ -91,8 +92,8 @@ export function UnpublishedTag({ productId }: { productId: string }) {
   const pending = useContext(PendingItems);
   if (!pending.has(productId)) return null;
   return (
-    <span className="unpub-tag" title="Changed since the live menu. Guests see it after the branch publishes.">
-      <span aria-hidden>○</span> Unpublished
+    <span className="unpub-tag" title={t("Changed since the live menu. Guests see it after the branch publishes.")}>
+      <span aria-hidden>○</span> {t("Unpublished")}
     </span>
   );
 }
@@ -112,7 +113,6 @@ function byItem(changes: Change[]) {
   return [...groups.values()];
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * The draft state, always in view: "7 unpublished changes" in the top bar. In a branch it opens a
@@ -126,35 +126,35 @@ export function UnpublishedChanges({ scope, brandId, branch, brandBranches }: { 
 
   if (scope === "branch" && branch) {
     const c = data.get(branch.id);
-    if (!c || c.changes.length === 0) return <span className="draft-pill clean">All changes published</span>;
+    if (!c || c.changes.length === 0) return <span className="draft-pill clean">{t("All changes published")}</span>;
     return (
-      <Popover label={<><span className="draft-dot" aria-hidden />{plural(c.changes.length, "unpublished change")}</>} className="draft-pill" title={`${plural(c.changes.length, "unpublished change")} at ${branch.nameEn}. Review`} panelClass="draft-panel" align="end">
+      <Popover label={<><span className="draft-dot" aria-hidden />{tn(c.changes.length, "{n} unpublished change", "{n} unpublished changes")}</>} className="draft-pill" title={tn(c.changes.length, "{n} unpublished change at {branch}. Review", "{n} unpublished changes at {branch}. Review", { branch: nm(branch) })} panelClass="draft-panel" align="end">
         {(close) => <BranchSummary branch={branch} pending={c} close={close} refresh={refresh} />}
       </Popover>
     );
   }
 
   const waiting = brandBranches.filter((b) => (data.get(b.id)?.changes.length ?? 0) > 0);
-  if (!waiting.length) return <span className="draft-pill clean">All branches published</span>;
+  if (!waiting.length) return <span className="draft-pill clean">{t("All branches published")}</span>;
   return (
-    <Popover label={<><span className="draft-dot" aria-hidden />{plural(waiting.length, "branch", "branches")} with unpublished changes</>} className="draft-pill" title="Branches with unpublished changes" panelClass="draft-panel" align="end">
+    <Popover label={<><span className="draft-dot" aria-hidden />{tn(waiting.length, "{n} branch with unpublished changes", "{n} branches with unpublished changes")}</>} className="draft-pill" title={t("Branches with unpublished changes")} panelClass="draft-panel" align="end">
       {(close) => (
         <div>
-          <p className="eyebrow">Waiting to publish</p>
-          <p className="muted small">Master Catalog edits reach guests when each branch publishes.</p>
+          <p className="eyebrow">{t("Waiting to publish")}</p>
+          <p className="muted small">{t("Master Catalog edits reach guests when each branch publishes.")}</p>
           <ul className="draft-branches">
             {waiting.map((b) => (
               <li key={b.id}>
                 <Link to={`/branches/${b.id}/publish`} onClick={close}>
-                  {b.nameEn}
+                  {nm(b)}
                 </Link>
-                <span className="muted">{plural(data.get(b.id)!.changes.length, "change")}</span>
+                <span className="muted">{tn(data.get(b.id)!.changes.length, "{n} change", "{n} changes")}</span>
               </li>
             ))}
           </ul>
           <div className="draft-actions">
             <Link className="button primary" to={`/brands/${brandId}/publish`} onClick={close}>
-              Publish several branches…
+              {t("Publish several branches…")}
             </Link>
           </div>
         </div>
@@ -176,11 +176,11 @@ function BranchSummary({ branch, pending, close, refresh }: { branch: Branch; pe
     setNote(null);
     try {
       const r = await api<{ unchanged?: boolean }>("POST", `/branches/${branch.id}/publish`);
-      setNote({ kind: "success", text: r.unchanged ? "Nothing new to publish." : "Published. Guests see the new menu now." });
+      setNote({ kind: "success", text: r.unchanged ? t("Nothing new to publish.") : t("Published. Guests see the new menu now.") });
       refresh();
     } catch (e) {
       // Problems and approvals are explained in full on the Preview & Publish page.
-      setNote({ kind: "error", text: e instanceof ApiError && e.status === 409 ? "This can't be published from here yet. Open Preview & Publish to see why." : e instanceof Error ? e.message : String(e) });
+      setNote({ kind: "error", text: e instanceof ApiError && e.status === 409 ? t("This can't be published from here yet. Open Preview & Publish to see why.") : tr(e instanceof Error ? e.message : String(e)) });
     } finally {
       setBusy(false);
     }
@@ -188,9 +188,9 @@ function BranchSummary({ branch, pending, close, refresh }: { branch: Branch; pe
 
   return (
     <div>
-      <p className="eyebrow">Unpublished at {branch.nameEn}</p>
+      <p className="eyebrow">{t("Unpublished at {branch}", { branch: nm(branch) })}</p>
       <p className="muted small">
-        {plural(items.length, "item")} changed since the live menu. Guests see none of this until it's published.
+        {tn(items.length, "{n} item changed since the live menu. Guests see none of this until it's published.", "{n} items changed since the live menu. Guests see none of this until it's published.")}
       </p>
       <ul className="draft-list">
         {items.slice(0, 12).map((g, i) => (
@@ -199,22 +199,22 @@ function BranchSummary({ branch, pending, close, refresh }: { branch: Branch; pe
             {g.lines.length > 0 && <span className="muted"> {g.lines.join(" · ")}</span>}
           </li>
         ))}
-        {items.length > 12 && <li className="muted">and {items.length - 12} more on Preview &amp; Publish</li>}
+        {items.length > 12 && <li className="muted">{t("and {n} more on Preview & Publish", { n: items.length - 12 })}</li>}
       </ul>
-      {problems.length > 0 && <p className="draft-note error">{plural(problems.length, "problem")} to fix before publishing.</p>}
-      {pending.needsApproval.length > 0 && <p className="draft-note">Some changes need approval.</p>}
+      {problems.length > 0 && <p className="draft-note error">{tn(problems.length, "{n} problem to fix before publishing.", "{n} problems to fix before publishing.")}</p>}
+      {pending.needsApproval.length > 0 && <p className="draft-note">{t("Some changes need approval.")}</p>}
       {note && <p className={`draft-note ${note.kind}`}>{note.text}</p>}
       <div className="draft-actions">
         <Link className="button" to={`/branches/${branch.id}/publish`} onClick={close}>
-          Preview changes
+          {t("Preview changes")}
         </Link>
         {can("publish") && (
           <>
             <Link className="button ghost" to={`/branches/${branch.id}/publish#schedule`} onClick={close}>
-              Schedule…
+              {t("Schedule…")}
             </Link>
             <button className="primary" disabled={busy || blocked} onClick={() => void publish()}>
-              {busy ? "Publishing…" : "Publish now"}
+              {busy ? t("Publishing…") : t("Publish now")}
             </button>
           </>
         )}

@@ -5,6 +5,7 @@ import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { PublishLink } from "../PublishLink";
 import { Notice, useAction, useLoad } from "../ui";
+import { nm, t, tn, tx } from "../i18n";
 
 const SEVERITY = { error: "Must fix", warning: "Check", info: "Note" } as const;
 const SHEET = /\.xlsx$/i;
@@ -14,9 +15,9 @@ const usd = (n: number) => `$${n < 0.01 && n > 0 ? n.toFixed(4) : n.toFixed(2)}`
 /** Why a PDF or photo upload was refused, in words staff can act on. */
 function aiError(e: unknown): string {
   if (!(e instanceof ApiError)) return e instanceof Error ? e.message : String(e);
-  if (e.status === 503) return "Reading PDFs and photos isn't switched on yet. Upload the Excel sheet instead.";
-  if (e.status === 402) return `Over this month's AI import budget. ${e.message}`;
-  if (e.status === 502) return `Claude couldn't read this file. Try a clearer photo or a PDF. (${e.message})`;
+  if (e.status === 503) return t("Reading PDFs and photos isn't switched on yet. Upload the Excel sheet instead.");
+  if (e.status === 402) return t("Over this month's AI import budget. {message}", { message: e.message });
+  if (e.status === 502) return t("Claude couldn't read this file. Try a clearer photo or a PDF. ({message})", { message: e.message });
   return e.message;
 }
 
@@ -99,41 +100,43 @@ export function Import() {
     if (!i.rows.length) return null;
     // Claude-read imports name the page in the message already; rows only mean something for sheets.
     if (pages) return null;
-    return ` Rows ${i.rows.slice(0, 8).join(", ")}${i.rows.length > 8 ? "…" : ""}`;
+    return ` ${t("Rows {rows}", { rows: i.rows.slice(0, 8).join(t(", ")) + (i.rows.length > 8 ? "…" : "") })}`;
   };
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Import</h1>
+          <h1>{t("Import")}</h1>
           <p className="muted">
-            Upload a menu for {brand?.nameEn}: the Excel sheet{ai ? ", or a PDF or photos of the printed menu" : ""}. Nothing changes until you review it and accept. Importing again updates dishes in place, and branch prices are kept.
+            {ai
+              ? t("Upload a menu for {brand}: the Excel sheet, or a PDF or photos of the printed menu. Nothing changes until you review it and accept. Importing again updates dishes in place, and branch prices are kept.", { brand: nm(brand) })
+              : t("Upload a menu for {brand}: the Excel sheet. Nothing changes until you review it and accept. Importing again updates dishes in place, and branch prices are kept.", { brand: nm(brand) })}
           </p>
         </div>
       </div>
 
       {ai && (
         <section className="card">
-          <h2>Reading PDFs and photos</h2>
+          <h2>{t("Reading PDFs and photos")}</h2>
           <div className="budget">
             <div>
-              <strong>{usd(ai.spentUsd)}</strong> of {usd(ai.monthCeilingUsd)} used in {ai.month}
+              {tx("{spent} of {ceiling} used in {month}", { spent: <strong>{usd(ai.spentUsd)}</strong>, ceiling: usd(ai.monthCeilingUsd), month: ai.month })}
             </div>
             <div>
-              <strong>{ai.jobsThisMonth}</strong> of {ai.jobsAllowed} imports this month
+              {tx("{used} of {allowed} imports this month", { used: <strong>{ai.jobsThisMonth}</strong>, allowed: ai.jobsAllowed })}
             </div>
             <div>
-              Up to <strong>{usd(ai.jobCeilingUsd)}</strong> per import, {ai.maxPages} pages, {ai.maxMegabytes} MB
+              {tx("Up to {cost} per import, {pages} pages, {mb} MB", { cost: <strong>{usd(ai.jobCeilingUsd)}</strong>, pages: ai.maxPages, mb: ai.maxMegabytes })}
             </div>
           </div>
-          <small className="muted">Re-uploading a file already read this month costs nothing.</small>
+          <small className="muted">{t("Re-uploading a file already read this month costs nothing.")}</small>
         </section>
       )}
 
       <form className="card stack" onSubmit={upload}>
         <label>
-          {ai ? "Menu file (.xlsx, PDF, or a photo)" : "Spreadsheet (.xlsx)"}
+          {ai ? t("Menu file (.xlsx, PDF, or a photo)") : t("Spreadsheet (.xlsx)")}
           <input
             key={inputKey}
             type="file"
@@ -142,18 +145,23 @@ export function Import() {
           />
         </label>
         <small className="muted">
-          Sheet columns: Category English/Arabic, Plate English/Arabic Name, English/Arabic Description, Price, then Addition name/Arabic/price groups.
-          {ai && " Photos and PDFs are read by Claude and every dish must be checked against the original."}
+          {t("Sheet columns: Category English/Arabic, Plate English/Arabic Name, English/Arabic Description, Price, then Addition name/Arabic/price groups.")}
+          {ai && ` ${t("Photos and PDFs are read by Claude and every dish must be checked against the original.")}`}
         </small>
-        {budget.data && !budget.data.enabled && <small className="muted">Reading PDFs and photos isn't switched on yet, so only Excel sheets can be imported.</small>}
+        {budget.data && !budget.data.enabled && <small className="muted">{t("Reading PDFs and photos isn't switched on yet, so only Excel sheets can be imported.")}</small>}
 
         {estimate && (
           <Notice kind={estimate.allowed ? "info" : "error"}>
             {estimate.cached ? (
-              <>This file was read before. Using that result costs nothing.</>
+              <>{t("This file was read before. Using that result costs nothing.")}</>
             ) : estimate.allowed ? (
               <>
-                {estimate.pages} {estimate.pages === 1 ? "page" : "pages"}. Reading it should cost about {usd(estimate.likelyMaxCostUsd)}, and at most {usd(estimate.maxCostUsd)} if Claude needs to retry.
+                {tn(
+                  estimate.pages,
+                  "{n} page. Reading it should cost about {likely}, and at most {max} if Claude needs to retry.",
+                  "{n} pages. Reading it should cost about {likely}, and at most {max} if Claude needs to retry.",
+                  { likely: usd(estimate.likelyMaxCostUsd), max: usd(estimate.maxCostUsd) },
+                )}
               </>
             ) : (
               estimate.reason
@@ -164,85 +172,101 @@ export function Import() {
         <div className="row-end">
           {estimate && (
             <button type="button" className="ghost" onClick={() => pick(null)}>
-              Cancel
+              {t("Cancel")}
             </button>
           )}
           <button className="primary" disabled={!file || busy || (estimate !== null && !estimate.allowed)}>
             {busy
               ? estimate
-                ? "Claude is reading the menu…"
-                : "Reading…"
+                ? t("Claude is reading the menu…")
+                : t("Reading…")
               : isSheet || !file
-                ? "Check the file"
+                ? t("Check the file")
                 : estimate
                   ? estimate.cached
-                    ? "Use the earlier reading"
-                    : `Read it for up to ${usd(estimate.maxCostUsd)}`
-                  : "See what it costs"}
+                    ? t("Use the earlier reading")
+                    : t("Read it for up to {cost}", { cost: usd(estimate.maxCostUsd) })
+                  : t("See what it costs")}
           </button>
         </div>
       </form>
 
       {accepted && (
         <Notice kind="success">
-          Imported: {accepted.created} new dishes, {accepted.updated} updated, {accepted.unchanged} unchanged
-          {accepted.priceChanges.length ? `, ${accepted.priceChanges.length} master price changes` : ""}. Changes are in the draft.{" "}
+          {accepted.priceChanges.length
+            ? t("Imported: {created} new dishes, {updated} updated, {unchanged} unchanged, {prices} master price changes. Changes are in the draft.", {
+                created: accepted.created,
+                updated: accepted.updated,
+                unchanged: accepted.unchanged,
+                prices: accepted.priceChanges.length,
+              })
+            : t("Imported: {created} new dishes, {updated} updated, {unchanged} unchanged. Changes are in the draft.", { created: accepted.created, updated: accepted.updated, unchanged: accepted.unchanged })}{" "}
           <PublishLink brandId={brandId!} />
         </Notice>
       )}
 
       {job && (
         <section className="card">
-          <h2>What the {pages ? "menu" : "file"} contains</h2>
+          <h2>{pages ? t("What the menu contains") : t("What the file contains")}</h2>
           {job.cost && (
             <p className="muted small">
-              {job.cost.cached ? "Reused an earlier reading at no cost." : `Read by Claude for ${usd(job.cost.usd)}${job.cost.attempts > 1 ? ` over ${job.cost.attempts} tries` : ""}.`}
-              {job.preview.source?.currency && job.preview.source.currency !== brand?.currency && ` Prices on the menu looked like ${job.preview.source.currency}; check them.`}
+              {job.cost.cached
+                ? t("Reused an earlier reading at no cost.")
+                : job.cost.attempts > 1
+                  ? t("Read by Claude for {cost} over {n} tries.", { cost: usd(job.cost.usd), n: job.cost.attempts })
+                  : t("Read by Claude for {cost}.", { cost: usd(job.cost.usd) })}
+              {job.preview.source?.currency && job.preview.source.currency !== brand?.currency && ` ${t("Prices on the menu looked like {currency}; check them.", { currency: job.preview.source.currency })}`}
             </p>
           )}
           <div className="stats">
             <div>
-              <strong>{job.preview.stats.products}</strong> dishes
+              <strong>{job.preview.stats.products}</strong> {t("dishes")}
             </div>
             <div>
-              <strong>{job.preview.stats.categories}</strong> categories
+              <strong>{job.preview.stats.categories}</strong> {t("categories")}
             </div>
             <div>
-              <strong>{job.preview.stats.placements}</strong> placements
+              <strong>{job.preview.stats.placements}</strong> {t("placements")}
             </div>
             <div>
-              <strong>{job.preview.stats.options}</strong> options
+              <strong>{job.preview.stats.options}</strong> {t("options")}
             </div>
             {!pages && (
               <div>
-                <strong>{job.preview.stats.rows}</strong> rows read
+                <strong>{job.preview.stats.rows}</strong> {t("rows read")}
               </div>
             )}
           </div>
-          <h3>Things to review ({issues.length})</h3>
+          <h3>{t("Things to review ({n})", { n: issues.length })}</h3>
           {issues.length === 0 ? (
-            <p className="muted">No problems found.</p>
+            <p className="muted">{t("No problems found.")}</p>
           ) : (
             <ul className="issues">
               {issues.map((i, n) => (
                 <li key={n} className={`issue ${i.severity}`}>
-                  <span className="pill">{SEVERITY[i.severity]}</span> {i.message}
+                  <span className="pill">{t(SEVERITY[i.severity])}</span> {i.message}
                   {where(i) && <small className="muted">{where(i)}</small>}
                 </li>
               ))}
             </ul>
           )}
-          {errors.length > 0 && <Notice kind="warning">{errors.length} items must be fixed {pages ? "after importing" : "in the sheet"}, or they'll be imported without a price.</Notice>}
+          {errors.length > 0 && (
+            <Notice kind="warning">
+              {pages
+                ? tn(errors.length, "{n} item must be fixed after importing, or it'll be imported without a price.", "{n} items must be fixed after importing, or they'll be imported without a price.")
+                : tn(errors.length, "{n} item must be fixed in the sheet, or it'll be imported without a price.", "{n} items must be fixed in the sheet, or they'll be imported without a price.")}
+            </Notice>
+          )}
           <div className="row-end">
             <button className="ghost" onClick={() => setJob(null)}>
-              Discard
+              {t("Discard")}
             </button>
             {can("catalog.edit") && can("price.edit") ? (
               <button className="primary" disabled={busy} onClick={() => void accept()}>
-                {busy ? "Importing…" : "Accept into the draft"}
+                {busy ? t("Importing…") : t("Accept into the draft")}
               </button>
             ) : (
-              <span className="muted">Someone who can edit the catalog and master prices must accept this import.</span>
+              <span className="muted">{t("Someone who can edit the catalog and master prices must accept this import.")}</span>
             )}
           </div>
         </section>

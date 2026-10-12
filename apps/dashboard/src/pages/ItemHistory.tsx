@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ApiError, get, type AuditEntry } from "../api";
 import { BADGE_LABELS, DIETARY_LABELS, type Badge, type Dietary } from "@menu/core";
 import { dateTime, money } from "../ui";
+import { lang, t } from "../i18n";
 
 interface Entry extends AuditEntry {
   actorName?: string | null;
@@ -17,10 +18,11 @@ export interface HistoryLine {
 }
 
 const clip = (s: unknown, n = 40) => {
-  const t = typeof s === "string" ? s.trim() : "";
-  return !t ? "(empty)" : t.length > n ? `“${t.slice(0, n)}…”` : `“${t}”`;
+  const text = typeof s === "string" ? s.trim() : "";
+  return !text ? t("(empty)") : text.length > n ? `“${text.slice(0, n)}…”` : `“${text}”`;
 };
-const tags = (list: unknown, labels: Record<string, { en: string }>) => (Array.isArray(list) && list.length ? list.map((x) => labels[x]?.en ?? x).join(", ") : "none");
+const tags = (list: unknown, labels: Record<string, { en: string; ar: string }>) =>
+  Array.isArray(list) && list.length ? list.map((x) => labels[x]?.[lang() === "ar" ? "ar" : "en"] ?? x).join(t(", ")) : t("none");
 
 /**
  * One audit entry as plain sentences ("changed the price EGP 250 → EGP 270"). Each keeps what the
@@ -32,60 +34,60 @@ export function describe(e: Entry): HistoryLine[] {
   const after = (e.after ?? {}) as Record<string, unknown>;
   switch (e.action) {
     case "create":
-      return [{ text: after.copiedFrom ? "created the item as a copy" : "created the item" }];
+      return [{ text: after.copiedFrom ? t("created the item as a copy") : t("created the item") }];
     case "archive":
-      return [{ text: "archived the item" }];
+      return [{ text: t("archived the item") }];
     case "photo.upload":
-      return [{ text: "uploaded a new photo" }];
+      return [{ text: t("uploaded a new photo") }];
     case "photo.remove":
-      return [{ text: "removed the photo" }];
+      return [{ text: t("removed the photo") }];
     case "photo.focal":
     case "photo.frame":
-      return [{ text: "adjusted the photo framing" }];
+      return [{ text: t("adjusted the photo framing") }];
   }
-  if ("archivedAt" in after) return [{ text: after.archivedAt ? "archived the item" : "restored the item from the archive" }];
-  if ("restoredFrom" in after) return [{ text: "went back to an earlier published version" }];
-  if ("removedFrom" in after) return [{ text: "removed it from a menu section" }];
-  if ("categoryIds" in after) return [{ text: "changed its menu sections" }];
-  if ("schedule" in after) return [{ text: after.schedule ? "changed the availability schedule" : "made it available all day" }];
+  if ("archivedAt" in after) return [{ text: after.archivedAt ? t("archived the item") : t("restored the item from the archive") }];
+  if ("restoredFrom" in after) return [{ text: t("went back to an earlier published version") }];
+  if ("removedFrom" in after) return [{ text: t("removed it from a menu section") }];
+  if ("categoryIds" in after) return [{ text: t("changed its menu sections") }];
+  if ("schedule" in after) return [{ text: after.schedule ? t("changed the availability schedule") : t("made it available all day") }];
   const out: HistoryLine[] = [];
   for (const k of Object.keys(after)) {
     const was = before[k];
     switch (k) {
       case "price":
-        if (was !== after.price) out.push({ text: `changed the price ${money(was as number | null)} → ${money(after.price as number | null)}`, restore: typeof was === "number" ? { price: was } : undefined });
+        if (was !== after.price) out.push({ text: t("changed the price {from} → {to}", { from: money(was as number | null), to: money(after.price as number | null) }), restore: typeof was === "number" ? { price: was } : undefined });
         break;
       case "sizes":
-        out.push({ text: "changed size prices" });
+        out.push({ text: t("changed size prices") });
         break;
       case "nameEn":
-        out.push({ text: `renamed it ${clip(was)} → ${clip(after.nameEn)}`, restore: typeof was === "string" ? { nameEn: was } : undefined });
+        out.push({ text: t("renamed it {from} → {to}", { from: clip(was), to: clip(after.nameEn) }), restore: typeof was === "string" ? { nameEn: was } : undefined });
         break;
       case "nameAr":
-        out.push({ text: `changed the Arabic name ${clip(was)} → ${clip(after.nameAr)}`, restore: typeof was === "string" ? { nameAr: was } : undefined });
+        out.push({ text: t("changed the Arabic name {from} → {to}", { from: clip(was), to: clip(after.nameAr) }), restore: typeof was === "string" ? { nameAr: was } : undefined });
         break;
       case "descriptionEn":
-        out.push({ text: "edited the English description", restore: typeof was === "string" ? { descriptionEn: was } : undefined });
+        out.push({ text: t("edited the English description"), restore: typeof was === "string" ? { descriptionEn: was } : undefined });
         break;
       case "descriptionAr":
-        out.push({ text: "edited the Arabic description", restore: typeof was === "string" ? { descriptionAr: was } : undefined });
+        out.push({ text: t("edited the Arabic description"), restore: typeof was === "string" ? { descriptionAr: was } : undefined });
         break;
       case "badges":
-        out.push({ text: `set tags to ${tags(after.badges, BADGE_LABELS)}`, restore: Array.isArray(was) ? { badges: was as Badge[] } : undefined });
+        out.push({ text: t("set tags to {tags}", { tags: tags(after.badges, BADGE_LABELS) }), restore: Array.isArray(was) ? { badges: was as Badge[] } : undefined });
         break;
       case "dietary":
-        out.push({ text: `set dietary tags to ${tags(after.dietary, DIETARY_LABELS)}`, restore: Array.isArray(was) ? { dietary: was as Dietary[] } : undefined });
+        out.push({ text: t("set dietary tags to {tags}", { tags: tags(after.dietary, DIETARY_LABELS) }), restore: Array.isArray(was) ? { dietary: was as Dietary[] } : undefined });
         break;
       case "sku":
       case "posRef":
-        out.push({ text: `changed the ${k === "sku" ? "SKU" : "POS reference"}` });
+        out.push({ text: k === "sku" ? t("changed the SKU") : t("changed the POS reference") });
         break;
       case "imageUrl":
-        out.push({ text: "changed the image link" });
+        out.push({ text: t("changed the image link") });
         break;
     }
   }
-  return out.length ? out : [{ text: "edited the item" }];
+  return out.length ? out : [{ text: t("edited the item") }];
 }
 
 const PAGE = 20;
@@ -112,19 +114,19 @@ export function ItemHistory({ productId, onRestore }: { productId: string; onRes
     return (
       <>
         {state === "denied" ? (
-          <p className="muted">Item history is visible to people with access to the Audit Log.</p>
+          <p className="muted">{t("Item history is visible to people with access to the Audit Log.")}</p>
         ) : state === "error" ? (
-          <p className="muted">Couldn't load the history.</p>
+          <p className="muted">{t("Couldn't load the history.")}</p>
         ) : null}
         {state !== "denied" && (
           <button type="button" className="link" disabled={state === "loading"} onClick={() => void load()}>
-            {state === "loading" ? "Loading…" : "Show changes to this item"}
+            {state === "loading" ? t("Loading…") : t("Show changes to this item")}
           </button>
         )}
       </>
     );
 
-  if (!rows.length) return <p className="muted">No recorded changes yet.</p>;
+  if (!rows.length) return <p className="muted">{t("No recorded changes yet.")}</p>;
   return (
     <>
       <ol className="history-list">
@@ -133,12 +135,12 @@ export function ItemHistory({ productId, onRestore }: { productId: string; onRes
             <li key={`${e.id}:${i}`}>
               <span className="history-when">{dateTime(e.createdAt)}</span>
               <span>
-                <strong>{e.actorName || e.actorEmail || "Someone"}</strong> {line.text}
+                <strong>{e.actorName || e.actorEmail || t("Someone")}</strong> {line.text}
                 {line.restore && onRestore && (
                   <>
                     {" "}
-                    <button type="button" className="link" onClick={() => onRestore(line.restore!)} title="Put the earlier value back in the form; nothing changes until you save">
-                      Put back
+                    <button type="button" className="link" onClick={() => onRestore(line.restore!)} title={t("Put the earlier value back in the form; nothing changes until you save")}>
+                      {t("Put back")}
                     </button>
                   </>
                 )}
@@ -149,7 +151,7 @@ export function ItemHistory({ productId, onRestore }: { productId: string; onRes
       </ol>
       {state === "idle" && (
         <button type="button" className="link" onClick={() => void load(rows.at(-1)!.createdAt)}>
-          Older changes
+          {t("Older changes")}
         </button>
       )}
     </>
