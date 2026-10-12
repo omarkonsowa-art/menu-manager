@@ -1059,6 +1059,17 @@ const logoSrc = (url: string) => (url.startsWith("/media/") ? `/api${url}` : url
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" });
 const shortDateTime = (iso: string) => new Date(iso).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
+/**
+ * Where a branch stands against the brand's design: up to date with the saved draft, behind the
+ * latest published version, or on the latest version with draft (or banner) changes still to send.
+ */
+function branchStatus(b: DesignState["branches"][number], latest: number | null): { label: string; tone: "ok" | "warn" | ""; hint?: string } {
+  if (!b.published) return { label: "Menu not published yet", tone: "" };
+  if (b.upToDate) return { label: "Up to date", tone: "ok" };
+  if (latest && b.liveVersion !== latest) return { label: "Update available", tone: "warn", hint: t("Latest v{version}", { version: latest }) };
+  return { label: "New changes to publish", tone: "warn" };
+}
+
 /** Publish the saved design to branches: a new design version, without the rest of their drafts. */
 function Release({ brandId, state, dirty, onDone }: { brandId: string; state: DesignState; dirty: boolean; onDone: () => void }) {
   const ask = useConfirm();
@@ -1070,11 +1081,27 @@ function Release({ brandId, state, dirty, onDone }: { brandId: string; state: De
   const { busy, error, run } = useAction();
   const nameOf = (b: DesignState["branches"][number]) => ln(b.name) || nm(branches.find((x) => x.id === b.branchId)) || "";
   const next = state.changes.length || !state.live ? (state.live?.version ?? 0) + 1 : state.live.version;
+  const latest = state.live?.version ?? null;
   const release = async () => {
     const picked = state.branches.filter((b) => chosen.includes(b.branchId)).map(nameOf);
     const ok = await ask({
       title: t("Publish design v{version}?", { version: next }),
-      body: t("To {branches}. No menu items, prices or availability changes will be published.", { branches: picked.join(t(", ")) }),
+      body: (
+        <div className="release-confirm">
+          <p>
+            <span className="muted">{t("Publish to")}</span> {picked.join(t(", "))}
+          </p>
+          {state.changes.length > 0 && (
+            <ul className="small">
+              {state.changes.slice(0, 5).map((c, i) => (
+                <li key={i}>{trLine(c)}</li>
+              ))}
+              {state.changes.length > 5 && <li className="muted">{tn(state.changes.length - 5, "and {n} more change", "and {n} more changes")}</li>}
+            </ul>
+          )}
+          <p>{t("No menu items, prices or availability changes will be published.")}</p>
+        </div>
+      ),
       confirmLabel: t("Publish design"),
     });
     if (!ok) return;
@@ -1097,6 +1124,10 @@ function Release({ brandId, state, dirty, onDone }: { brandId: string; state: De
   return (
     <section className="card release">
       <h2>{t("Publish design")}</h2>
+      <p className="small release-version">
+        {t("Version")} <strong>v{next}</strong>{" "}
+        <span className="muted">{next === state.live?.version ? t("(live now, nothing new to publish)") : state.live ? t("(live now: v{version})", { version: state.live.version }) : t("(the first published design)")}</span>
+      </p>
       {state.changes.length > 0 && (
         <div className="release-changes">
           <p className="small">
@@ -1123,26 +1154,46 @@ function Release({ brandId, state, dirty, onDone }: { brandId: string; state: De
           {t("Clear")}
         </button>
       </div>
-      {state.branches.map((b) => (
-        <label key={b.branchId} className="check">
-          <input type="checkbox" checked={chosen.includes(b.branchId)} onChange={() => setChosen((c) => (c.includes(b.branchId) ? c.filter((x) => x !== b.branchId) : [...c, b.branchId]))} />
-          <span>
-            {nameOf(b)}
-            <span className="muted small block">
-              {!b.published
-                ? t("Not published yet")
-                : `${b.liveVersion ? t("Live v{version}", { version: b.liveVersion }) : t("Live: earlier design")}${b.livePublishedAt ? ` · ${shortDateTime(b.livePublishedAt)}` : ""}`}
-            </span>
-          </span>
-          {b.upToDate ? <span className="pill ok">{t("Up to date")}</span> : b.published ? <span className="pill warn">{t("Update available")}</span> : null}
-        </label>
-      ))}
+      <div className="table-scroll">
+        <table className="table release-branches">
+          <thead>
+            <tr>
+              <th>{t("Branch")}</th>
+              <th>{t("Live")}</th>
+              <th>{t("Last published")}</th>
+              <th>{t("Status")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {state.branches.map((b) => {
+              const status = branchStatus(b, latest);
+              return (
+                <tr key={b.branchId} className={chosen.includes(b.branchId) ? "on" : ""}>
+                  <td>
+                    <label className="check">
+                      <input type="checkbox" checked={chosen.includes(b.branchId)} onChange={() => setChosen((c) => (c.includes(b.branchId) ? c.filter((x) => x !== b.branchId) : [...c, b.branchId]))} />
+                      <span>{nameOf(b)}</span>
+                    </label>
+                  </td>
+                  <td>{!b.published ? <span className="muted">—</span> : b.liveVersion ? `v${b.liveVersion}` : <span className="muted">{t("Earlier design")}</span>}</td>
+                  <td className="muted">{b.livePublishedAt ? shortDateTime(b.livePublishedAt) : "—"}</td>
+                  <td>
+                    <span className={`pill ${status.tone}`}>{t(status.label)}</span>
+                    {status.hint && <span className="muted small block">{status.hint}</span>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
       <p className="muted small">{t("No menu items, prices or availability changes will be published. Banners go out with the design.")}</p>
       {dirty && <Notice kind="warning">{t("Save the draft first. Only the saved draft is published.")}</Notice>}
       <Notice kind="success">{done}</Notice>
       <Notice kind="error">{error}</Notice>
       <div className="row-end">
         <Link to={`/brands/${brandId}/banners`}>{t("Banners")}</Link>
+        <span className="muted small">{tn(chosen.length, "{n} of {total} branch selected", "{n} of {total} branches selected", { total: state.branches.length })}</span>
         <button className="primary" disabled={busy || dirty || !chosen.length || !state.saved} onClick={() => void release()}>
           {busy ? t("Publishing…") : t("Publish design")}
         </button>

@@ -1159,3 +1159,9 @@ body.switching-lang .shell, body.switching-lang .auth { pointer-events: none; }
 .dh-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .dh-changes { margin: 0; padding-inline-start: 18px; }
 .dh-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.release-version { margin: 0 0 10px; }
+.release-branches { margin: 6px 0 10px; }
+.release-branches td:first-child .check { margin: 0; }
+.release-branches tr.on td { background: var(--pill); }
+.release-confirm p { margin: 0 0 8px; }
+.release-confirm ul { margin: 0 0 8px; padding-inline-start: 18px; }
