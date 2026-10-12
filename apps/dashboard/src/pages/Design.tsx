@@ -12,6 +12,7 @@ import { ContactLinksCard, MenuFooterCard } from "./DesignContact";
 import { DesignHistory, type DesignVersion } from "./DesignHistory";
 import { DesignSchedules } from "./DesignSchedules";
 import { SurfaceCard } from "./DesignSurface";
+import { LayoutPick } from "./DesignLayoutPick";
 import { cairoInputNow, cairoTime, SCHEDULE_TZ, zonedToUtc } from "./Publish";
 import { Loading, Notice, useAction, useLoad } from "../ui";
 import { locale, nm, t, tn, tr, trLine, tx } from "../i18n";
@@ -343,7 +344,7 @@ export function Design() {
                       </div>
                       <strong>
                         {ln(tpl.name)}
-                        {inUse && <span className="muted small"> · {t("in use")}</span>}
+                        {inUse && <span className="in-use small"> · {t("in use")}</span>}
                       </strong>
                       <small className="muted">{t(tpl.description)}</small>
                       <div className="template-actions">
@@ -368,20 +369,9 @@ export function Design() {
             <>
             <section className="card">
               <h2>{t("Layout")}</h2>
-              <div className="grid-2">
-                {LAYOUT_CHOICES.map((c) => (
-                  <label key={c.key}>
-                    {t(c.label)}
-                    <Select value={draft.layout[c.key]} onChange={(e) => setLayout({ [c.key]: e.target.value } as Partial<Layout>)}>
-                      {Object.entries(c.options).map(([v, label]) => (
-                        <option key={v} value={v}>
-                          {t(label)}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                ))}
-              </div>
+              {LAYOUT_CHOICES.map((c) => (
+                <LayoutPick key={c.key} label={c.label} value={draft.layout[c.key]} options={c.options} onChange={(v) => setLayout({ [c.key]: v } as Partial<Layout>)} />
+              ))}
               <div className="field-row">
                 <span className="field-label">{t("Menu density")}</span>
                 <div className="segmented small-seg" role="group" aria-label={t("Menu density")}>
@@ -650,28 +640,14 @@ export function Design() {
             <section className="card">
               <h2>{t("Shape & depth")}</h2>
               <p className="muted small">{t("Keep these restrained: small corners and soft or no shadows read best on a phone.")}</p>
-              <div className="grid-2">
+              <div className="narrow-form">
                 <label>
                   {t("Corner roundness ({n}px)", { n: draft.branding.radius })}
                   <input type="range" min={0} max={28} step={1} value={draft.branding.radius} onChange={(e) => setBranding({ radius: Number(e.target.value) })} />
                 </label>
-                <label>
-                  {t("Buttons")}
-                  <Select value={draft.branding.buttonShape} onChange={(e) => setBranding({ buttonShape: e.target.value as Branding["buttonShape"] })}>
-                    <option value="pill">{t("Pill")}</option>
-                    <option value="rounded">{t("Rounded")}</option>
-                    <option value="square">{t("Square")}</option>
-                  </Select>
-                </label>
-                <label>
-                  {t("Shadows")}
-                  <Select value={draft.branding.shadow} onChange={(e) => setBranding({ shadow: e.target.value as Branding["shadow"] })}>
-                    <option value="none">{t("None")}</option>
-                    <option value="soft">{t("Soft")}</option>
-                    <option value="deep">{t("Deep")}</option>
-                  </Select>
-                </label>
               </div>
+              <Choice label="Buttons" value={draft.branding.buttonShape} onChange={(v) => setBranding({ buttonShape: v })} options={[["pill", "Pill"], ["rounded", "Rounded"], ["square", "Square"]]} />
+              <Choice label="Shadows" value={draft.branding.shadow} onChange={(v) => setBranding({ shadow: v })} options={[["none", "None"], ["soft", "Soft"], ["deep", "Deep"]]} />
             </section>
             <SurfaceCard draft={draft} setBranding={setBranding} />
             </>
@@ -1163,13 +1139,13 @@ function Release({ brandId, state, dirty, onDone, onScheduled }: { brandId: stri
         </div>
       )}
       <div className="quick-pick small">
-        <button className="link" onClick={() => setChosen(state.branches.map((b) => b.branchId))}>
+        <button className="link quiet" onClick={() => setChosen(state.branches.map((b) => b.branchId))}>
           {t("Select all")}
         </button>
-        <button className="link" onClick={() => setChosen(outdated)}>
+        <button className="link quiet" onClick={() => setChosen(outdated)}>
           {t("Select outdated")}
         </button>
-        <button className="link" onClick={() => setChosen([])}>
+        <button className="link quiet" onClick={() => setChosen([])}>
           {t("Clear")}
         </button>
       </div>
@@ -1197,7 +1173,7 @@ function Release({ brandId, state, dirty, onDone, onScheduled }: { brandId: stri
                   <td>{!b.published ? <span className="muted">—</span> : b.liveVersion ? `v${b.liveVersion}` : <span className="muted">{t("Earlier design")}</span>}</td>
                   <td className="muted">{b.livePublishedAt ? shortDateTime(b.livePublishedAt) : "—"}</td>
                   <td>
-                    <span className={`pill ${status.tone}`}>{t(status.label)}</span>
+                    <span className={`state ${status.tone}`}>{t(status.label)}</span>
                     {status.hint && <span className="muted small block">{status.hint}</span>}
                   </td>
                 </tr>

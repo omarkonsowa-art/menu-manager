@@ -66,7 +66,7 @@ export function DesignSchedules({ brandId, reloadKey, branches }: { brandId: str
             <li key={s.id}>
               <div className="dh-head">
                 <strong>{s.name || t("Scheduled design")}</strong>
-                <span className={`pill ${STATUS[s.status].tone}`}>{t(STATUS[s.status].label)}</span>
+                <span className={`state ${STATUS[s.status].tone}`}>{t(STATUS[s.status].label)}</span>
                 {s.version && <span className="muted small">v{s.version}</span>}
               </div>
               <span className="small">
