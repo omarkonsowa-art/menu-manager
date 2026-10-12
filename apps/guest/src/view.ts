@@ -1,4 +1,4 @@
-import { BADGE_LABELS, FOOTER_KEYS, shownLinks, type ShownLink, type SocialKey, DIETARY_LABELS, bannersAt, dietaryOnMenu, formatMoney, groupLimits, limitsLabel, menuAt, photoFrameVars, photoSrc, photoSrcset, photoZoom, priceAt, type Banner, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
+import { BADGE_LABELS, footerText, shownLinks, type ShownLink, type SocialKey, DIETARY_LABELS, bannersAt, dietaryOnMenu, formatMoney, groupLimits, limitsLabel, menuAt, photoFrameVars, photoSrc, photoSrcset, photoZoom, priceAt, type Banner, type Locale, type MenuSnapshot, type Minor, type SnapshotCategory, type SnapshotProduct } from "@menu/core";
 
 /**
  * Markup shared by the server (first paint) and the browser (language switch, search, sheets),
@@ -294,7 +294,6 @@ export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: D
 export function infoHTML(data: MenuData, lang: Locale): string {
   const ui = UI[lang];
   const d = data.branch.details;
-  const note = data.brand.design?.branding.note;
   const rows: string[] = [];
   const hours = d?.hours && pick(d.hours, lang);
   if (hours) rows.push(`<div class="info-row"><span class="info-k">${ui.hours}</span><span class="info-v">${esc(hours)}</span></div>`);
@@ -302,12 +301,7 @@ export function infoHTML(data: MenuData, lang: Locale): string {
     rows.push(
       `<div class="info-row"><span class="info-k">${ui.wifi}</span><span class="info-v"><bdi dir="ltr">${esc(d.wifi.name)}</bdi>${d.wifi.password ? ` · ${ui.wifiPassword} <bdi dir="ltr" class="info-pass">${esc(d.wifi.password)}</bdi>` : ""}</span></div>`,
     );
-  const branding = data.brand.design?.branding;
-  for (const k of FOOTER_KEYS) {
-    const line = branding?.footer?.[k] && pick(branding.footer[k]!, lang);
-    if (line) rows.push(`<p class="info-note">${esc(line)}</p>`);
-  }
-  const noteText = note && pick(note, lang);
+  const noteText = pick(footerText(data.brand.design?.branding), lang);
   if (noteText) rows.push(`<p class="info-note">${esc(noteText)}</p>`);
   return rows.join("");
 }

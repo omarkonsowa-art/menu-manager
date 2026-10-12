@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { renderMenu } from "../apps/guest/src/render";
+import { cssFor } from "../apps/guest/src/styles";
 import { setBrandLogo } from "../scripts/set-brand-logo";
 import { DEFAULT_SIMPLE, derivePalettes, designCss, designProblems, designTokens, localToInstant, PAPER_DARK, PAPER_LIGHT, TEMPLATES, type BrandDesign, type Branding, type ContactLinks, type MenuSnapshot } from "@menu/core";
 import { createLocalDb } from "@menu/db/local";
@@ -218,6 +219,22 @@ describe("the draft design", () => {
     expect(info).toContain('<span lang="en">Chat with us</span><span lang="ar">واتساب</span>');
     expect(page).toContain('<p class="info-note">Prices include VAT.</p>');
     await owner("PATCH", `/brands/${seed.brandId}/design`, { revision: saved.revision, branding: { links: null, footer: null } });
+  });
+
+  it("shows the footer as one text on the bottom bar, older lines joined in front of the note", async () => {
+    const snap = live(seed.branchA.id);
+    const footer = { tax: { en: "Prices include VAT.", ar: "الأسعار شاملة الضريبة." } };
+    const note = { en: "Thank you!", ar: "" };
+    snap.brand.design = { ...snap.brand.design!, branding: { ...snap.brand.design!.branding, footer, note } };
+    const page = renderMenu(snap, "ar", "qr");
+    const bar = /<nav class="tabbar"[\s\S]*?<\/nav>/.exec(page)![0];
+    // Both languages are drawn; Arabic falls back to English where it's empty.
+    expect(bar).toContain('<a class="tabnote" href="#info"><span lang="en" dir="ltr">Prices include VAT. Thank you!</span><span lang="ar" dir="rtl">الأسعار شاملة الضريبة.</span></a>');
+    expect(page).toContain('<p class="info-note">الأسعار شاملة الضريبة.</p>');
+    // With Order off the bar stays for the footer; without a footer there's no line.
+    expect(cssFor()).toContain(".tabbar:not(:has(.tabnote))");
+    snap.brand.design = { ...snap.brand.design!, branding: { ...snap.brand.design!.branding, footer: null, note: undefined } };
+    expect(renderMenu(snap, "en", "qr")).not.toContain("tabnote\"");
   });
 
   it("keeps the brand's branding when switching templates, unless asked to take the template's", async () => {

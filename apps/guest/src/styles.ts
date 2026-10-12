@@ -144,7 +144,7 @@ main{padding:4px 16px 0}
 .closed strong{display:block;color:var(--ink);font:700 19px/1.3 var(--font-display);margin:10px 0 4px}
 .ctas{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px}
 .cta{padding:11px 18px;border-radius:var(--button-radius,999px);background:var(--ink);color:var(--bg);font-weight:600;text-decoration:none}
-body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.tabbar,.sheet .row){display:none!important}.no-favs :is(.fav,.favchip,.favnote),.no-diets .diets,.no-lang .lang{display:none!important}
+body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.tabbar .bar,.orderbtn,.tabbar:not(:has(.tabnote)),.sheet .row){display:none!important}.no-favs :is(.fav,.favchip,.favnote),.no-diets .diets,.no-lang .lang{display:none!important}
 .fav{border:0;background:none;padding:4px;color:var(--muted);fill:none;display:flex}
 .fav[aria-pressed=true],.favchip{color:var(--ember);fill:currentColor}
 .favchip[aria-pressed=true]{background:var(--ink);color:var(--bg)}
@@ -160,6 +160,8 @@ body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.
 .tabbar .side{height:14px;background:var(--gold-fill)}
 .tabbar .hump{display:block;width:112px;height:30px}
 .tabbar .safe{height:env(safe-area-inset-bottom,0px);background:var(--gold-fill)}
+.tabnote{pointer-events:auto;display:block;height:22px;padding:0 16px 3px;background:var(--gold-fill);color:var(--on-gold-fill);font-size:11.5px;line-height:19px;text-align:center;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}html:lang(ar) .tabnote [lang=en],html:lang(en) .tabnote [lang=ar]{display:none}
+.tabbar:has(.tabnote) .orderbtn{bottom:calc(25px + env(safe-area-inset-bottom,0px))}body:has(.tabnote) .app{padding-bottom:90px}
 .orderbtn{pointer-events:auto;position:absolute;left:50%;bottom:calc(3px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:50px;height:50px;border-radius:50%;border:0;background:var(--gold-fill);color:var(--on-gold-fill);display:grid;place-items:center;box-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.16),0 3px 8px rgba(0,0,0,.2);transition:transform calc(var(--sheet-ms) * 1ms) var(--sheet-ease)}
 .orderbtn.small{transform:translateX(-50%) scale(.74)}
 .orderbtn svg{width:24px;height:24px}
