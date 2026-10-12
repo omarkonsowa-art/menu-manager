@@ -406,6 +406,9 @@ a.nav-branch { display: flex; align-items: center; gap: 8px; }
 .check { display: flex; flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
 .check input { width: auto; min-height: 0; }
 .check.sub { padding-inline-start: 28px; font-size: 0.9rem; }
+.pick-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pick-head h2, .pick-head .label { margin: 0; }
+button.small-button { padding: 4px 12px; font-size: 0.82rem; min-height: 0; }
 .check-list { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; padding: 8px 0; }
 .schedule { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .schedule legend { padding: 0 4px; }

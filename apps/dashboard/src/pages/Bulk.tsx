@@ -22,6 +22,21 @@ const egp = (minor: number | null) => (minor == null ? t("no price") : toPounds(
 /** Shown through t(). */
 const AVAILABILITY: Record<string, string> = { available: "available", sold_out: "sold out", hidden: "hidden" };
 
+/** A heading with one button that picks every item in the list, or clears them once all are picked. */
+function PickHead({ title, label, all, chosen, onChange }: { title: string; label?: boolean; all: string[]; chosen: string[]; onChange: (ids: string[]) => void }) {
+  const every = all.length > 0 && all.every((id) => chosen.includes(id));
+  return (
+    <div className="pick-head">
+      {label ? <p className="label">{title}</p> : <h2>{title}</h2>}
+      {all.length > 1 && (
+        <button type="button" className="small-button" onClick={() => onChange(every ? chosen.filter((id) => !all.includes(id)) : [...new Set([...chosen, ...all])])}>
+          {every ? t("Clear all") : t("Select all")}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Pick dishes by section or one by one. Sections pick every dish in them. */
 function DishPicker({ catalog, productIds, categoryIds, onChange }: { catalog: Catalog; productIds: string[]; categoryIds: string[]; onChange: (p: string[], c: string[]) => void }) {
   const [query, setQuery] = useState("");
@@ -33,7 +48,7 @@ function DishPicker({ catalog, productIds, categoryIds, onChange }: { catalog: C
   return (
     <div className="stack">
       <div>
-        <p className="label">{t("Whole sections")}</p>
+        <PickHead title={t("Whole sections")} label all={catalog.categories.map((c) => c.id)} chosen={categoryIds} onChange={(c) => onChange(productIds, c)} />
         <div className="chips">
           {catalog.categories.map((c) => (
             <button key={c.id} type="button" className={`chip${categoryIds.includes(c.id) ? " on" : ""}`} aria-pressed={categoryIds.includes(c.id)} onClick={() => onChange(productIds, toggle(categoryIds, c.id))}>
@@ -47,6 +62,8 @@ function DishPicker({ catalog, productIds, categoryIds, onChange }: { catalog: C
         <input type="search" placeholder={t("Search dishes in English or Arabic")} value={query} onChange={(e) => setQuery(e.target.value)} />
       </label>
       {matches.length > 0 && (
+        <>
+        <PickHead title={tn(matches.length, "{n} dish found", "{n} dishes found")} label all={matches.filter((p) => !inSections.has(p.id)).map((p) => p.id)} chosen={productIds} onChange={(p) => onChange(p, categoryIds)} />
         <div className="check-list">
           {matches.map((p) => (
             <label key={p.id} className="check">
@@ -56,6 +73,7 @@ function DishPicker({ catalog, productIds, categoryIds, onChange }: { catalog: C
             </label>
           ))}
         </div>
+        </>
       )}
       <p className="muted small">{total ? tn(total, "{n} dish chosen.", "{n} dishes chosen.") : t("No dishes chosen yet.")}</p>
     </div>
@@ -312,7 +330,7 @@ function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog 
   return (
     <div className="stack">
       <section className="card stack">
-        <h2>{t("Which branches")}</h2>
+        <PickHead title={t("Which branches")} all={brandBranches.map((b) => b.id)} chosen={branchIds} onChange={setBranchIds} />
         <div className="check-list">
           {brandBranches.map((b) => (
             <label key={b.id} className="check">
@@ -433,6 +451,8 @@ function ReuseSections({ brandId, onSaved }: { brandId: string; onSaved: () => v
       {!source.data ? (
         <Loading />
       ) : (
+        <>
+        <PickHead title={t("Sections")} label all={source.data.categories.map((c) => c.id)} chosen={categoryIds} onChange={setCategoryIds} />
         <div className="check-list">
           {source.data.categories.map((c) => (
             <label key={c.id} className="check">
@@ -442,6 +462,7 @@ function ReuseSections({ brandId, onSaved }: { brandId: string; onSaved: () => v
             </label>
           ))}
         </div>
+        </>
       )}
       <p className="muted small">{t("Each section is copied with its dishes: names, descriptions, photos, prices and options. Later changes in one brand don't affect the other.")}</p>
       <Notice kind="error">{error}</Notice>
