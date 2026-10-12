@@ -8,6 +8,7 @@ import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { useConfirm } from "../Confirm";
 import { Loading, Notice, useAction, useLoad } from "../ui";
+import { locale, nm, t, tn, tr, tx } from "../i18n";
 
 /** Plain names for each color, in the order staff think about them. */
 const COLOR_LABELS: Record<keyof Palette, string> = {
@@ -48,6 +49,8 @@ type Tab = (typeof TABS)[number][0];
 /** Preview widths: the guest page is drawn at the device's width and scaled to fit. */
 const DEVICES = { mobile: { label: "Mobile", width: 390 }, tablet: { label: "Tablet", width: 768 }, desktop: { label: "Desktop", width: 1280 } } as const;
 type Device = keyof typeof DEVICES;
+
+const ln = (n: { en: string; ar: string }) => nm({ nameEn: n.en, nameAr: n.ar });
 
 const LAYOUT_CHOICES: { key: keyof Layout; label: string; options: Record<string, string> }[] = [
   { key: "card", label: "Dishes", options: { list: "Rows with a photo", grid: "Two-column grid", compact: "Text only" } },
@@ -133,7 +136,7 @@ export function Design() {
       await state.reload();
     } catch (e) {
       sent.current = null;
-      setError(e instanceof ApiError && e.status === 409 ? `${e.message} Your changes are still on screen.` : e instanceof Error ? e.message : String(e));
+      setError(e instanceof ApiError && e.status === 409 ? t("{message} Your changes are still on screen.", { message: tr(e.message) }) : e instanceof Error ? tr(e.message) : String(e));
     } finally {
       setSaving(false);
     }
@@ -158,7 +161,7 @@ export function Design() {
   }, [fontHref]);
 
   if (state.error || library.error) return <Notice kind="error">{state.error ?? library.error}</Notice>;
-  if (!s || !library.data || !draft) return <Loading what="the design" />;
+  if (!s || !library.data || !draft) return <Loading what={t("the design")} />;
 
   const edit = (next: DesignDraft) => {
     const now = Date.now();
@@ -206,28 +209,28 @@ export function Design() {
   const toSimple = () => setColorMode("simple");
 
   const applyTemplate = async (key: string, full: boolean) => {
-    const t = library.data!.templates.find((x) => x.key === key);
-    if (!t) return;
+    const tpl = library.data!.templates.find((x) => x.key === key);
+    if (!tpl) return;
     const ok = await ask({
-      title: full ? `Apply the full ${t.name.en} theme?` : `Apply the ${t.name.en} layout?`,
+      title: full ? t("Apply the full {name} theme?", { name: ln(tpl.name) }) : t("Apply the {name} layout?", { name: ln(tpl.name) }),
       body: full
-        ? "Changes the layout, colors, fonts and shapes to the theme's. Your logo, links, footer and guest features stay. You can undo this."
-        : "Changes how dishes, sections, the header and the banner are arranged. Your colors, fonts, shapes and logo stay. You can undo this.",
-      confirmLabel: full ? "Apply full theme" : "Apply layout",
+        ? t("Changes the layout, colors, fonts and shapes to the theme's. Your logo, links, footer and guest features stay. You can undo this.")
+        : t("Changes how dishes, sections, the header and the banner are arranged. Your colors, fonts, shapes and logo stay. You can undo this."),
+      confirmLabel: full ? t("Apply full theme") : t("Apply layout"),
     });
     if (!ok) return;
     lastEdit.current = 0;
     setTrying(null);
     const keep = draft.branding;
     edit({
-      template: t.key,
-      layout: { ...t.layout },
-      branding: full ? { ...structuredClone(t.branding), logoUrl: keep.logoUrl, social: keep.social, note: keep.note, features: keep.features, sectionCovers: keep.sectionCovers } : keep,
+      template: tpl.key,
+      layout: { ...tpl.layout },
+      branding: full ? { ...structuredClone(tpl.branding), logoUrl: keep.logoUrl, social: keep.social, note: keep.note, features: keep.features, sectionCovers: keep.sectionCovers } : keep,
     });
   };
   const resetToLive = async () => {
     if (!s.liveDesign) return;
-    if (!(await ask({ title: "Reset the draft to the live design?", body: "Your draft goes back to what guests see now. You can still undo this.", confirmLabel: "Reset draft" }))) return;
+    if (!(await ask({ title: t("Reset the draft to the live design?"), body: t("Your draft goes back to what guests see now. You can still undo this."), confirmLabel: t("Reset draft") }))) return;
     lastEdit.current = 0;
     edit(structuredClone(s.liveDesign));
   };
@@ -237,74 +240,74 @@ export function Design() {
   const colorMode = colorModeChoice ?? (draft.branding.simple ? "simple" : "advanced");
   const tried = trying ? library.data.templates.find((t) => t.key === trying) : undefined;
   const shownDraft: DesignDraft = tried ? { template: tried.key, layout: tried.layout, branding: { ...tried.branding, logoUrl: draft.branding.logoUrl, social: draft.branding.social, note: draft.branding.note, features: draft.branding.features } } : draft;
-  const ago = (t: number) => {
-    const sec = Math.round((Date.now() - t) / 1000);
-    return sec < 10 ? "just now" : sec < 60 ? `${Math.floor(sec / 10) * 10} seconds ago` : sec < 3600 ? `${Math.floor(sec / 60)} min ago` : "earlier";
+  const ago = (at: number) => {
+    const sec = Math.round((Date.now() - at) / 1000);
+    return sec < 10 ? t("just now") : sec < 60 ? tn(Math.floor(sec / 10) * 10, "{n} second ago", "{n} seconds ago") : sec < 3600 ? tn(Math.floor(sec / 60), "{n} min ago", "{n} mins ago") : t("earlier");
   };
   const draftLine = saving
-    ? "Saving…"
+    ? t("Saving…")
     : error
-      ? "Not saved"
+      ? t("Not saved")
       : dirty
-        ? "Unsaved changes"
+        ? t("Unsaved changes")
         : s.changes.length
-          ? `Draft · ${s.changes.length} ${s.changes.length === 1 ? "change" : "changes"}${savedAt ? ` · saved ${ago(savedAt)}` : ""}`
-          : "Draft matches live";
+          ? savedAt ? tn(s.changes.length, "Draft · {n} change · saved {ago}", "Draft · {n} changes · saved {ago}", { ago: ago(savedAt) }) : tn(s.changes.length, "Draft · {n} change", "Draft · {n} changes")
+          : t("Draft matches live");
 
   return (
     <>
       <div className="page-head">
         <div>
-          <p className="eyebrow">{brand?.nameEn}</p>
-          <h1>Menu Design</h1>
-          <p className="muted">Brand-wide appearance of the guest menu.</p>
+          <p className="eyebrow">{nm(brand)}</p>
+          <h1>{t("Menu Design")}</h1>
+          <p className="muted">{t("Brand-wide appearance of the guest menu.")}</p>
           <p className="design-status small">
             <span>{draftLine}</span>
-            <span className="muted">{s.live ? `Live v${s.live.version} · Published ${shortDate(s.live.publishedAt)}` : "No published version yet"}</span>
+            <span className="muted">{s.live ? t("Live v{version} · Published {date}", { version: s.live.version, date: shortDate(s.live.publishedAt) }) : t("No published version yet")}</span>
           </p>
         </div>
         <div className="row-end design-actions">
           {mayEdit && (
             <>
-              <button className="ghost" onClick={undo} disabled={!past.length} title="Undo">
-                Undo
+              <button className="ghost" onClick={undo} disabled={!past.length} title={t("Undo")}>
+                {t("Undo")}
               </button>
-              <button className="ghost" onClick={redo} disabled={!future.length} title="Redo">
-                Redo
+              <button className="ghost" onClick={redo} disabled={!future.length} title={t("Redo")}>
+                {t("Redo")}
               </button>
             </>
           )}
-          <div className="segmented small-seg" role="group" aria-label="Compare with live">
+          <div className="segmented small-seg" role="group" aria-label={t("Compare with live")}>
             <button className={compare === "draft" ? "on" : ""} aria-pressed={compare === "draft"} onClick={() => setCompare("draft")}>
-              Draft
+              {t("Draft")}
             </button>
             <button className={compare === "live" ? "on" : ""} aria-pressed={compare === "live"} onClick={() => setCompare("live")}>
-              Live
+              {t("Live")}
             </button>
           </div>
           {mayEdit && s.liveDesign && s.changes.length + (dirty ? 1 : 0) > 0 && (
             <button className="link quiet" onClick={() => void resetToLive()}>
-              Reset draft to live
+              {t("Reset draft to live")}
             </button>
           )}
         </div>
       </div>
       <Notice kind="error">{error}</Notice>
-      {s.problems.length > 0 && <Notice kind="error">{s.problems.join(" ")}</Notice>}
+      {s.problems.length > 0 && <Notice kind="error">{s.problems.map(tr).join(" ")}</Notice>}
       {warnings.length > 0 && (
         <Notice kind="warning">
           <ul className="problems">
             {warnings.map((w, i) => (
-              <li key={i}>{w}</li>
+              <li key={i}>{tr(w)}</li>
             ))}
           </ul>
         </Notice>
       )}
 
-      <nav className="design-tabs tabs" role="tablist" aria-label="Design sections">
+      <nav className="design-tabs tabs" role="tablist" aria-label={t("Design sections")}>
         {TABS.map(([key, label]) => (
           <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>
-            {label}
+            {t(label)}
             {key === "publish" && s.changes.length > 0 && <span className="tab-count">{s.changes.length}</span>}
           </button>
         ))}
@@ -315,32 +318,32 @@ export function Design() {
           {tab === "theme" && (
             <>
             <section className="card">
-              <h2>Themes</h2>
+              <h2>{t("Themes")}</h2>
               <p className="muted small">
-                <strong>Apply layout</strong> changes how the menu is arranged (dishes, sections, header, banner) and keeps your colors, fonts and logo.{" "}
-                <strong>Apply full theme</strong> also takes the theme's colors, fonts and shapes.
+                {tx("{applyLayout} changes how the menu is arranged (dishes, sections, header, banner) and keeps your colors, fonts and logo.", { applyLayout: <strong>{t("Apply layout")}</strong> })}{" "}
+                {tx("{applyTheme} also takes the theme's colors, fonts and shapes.", { applyTheme: <strong>{t("Apply full theme")}</strong> })}
               </p>
               <div className="templates">
-                {library.data.templates.map((t) => {
-                  const inUse = draft.template === t.key;
+                {library.data.templates.map((tpl) => {
+                  const inUse = draft.template === tpl.key;
                   return (
-                    <div key={t.key} className={`template${inUse ? " on" : ""}${trying === t.key ? " trying" : ""}`}>
+                    <div key={tpl.key} className={`template${inUse ? " on" : ""}${trying === tpl.key ? " trying" : ""}`}>
                       <div className="template-mini" aria-hidden>
-                        <ThemePreview draft={{ template: t.key, layout: t.layout, branding: t.branding }} scheme="light" lang="en" brandName={t.name.en} />
+                        <ThemePreview draft={{ template: tpl.key, layout: tpl.layout, branding: tpl.branding }} scheme="light" lang="en" brandName={tpl.name.en} />
                       </div>
                       <strong>
-                        {t.name.en}
-                        {inUse && <span className="muted small"> · in use</span>}
+                        {ln(tpl.name)}
+                        {inUse && <span className="muted small"> · {t("in use")}</span>}
                       </strong>
-                      <small className="muted">{t.description}</small>
+                      <small className="muted">{t(tpl.description)}</small>
                       <div className="template-actions">
-                        <button className="ghost" aria-pressed={trying === t.key} onClick={() => setTrying(trying === t.key ? null : t.key)}>
-                          {trying === t.key ? "Stop preview" : "Preview"}
+                        <button className="ghost" aria-pressed={trying === tpl.key} onClick={() => setTrying(trying === tpl.key ? null : tpl.key)}>
+                          {trying === tpl.key ? t("Stop preview") : t("Preview")}
                         </button>
                         {mayEdit && (
                           <>
-                            <button onClick={() => void applyTemplate(t.key, false)}>Apply layout</button>
-                            <button onClick={() => void applyTemplate(t.key, true)}>Apply full theme</button>
+                            <button onClick={() => void applyTemplate(tpl.key, false)}>{t("Apply layout")}</button>
+                            <button onClick={() => void applyTemplate(tpl.key, true)}>{t("Apply full theme")}</button>
                           </>
                         )}
                       </div>
@@ -354,15 +357,15 @@ export function Design() {
           {tab === "layout" && (
             <>
             <section className="card">
-              <h2>Layout</h2>
+              <h2>{t("Layout")}</h2>
               <div className="grid-2">
                 {LAYOUT_CHOICES.map((c) => (
                   <label key={c.key}>
-                    {c.label}
+                    {t(c.label)}
                     <Select value={draft.layout[c.key]} onChange={(e) => setLayout({ [c.key]: e.target.value } as Partial<Layout>)}>
                       {Object.entries(c.options).map(([v, label]) => (
                         <option key={v} value={v}>
-                          {label}
+                          {t(label)}
                         </option>
                       ))}
                     </Select>
@@ -370,8 +373,8 @@ export function Design() {
                 ))}
               </div>
               <div className="field-row">
-                <span className="field-label">Menu density</span>
-                <div className="segmented small-seg" role="group" aria-label="Menu density">
+                <span className="field-label">{t("Menu density")}</span>
+                <div className="segmented small-seg" role="group" aria-label={t("Menu density")}>
                   {(
                     [
                       ["compact", "Compact"],
@@ -380,11 +383,11 @@ export function Design() {
                     ] as const
                   ).map(([v, label]) => (
                     <button key={v} className={(draft.branding.density ?? "balanced") === v ? "on" : ""} aria-pressed={(draft.branding.density ?? "balanced") === v} onClick={() => setBranding({ density: v })}>
-                      {label}
+                      {t(label)}
                     </button>
                   ))}
                 </div>
-                <span className="muted small">Space between dishes and sections. Compact suits long casual menus; spacious suits short premium ones.</span>
+                <span className="muted small">{t("Space between dishes and sections. Compact suits long casual menus; spacious suits short premium ones.")}</span>
               </div>
             </section>
             </>
@@ -392,14 +395,14 @@ export function Design() {
           {tab === "typography" && (
             <>
             <section className="card">
-              <h2>Typography</h2>
-              <p className="muted small">Arabic is set on its own: pick Arabic fonts, or link them to the English ones. Check both languages with EN | AR above the preview.</p>
+              <h2>{t("Typography")}</h2>
+              <p className="muted small">{t("Arabic is set on its own: pick Arabic fonts, or link them to the English ones. Check both languages with EN | AR above the preview.")}</p>
               <div className="type-block">
-                <h3 className="eyebrow">English</h3>
+                <h3 className="eyebrow">{t("English")}</h3>
                 <div className="grid-2">
                   {(["display", "body"] as const).map((role) => (
                     <label key={role}>
-                      {role === "display" ? "Heading font" : "Body font"}
+                      {role === "display" ? t("Heading font") : t("Body font")}
                       <FontSelect fonts={library.data!.fonts} role={role} value={draft.branding.fonts[role]} onChange={(v) => setBranding({ fonts: { ...draft.branding.fonts, [role]: v } })} />
                     </label>
                   ))}
@@ -407,7 +410,7 @@ export function Design() {
               </div>
               <div className="type-block">
                 <div className="card-head">
-                  <h3 className="eyebrow">Arabic</h3>
+                  <h3 className="eyebrow">{t("Arabic")}</h3>
                   <label className="check">
                     <input
                       type="checkbox"
@@ -420,16 +423,16 @@ export function Design() {
                         })
                       }
                     />
-                    Link English and Arabic fonts
+                    {t("Link English and Arabic fonts")}
                   </label>
                 </div>
                 {linkedFonts ? (
-                  <p className="muted small">Arabic uses {fontName(draft.branding.fonts.display)} for headings and {fontName(draft.branding.fonts.body)} for text.</p>
+                  <p className="muted small">{t("Arabic uses {heading} for headings and {body} for text.", { heading: fontName(draft.branding.fonts.display), body: fontName(draft.branding.fonts.body) })}</p>
                 ) : (
                   <div className="grid-2">
                     {(["displayAr", "bodyAr"] as const).map((role) => (
                       <label key={role}>
-                        {role === "displayAr" ? "Heading font" : "Body font"}
+                        {role === "displayAr" ? t("Heading font") : t("Body font")}
                         <FontSelect
                           fonts={library.data!.fonts}
                           role={role === "displayAr" ? "display" : "body"}
@@ -445,23 +448,23 @@ export function Design() {
                 </p>
               </div>
               <div className="type-block">
-                <h3 className="eyebrow">Size and spacing</h3>
+                <h3 className="eyebrow">{t("Size and spacing")}</h3>
                 <div className="grid-2">
                   <label>
-                    Base text size ({Math.round(draft.branding.typeScale * 100)}%)
+                    {t("Base text size ({n}%)", { n: Math.round(draft.branding.typeScale * 100) })}
                     <input type="range" min={0.9} max={1.2} step={0.05} value={draft.branding.typeScale} onChange={(e) => setBranding({ typeScale: Number(e.target.value) })} />
                   </label>
                   <label>
-                    Heading scale ({Math.round((draft.branding.headingScale ?? 1) * 100)}%)
+                    {t("Heading scale ({n}%)", { n: Math.round((draft.branding.headingScale ?? 1) * 100) })}
                     <input type="range" min={0.85} max={1.3} step={0.05} value={draft.branding.headingScale ?? 1} onChange={(e) => setBranding({ headingScale: Number(e.target.value) })} />
                   </label>
                 </div>
                 <div className="field-row">
-                  <span className="field-label">Line height</span>
-                  <div className="segmented small-seg" role="group" aria-label="Line height">
+                  <span className="field-label">{t("Line height")}</span>
+                  <div className="segmented small-seg" role="group" aria-label={t("Line height")}>
                     {(["tight", "normal", "relaxed"] as const).map((v) => (
                       <button key={v} className={(draft.branding.lineHeight ?? "normal") === v ? "on" : ""} aria-pressed={(draft.branding.lineHeight ?? "normal") === v} onClick={() => setBranding({ lineHeight: v })}>
-                        {v[0]!.toUpperCase() + v.slice(1)}
+                        {t(v[0]!.toUpperCase() + v.slice(1))}
                       </button>
                     ))}
                   </div>
@@ -474,20 +477,20 @@ export function Design() {
             <>
             <section className="card">
               <div className="card-head">
-                <h2>Colors</h2>
-                <div className="segmented small-seg" role="group" aria-label="Color editing">
+                <h2>{t("Colors")}</h2>
+                <div className="segmented small-seg" role="group" aria-label={t("Color editing")}>
                   <button className={colorMode === "simple" ? "on" : ""} aria-pressed={colorMode === "simple"} onClick={() => toSimple()}>
-                    Simple
+                    {t("Simple")}
                   </button>
                   <button className={colorMode === "advanced" ? "on" : ""} aria-pressed={colorMode === "advanced"} onClick={() => setColorMode("advanced")}>
-                    Advanced
+                    {t("Advanced")}
                   </button>
                 </div>
               </div>
 
               <div className="field-row">
-                <span className="field-label">Guest appearance</span>
-                <div className="segmented small-seg" role="group" aria-label="Guest appearance">
+                <span className="field-label">{t("Guest appearance")}</span>
+                <div className="segmented small-seg" role="group" aria-label={t("Guest appearance")}>
                   {(
                     [
                       ["auto", "Follow device"],
@@ -501,7 +504,7 @@ export function Design() {
                       aria-pressed={draft.branding.colorScheme === v}
                       onClick={() => setBranding({ colorScheme: v, dark: v === "light" ? draft.branding.dark : (draft.branding.dark ?? (draft.branding.simple ? derivePalettes(draft.branding.simple).dark : structuredClone(draft.branding.light))) })}
                     >
-                      {label}
+                      {t(label)}
                     </button>
                   ))}
                 </div>
@@ -510,35 +513,35 @@ export function Design() {
               {colorMode === "simple" ? (
                 <div className="stack">
                   <div className="field-row">
-                    <span className="field-label">Brand accent</span>
+                    <span className="field-label">{t("Brand accent")}</span>
                     <label className="accent-pick">
                       <input type="color" value={simple.accent} onChange={(e) => setSimple({ ...simple, accent: e.target.value.toUpperCase() })} />
                       <input
                         className="hex"
-                        aria-label="Brand accent hex"
+                        aria-label={t("Brand accent hex")}
                         defaultValue={simple.accent}
                         key={simple.accent}
                         onBlur={(e) => /^#[0-9a-fA-F]{6}$/.test(e.target.value.trim()) && setSimple({ ...simple, accent: e.target.value.trim().toUpperCase() })}
                       />
                     </label>
-                    <span className="muted small">Used for prices on offer, the Order button and selected states, the same in light and dark.</span>
+                    <span className="muted small">{t("Used for prices on offer, the Order button and selected states, the same in light and dark.")}</span>
                   </div>
                   <div className="field-row">
-                    <span className="field-label">Background character</span>
-                    <div className="segmented small-seg" role="group" aria-label="Background character">
+                    <span className="field-label">{t("Background character")}</span>
+                    <div className="segmented small-seg" role="group" aria-label={t("Background character")}>
                       {(["warm", "neutral", "cool"] as const).map((v) => (
                         <button key={v} className={simple.character === v ? "on" : ""} aria-pressed={simple.character === v} onClick={() => setSimple({ ...simple, character: v })}>
-                          {v[0]!.toUpperCase() + v.slice(1)}
+                          {t(v[0]!.toUpperCase() + v.slice(1))}
                         </button>
                       ))}
                     </div>
                   </div>
                   <div className="field-row">
-                    <span className="field-label">Contrast</span>
-                    <div className="segmented small-seg" role="group" aria-label="Contrast">
+                    <span className="field-label">{t("Contrast")}</span>
+                    <div className="segmented small-seg" role="group" aria-label={t("Contrast")}>
                       {(["soft", "standard", "strong"] as const).map((v) => (
                         <button key={v} className={simple.contrast === v ? "on" : ""} aria-pressed={simple.contrast === v} onClick={() => setSimple({ ...simple, contrast: v })}>
-                          {v[0]!.toUpperCase() + v.slice(1)}
+                          {t(v[0]!.toUpperCase() + v.slice(1))}
                         </button>
                       ))}
                     </div>
@@ -547,7 +550,7 @@ export function Design() {
                     {(["light", "dark"] as const).map((m) => {
                       const pal = draft.branding[m] ?? draft.branding.light;
                       return (
-                        <span key={m} className="swatch-set" title={`${m} colors`}>
+                        <span key={m} className="swatch-set" title={m === "light" ? t("Light colors") : t("Dark colors")}>
                           {[pal.bg, pal.surface, pal.line, pal.muted, pal.ink, pal.accent].map((c, i) => (
                             <span key={i} style={{ background: c }} />
                           ))}
@@ -555,26 +558,26 @@ export function Design() {
                       );
                     })}
                   </div>
-                  {!draft.branding.simple && <p className="muted small">Your colors were set one by one. Changing any choice here replaces them with derived colors (you can undo).</p>}
+                  {!draft.branding.simple && <p className="muted small">{t("Your colors were set one by one. Changing any choice here replaces them with derived colors (you can undo).")}</p>}
                 </div>
               ) : (
                 <>
                   <div className="field-row">
-                    <span className="field-label">Editing</span>
-                    <div className="segmented small-seg" role="group" aria-label="Editing light or dark colors">
+                    <span className="field-label">{t("Editing")}</span>
+                    <div className="segmented small-seg" role="group" aria-label={t("Editing light or dark colors")}>
                       <button className={scheme === "light" ? "on" : ""} aria-pressed={scheme === "light"} onClick={() => setScheme("light")}>
-                        Light
+                        {t("Light")}
                       </button>
                       <button className={scheme === "dark" ? "on" : ""} aria-pressed={scheme === "dark"} onClick={() => setScheme("dark")}>
-                        Dark
+                        {t("Dark")}
                       </button>
                     </div>
                   </div>
                   {scheme === "dark" && !draft.branding.dark ? (
                     <div className="stack">
-                      <p className="muted">No dark colors, so the menu always shows light.</p>
+                      <p className="muted">{t("No dark colors, so the menu always shows light.")}</p>
                       <div>
-                        <button onClick={() => setBranding({ dark: structuredClone(draft.branding.light), simple: null })}>Add dark colors</button>
+                        <button onClick={() => setBranding({ dark: structuredClone(draft.branding.light), simple: null })}>{t("Add dark colors")}</button>
                       </div>
                     </div>
                   ) : (
@@ -585,7 +588,7 @@ export function Design() {
                           <label key={k} className="color">
                             <input type="color" value={value} onChange={(e) => setColor(scheme, k, e.target.value.toUpperCase())} />
                             <span>
-                              {COLOR_LABELS[k]}
+                              {t(COLOR_LABELS[k])}
                               <small className="muted block">{value}</small>
                             </span>
                           </label>
@@ -595,7 +598,7 @@ export function Design() {
                   )}
                   {scheme === "dark" && draft.branding.dark && draft.branding.colorScheme === "light" && (
                     <button className="ghost" onClick={() => setBranding({ dark: null, simple: null })}>
-                      Remove dark colors
+                      {t("Remove dark colors")}
                     </button>
                   )}
                 </>
@@ -608,8 +611,8 @@ export function Design() {
           {tab === "components" && (
             <>
             <section className="card">
-              <h2>Dishes</h2>
-              <p className="muted small">Curated looks for photos, the section bar, prices and sold-out dishes. Each one is checked in the preview.</p>
+              <h2>{t("Dishes")}</h2>
+              <p className="muted small">{t("Curated looks for photos, the section bar, prices and sold-out dishes. Each one is checked in the preview.")}</p>
               {draft.layout.card === "list" && (
                 <Choice label="Photos" value={comp.photo ?? "thumb"} onChange={(v) => setComponents({ photo: v })} options={[["thumb", "Small, beside the text"], ["large", "Large, above the text"]]} />
               )}
@@ -630,48 +633,48 @@ export function Design() {
               />
             </section>
             <section className="card">
-              <h2>Section bar</h2>
+              <h2>{t("Section bar")}</h2>
               <Choice label="Style" value={comp.nav ?? "chips"} onChange={(v) => setComponents({ nav: v })} options={[["chips", "Chips"], ["tabs", "Tabs with an underline"]]} />
               <Choice label="While scrolling" value={comp.sticky === false ? "scroll" : "stick"} onChange={(v) => setComponents({ sticky: v === "stick" ? undefined : false })} options={[["stick", "Stays at the top"], ["scroll", "Scrolls away"]]} hint="The search box moves with the section bar." />
             </section>
             <section className="card">
-              <h2>Shape &amp; depth</h2>
-              <p className="muted small">Keep these restrained: small corners and soft or no shadows read best on a phone.</p>
+              <h2>{t("Shape & depth")}</h2>
+              <p className="muted small">{t("Keep these restrained: small corners and soft or no shadows read best on a phone.")}</p>
               <div className="grid-2">
                 <label>
-                  Corner roundness ({draft.branding.radius}px)
+                  {t("Corner roundness ({n}px)", { n: draft.branding.radius })}
                   <input type="range" min={0} max={28} step={1} value={draft.branding.radius} onChange={(e) => setBranding({ radius: Number(e.target.value) })} />
                 </label>
                 <label>
-                  Buttons
+                  {t("Buttons")}
                   <Select value={draft.branding.buttonShape} onChange={(e) => setBranding({ buttonShape: e.target.value as Branding["buttonShape"] })}>
-                    <option value="pill">Pill</option>
-                    <option value="rounded">Rounded</option>
-                    <option value="square">Square</option>
+                    <option value="pill">{t("Pill")}</option>
+                    <option value="rounded">{t("Rounded")}</option>
+                    <option value="square">{t("Square")}</option>
                   </Select>
                 </label>
                 <label>
-                  Shadows
+                  {t("Shadows")}
                   <Select value={draft.branding.shadow} onChange={(e) => setBranding({ shadow: e.target.value as Branding["shadow"] })}>
-                    <option value="none">None</option>
-                    <option value="soft">Soft</option>
-                    <option value="deep">Deep</option>
+                    <option value="none">{t("None")}</option>
+                    <option value="soft">{t("Soft")}</option>
+                    <option value="deep">{t("Deep")}</option>
                   </Select>
                 </label>
                 <label>
-                  Page background
+                  {t("Page background")}
                   <Select
                     value={draft.branding.background.kind}
                     onChange={(e) => setBranding({ background: e.target.value === "image" ? { kind: "image", imageUrl: "" } : { kind: e.target.value as "plain" | "paper" } })}
                   >
-                    <option value="plain">Plain</option>
-                    <option value="paper">Paper texture</option>
-                    <option value="image">An image</option>
+                    <option value="plain">{t("Plain")}</option>
+                    <option value="paper">{t("Paper texture")}</option>
+                    <option value="image">{t("An image")}</option>
                   </Select>
                 </label>
                 {draft.branding.background.kind === "image" && (
                   <label>
-                    Background image link (https)
+                    {t("Background image link (https)")}
                     <input type="url" value={draft.branding.background.imageUrl} onChange={(e) => setBranding({ background: { kind: "image", imageUrl: e.target.value.trim() } })} />
                   </label>
                 )}
@@ -682,14 +685,14 @@ export function Design() {
           {tab === "assets" && (
             <>
             <section className="card">
-              <h2>Logo and links</h2>
+              <h2>{t("Logo and links")}</h2>
               <div className="grid-2">
                 <label>
-                  Logo image link (https)
-                  <input type="url" value={draft.branding.logoUrl?.startsWith("/media/") ? "" : (draft.branding.logoUrl ?? "")} onChange={(e) => setBranding({ logoUrl: e.target.value.trim() || null })} placeholder={draft.branding.logoUrl?.startsWith("/media/") ? "Uploaded logo" : "https://…"} />
+                  {t("Logo image link (https)")}
+                  <input type="url" value={draft.branding.logoUrl?.startsWith("/media/") ? "" : (draft.branding.logoUrl ?? "")} onChange={(e) => setBranding({ logoUrl: e.target.value.trim() || null })} placeholder={draft.branding.logoUrl?.startsWith("/media/") ? t("Uploaded logo") : "https://…"} />
                 </label>
                 <label>
-                  Or upload the logo (PNG, JPG or WebP, up to 2 MB)
+                  {t("Or upload the logo (PNG, JPG or WebP, up to 2 MB)")}
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
@@ -707,19 +710,19 @@ export function Design() {
                 </label>
                 {(["instagram", "facebook", "tiktok", "whatsapp", "phone", "website"] as const).map((k) => (
                   <label key={k}>
-                    {k === "whatsapp" ? "WhatsApp" : k === "tiktok" ? "TikTok" : k[0]!.toUpperCase() + k.slice(1)}
+                    {k === "whatsapp" ? "WhatsApp" : k === "tiktok" ? "TikTok" : t(k[0]!.toUpperCase() + k.slice(1))}
                     <input value={draft.branding.social[k] ?? ""} onChange={(e) => setBranding({ social: { ...draft.branding.social, [k]: e.target.value.trim() || undefined } })} />
                   </label>
                 ))}
               </div>
             </section>
             <section className="card">
-              <h2>Menu footer</h2>
-              <p className="muted small">One short line under every branch menu, for example about taxes and service. Leave both empty to show nothing.</p>
+              <h2>{t("Menu footer")}</h2>
+              <p className="muted small">{t("One short line under every branch menu, for example about taxes and service. Leave both empty to show nothing.")}</p>
               <div className="grid-2">
                 {(["en", "ar"] as const).map((l) => (
                   <label key={l}>
-                    {l === "en" ? "English" : "Arabic"}
+                    {l === "en" ? t("English") : t("Arabic")}
                     <input
                       dir={l === "ar" ? "rtl" : "ltr"}
                       lang={l}
@@ -740,7 +743,7 @@ export function Design() {
           {tab === "features" && (
             <>
             <section className="card">
-              <h2>Guest features</h2>
+              <h2>{t("Guest features")}</h2>
               {(
                 [
                   ["search", "Search", "Guests can search dishes by name or description."],
@@ -750,12 +753,12 @@ export function Design() {
                 <label className="check" key={k}>
                   <input type="checkbox" checked={draft.branding.features?.[k] !== false} onChange={(e) => setBranding({ features: { ...draft.branding.features, [k]: e.target.checked } })} />
                   <span>
-                    {label}
-                    <span className="muted small"> · {hint}</span>
+                    {t(label)}
+                    <span className="muted small"> · {t(hint)}</span>
                   </span>
                 </label>
               ))}
-              <p className="muted small">Both are on unless you switch them off. Guests see the change once you publish the design.</p>
+              <p className="muted small">{t("Both are on unless you switch them off. Guests see the change once you publish the design.")}</p>
             </section>
             </>
           )}
@@ -777,13 +780,13 @@ export function Design() {
           />
           {tried && compare === "draft" && (
             <p className="small preview-note">
-              Previewing {tried.name.en}. Nothing is applied.{" "}
+              {t("Previewing {name}. Nothing is applied.", { name: ln(tried.name) })}{" "}
               <button className="link" onClick={() => setTrying(null)}>
-                Stop preview
+                {t("Stop preview")}
               </button>
             </p>
           )}
-          {compare === "live" && <p className="small preview-note">Showing the live design guests see now. Switch to Draft to see your changes.</p>}
+          {compare === "live" && <p className="small preview-note">{t("Showing the live design guests see now. Switch to Draft to see your changes.")}</p>}
           <MenuPreview
             branchId={shownBranch}
             draft={shownDraft}
@@ -793,7 +796,7 @@ export function Design() {
             device={device}
             fallback={<ThemePreview draft={compare === "live" && s.liveDesign ? s.liveDesign : shownDraft} scheme={previewScheme} lang={lang} brandName={lang === "ar" ? (brand?.nameAr ?? "") : (brand?.nameEn ?? "")} />}
           />
-          <p className="muted small">Updates as you edit, before saving. Scroll inside the preview to see the whole menu.</p>
+          <p className="muted small">{t("Updates as you edit, before saving. Scroll inside the preview to see the whole menu.")}</p>
         </section>
       </div>
     </>
@@ -806,15 +809,15 @@ const COMPONENT_DEFAULTS: Components = { photo: "thumb", fit: "cover", placehold
 function Choice<V extends string>({ label, value, options, onChange, hint }: { label: string; value: V | string; options: readonly (readonly [V, string])[]; onChange: (v: V) => void; hint?: string }) {
   return (
     <div className="field-row">
-      <span className="field-label">{label}</span>
-      <div className="segmented small-seg" role="group" aria-label={label}>
+      <span className="field-label">{t(label)}</span>
+      <div className="segmented small-seg" role="group" aria-label={t(label)}>
         {options.map(([v, text]) => (
           <button key={v} className={value === v ? "on" : ""} aria-pressed={value === v} onClick={() => onChange(v)}>
-            {text}
+            {t(text)}
           </button>
         ))}
       </div>
-      {hint && <span className="muted small">{hint}</span>}
+      {hint && <span className="muted small">{t(hint)}</span>}
     </div>
   );
 }
@@ -834,40 +837,40 @@ function PreviewToolbar(props: {
   const { branches } = useOrg();
   const mine = branches.filter((b) => b.brandId === props.brandId);
   return (
-    <div className="preview-toolbar" role="toolbar" aria-label="Preview">
+    <div className="preview-toolbar" role="toolbar" aria-label={t("Preview")}>
       {mine.length > 1 ? (
-        <Select value={props.branchId ?? ""} onChange={(e) => props.setBranchId(e.target.value)} aria-label="Preview branch">
+        <Select value={props.branchId ?? ""} onChange={(e) => props.setBranchId(e.target.value)} aria-label={t("Preview branch")}>
           {mine.map((b) => (
             <option key={b.id} value={b.id}>
-              {b.nameEn}
+              {nm(b)}
             </option>
           ))}
         </Select>
       ) : (
-        <span className="small muted">{mine[0]?.nameEn ?? "Sample menu"}</span>
+        <span className="small muted">{nm(mine[0]) || t("Sample menu")}</span>
       )}
-      <div className="segmented small-seg" role="group" aria-label="Device">
+      <div className="segmented small-seg" role="group" aria-label={t("Device")}>
         {(Object.keys(DEVICES) as Device[]).map((d) => (
           <button key={d} className={props.device === d ? "on" : ""} aria-pressed={props.device === d} onClick={() => props.setDevice(d)}>
-            {DEVICES[d].label}
+            {t(DEVICES[d].label)}
           </button>
         ))}
       </div>
-      <div className="segmented small-seg" role="group" aria-label="Light or dark">
+      <div className="segmented small-seg" role="group" aria-label={t("Light or dark")}>
         <button className={props.scheme === "light" ? "on" : ""} aria-pressed={props.scheme === "light"} onClick={() => props.setScheme("light")}>
-          Light
+          {t("Light")}
         </button>
         <button
           className={props.scheme === "dark" ? "on" : ""}
           aria-pressed={props.scheme === "dark"}
           disabled={!props.hasDark}
-          title={props.hasDark ? undefined : "This design has no dark colors yet (Colors tab)"}
+          title={props.hasDark ? undefined : t("This design has no dark colors yet (Colors tab)")}
           onClick={() => props.setScheme("dark")}
         >
-          Dark
+          {t("Dark")}
         </button>
       </div>
-      <div className="segmented small-seg" role="group" aria-label="Preview language">
+      <div className="segmented small-seg" role="group" aria-label={t("Preview language")}>
         <button className={props.lang === "en" ? "on" : ""} aria-pressed={props.lang === "en"} onClick={() => props.setLang("en")}>
           EN
         </button>
@@ -921,10 +924,11 @@ function MenuPreview({ branchId, draft, live, scheme, lang, device, fallback }: 
   const frameHeight = Math.max(320, room.h - (device === "mobile" ? 20 : 0)) / scale;
   return (
     <div className="preview-stage" ref={box}>
-      <div className={device === "mobile" ? "phone" : "screen"} style={{ width: width * scale + (device === "mobile" ? 20 : 2), height: device === "mobile" ? undefined : frameHeight * scale + 2 }}>
+      {/* Left to right even in the Arabic dashboard: the scaled page is pinned to its top-left corner. */}
+      <div className={device === "mobile" ? "phone" : "screen"} dir="ltr" style={{ width: width * scale + (device === "mobile" ? 20 : 2), height: device === "mobile" ? undefined : frameHeight * scale + 2 }}>
         {html ? (
           <iframe
-            title="Design preview"
+            title={t("Design preview")}
             srcDoc={html}
             sandbox="allow-scripts"
             style={{ width, height: device === "mobile" ? `${100 / scale}%` : frameHeight, transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: "0 0" }}
@@ -965,8 +969,8 @@ function Accessibility({ branding }: { branding: Branding }) {
   return (
     <div className="a11y">
       <button className="link quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
-        Accessibility: ✓ {passed} passed{warned ? ` · ⚠ ${warned} ${warned === 1 ? "warning" : "warnings"}` : ""}
-        {failed ? ` · ✕ ${failed} too low` : ""}
+        {t("Accessibility: ✓ {n} passed", { n: passed })}{warned ? ` · ⚠ ${tn(warned, "{n} warning", "{n} warnings")}` : ""}
+        {failed ? ` · ✕ ${t("{n} too low", { n: failed })}` : ""}
       </button>
       {open && (
         <table className="a11y-table small">
@@ -976,10 +980,10 @@ function Accessibility({ branding }: { branding: Branding }) {
                 <tr key={mode + c.label} className={c.level}>
                   <td>{c.level === "pass" ? "✓" : c.level === "warn" ? "⚠" : "✕"}</td>
                   <td>
-                    {c.label} <span className="muted">({mode})</span>
+                    {t(c.label)} <span className="muted">({mode === "light" ? t("light") : t("dark")})</span>
                   </td>
                   <td className="num">
-                    {c.ratio}:1 <span className="muted">aim {c.target}</span>
+                    {c.ratio}:1 <span className="muted">{t("aim {target}", { target: c.target })}</span>
                   </td>
                 </tr>
               )),
@@ -1059,8 +1063,8 @@ function ThemePreview({ draft, scheme, lang, brandName }: { draft: DesignDraft; 
 /** An uploaded logo lives on the guest site; the dashboard reads the same file through the API. */
 const logoSrc = (url: string) => (url.startsWith("/media/") ? `/api${url}` : url);
 
-const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-const shortDateTime = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" });
+const shortDateTime = (iso: string) => new Date(iso).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** Publish the saved design to branches: a new design version, without the rest of their drafts. */
 function Release({ brandId, state, dirty, onDone }: { brandId: string; state: DesignState; dirty: boolean; onDone: () => void }) {
@@ -1071,58 +1075,59 @@ function Release({ brandId, state, dirty, onDone }: { brandId: string; state: De
   const [chosen, setChosen] = useState<string[]>(outdated);
   const [done, setDone] = useState<string | null>(null);
   const { busy, error, run } = useAction();
-  const nameOf = (b: DesignState["branches"][number]) => b.name.en || branches.find((x) => x.id === b.branchId)?.nameEn || "";
+  const nameOf = (b: DesignState["branches"][number]) => ln(b.name) || nm(branches.find((x) => x.id === b.branchId)) || "";
   const next = state.changes.length || !state.live ? (state.live?.version ?? 0) + 1 : state.live.version;
   const release = async () => {
     const picked = state.branches.filter((b) => chosen.includes(b.branchId)).map(nameOf);
     const ok = await ask({
-      title: `Publish design v${next}?`,
-      body: `To ${picked.join(", ")}. No menu items, prices or availability changes will be published.`,
-      confirmLabel: "Publish design",
+      title: t("Publish design v{version}?", { version: next }),
+      body: t("To {branches}. No menu items, prices or availability changes will be published.", { branches: picked.join(t(", ")) }),
+      confirmLabel: t("Publish design"),
     });
     if (!ok) return;
     const r = await run(() => api<{ version: number | null; results: { branchId: string; status: string }[] }>("POST", `/brands/${brandId}/design/release`, { branchIds: chosen }));
     if (r) {
       const n = r.results.filter((x) => x.status === "published").length;
       const never = r.results.filter((x) => x.status === "never_published").length;
-      setDone(`Design${r.version ? ` v${r.version}` : ""} published to ${n} ${n === 1 ? "branch" : "branches"}.${never ? ` ${never} not yet published, so they'll get it at their first publish.` : ""}`);
+      const head = r.version ? tn(n, "Design v{version} published to {n} branch.", "Design v{version} published to {n} branches.", { version: r.version }) : tn(n, "Design published to {n} branch.", "Design published to {n} branches.");
+      setDone(never ? `${head} ${tn(never, "{n} not yet published, so they'll get it at their first publish.", "{n} not yet published, so they'll get it at their first publish.")}` : head);
       onDone();
     }
   };
   if (!can("publish"))
     return (
       <section className="card release">
-        <h2>Publish design</h2>
-        <p className="muted">Publishing the design needs a brand manager or an Owner. Your saved draft is ready for them.</p>
+        <h2>{t("Publish design")}</h2>
+        <p className="muted">{t("Publishing the design needs a brand manager or an Owner. Your saved draft is ready for them.")}</p>
       </section>
     );
   return (
     <section className="card release">
-      <h2>Publish design</h2>
+      <h2>{t("Publish design")}</h2>
       {state.changes.length > 0 && (
         <div className="release-changes">
           <p className="small">
             <strong>
-              {state.changes.length} design {state.changes.length === 1 ? "change" : "changes"}
+              {tn(state.changes.length, "{n} design change", "{n} design changes")}
             </strong>{" "}
-            <span className="muted">since {state.live ? `v${state.live.version}` : "the live menus"}</span>
+            <span className="muted">{state.live ? t("since v{version}", { version: state.live.version }) : t("since the live menus")}</span>
           </p>
           <ul className="problems small">
             {state.changes.map((c, i) => (
-              <li key={i}>{c}</li>
+              <li key={i}>{tr(c)}</li>
             ))}
           </ul>
         </div>
       )}
       <div className="quick-pick small">
         <button className="link" onClick={() => setChosen(state.branches.map((b) => b.branchId))}>
-          Select all
+          {t("Select all")}
         </button>
         <button className="link" onClick={() => setChosen(outdated)}>
-          Select outdated
+          {t("Select outdated")}
         </button>
         <button className="link" onClick={() => setChosen([])}>
-          Clear
+          {t("Clear")}
         </button>
       </div>
       {state.branches.map((b) => (
@@ -1132,21 +1137,21 @@ function Release({ brandId, state, dirty, onDone }: { brandId: string; state: De
             {nameOf(b)}
             <span className="muted small block">
               {!b.published
-                ? "Not published yet"
-                : `${b.liveVersion ? `Live v${b.liveVersion}` : "Live: earlier design"}${b.livePublishedAt ? ` · ${shortDateTime(b.livePublishedAt)}` : ""}`}
+                ? t("Not published yet")
+                : `${b.liveVersion ? t("Live v{version}", { version: b.liveVersion }) : t("Live: earlier design")}${b.livePublishedAt ? ` · ${shortDateTime(b.livePublishedAt)}` : ""}`}
             </span>
           </span>
-          {b.upToDate ? <span className="pill ok">Up to date</span> : b.published ? <span className="pill warn">Update available</span> : null}
+          {b.upToDate ? <span className="pill ok">{t("Up to date")}</span> : b.published ? <span className="pill warn">{t("Update available")}</span> : null}
         </label>
       ))}
-      <p className="muted small">No menu items, prices or availability changes will be published. Banners go out with the design.</p>
-      {dirty && <Notice kind="warning">Save the draft first. Only the saved draft is published.</Notice>}
+      <p className="muted small">{t("No menu items, prices or availability changes will be published. Banners go out with the design.")}</p>
+      {dirty && <Notice kind="warning">{t("Save the draft first. Only the saved draft is published.")}</Notice>}
       <Notice kind="success">{done}</Notice>
       <Notice kind="error">{error}</Notice>
       <div className="row-end">
-        <Link to={`/brands/${brandId}/banners`}>Banners</Link>
+        <Link to={`/brands/${brandId}/banners`}>{t("Banners")}</Link>
         <button className="primary" disabled={busy || dirty || !chosen.length || !state.saved} onClick={() => void release()}>
-          {busy ? "Publishing…" : "Publish design"}
+          {busy ? t("Publishing…") : t("Publish design")}
         </button>
       </div>
     </section>
