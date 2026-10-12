@@ -119,12 +119,12 @@ export function LangProvider({ children }: { children: (lang: Lang) => ReactNode
 
       const OUT = ms("--switch-out-ms", 420);
       const IN = ms("--switch-in-ms", 680);
-      // One side swipe (Omar, 2026-10-12): Arabic to English swipes right, English to Arabic swipes
-      // left. Each piece moves on its own (Omar, 2026-10-12: "each element looks separate"): the rail,
+      // One side swipe (Omar, 2026-10-12): Arabic to English swipes left, English to Arabic swipes
+      // right. Each piece moves on its own (Omar, 2026-10-12: "each element looks separate"): the rail,
       // sidebar, top bar and the background card each swipe as a panel, one after another starting
       // from the side they're heading to, and the cards on the background card add a smaller swipe
       // of their own. The layout mirrors, then the translated pieces follow in from the other side.
-      const d = next === "en" ? 1 : -1;
+      const d = next === "en" ? -1 : 1;
       const swipeOut = "cubic-bezier(.5,0,.75,.35)";
       const swipeIn = "cubic-bezier(.16,.84,.3,1)";
       const PANEL_GAP = 60;
@@ -135,7 +135,7 @@ export function LangProvider({ children }: { children: (lang: Lang) => ReactNode
           const r = el.getBoundingClientRect();
           return r.bottom > 0 && r.top < innerHeight && r.width > 0;
         });
-      // Leading edge first: going right, the piece furthest right moves first.
+      // Leading edge first: going right, the piece furthest right moves first (and the reverse going left).
       const lead = (els: HTMLElement[]) => {
         const x = new Map(els.map((el) => [el, el.getBoundingClientRect().left] as const));
         return els.sort((a, b) => d * (x.get(b)! - x.get(a)!));
