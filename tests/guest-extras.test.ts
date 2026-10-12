@@ -82,6 +82,19 @@ describe("search and Order list toggles", () => {
     await seed.call("POST", `/brands/${seed.brandId}/design/release`, { branchIds: [seed.branchA.id] });
     expect(await html(`/m/${seed.branchA.qrToken}`)).toMatch(/<html lang="en" dir="ltr">/);
   });
+
+  it("also switch off favorites, diet filters and the language switch, each named in the publish summary", async () => {
+    const d = await seed.call<{ revision: number }>("GET", `/brands/${seed.brandId}/design`);
+    await seed.call("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { features: { favorites: false, diets: false, language: false } } });
+    const state = await seed.call<{ changes: string[] }>("GET", `/brands/${seed.brandId}/design`);
+    expect(state.changes).toContain("Guest features: favorites off, diet filters off, language switch off");
+    await seed.call("POST", `/brands/${seed.brandId}/design/release`, { branchIds: [seed.branchA.id] });
+    expect(await html(`/m/${seed.branchA.qrToken}`)).toMatch(/<html lang="en" dir="ltr" class="no-favs no-diets no-lang">/);
+    const back = await seed.call<{ revision: number }>("GET", `/brands/${seed.brandId}/design`);
+    await seed.call("PATCH", `/brands/${seed.brandId}/design`, { revision: back.revision, branding: { features: { favorites: true, diets: true, language: true } } });
+    await seed.call("POST", `/brands/${seed.brandId}/design/release`, { branchIds: [seed.branchA.id] });
+    expect(await html(`/m/${seed.branchA.qrToken}`)).toMatch(/<html lang="en" dir="ltr">/);
+  });
 });
 
 describe("nothing available right now", () => {

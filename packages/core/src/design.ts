@@ -217,8 +217,16 @@ export function componentClasses(c: Components | null | undefined): string[] {
 export interface GuestFeatures {
   search?: boolean;
   order?: boolean;
+  /** The heart on each dish and the Favorites chip. */
+  favorites?: boolean;
+  /** The "Show only" vegetarian, vegan… chips (they show only when dishes carry those tags). */
+  diets?: boolean;
+  /** The EN / عربي switch in the header. Off, guests get the language their phone asks for. */
+  language?: boolean;
 }
-export const GUEST_FEATURES = ["search", "order"] as const;
+export const GUEST_FEATURES = ["search", "order", "favorites", "diets", "language"] as const;
+/** The class on the guest page's <html> when a feature is off. */
+export const FEATURE_OFF_CLASS: Record<(typeof GUEST_FEATURES)[number], string> = { search: "no-search", order: "no-order", favorites: "no-favs", diets: "no-diets", language: "no-lang" };
 
 /** Whether a guest feature is on for a published design. Every feature is on unless switched off. */
 export const featureOn = (design: Pick<BrandDesign, "branding"> | undefined, k: keyof GuestFeatures) => design?.branding.features?.[k] !== false;
@@ -463,7 +471,7 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
     else if (!(COMPONENT_CHOICES[k as keyof typeof COMPONENT_CHOICES] as readonly string[]).includes(v as string)) problems.push(`components.${k} must be one of ${COMPONENT_CHOICES[k as keyof typeof COMPONENT_CHOICES].join(", ")}`);
   }
   const f = b.features;
-  if (f !== undefined && (typeof f !== "object" || f === null || Array.isArray(f))) problems.push("features must be { search, order }");
+  if (f !== undefined && (typeof f !== "object" || f === null || Array.isArray(f))) problems.push(`features must be { ${GUEST_FEATURES.join(", ")} }`);
   else for (const [k, v] of Object.entries(f ?? {})) {
     if (!(GUEST_FEATURES as readonly string[]).includes(k)) problems.push(`Unknown guest feature "${k}"`);
     else if (typeof v !== "boolean") problems.push(`features.${k} must be true or false`);

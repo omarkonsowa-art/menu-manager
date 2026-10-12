@@ -144,7 +144,7 @@ main{padding:4px 16px 0}
 .closed strong{display:block;color:var(--ink);font:700 19px/1.3 var(--font-display);margin:10px 0 4px}
 .ctas{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px}
 .cta{padding:11px 18px;border-radius:var(--button-radius,999px);background:var(--ink);color:var(--bg);font-weight:600;text-decoration:none}
-body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.tabbar,.sheet .row){display:none!important}
+body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.tabbar,.sheet .row){display:none!important}.no-favs :is(.fav,.favchip,.favnote),.no-diets .diets,.no-lang .lang{display:none!important}
 .fav{border:0;background:none;padding:4px;color:var(--muted);fill:none;display:flex}
 .fav[aria-pressed=true],.favchip{color:var(--ember);fill:currentColor}
 .favchip[aria-pressed=true]{background:var(--ink);color:var(--bg)}

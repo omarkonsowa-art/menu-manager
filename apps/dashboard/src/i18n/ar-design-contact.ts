@@ -31,6 +31,16 @@ export const DESIGN_CONTACT: Dictionary = {
   "Service charge": "رسوم الخدمة",
   Allergens: "مسببات الحساسية",
   "Custom message": "رسالة خاصة",
+  // Guest Features tab
+  Favorites: "المفضلة",
+  "Guests can heart dishes and see only those. Saved on their phone, across the brand's branches.": "يمكن للضيوف تفضيل الأصناف وعرضها وحدها. تُحفظ على موبايلهم وتظهر في كل فروع البراند.",
+  "Diet filters": "فلاتر النظام الغذائي",
+  "Chips such as Vegetarian or Vegan that show only matching dishes. They appear only when dishes carry those tags.": "أزرار مثل نباتي أو نباتي صرف تعرض الأصناف المطابقة فقط. تظهر فقط عندما تحمل الأصناف هذه العلامات.",
+  "Language switch": "تبديل اللغة",
+  "The EN / عربي switch in the header. Off, guests get the language their phone asks for.": "زر EN / عربي في الهيدر. عند إيقافه يرى الضيوف اللغة التي يطلبها موبايلهم.",
+  "All are on unless you switch them off. Guests see the change once you publish the design.": "كل المزايا مفعّلة إلا إذا أوقفتها. يرى الضيوف التغيير بعد نشر التصميم.",
+  "Whether the section bar stays at the top while guests scroll is under Components.": "تثبيت شريط الأقسام أعلى الصفحة أثناء التمرير موجود في «العناصر».",
+  "Open Components": "افتح العناصر",
   English: "الإنجليزية",
   Arabic: "العربية",
 };
