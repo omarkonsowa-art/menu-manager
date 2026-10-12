@@ -1171,3 +1171,69 @@ body.switching-lang .shell, body.switching-lang .auth { pointer-events: none; }
 .surface-pick { display: grid; gap: 4px; text-align: start; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
 .surface-pick.on { border-color: var(--brand-accent); }
 .surface-swatch { display: grid; grid-template-columns: 1fr 1fr; height: 56px; border-radius: 5px; overflow: hidden; border: 1px solid var(--line); }
+
+/* ----- Menu Design: admin polish (spec 62–65) ----- */
+/* Sliders: a quiet well with an ink thumb, instead of the browser's blue. */
+input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; min-height: 0; padding: 0; border: 0; box-shadow: none; background: transparent; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--line-strong); }
+input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line-strong); }
+input[type="range"]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--text-2); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--raised); border: 1.5px solid var(--text-2); box-shadow: var(--lift); }
+input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--raised); border: 1.5px solid var(--text-2); box-shadow: var(--lift); }
+input[type="range"]:focus { outline: 0; }
+input[type="range"]:focus-visible::-webkit-slider-thumb { border-color: var(--accent); }
+input[type="range"]:focus-visible::-moz-range-thumb { border-color: var(--accent); }
+
+/* Statuses read as a small dot and text, not a pill. */
+.state { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.state::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.state.ok { color: var(--ok); }
+.state.ok::before { background: var(--ok); }
+.state.warn { color: var(--warn); }
+.state.warn::before { background: var(--warn); }
+.dh-head .state { margin-inline-start: 2px; }
+
+/* Tertiary links that aren't the main action stay in ink. */
+button.link.quiet { color: var(--text-2); }
+
+/* Themes: tone instead of a box inside a box; the one in use is marked in the accent. */
+.templates { gap: 16px; }
+.template { border: 0; background: var(--bg); border-radius: 10px; padding: 10px 10px 12px; }
+.template.on { box-shadow: inset 0 0 0 1.5px var(--accent); border: 0; }
+.template.trying { box-shadow: inset 0 0 0 1.5px var(--text-2); }
+.template .in-use { color: var(--accent-ink); font-weight: 500; }
+.template-mini { background: var(--hover); }
+.template-actions { gap: 4px; }
+
+/* History and schedules: rows divided by a rule, not boxed. */
+.design-history { gap: 0; }
+.design-history > li { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 2px; }
+.design-history > li:first-child { border-top: 0; padding-top: 4px; }
+.design-history > li.on { border-color: var(--line); box-shadow: inset 3px 0 0 var(--accent); padding-inline-start: 12px; }
+[dir="rtl"] .design-history > li.on { box-shadow: inset -3px 0 0 var(--accent); }
+.dh-actions { gap: 2px; margin-inline-start: -10px; }
+.release-branches tr.on td { background: color-mix(in srgb, var(--hover) 60%, transparent); }
+
+/* Page surfaces: no outline until chosen. */
+.surface-pick { border-color: transparent; background: var(--bg); }
+.surface-pick:hover:not(:disabled) { background: var(--hover); border-color: transparent; }
+.surface-pick.on { border-color: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); }
+
+/* Layout: each choice drawn as a sketch of the guest page. */
+.layout-pick { padding: 12px 0; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.layout-pick:first-of-type { border-top: 0; padding-top: 2px; }
+.layout-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+button.layout-tile { display: grid; gap: 6px; justify-items: start; padding: 8px; border: 0; border-radius: 10px; background: var(--bg); color: var(--text-2); font-size: 0.82rem; font-weight: 500; text-align: start; }
+button.layout-tile:hover:not(:disabled) { background: var(--hover); border: 0; }
+button.layout-tile.on { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); }
+.layout-tile svg { width: 100%; height: auto; aspect-ratio: 64 / 40; border-radius: 6px; background: var(--raised); }
+.layout-tile .ink { fill: var(--text-2); }
+.layout-tile .soft { fill: var(--line-strong); }
+.layout-tile .band { fill: var(--text-2); }
+.layout-tile .on-photo { fill: var(--raised); }
+.layout-tile .frame { fill: none; stroke: var(--line-strong); stroke-width: 1; }
+.layout-tile .empty { fill: none; stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 2; }
+.layout-tile.on .ink, .layout-tile.on .band { fill: var(--text); }
+/* The guest page mirrors in Arabic, so the sketches do too. */
+[dir="rtl"] .layout-tile svg { transform: scaleX(-1); }
+@media (max-width: 520px) { .layout-picks { gap: 6px; } button.layout-tile { padding: 6px; font-size: 0.76rem; } }

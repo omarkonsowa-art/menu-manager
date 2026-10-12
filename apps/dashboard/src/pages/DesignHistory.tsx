@@ -37,7 +37,7 @@ export function DesignHistory(props: { brandId: string; liveVersion: number | nu
             <li key={v.version} className={props.peeking === v.version ? "on" : ""}>
               <div className="dh-head">
                 <strong>v{v.version}</strong>
-                {v.version === props.liveVersion && <span className="pill ok">{t("Live")}</span>}
+                {v.version === props.liveVersion && <span className="state ok">{t("Live")}</span>}
                 <span className="muted small">
                   {[v.publishedBy, when(v.publishedAt), tn(v.branches, "{n} branch", "{n} branches")].filter(Boolean).join(" · ")}
                 </span>
