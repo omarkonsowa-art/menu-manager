@@ -73,6 +73,10 @@ export const LOGO_LIMITS = { bytes: 2 * 1024 * 1024, side: 4000 };
 
 /** Path of an uploaded logo on the guest site (the dashboard shows it through /api). */
 export const logoPath = (brandId: string, id: string, f: PhotoFormat) => `/media/${brandId}/${id}.${EXT[f]}`;
+/** Folders of the brand media library. */
+export const MEDIA_FOLDERS = ["logos", "banners", "backgrounds", "decorative"] as const;
+export type MediaFolder = (typeof MEDIA_FOLDERS)[number];
+/** An uploaded brand image on the guest site (logos, banners, backgrounds): /media/<brandId>/<hash>.<ext>. */
 export const LOGO_PATH = /^\/media\/[A-Za-z0-9_-]{1,64}\/[0-9a-f]{32}\.(jpg|png|webp)$/;
 
 /** Path of one resized file on the guest site. */

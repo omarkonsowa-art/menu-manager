@@ -13,6 +13,7 @@ import { DesignHistory, type DesignVersion } from "./DesignHistory";
 import { DesignSchedules } from "./DesignSchedules";
 import { SurfaceCard } from "./DesignSurface";
 import { LayoutPick } from "./DesignLayoutPick";
+import { MediaLibraryCard } from "./MediaLibrary";
 import { cairoInputNow, cairoTime, SCHEDULE_TZ, zonedToUtc } from "./Publish";
 import { Loading, Notice, useAction, useLoad } from "../ui";
 import { locale, nm, t, tn, tr, trLine, tx } from "../i18n";
@@ -649,7 +650,7 @@ export function Design() {
               <Choice label="Buttons" value={draft.branding.buttonShape} onChange={(v) => setBranding({ buttonShape: v })} options={[["pill", "Pill"], ["rounded", "Rounded"], ["square", "Square"]]} />
               <Choice label="Shadows" value={draft.branding.shadow} onChange={(v) => setBranding({ shadow: v })} options={[["none", "None"], ["soft", "Soft"], ["deep", "Deep"]]} />
             </section>
-            <SurfaceCard draft={draft} setBranding={setBranding} />
+            <SurfaceCard brandId={brandId!} draft={draft} setBranding={setBranding} />
             </>
           )}
           {tab === "assets" && (
@@ -657,6 +658,7 @@ export function Design() {
             <BrandAssets brandId={brandId!} draft={draft} setBranding={setBranding} edit={edit} busy={busy} run={run} />
             <ContactLinksCard draft={draft} setBranding={setBranding} />
             <MenuFooterCard draft={draft} setBranding={setBranding} />
+            <MediaLibraryCard brandId={brandId!} />
             </>
           )}
           {tab === "features" && (

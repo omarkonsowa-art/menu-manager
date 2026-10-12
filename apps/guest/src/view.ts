@@ -369,8 +369,8 @@ export function closedHTML(data: MenuData, lang: Locale, view: MenuView): string
   return `<div class="closed" id="closed">${glyph("pot")}<strong>${ui.closed}</strong><p>${esc(back)}${ui.closedHint}</p>${links ? `<p class="ctas">${links}</p>` : ""}</div>`;
 }
 
-/** A CSS url() for an https image, or null. Quotes, parentheses and spaces never reach the CSS. */
-export const cssUrl = (u: string | null | undefined) => (u && /^https:\/\/[^\s"'()\\<>]+$/.test(u) ? `url("${u}")` : null);
+/** A CSS url() for an https image or one uploaded to the brand, or null. Quotes, parentheses and spaces never reach the CSS. */
+export const cssUrl = (u: string | null | undefined) => (u && /^(https:\/\/|\/media\/)[^\s"'()\\<>]+$/.test(u) ? `url("${u}")` : null);
 
 /** Classes on <main> for the brand's dish and section layout (the mockup's list and plain headings by default). */
 export const layoutClass = (data: MenuData) => {

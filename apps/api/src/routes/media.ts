@@ -1,14 +1,28 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { eq } from "drizzle-orm";
-import { checkPhotoFiles, contentTypeOf, LOGO_LIMITS, logoPath, MEDIA_BRAND, MEDIA_FILE, mediaKeys, parseBg, parseFocal, parseFrame, PHOTO_LIMITS, photoSrc, sniffImage, type DishPhoto } from "@menu/core";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { checkPhotoFiles, contentTypeOf, LOGO_LIMITS, logoPath, MEDIA_BRAND, MEDIA_FILE, MEDIA_FOLDERS, mediaKeys, type MediaFolder, parseBg, parseFocal, parseFrame, PHOTO_LIMITS, photoSrc, sniffImage, type DishPhoto } from "@menu/core";
 import { schema, type Db } from "@menu/db";
 import type { MenuStore } from "../store";
 import { audit, type AuditActor } from "../audit";
-import { brandTarget, demand, productTarget } from "../auth/access";
+import { brandTarget, can, demand, productTarget } from "../auth/access";
+import { newId } from "../ids";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
 
-const { products } = schema;
+const { products, brandMedia } = schema;
+
+const isFolder = (v: unknown): v is MediaFolder => MEDIA_FOLDERS.includes(v as MediaFolder);
+const mediaItem = (r: typeof brandMedia.$inferSelect) => ({
+  id: r.id,
+  folder: r.folder,
+  name: r.name,
+  path: r.path,
+  width: r.width,
+  height: r.height,
+  bytes: r.bytes,
+  archived: !!r.archivedAt,
+  createdAt: r.createdAt,
+});
 
 const bad = (message: string) => new HTTPException(400, { message });
 const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -66,20 +80,48 @@ export async function savePhoto(
 }
 
 /**
- * Store a brand logo and return its path on the guest site, for branding.logoUrl. The file is
- * checked from its bytes and named by its hash, so it is never overwritten and earlier
- * publications keep the logo they were published with. Setting logoUrl is left to the design draft.
+ * Store a brand image (a logo, banner or page background) and return its path on the guest site.
+ * The file is checked from its bytes and named by its hash, so it is never overwritten and earlier
+ * publications keep the image they were published with. Using it is left to the design or banner.
  */
-export async function saveLogo(store: MenuStore, brandId: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-  if (bytes.length > LOGO_LIMITS.bytes) throw new HTTPException(413, { message: "The logo is larger than 2 MB" });
+export async function saveBrandImage(store: MenuStore, brandId: string, bytes: Uint8Array<ArrayBuffer>, what = "image") {
+  if (bytes.length > LOGO_LIMITS.bytes) throw new HTTPException(413, { message: `The ${what} is larger than 2 MB` });
   const img = sniffImage(bytes);
-  if (!img) throw new HTTPException(400, { message: "The logo must be a PNG, JPG or WebP image" });
-  if (img.width > LOGO_LIMITS.side || img.height > LOGO_LIMITS.side) throw new HTTPException(400, { message: `The logo must be at most ${LOGO_LIMITS.side} px on each side` });
+  if (!img) throw new HTTPException(400, { message: `The ${what} must be a PNG, JPG or WebP image` });
+  if (img.width > LOGO_LIMITS.side || img.height > LOGO_LIMITS.side) throw new HTTPException(400, { message: `The ${what} must be at most ${LOGO_LIMITS.side} px on each side` });
   const id = await hashOf(bytes);
   const key = mediaKeys.original(brandId, id, img.format);
   if (!(await store.r2.head(key))) await store.r2.put(key, bytes, { httpMetadata: { contentType: contentTypeOf(img.format), cacheControl: IMMUTABLE } });
-  return logoPath(brandId, id, img.format);
+  return { path: logoPath(brandId, id, img.format), width: img.width, height: img.height, bytes: bytes.length };
 }
+
+/** Store a brand logo and return its path, for branding.logoUrl. */
+export async function saveLogo(store: MenuStore, brandId: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  return (await saveBrandImage(store, brandId, bytes, "logo")).path;
+}
+
+type Saved = Awaited<ReturnType<typeof saveBrandImage>>;
+
+/**
+ * Keep an uploaded image in the brand's media library. The same file uploaded again is the same
+ * row: it comes back out of the archive, keeps its name, and moves only when a folder is given.
+ */
+export async function rememberMedia(db: Db, brandId: string, saved: Saved, opts: { folder: MediaFolder; name: string; by: string; move?: boolean }) {
+  const [old] = await db.select().from(brandMedia).where(and(eq(brandMedia.brandId, brandId), eq(brandMedia.path, saved.path)));
+  if (old) {
+    const [row] = await db.update(brandMedia).set({ archivedAt: null, ...(opts.move ? { folder: opts.folder } : {}), ...(old.name ? {} : { name: opts.name }) }).where(eq(brandMedia.id, old.id)).returning();
+    return row!;
+  }
+  const [row] = await db
+    .insert(brandMedia)
+    .values({ id: newId("med"), brandId, folder: opts.folder, name: opts.name, path: saved.path, width: saved.width, height: saved.height, bytes: saved.bytes, uploadedBy: opts.by })
+    .onConflictDoNothing()
+    .returning();
+  return row ?? (await db.select().from(brandMedia).where(and(eq(brandMedia.brandId, brandId), eq(brandMedia.path, saved.path))))[0]!;
+}
+
+/** A file's name without its extension, as the library's first name for it. */
+const baseName = (file: File) => file.name.replace(/\.[a-z0-9]{1,5}$/i, "").trim().slice(0, 80);
 
 /**
  * Dish photos (PRD section 8, media). The dashboard resizes in the browser and sends the original
@@ -171,9 +213,73 @@ export function registerMediaRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (Number(c.req.header("content-length") ?? 0) > LOGO_LIMITS.bytes * 1.1) throw new HTTPException(413, { message: "The logo is larger than 2 MB" });
     const file = (await c.req.formData()).get("logo");
     if (!(file instanceof File)) throw bad("Upload the logo in the 'logo' field");
-    const logoUrl = await saveLogo(store, t.brandId!, new Uint8Array(await file.arrayBuffer()));
+    const saved = await saveBrandImage(store, t.brandId!, new Uint8Array(await file.arrayBuffer()), "logo");
+    const logoUrl = saved.path;
+    await rememberMedia(db, t.brandId!, saved, { folder: "logos", name: baseName(file), by: p.user.id });
     await audit(db, { ...actorOf(p), action: "logo.upload", entity: "brand", entityId: t.brandId!, after: { logoUrl } });
     return c.json({ logoUrl }, 201);
+  });
+
+  /**
+   * The brand media library (Menu Design spec section 42): images uploaded once and picked again
+   * for logos, banners and page backgrounds, in folders. Anyone who can see the catalog can pick
+   * from it; adding, renaming and archiving need media.upload on the brand.
+   */
+  app.get("/brands/:brandId/media", async (c) => {
+    const p = merchant(c);
+    const t = await brandTarget(db, p, c.req.param("brandId"));
+    demand(p, "catalog.view", t);
+    const archived = c.req.query("archived") === "1";
+    const rows = await db
+      .select()
+      .from(brandMedia)
+      .where(and(eq(brandMedia.brandId, t.brandId!), archived ? isNotNull(brandMedia.archivedAt) : isNull(brandMedia.archivedAt)))
+      .orderBy(desc(brandMedia.createdAt), desc(brandMedia.id));
+    return c.json({ items: rows.map(mediaItem), canEdit: can(p, "media.upload", t) });
+  });
+
+  /** Form fields: file, folder, and an optional name (the file's name otherwise). */
+  app.post("/brands/:brandId/media", async (c) => {
+    const p = merchant(c);
+    const t = await brandTarget(db, p, c.req.param("brandId"));
+    demand(p, "media.upload", t);
+    if (Number(c.req.header("content-length") ?? 0) > LOGO_LIMITS.bytes * 1.1) throw new HTTPException(413, { message: "The image is larger than 2 MB" });
+    const form = await c.req.formData();
+    const file = form.get("file");
+    if (!(file instanceof File)) throw bad("Upload the image in the 'file' field");
+    const folder = String(form.get("folder") ?? "");
+    if (!isFolder(folder)) throw bad(`folder must be one of ${MEDIA_FOLDERS.join(", ")}`);
+    const name = String(form.get("name") ?? "").trim().slice(0, 80) || baseName(file);
+    const saved = await saveBrandImage(store, t.brandId!, new Uint8Array(await file.arrayBuffer()));
+    const row = await rememberMedia(db, t.brandId!, saved, { folder, name, by: p.user.id, move: true });
+    await audit(db, { ...actorOf(p), action: "media.upload", entity: "brand", entityId: t.brandId!, after: { mediaId: row.id, path: row.path, folder: row.folder } });
+    return c.json(mediaItem(row), 201);
+  });
+
+  /** Rename, move to another folder, or archive / bring back (archived: true / false). */
+  app.patch("/brands/:brandId/media/:id", async (c) => {
+    const p = merchant(c);
+    const t = await brandTarget(db, p, c.req.param("brandId"));
+    demand(p, "media.upload", t);
+    const body = await c.req.json<{ name?: unknown; folder?: unknown; archived?: unknown }>();
+    const [before] = await db.select().from(brandMedia).where(and(eq(brandMedia.id, c.req.param("id")), eq(brandMedia.brandId, t.brandId!)));
+    if (!before) throw new HTTPException(404, { message: "Image not found" });
+    const set: Partial<typeof brandMedia.$inferInsert> = {};
+    if ("name" in body) {
+      if (typeof body.name !== "string" || body.name.trim().length > 80) throw bad("name must be text of at most 80 characters");
+      set.name = body.name.trim();
+    }
+    if ("folder" in body) {
+      if (!isFolder(body.folder)) throw bad(`folder must be one of ${MEDIA_FOLDERS.join(", ")}`);
+      set.folder = body.folder;
+    }
+    if ("archived" in body) {
+      if (typeof body.archived !== "boolean") throw bad("archived must be true or false");
+      set.archivedAt = body.archived ? (before.archivedAt ?? new Date()) : null;
+    }
+    const [row] = await db.update(brandMedia).set(set).where(eq(brandMedia.id, before.id)).returning();
+    await audit(db, { ...actorOf(p), action: "media.edit", entity: "brand", entityId: t.brandId!, before: { mediaId: before.id, name: before.name, folder: before.folder, archived: !!before.archivedAt }, after: { mediaId: row!.id, name: row!.name, folder: row!.folder, archived: !!row!.archivedAt } });
+    return c.json(mediaItem(row!));
   });
 
   /** The dashboard shows photos through the API (the guest worker serves them to guests). */

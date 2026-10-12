@@ -1,11 +1,11 @@
 import { LOGO_HEIGHT, LOGO_PADDING, type LogoSettings } from "@menu/core";
 import { api, type Branding, type DesignDraft } from "../api";
 import { t } from "../i18n";
+import { MediaPicker, mediaSrc } from "./MediaLibrary";
 
 type Slot = "main" | "dark" | "icon";
 
-/** An uploaded image lives on the guest site; the dashboard reads the same file through the API. */
-const assetSrc = (url: string) => (url.startsWith("/media/") ? `/api${url}` : url);
+const assetSrc = mediaSrc;
 
 /**
  * Brand Assets: the main logo, a version for dark colors and a square icon, each shown on the header
@@ -164,6 +164,7 @@ function AssetSlot(props: {
             }}
           />
         </label>
+        <MediaPicker brandId={props.brandId} folder="logos" disabled={busy} onPick={(u) => (props.onUpload ?? props.onChange)(u)} />
         {url && (
           <button className="ghost" onClick={() => props.onChange(null)}>
             {t("Remove")}

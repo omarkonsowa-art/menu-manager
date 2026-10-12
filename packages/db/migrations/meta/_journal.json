@@ -162,6 +162,13 @@
       "when": 1791824394911,
       "tag": "0022_design_schedules",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1791837078545,
+      "tag": "0023_brand_media",
+      "breakpoints": true
     }
   ]
 }
