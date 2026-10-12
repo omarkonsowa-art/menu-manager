@@ -89,8 +89,8 @@ const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches || 
 const ms = (name: string, fallback: number) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || fallback;
 
 /**
- * Holds the language and draws the switch between them: the cards, sidebar, top bar and rail swipe
- * sideways and fade, the whole layout mirrors, and the translations swipe in from the other side.
+ * Holds the language and draws the switch between them: the whole page swipes sideways and fades,
+ * the layout mirrors, and the translated page swipes in from the other side.
  * Everything inside re-renders, keeping what people were typing.
  */
 export function LangProvider({ children }: { children: (lang: Lang) => ReactNode }) {
@@ -116,39 +116,28 @@ export function LangProvider({ children }: { children: (lang: Lang) => ReactNode
       const OUT = ms("--switch-out-ms", 420);
       const IN = ms("--switch-in-ms", 680);
       // One side swipe for everything (Omar, 2026-10-12): Arabic to English swipes right, English to
-      // Arabic swipes left. Items leave that way, the layout mirrors, the translations follow in from
-      // the other side and settle.
+      // Arabic swipes left. The page leaves that way, the layout mirrors, the translated page
+      // follows in from the other side and settles.
       const d = next === "en" ? 1 : -1;
       const swipeOut = "cubic-bezier(.5,0,.75,.35)";
       const swipeIn = "cubic-bezier(.16,.84,.3,1)";
-      const all = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
-      const onScreen = (els: HTMLElement[]) =>
-        els.filter((el) => {
-          const r = el.getBoundingClientRect();
-          return r.bottom > 0 && r.top < innerHeight && r.width > 0;
-        });
-      // How far each kind of part travels, and how much each next one in line waits.
-      const groups = () => [
-        { els: onScreen(all(".sidebar > *, .topbar > *:not(.lang-switch), .auth-card > *:not(.lang-switch)")), dx: 56, stagger: 10 },
-        { els: onScreen(all(".shell > .page > *, .shell > .support-banner")), dx: Math.round(Math.min(220, innerWidth * 0.14)), stagger: 35 },
-        { els: all(".rail"), dx: 32, stagger: 0 },
-      ];
+      // The whole page moves as one sheet (Omar, 2026-10-12: "as if the whole page is getting swiped"):
+      // sidebar, top bar and the background card with everything on it.
+      const pages = () => [...document.querySelectorAll<HTMLElement>(".shell, .auth-card")];
+      const dx = Math.round(Math.min(480, innerWidth * 0.3));
       const frames = (from: number, to: number) => [
-        { transform: `translateX(${from}px)`, opacity: from ? 0 : 1, filter: from ? "blur(3px)" : "blur(0)" },
-        { transform: `translateX(${to}px)`, opacity: to ? 0 : 1, filter: to ? "blur(3px)" : "blur(0)" },
+        { transform: `translateX(${from}px)`, opacity: from ? 0 : 1 },
+        { transform: `translateX(${to}px)`, opacity: to ? 0 : 1 },
       ];
 
       document.body.classList.add("switching-lang");
-      const outs = groups().flatMap(({ els, dx, stagger }) =>
-        els.map((el, k) => el.animate(frames(0, d * dx), { duration: OUT, delay: Math.min(k, 8) * stagger, easing: swipeOut, fill: "forwards" })),
-      );
+      const outs = pages().map((el) => el.animate(frames(0, d * dx), { duration: OUT, easing: swipeOut, fill: "forwards" }));
       setTimeout(() => {
         apply(next);
         outs.forEach((a) => a.cancel());
-        for (const { els, dx, stagger } of groups())
-          els.forEach((el, k) => el.animate(frames(-d * dx, 0), { duration: IN, delay: Math.min(k, 8) * stagger, easing: swipeIn, fill: "backwards" }));
-        setTimeout(() => document.body.classList.remove("switching-lang"), IN + 8 * 35);
-      }, OUT + 8 * 35);
+        for (const el of pages()) el.animate(frames(-d * dx, 0), { duration: IN, easing: swipeIn, fill: "backwards" });
+        setTimeout(() => document.body.classList.remove("switching-lang"), IN);
+      }, OUT);
     },
     [apply],
   );
