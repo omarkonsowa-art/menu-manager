@@ -130,23 +130,26 @@ export function LangProvider({ children }: { children: (lang: Lang) => ReactNode
       // How far each kind of part travels, and how much each next one in line waits.
       const groups = () => [
         { els: onScreen(all(".sidebar > *, .topbar > *:not(.lang-switch), .auth-card > *:not(.lang-switch)")), dx: 56, stagger: 10 },
-        { els: onScreen(all(".shell > .page > *, .shell > .support-banner")), dx: Math.round(Math.min(220, innerWidth * 0.14)), stagger: 35 },
+        // The background card that holds the page travels too (Omar, 2026-10-12), carrying its cards,
+        // which add a short staggered swipe of their own on top. No blur on the card: it is page-sized.
+        { els: all(".shell > .page"), dx: Math.round(Math.min(220, innerWidth * 0.14)), stagger: 0, flat: true },
+        { els: onScreen(all(".shell > .page > *, .shell > .support-banner")), dx: 40, stagger: 35 },
         { els: all(".rail"), dx: 32, stagger: 0 },
       ];
-      const frames = (from: number, to: number) => [
-        { transform: `translateX(${from}px)`, opacity: from ? 0 : 1, filter: from ? "blur(3px)" : "blur(0)" },
-        { transform: `translateX(${to}px)`, opacity: to ? 0 : 1, filter: to ? "blur(3px)" : "blur(0)" },
+      const frames = (from: number, to: number, flat?: boolean) => [
+        { transform: `translateX(${from}px)`, opacity: from ? 0 : 1, filter: from && !flat ? "blur(3px)" : "blur(0)" },
+        { transform: `translateX(${to}px)`, opacity: to ? 0 : 1, filter: to && !flat ? "blur(3px)" : "blur(0)" },
       ];
 
       document.body.classList.add("switching-lang");
-      const outs = groups().flatMap(({ els, dx, stagger }) =>
-        els.map((el, k) => el.animate(frames(0, d * dx), { duration: OUT, delay: Math.min(k, 8) * stagger, easing: swipeOut, fill: "forwards" })),
+      const outs = groups().flatMap(({ els, dx, stagger, flat }) =>
+        els.map((el, k) => el.animate(frames(0, d * dx, flat), { duration: OUT, delay: Math.min(k, 8) * stagger, easing: swipeOut, fill: "forwards" })),
       );
       setTimeout(() => {
         apply(next);
         outs.forEach((a) => a.cancel());
-        for (const { els, dx, stagger } of groups())
-          els.forEach((el, k) => el.animate(frames(-d * dx, 0), { duration: IN, delay: Math.min(k, 8) * stagger, easing: swipeIn, fill: "backwards" }));
+        for (const { els, dx, stagger, flat } of groups())
+          els.forEach((el, k) => el.animate(frames(-d * dx, 0, flat), { duration: IN, delay: Math.min(k, 8) * stagger, easing: swipeIn, fill: "backwards" }));
         setTimeout(() => document.body.classList.remove("switching-lang"), IN + 8 * 35);
       }, OUT + 8 * 35);
     },
