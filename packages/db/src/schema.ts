@@ -126,6 +126,31 @@ export const designSchedules = pgTable("design_schedules", {
   createdAt: createdAt(),
 });
 
+/**
+ * The brand's media library: images uploaded once and picked again for logos, banners and page
+ * backgrounds. The file itself is in R2 under media/<brandId>/<hash>, named by its bytes, so the
+ * same image uploaded twice is one row. Archiving hides it here; the file stays, because earlier
+ * publications may still show it.
+ */
+export const brandMedia = pgTable(
+  "brand_media",
+  {
+    id: id(),
+    brandId: text("brand_id").notNull().references(() => brands.id),
+    folder: text("folder", { enum: ["logos", "banners", "backgrounds", "decorative"] }).notNull(),
+    name: text("name").notNull().default(""),
+    /** Its path on the guest site, as a design or banner stores it: /media/<brandId>/<hash>.<ext>. */
+    path: text("path").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    bytes: integer("bytes").notNull(),
+    uploadedBy: text("uploaded_by").notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("brand_media_brand_path").on(t.brandId, t.path)],
+);
+
 /** Promotional banners (one slide each). Draft until a branch publishes. */
 export const banners = pgTable("banners", {
   id: id(),

@@ -9,6 +9,7 @@ import { useConfirm } from "../Confirm";
 import { ScheduleEditor, cleanSchedule, scheduleText } from "../schedule";
 import { Bilingual, Loading, Notice, useAction, useLoad } from "../ui";
 import { nm, t } from "../i18n";
+import { MediaPicker, mediaSrc } from "./MediaLibrary";
 
 /** A catalog name ({ en, ar }) in the dashboard's language. */
 const ln = (n: Localized) => nm({ nameEn: n.en, nameAr: n.ar });
@@ -220,10 +221,23 @@ function EditBanner(props: {
             <small className="muted">{t("Lower shows first.")}</small>
           </label>
         </div>
-        <label>
-          {t("Image link (https, optional)")}
-          <input type="url" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://…" />
-        </label>
+        <div className="image-field">
+          {imageUrl.startsWith("/media/") ? (
+            <span className="image-chosen">
+              <img src={mediaSrc(imageUrl)} alt="" />
+              <span className="small">{t("Uploaded image")}</span>
+              <button type="button" className="ghost" onClick={() => setImageUrl("")}>
+                {t("Remove")}
+              </button>
+            </span>
+          ) : (
+            <label>
+              {t("Image link (https, optional)")}
+              <input type="url" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://…" />
+            </label>
+          )}
+          <MediaPicker brandId={brandId} folder="banners" onPick={setImageUrl} />
+        </div>
         <label>
           {t("Tapping it opens")}
           <Select value={opens} onChange={(e) => setOpens(e.target.value)}>

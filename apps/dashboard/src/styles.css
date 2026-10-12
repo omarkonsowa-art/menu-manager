@@ -1237,3 +1237,22 @@ button.layout-tile.on { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(
 /* The guest page mirrors in Arabic, so the sketches do too. */
 [dir="rtl"] .layout-tile svg { transform: scaleX(-1); }
 @media (max-width: 520px) { .layout-picks { gap: 6px; } button.layout-tile { padding: 6px; font-size: 0.76rem; } }
+
+/* Media library (Menu Design, Brand Assets) */
+.media-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin: 4px 0 12px; }
+.media-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.media-grid.picker { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.media-tile { display: grid; gap: 4px; align-content: start; min-width: 0; padding: 8px; border-radius: 10px; background: var(--bg); text-align: start; color: inherit; }
+button.media-tile { border: 0; font-weight: 400; }
+button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; box-shadow: inset 0 0 0 1.5px var(--accent); }
+.media-thumb { display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: 6px; overflow: hidden; background: repeating-conic-gradient(var(--hover) 0 25%, var(--raised) 0 50%) 0 0 / 14px 14px; }
+.media-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.media-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-inline-start: -8px; }
+.media-actions button.select { min-height: 28px; font-size: 0.8rem; margin-inline-start: 8px; max-width: 132px; }
+.media-picker { flex-basis: 100%; width: 100%; padding: 10px; border-radius: 10px; background: var(--bg); box-shadow: var(--well); }
+.media-picker .media-tile { background: var(--surface); }
+.image-field { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.image-field > label { flex: 1 1 260px; }
+.image-chosen { display: inline-flex; align-items: center; gap: 10px; }
+.image-chosen img { width: 64px; height: 40px; object-fit: cover; border-radius: 4px; }

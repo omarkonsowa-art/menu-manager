@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { texture } from "@menu/core";
 import type { Branding, DesignDraft } from "../api";
 import { t } from "../i18n";
+import { MediaPicker, mediaSrc } from "./MediaLibrary";
 
 type Kind = Branding["background"]["kind"];
 const KINDS: { kind: Kind; label: string; hint: string }[] = [
@@ -16,7 +17,7 @@ const KINDS: { kind: Kind; label: string; hint: string }[] = [
  * as a swatch in the brand's light and dark page colors. Textures stay faint on purpose; dark mode
  * gets light specks, like charcoal stock.
  */
-export function SurfaceCard({ draft, setBranding }: { draft: DesignDraft; setBranding: (b: Partial<Branding>) => void }) {
+export function SurfaceCard({ brandId, draft, setBranding }: { brandId: string; draft: DesignDraft; setBranding: (b: Partial<Branding>) => void }) {
   const b = draft.branding;
   const bg = b.background;
   const swatch = (kind: Kind, scheme: "light" | "dark"): CSSProperties => {
@@ -48,10 +49,23 @@ export function SurfaceCard({ draft, setBranding }: { draft: DesignDraft; setBra
         ))}
       </div>
       {bg.kind === "image" && (
-        <label>
-          {t("Background image link (https)")}
-          <input type="url" value={bg.imageUrl} onChange={(e) => setBranding({ background: { kind: "image", imageUrl: e.target.value.trim() } })} />
-        </label>
+        <div className="image-field">
+          {bg.imageUrl.startsWith("/media/") ? (
+            <span className="image-chosen">
+              <img src={mediaSrc(bg.imageUrl)} alt="" />
+              <span className="small">{t("Uploaded image")}</span>
+              <button type="button" className="ghost" onClick={() => setBranding({ background: { kind: "image", imageUrl: "" } })}>
+                {t("Remove")}
+              </button>
+            </span>
+          ) : (
+            <label>
+              {t("Background image link (https)")}
+              <input type="url" value={bg.imageUrl} onChange={(e) => setBranding({ background: { kind: "image", imageUrl: e.target.value.trim() } })} />
+            </label>
+          )}
+          <MediaPicker brandId={brandId} folder="backgrounds" onPick={(u) => setBranding({ background: { kind: "image", imageUrl: u } })} />
+        </div>
       )}
     </section>
   );

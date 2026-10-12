@@ -440,7 +440,7 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
   if (!["pill", "rounded", "square"].includes(b.buttonShape)) problems.push("buttonShape must be pill, rounded or square");
   if (!["none", "soft", "deep"].includes(b.shadow)) problems.push("shadow must be none, soft or deep");
   const bg = b.background;
-  if (!bg || !["plain", "paper", "grain", "image"].includes(bg.kind) || (bg.kind === "image" && !HTTPS.test(bg.imageUrl))) problems.push("background must be plain, paper, grain, or an image with an https imageUrl");
+  if (!bg || !["plain", "paper", "grain", "image"].includes(bg.kind) || (bg.kind === "image" && !HTTPS.test(bg.imageUrl) && !LOGO_PATH.test(bg.imageUrl))) problems.push("background must be plain, paper, grain, or an image with an https imageUrl or an uploaded image");
   if (b.logoUrl !== null && !HTTPS.test(String(b.logoUrl)) && !LOGO_PATH.test(String(b.logoUrl))) problems.push("logoUrl must be an https URL, an uploaded logo, or null");
   const asset = (u: unknown) => u === undefined || u === null || HTTPS.test(String(u)) || LOGO_PATH.test(String(u));
   const lg = b.logo;
@@ -486,7 +486,7 @@ export const PHONE = /^\+?[0-9][0-9 -]{4,22}[0-9]$/;
 export function bannerProblems(b: Pick<Banner, "headline" | "imageUrl" | "style" | "badge">): string[] {
   const out: string[] = [];
   if (!b.headline?.en && !b.headline?.ar) out.push("A banner needs a headline");
-  if (b.imageUrl !== null && !HTTPS.test(String(b.imageUrl))) out.push("imageUrl must be an https URL or null");
+  if (b.imageUrl !== null && !HTTPS.test(String(b.imageUrl)) && !LOGO_PATH.test(String(b.imageUrl))) out.push("imageUrl must be an https URL, an uploaded image, or null");
   if (!["highlight", "deep", "warm"].includes(b.style)) out.push("style must be highlight, deep or warm");
   if (typeof b.badge !== "string" || b.badge.length > 12) out.push("badge must be at most 12 characters");
   return out;
