@@ -6,7 +6,7 @@ import { useConfirm } from "../Confirm";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, CopyButton, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
-import { locale, nm, t, tn, tx } from "../i18n";
+import { locale, nm, t, tn, trLine, tx } from "../i18n";
 
 /**
  * What the draft changes compared with the live menu, a phone preview of the draft, and publishing
@@ -154,7 +154,7 @@ export function Publish() {
                 <strong>{t("Fix these before publishing:")}</strong>
                 <ul className="problems">
                   {problems.map((p, i) => (
-                    <li key={i}>{p}</li>
+                    <li key={i}>{trLine(p)}</li>
                   ))}
                 </ul>
               </Notice>
@@ -164,7 +164,7 @@ export function Publish() {
                 <strong>{t("Check these offers:")}</strong>
                 <ul className="problems">
                   {[...new Set(warnings.map((w) => w.text))].slice(0, 15).map((w, i) => (
-                    <li key={i}>{w}</li>
+                    <li key={i}>{trLine(w)}</li>
                   ))}
                 </ul>
               </Notice>
@@ -182,7 +182,7 @@ export function Publish() {
                     </h3>
                     <ul>
                       {lines.slice(0, 30).map((line, i) => (
-                        <li key={i}>{line}</li>
+                        <li key={i}>{trLine(line)}</li>
                       ))}
                       {lines.length > 30 && <li className="muted">{t("and {n} more", { n: lines.length - 30 })}</li>}
                     </ul>

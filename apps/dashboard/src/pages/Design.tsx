@@ -10,7 +10,7 @@ import { useConfirm } from "../Confirm";
 import { BrandAssets } from "./DesignAssets";
 import { ContactLinksCard, MenuFooterCard } from "./DesignContact";
 import { Loading, Notice, useAction, useLoad } from "../ui";
-import { locale, nm, t, tn, tr, tx } from "../i18n";
+import { locale, nm, t, tn, tr, trLine, tx } from "../i18n";
 
 /** Plain names for each color, in the order staff think about them. */
 const COLOR_LABELS: Record<keyof Palette, string> = {
@@ -295,7 +295,7 @@ export function Design() {
         </div>
       </div>
       <Notice kind="error">{error}</Notice>
-      {s.problems.length > 0 && <Notice kind="error">{s.problems.map(tr).join(" ")}</Notice>}
+      {s.problems.length > 0 && <Notice kind="error">{s.problems.map(trLine).join(" ")}</Notice>}
       {warnings.length > 0 && (
         <Notice kind="warning">
           <ul className="problems">
@@ -1066,7 +1066,7 @@ function Release({ brandId, state, dirty, onDone }: { brandId: string; state: De
           </p>
           <ul className="problems small">
             {state.changes.map((c, i) => (
-              <li key={i}>{tr(c)}</li>
+              <li key={i}>{trLine(c)}</li>
             ))}
           </ul>
         </div>

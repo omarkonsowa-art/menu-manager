@@ -5,7 +5,7 @@ import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, Loading, Notice, useAction, useLoad } from "../ui";
 import { Dialog } from "./CatalogEditor";
-import { nm, t, tn } from "../i18n";
+import { nm, t, tn, trLine } from "../i18n";
 
 type Blocked = { branchId: string; name: string; problems?: string[]; needsApproval?: ChangeCategory[] };
 type PublishResults = { results: { branchId: string; unchanged?: boolean; selfApproved?: boolean; approvalRequestId?: string }[] };
@@ -97,7 +97,7 @@ export function PublishAll() {
           <ul className="problems">
             {blocked.map((b) => (
               <li key={b.branchId}>
-                <strong>{b.name}:</strong> {b.problems?.length ? t("fix first: {problems}", { problems: b.problems.join(t("; ")) }) : t("needs approval for {categories}", { categories: labels(b.needsApproval ?? []) })}
+                <strong>{b.name}:</strong> {b.problems?.length ? t("fix first: {problems}", { problems: b.problems.map(trLine).join(t("; ")) }) : t("needs approval for {categories}", { categories: labels(b.needsApproval ?? []) })}
               </li>
             ))}
           </ul>
@@ -130,7 +130,7 @@ export function PublishAll() {
                     </td>
                     <td>
                       {p.changes.length ? tn(p.changes.length, "{n} change: {categories}", "{n} changes: {categories}", { categories: labels(p.categories) }) : <span className="muted">{t("Nothing, guests see the draft")}</span>}
-                      {p.problems?.length ? <div className="error small">{t("Fix first: {problems}", { problems: p.problems.join(t("; ")) })}</div> : null}
+                      {p.problems?.length ? <div className="error small">{t("Fix first: {problems}", { problems: p.problems.map(trLine).join(t("; ")) })}</div> : null}
                     </td>
                     <td>
                       {!p.needsApproval.length ? (

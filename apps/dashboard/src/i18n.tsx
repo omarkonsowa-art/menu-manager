@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { AR } from "./i18n/ar";
+import { arLine } from "./i18n/lines";
 import type { Phrase } from "./i18n/phrase";
 
 /**
@@ -63,6 +64,9 @@ export function tx(en: string, parts: Record<string, ReactNode>): ReactNode {
  * (a fixed sentence with an Arabic entry), else shown as it came.
  */
 export const tr = (message: string) => (current === "ar" && typeof AR[message] === "string" ? (AR[message] as string) : message);
+
+/** A line the server wrote about a change, a problem or a warning ("Lamb Chops: branch price 299 → 310"), in Arabic when it is one the dashboard knows. */
+export const trLine = (line: string) => (current === "ar" ? (arLine(line) ?? tr(line)) : line);
 
 /** The name to show for something with English and Arabic names. */
 export const nm = (x: { nameEn?: string | null; nameAr?: string | null } | null | undefined) => (current === "ar" ? x?.nameAr || x?.nameEn : x?.nameEn || x?.nameAr) ?? "";

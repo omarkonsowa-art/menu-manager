@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { ApiError, SAVED_EVENT, api, get, type Branch, type Change, type PendingChanges, type SavedDetail } from "./api";
 import { useSession } from "./session";
 import { Popover } from "./ui";
-import { nm, t, tn, tr } from "./i18n";
+import { nm, t, tn, tr, trLine } from "./i18n";
 
 /**
  * Saves that can't change what a branch would publish: the design draft (only Publish design
@@ -102,12 +102,17 @@ export function UnpublishedTag({ productId }: { productId: string }) {
 function byItem(changes: Change[]) {
   const groups = new Map<string, { name: string; lines: string[] }>();
   for (const c of changes) {
+    // A line about the whole branch ("Colors changed") is its own entry.
+    if (!c.productId) {
+      groups.set(`other:${c.text}`, { name: trLine(c.text), lines: [] });
+      continue;
+    }
     const at = c.text.search(/[:,]/);
     const name = at > 0 ? c.text.slice(0, at) : c.text;
     const rest = at > 0 ? c.text.slice(at + 1).trim() : "";
-    const k = c.productId ?? `other:${name}`;
+    const k = c.productId;
     const g = groups.get(k) ?? { name, lines: [] };
-    if (rest) g.lines.push(rest);
+    if (rest) g.lines.push(trLine(rest));
     groups.set(k, g);
   }
   return [...groups.values()];

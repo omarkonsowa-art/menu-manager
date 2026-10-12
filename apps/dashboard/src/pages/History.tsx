@@ -6,7 +6,7 @@ import { ApiError, api, get, type CatalogRestoreResult, type CatalogVersion, typ
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
-import { nm, t, tn, tx } from "../i18n";
+import { nm, t, tn, trLine, tx } from "../i18n";
 
 const KIND_LABEL: Record<PublicationKind, string> = {
   full: "Published",
@@ -35,7 +35,7 @@ function ChangeList({ changes, needsApproval = [], max = 6 }: { changes: Change[
             </h3>
             <ul>
               {shown.map((line, i) => (
-                <li key={i}>{line}</li>
+                <li key={i}>{trLine(line)}</li>
               ))}
             </ul>
           </div>
@@ -334,7 +334,7 @@ export function CatalogHistory() {
               </div>
               <ul className="plain-changes">
                 {v.changes.slice(0, 8).map((c, i) => (
-                  <li key={i}>{c}</li>
+                  <li key={i}>{trLine(c)}</li>
                 ))}
                 {v.changes.length > 8 && <li className="muted">{t("and {n} more", { n: v.changes.length - 8 })}</li>}
               </ul>
