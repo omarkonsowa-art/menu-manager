@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import {
   bannerProblems,
   bannersAt,
@@ -29,10 +29,12 @@ import { latestDesignVersion, stylingOf, toBanner } from "../catalog";
 import { editorsSince, mayApprove, rulesFor } from "../approvals/policy";
 import { diffDesign, stableStringify, type Change } from "../approvals/changes";
 import { liveDesigns, livePublication, publishDesign } from "../publish";
+import { designReleasePlan, designVersionFor, endDesignSchedule } from "../design-schedules";
+import { forgetNextRelease } from "../release-timer";
 import { newId } from "../ids";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
 
-const { brands, branches, banners, categories, promotions, designVersions, users } = schema;
+const { brands, branches, banners, categories, promotions, designVersions, designSchedules, users } = schema;
 
 const bad = (message: string) => new HTTPException(400, { message });
 const notFound = (what: string) => new HTTPException(404, { message: `${what} not found` });
@@ -250,28 +252,10 @@ export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const { problems } = designProblems(draft);
     if (problems.length) throw bad(problems.join(" "));
 
-    // Check every branch first, so a release never goes out to some branches and not others.
-    const plan: { branchId: string; selfApproved: boolean }[] = [];
-    const lives = await liveDesigns(db, chosen.map((b) => b.id));
-    for (const b of chosen) {
-      const bt = { orgId: t.orgId, brandId: brand.id, branchId: b.id };
-      demand(p, "publish", bt);
-      const rules = await rulesFor(db, bt);
-      const live = lives.get(b.id);
-      const authors = await editorsSince(db, bt, live?.createdAt ?? null, ["brand_design", "banner"]);
-      if (rules.branding.required) {
-        const ok = mayApprove(p, bt, ["branding"], rules, authors);
-        if (!ok.ok) throw new HTTPException(403, { message: `${b.nameEn}: ${ok.reason}. Ask a brand manager or an Owner to release it.` });
-      }
-      plan.push({ branchId: b.id, selfApproved: authors.has(p.user.id) });
-    }
-    // Every published design is a numbered brand version; releasing the same design again reuses it.
-    const latest = await latestDesignVersion(db, brand.id);
-    let version = latest?.version ?? 0;
-    if (brand.design && (!latest || stableStringify(latest.design) !== stableStringify(draft))) {
-      version += 1;
-      await db.insert(designVersions).values({ id: newId("dsv"), brandId: brand.id, version, design: draft, revision: brand.designRevision, publishedBy: p.user.id, branchIds: chosen.map((b) => b.id) });
-    }
+    const checked = await designReleasePlan(db, p, t.orgId, brand.id, chosen);
+    if (!checked.ok) throw new HTTPException(403, { message: checked.reason });
+    const { plan } = checked;
+    const version = brand.design ? await designVersionFor(db, brand.id, draft, brand.designRevision, p.user.id, chosen.map((b) => b.id)) : 0;
     const results = [];
     for (const { branchId, selfApproved } of plan) {
       const r = await publishDesign(db, store, branchId, actorOf(p), resolveDesign(draft, bannerRows, branchId), { selfApproved });
@@ -279,6 +263,85 @@ export function registerDesignRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     }
     await audit(db, { ...actorOf(p), action: "design.release", entity: "brand_design", entityId: brand.id, after: { revision: brand.designRevision, version: version || null, results } });
     return c.json({ revision: brand.designRevision, version: version || null, results });
+  });
+
+  /* ----- scheduled designs ----- */
+
+  const shownSchedule = ({ design: _, previous: __, ...s }: typeof designSchedules.$inferSelect) => s;
+
+  /** Scheduled designs, newest first, with what became of them. */
+  app.get("/brands/:brandId/design/schedules", async (c) => {
+    const p = merchant(c);
+    const { t, brand } = await loadBrand(p, c.req.param("brandId"));
+    demand(p, "catalog.view", t);
+    const rows = await db.select().from(designSchedules).where(eq(designSchedules.brandId, brand.id)).orderBy(desc(designSchedules.startAt));
+    return c.json({ schedules: rows.map(shownSchedule) });
+  });
+
+  /**
+   * Schedule the saved draft to go live on chosen branches at `startAt`, and optionally to end at
+   * `endAt`, when each branch goes back to the design it had before. The design is locked now; the
+   * caller needs what "Publish design" needs, checked now and again when it starts.
+   */
+  app.post("/brands/:brandId/design/schedules", async (c) => {
+    const p = merchant(c);
+    const { t, brand } = await loadBrand(p, c.req.param("brandId"));
+    const body = await c.req.json<{ name?: string; startAt?: string; endAt?: string | null; branchIds?: string[] }>().catch(() => ({}) as Record<string, never>);
+    const startAt = new Date(body.startAt ?? "");
+    const endAt = body.endAt ? new Date(body.endAt) : null;
+    if (Number.isNaN(startAt.getTime())) throw bad("Choose when the design goes live");
+    if (startAt.getTime() < Date.now() - 60_000) throw bad("The start must be in the future");
+    if (endAt && Number.isNaN(endAt.getTime())) throw bad("The end isn't a valid time");
+    if (endAt && endAt <= startAt) throw bad("The end must be after the start");
+    const name = (body.name ?? "").trim().slice(0, 80);
+    const all = await db.select().from(branches).where(eq(branches.brandId, brand.id));
+    const ids = [...new Set(body.branchIds ?? all.map((b) => b.id))];
+    const chosen = all.filter((b) => ids.includes(b.id));
+    if (chosen.length !== ids.length) throw notFound("Branch");
+    if (!chosen.length) throw bad("Choose at least one branch");
+    if (!brand.design) throw bad("Save a design first");
+    const draft = draftOf(brand);
+    const { problems } = designProblems(draft);
+    if (problems.length) throw bad(problems.join(" "));
+    const checked = await designReleasePlan(db, p, t.orgId, brand.id, chosen);
+    if (!checked.ok) throw new HTTPException(403, { message: checked.reason });
+
+    // Two scheduled designs on one branch at the same time would fight over what guests see.
+    const open = await db.select().from(designSchedules).where(and(eq(designSchedules.brandId, brand.id), inArray(designSchedules.status, ["scheduled", "starting", "live"])));
+    const clash = open.find((o) => o.branchIds.some((b) => ids.includes(b)) && (!o.endAt || o.endAt > startAt) && (!endAt || endAt > o.startAt));
+    if (clash) throw new HTTPException(409, { message: `It overlaps ${clash.name ? `"${clash.name}"` : "another scheduled design"} on the same branches. Change the times or cancel that one.` });
+
+    const [row] = await db
+      .insert(designSchedules)
+      .values({ id: newId("dsc"), organizationId: t.orgId, brandId: brand.id, name, design: draft, branchIds: ids, startAt, endAt, scheduledBy: p.user.id })
+      .returning();
+    await forgetNextRelease(store.kv);
+    await audit(db, { ...actorOf(p), action: "design_schedule.create", entity: "brand_design", entityId: brand.id, after: { scheduleId: row!.id, name, startAt, endAt, branchIds: ids, revision: brand.designRevision } });
+    return c.json(shownSchedule(row!), 201);
+  });
+
+  /** Cancel a schedule that hasn't started, or end a live one now (its branches go back). */
+  app.post("/brands/:brandId/design/schedules/:id/cancel", async (c) => {
+    const p = merchant(c);
+    const { t, brand } = await loadBrand(p, c.req.param("brandId"));
+    const [s] = await db.select().from(designSchedules).where(and(eq(designSchedules.id, c.req.param("id")), eq(designSchedules.brandId, brand.id)));
+    if (!s) throw notFound("Scheduled design");
+    for (const branchId of s.branchIds) demand(p, "publish", { orgId: t.orgId, brandId: brand.id, branchId });
+    const now = new Date();
+    if (s.status === "scheduled") {
+      const [done] = await db.update(designSchedules).set({ status: "cancelled", cancelledBy: p.user.id, reason: "Cancelled before it started." }).where(and(eq(designSchedules.id, s.id), eq(designSchedules.status, "scheduled"))).returning();
+      if (!done) throw new HTTPException(409, { message: "It is starting right now. Reload to see where it stands." });
+      await audit(db, { ...actorOf(p), action: "design_schedule.cancel", entity: "brand_design", entityId: brand.id, after: { scheduleId: s.id } });
+      return c.json(shownSchedule(done));
+    }
+    if (s.status === "live") {
+      const [claimed] = await db.update(designSchedules).set({ status: "ending", endAt: now }).where(and(eq(designSchedules.id, s.id), eq(designSchedules.status, "live"))).returning();
+      if (!claimed) throw new HTTPException(409, { message: "It is ending right now. Reload to see where it stands." });
+      await endDesignSchedule(db, store, claimed, now, p);
+      const [done] = await db.select().from(designSchedules).where(eq(designSchedules.id, s.id));
+      return c.json(shownSchedule(done!));
+    }
+    throw bad("It has already finished");
   });
 
   /* ----- banners ----- */

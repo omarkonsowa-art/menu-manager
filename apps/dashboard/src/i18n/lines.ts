@@ -116,6 +116,10 @@ const LINES: Rule[] = [
   [/^Social links changed$/, () => "تغيّرت روابط التواصل الاجتماعي"],
   [/^Order or look of the contact links changed$/, () => "تغيّر ترتيب روابط التواصل أو شكلها"],
   [/^Menu footer changed$/, () => "تغيّر تذييل المنيو"],
+  // Scheduled designs
+  [/^Kept the design published since on (.+)\.$/, (b) => `احتفظ بالتصميم المنشور بعدها: ${b.split(", ").map(iso).join("، ")}.`],
+  [/^Its end time passed before it could go live\.$/, () => "عدّى وقت النهاية قبل ما يبدأ."],
+  [/^Cancelled before it started\.$/, () => "اتلغى قبل ما يبدأ."],
   [/^Guest features: (.+)$/, (a) => `مزايا الضيوف: ${a.split(", ").map((f) => f.replace(/^(.+) (on|off)$/, (_, name: string, on: string) => `${FEATURES[name] ?? name} ${on === "on" ? "مفعّل" : "متوقف"}`)).join("، ")}`],
   [/^Banner added: (.+)$/, (a) => `أُضيف بانر: ${iso(a)}`],
   [/^Banner changed: (.+)$/, (a) => `تغيّر بانر: ${iso(a)}`],

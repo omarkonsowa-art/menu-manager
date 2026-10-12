@@ -7,6 +7,7 @@ import { runDueRestocks } from "../restock";
 import { branchTarget, can, demand, type Principal } from "../auth/access";
 import { blockedBody, chosenBranches, planPublish, type BranchTarget, type PublishPlan } from "../approvals/plan";
 import { runDueReleases } from "../scheduled-releases";
+import { runDueDesignSchedules } from "../design-schedules";
 import { audit } from "../audit";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
 import { newId } from "../ids";
@@ -151,6 +152,7 @@ export function registerScheduledReleaseRoutes(app: Hono<AppEnv>, deps: ApiDeps)
     const now = new Date();
     const results = await runDueReleases(db, store, now, { mailer: deps.mailer, appBaseUrl: deps.appBaseUrl });
     const restocked = await runDueRestocks(db, store, now);
-    return c.json({ ran: results.length, results, restocked });
+    const designs = await runDueDesignSchedules(db, store, now);
+    return c.json({ ran: results.length, results, restocked, designs });
   });
 }

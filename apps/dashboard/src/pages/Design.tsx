@@ -10,6 +10,8 @@ import { useConfirm } from "../Confirm";
 import { BrandAssets } from "./DesignAssets";
 import { ContactLinksCard, MenuFooterCard } from "./DesignContact";
 import { DesignHistory, type DesignVersion } from "./DesignHistory";
+import { DesignSchedules } from "./DesignSchedules";
+import { cairoInputNow, cairoTime, SCHEDULE_TZ, zonedToUtc } from "./Publish";
 import { Loading, Notice, useAction, useLoad } from "../ui";
 import { locale, nm, t, tn, tr, trLine, tx } from "../i18n";
 
@@ -99,6 +101,7 @@ export function Design() {
   // A published version shown in the preview from Design history; nothing is applied.
   const [peek, setPeek] = useState<DesignVersion | null>(null);
   useEffect(() => setPeek(null), [tab]);
+  const [scheduledKey, setScheduledKey] = useState(0);
 
   // Undo and redo, kept for this visit. Quick runs of edits (a slider drag, typing) count as one step.
   const [past, setPast] = useState<DesignDraft[]>([]);
@@ -728,7 +731,8 @@ export function Design() {
           )}
           {tab === "publish" && (
             <>
-              <Release brandId={brandId!} state={s} dirty={dirty} onDone={() => void state.reload()} />
+              <Release brandId={brandId!} state={s} dirty={dirty} onDone={() => void state.reload()} onScheduled={() => setScheduledKey((k) => k + 1)} />
+              <DesignSchedules brandId={brandId!} reloadKey={`${scheduledKey}:${s.live?.version}`} branches={s.branches} />
               <DesignHistory
                 brandId={brandId!}
                 liveVersion={s.live?.version ?? null}
@@ -1071,7 +1075,7 @@ function branchStatus(b: DesignState["branches"][number], latest: number | null)
 }
 
 /** Publish the saved design to branches: a new design version, without the rest of their drafts. */
-function Release({ brandId, state, dirty, onDone }: { brandId: string; state: DesignState; dirty: boolean; onDone: () => void }) {
+function Release({ brandId, state, dirty, onDone, onScheduled }: { brandId: string; state: DesignState; dirty: boolean; onDone: () => void; onScheduled: () => void }) {
   const ask = useConfirm();
   const { can } = useSession();
   const { branches } = useOrg();
@@ -1082,11 +1086,14 @@ function Release({ brandId, state, dirty, onDone }: { brandId: string; state: De
   const nameOf = (b: DesignState["branches"][number]) => ln(b.name) || nm(branches.find((x) => x.id === b.branchId)) || "";
   const next = state.changes.length || !state.live ? (state.live?.version ?? 0) + 1 : state.live.version;
   const latest = state.live?.version ?? null;
-  const release = async () => {
+  // "Publish now", or "Schedule": a start and optional end, picked in Cairo time like branch releases.
+  const [when, setWhen] = useState<"now" | "schedule">("now");
+  const [name, setName] = useState("");
+  const [startLocal, setStartLocal] = useState("");
+  const [endLocal, setEndLocal] = useState("");
+  const summary = (extra: ReactNode) => {
     const picked = state.branches.filter((b) => chosen.includes(b.branchId)).map(nameOf);
-    const ok = await ask({
-      title: t("Publish design v{version}?", { version: next }),
-      body: (
+    return (
         <div className="release-confirm">
           <p>
             <span className="muted">{t("Publish to")}</span> {picked.join(t(", "))}
@@ -1099,11 +1106,13 @@ function Release({ brandId, state, dirty, onDone }: { brandId: string; state: De
               {state.changes.length > 5 && <li className="muted">{tn(state.changes.length - 5, "and {n} more change", "and {n} more changes")}</li>}
             </ul>
           )}
+          {extra}
           <p>{t("No menu items, prices or availability changes will be published.")}</p>
         </div>
-      ),
-      confirmLabel: t("Publish design"),
-    });
+    );
+  };
+  const release = async () => {
+    const ok = await ask({ title: t("Publish design v{version}?", { version: next }), body: summary(null), confirmLabel: t("Publish design") });
     if (!ok) return;
     const r = await run(() => api<{ version: number | null; results: { branchId: string; status: string }[] }>("POST", `/brands/${brandId}/design/release`, { branchIds: chosen }));
     if (r) {
@@ -1112,6 +1121,31 @@ function Release({ brandId, state, dirty, onDone }: { brandId: string; state: De
       const head = r.version ? tn(n, "Design v{version} published to {n} branch.", "Design v{version} published to {n} branches.", { version: r.version }) : tn(n, "Design published to {n} branch.", "Design published to {n} branches.");
       setDone(never ? `${head} ${tn(never, "{n} not yet published, so they'll get it at their first publish.", "{n} not yet published, so they'll get it at their first publish.")}` : head);
       onDone();
+    }
+  };
+  const schedule = async () => {
+    if (!startLocal) return;
+    const startAt = zonedToUtc(startLocal, SCHEDULE_TZ);
+    const endAt = endLocal ? zonedToUtc(endLocal, SCHEDULE_TZ) : null;
+    const ok = await ask({
+      title: t("Schedule the design for {time}?", { time: cairoTime(startAt.toISOString()) }),
+      body: summary(
+        <p>
+          {endAt
+            ? t("On {time} each branch goes back to the design it had before. A branch that gets another design in between keeps it.", { time: cairoTime(endAt.toISOString()) })
+            : t("It stays until another design is published.")}
+        </p>,
+      ),
+      confirmLabel: t("Schedule design"),
+    });
+    if (!ok) return;
+    const r = await run(() => api("POST", `/brands/${brandId}/design/schedules`, { name, startAt: startAt.toISOString(), endAt: endAt?.toISOString() ?? null, branchIds: chosen }));
+    if (r) {
+      setDone(t("Scheduled for {time} (Cairo time). The design is locked as it is now; later edits stay in the draft.", { time: cairoTime(startAt.toISOString()) }));
+      setName("");
+      setStartLocal("");
+      setEndLocal("");
+      onScheduled();
     }
   };
   if (!can("publish"))
@@ -1188,15 +1222,49 @@ function Release({ brandId, state, dirty, onDone }: { brandId: string; state: De
         </table>
       </div>
       <p className="muted small">{t("No menu items, prices or availability changes will be published. Banners go out with the design.")}</p>
+      <Choice
+        label="When"
+        value={when}
+        options={[
+          ["now", t("Publish now")],
+          ["schedule", t("Schedule")],
+        ]}
+        onChange={setWhen}
+      />
+      {when === "schedule" && (
+        <div className="release-schedule">
+          <label>
+            {t("Name (optional)")}
+            <input value={name} maxLength={80} placeholder={t("Ramadan theme")} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <div className="grid-2">
+            <label>
+              {t("Goes live at (Cairo time)")}
+              <input type="datetime-local" value={startLocal} min={cairoInputNow()} onChange={(e) => setStartLocal(e.target.value)} />
+            </label>
+            <label>
+              {t("Ends at (optional)")}
+              <input type="datetime-local" value={endLocal} min={startLocal || cairoInputNow()} onChange={(e) => setEndLocal(e.target.value)} />
+            </label>
+          </div>
+          <p className="muted small">{endLocal ? t("At the end, each branch goes back to the design it had before.") : t("Without an end, it stays until another design is published.")}</p>
+        </div>
+      )}
       {dirty && <Notice kind="warning">{t("Save the draft first. Only the saved draft is published.")}</Notice>}
       <Notice kind="success">{done}</Notice>
       <Notice kind="error">{error}</Notice>
       <div className="row-end">
         <Link to={`/brands/${brandId}/banners`}>{t("Banners")}</Link>
         <span className="muted small">{tn(chosen.length, "{n} of {total} branch selected", "{n} of {total} branches selected", { total: state.branches.length })}</span>
-        <button className="primary" disabled={busy || dirty || !chosen.length || !state.saved} onClick={() => void release()}>
-          {busy ? t("Publishing…") : t("Publish design")}
-        </button>
+        {when === "now" ? (
+          <button className="primary" disabled={busy || dirty || !chosen.length || !state.saved} onClick={() => void release()}>
+            {busy ? t("Publishing…") : t("Publish design")}
+          </button>
+        ) : (
+          <button className="primary" disabled={busy || dirty || !chosen.length || !state.saved || !startLocal} onClick={() => void schedule()}>
+            {busy ? t("Scheduling…") : t("Schedule design")}
+          </button>
+        )}
       </div>
     </section>
   );
