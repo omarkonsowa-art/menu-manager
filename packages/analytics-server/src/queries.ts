@@ -259,6 +259,37 @@ export async function dishes(db: Db, scope: Scope, range: Range, limit = 50) {
   }));
 }
 
+/**
+ * How guests use the Order list (طلبي): visits that added a dish, opened the list, added and then
+ * checked it, took a dish off, and dishes added per visit that added any. In visits, never orders.
+ */
+export async function orderList(db: Db, scope: Scope, range: Range) {
+  const [t = {}] = rowsOf<Record<string, unknown>>(
+    await db.execute(sql`
+      SELECT sum(add_sessions)::int add_sessions, sum(open_sessions)::int open_sessions,
+        sum(add_then_open_sessions)::int add_then_open, sum(remove_sessions)::int remove_sessions, sum(dishes_added)::int dishes_added
+      FROM analytics_daily_order_list d WHERE ${scopeFilter(scope, "d")} AND day BETWEEN ${range.from} AND ${range.to}`),
+  );
+  const [v = {}] = rowsOf<Record<string, unknown>>(
+    await db.execute(sql`SELECT sum(sessions)::int sessions FROM analytics_daily_branch d WHERE ${scopeFilter(scope, "d")} AND day BETWEEN ${range.from} AND ${range.to}`),
+  );
+  const sessions = num(v.sessions);
+  const adds = num(t.add_sessions);
+  return {
+    sessions,
+    addSessions: adds,
+    addRate: rate(adds, sessions),
+    openSessions: num(t.open_sessions),
+    openRate: rate(num(t.open_sessions), sessions),
+    addThenOpenSessions: num(t.add_then_open),
+    /** Of the visits that added a dish, the share that then opened the list. */
+    checkedRate: rate(num(t.add_then_open), adds),
+    removeSessions: num(t.remove_sessions),
+    dishesAdded: num(t.dishes_added),
+    dishesPerAddingVisit: adds ? Math.round((num(t.dishes_added) / adds) * 10) / 10 : null,
+  };
+}
+
 export async function categories(db: Db, scope: Scope, range: Range) {
   return rowsOf<Record<string, unknown>>(
     await db.execute(sql`

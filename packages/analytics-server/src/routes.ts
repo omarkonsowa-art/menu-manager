@@ -2,7 +2,8 @@ import { Hono, type Context } from "hono";
 import type { Db } from "@menu/db";
 import * as q from "./queries";
 import { ingest, purgeOldIps, type IngestMessage } from "./ingest";
-import { rollupDay } from "./rollup";
+import { ensureAnalyticsSchema } from "./schema";
+import { daysMissingOrderList, rollupDay } from "./rollup";
 import { applyRetention, retentionCutoff } from "./retention";
 import { purgeDeletedOrganizations } from "./org-purge";
 import { localDay } from "./time";
@@ -42,9 +43,9 @@ function compareOf(c: Context): q.Range | undefined | null {
  * Read API for the analytics dashboards. Mount under the management API (e.g. at /api/analytics)
  * with an `authorize` that checks the person's grants.
  *
- *   GET /branches/:branchId/{summary,insights,distribution,daily,dishes,categories,searches,promotions}?from=&to=
- *   GET /brands/:brandId/{summary,insights,distribution,daily,branches,dishes,categories,searches,promotions}?from=&to=
- *   GET /platform/{summary,insights,distribution,daily,brands,branches,dishes,searches}?from=&to=   (super admin, all restaurants)
+ *   GET /branches/:branchId/{summary,insights,distribution,daily,dishes,categories,searches,promotions,orderlist}?from=&to=
+ *   GET /brands/:brandId/{summary,insights,distribution,daily,branches,dishes,categories,searches,promotions,orderlist}?from=&to=
+ *   GET /platform/{summary,insights,distribution,daily,brands,branches,dishes,searches,orderlist}?from=&to=   (super admin, all restaurants)
  *
  * Dates are local days (YYYY-MM-DD, Africa/Cairo), default the last 7 days. summary and insights
  * compare with the same number of days just before, or with `cmpFrom`/`cmpTo` when given.
@@ -60,6 +61,7 @@ export function analyticsReadRoutes(db: Db, authorize: Authorize) {
     categories: q.categories,
     searches: (d: Db, s: q.Scope, r: q.Range) => q.searches(d, s, r),
     promotions: q.promotions,
+    orderlist: q.orderList,
     daily: q.daily,
     brands: q.brands,
   } as const;
@@ -73,9 +75,9 @@ export function analyticsReadRoutes(db: Db, authorize: Authorize) {
     if (!(await authorize(c, scope))) return c.json({ error: "not found" }, 404);
     return c.json(await views[view](db, scope, range, { compare }));
   };
-  app.get("/branches/:branchId/:view", handle((c) => ({ branchId: c.req.param("branchId")! }), ["summary", "insights", "distribution", "daily", "dishes", "categories", "searches", "promotions"]));
-  app.get("/brands/:brandId/:view", handle((c) => ({ brandId: c.req.param("brandId")! }), ["summary", "insights", "distribution", "daily", "branches", "dishes", "categories", "searches", "promotions"]));
-  app.get("/platform/:view", handle(() => ({ all: true }), ["summary", "insights", "distribution", "daily", "brands", "branches", "dishes", "searches"]));
+  app.get("/branches/:branchId/:view", handle((c) => ({ branchId: c.req.param("branchId")! }), ["summary", "insights", "distribution", "daily", "dishes", "categories", "searches", "promotions", "orderlist"]));
+  app.get("/brands/:brandId/:view", handle((c) => ({ brandId: c.req.param("brandId")! }), ["summary", "insights", "distribution", "daily", "branches", "dishes", "categories", "searches", "promotions", "orderlist"]));
+  app.get("/platform/:view", handle(() => ({ all: true }), ["summary", "insights", "distribution", "daily", "brands", "branches", "dishes", "searches", "orderlist"]));
   return app;
 }
 
@@ -117,13 +119,18 @@ export function analyticsInternalRoutes(db: Db, token: string) {
  * then drop IP addresses past 30 days and raw events past 24 months.
  */
 export async function runRollup(db: Db, { day, now = Date.now() }: { day?: string; now?: number } = {}) {
+  // New rollup tables appear here too, not only when someone opens the dashboard.
+  await ensureAnalyticsSchema(db);
   // Deleted organizations first, so the rollup doesn't count their events again.
   const deletedOrganizations = await purgeDeletedOrganizations(db);
   const days = day ? [day] : [localDay(now - 86_400_000), localDay(now)];
   for (const d of days) await rollupDay(db, d);
+  // Fill in the Order list figures for days rolled up before they existed, a few per run.
+  const backfilled = day ? [] : (await daysMissingOrderList(db, retentionCutoff(now))).filter((d) => !days.includes(d));
+  for (const d of backfilled) await rollupDay(db, d);
   await purgeOldIps(db, now);
   const retention = await applyRetention(db, now);
-  return { days, retention, deletedOrganizations };
+  return { days, backfilled, retention, deletedOrganizations };
 }
 
 /**
