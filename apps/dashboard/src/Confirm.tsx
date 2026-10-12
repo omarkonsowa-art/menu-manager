@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { t } from "./i18n";
 
 interface Ask {
   title: string;
@@ -57,10 +58,10 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             )}
             <div className="row-end">
               <button type="button" className="ghost" onClick={() => close(null)}>
-                Cancel
+                {t("Cancel")}
               </button>
               <button className={pending.danger ? "danger-solid" : "primary"} disabled={!!pending.field?.required && !text.trim()}>
-                {pending.confirmLabel ?? "Confirm"}
+                {pending.confirmLabel ?? t("Confirm")}
               </button>
             </div>
           </form>

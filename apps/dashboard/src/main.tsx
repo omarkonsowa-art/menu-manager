@@ -30,6 +30,7 @@ import { Operations } from "./pages/Operations";
 import { Overrides } from "./pages/Overrides";
 import { Compare } from "./pages/Compare";
 import { Loading } from "./ui";
+import { LangProvider } from "./i18n";
 import "./styles.css";
 
 /** Restaurant home: the first branch's menu, where most day-to-day work happens. */
@@ -130,12 +131,17 @@ function App() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <BrowserRouter>
-      <SessionProvider>
-        <ConfirmProvider>
-          <App />
-        </ConfirmProvider>
-      </SessionProvider>
-    </BrowserRouter>
+    {/* Everything below is drawn again in the chosen language when it changes. */}
+    <LangProvider>
+      {() => (
+        <BrowserRouter>
+          <SessionProvider>
+            <ConfirmProvider>
+              <App />
+            </ConfirmProvider>
+          </SessionProvider>
+        </BrowserRouter>
+      )}
+    </LangProvider>
   </StrictMode>,
 );

@@ -1,4 +1,5 @@
 import { Children, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { t } from "./i18n";
 import { createPortal } from "react-dom";
 
 interface Opt {
@@ -68,7 +69,9 @@ export function Select({
     const below = window.innerHeight - r.bottom;
     const up = below < 240 && r.top > below;
     const maxHeight = Math.max(160, Math.min(320, (up ? r.top : below) - 12));
-    setPos({ position: "fixed", left: r.left, minWidth: r.width, maxHeight, ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+    // In Arabic the list hangs from the button's right edge, mirroring the layout.
+    const side = document.documentElement.dir === "rtl" ? { right: document.documentElement.clientWidth - r.right } : { left: r.left };
+    setPos({ position: "fixed", ...side, minWidth: r.width, maxHeight, ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
   };
   const show = () => {
     if (disabled) return;
@@ -152,7 +155,7 @@ export function Select({
         }}
         onKeyDown={onKey}
       >
-        <span className="select-value">{selected?.label ?? "Choose…"}</span>
+        <span className="select-value">{selected?.label ?? t("Choose…")}</span>
         <svg className="select-caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden>
           <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>

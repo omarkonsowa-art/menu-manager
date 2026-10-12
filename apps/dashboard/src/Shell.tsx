@@ -5,6 +5,7 @@ import { useSession } from "./session";
 import { Loading, MenuItem, Notice, Popover, dateTime, useLoad, useStored } from "./ui";
 import { InboxLink } from "./pages/Notifications";
 import { UnpublishedChanges, usePending } from "./UnpublishedChanges";
+import { LangSwitch, nm, t, tn, tx } from "./i18n";
 
 interface Org {
   brands: Brand[];
@@ -106,10 +107,10 @@ export function RestaurantShell() {
   if (me?.organizationSuspended)
     return (
       <main className="page stack">
-        <Notice kind="error">Your organization's access has been suspended by the platform. Contact support to restore it.</Notice>
+        <Notice kind="error">{t("Your organization's access has been suspended by the platform. Contact support to restore it.")}</Notice>
         <p>
           <button className="ghost" onClick={() => void signOut().then(() => navigate("/sign-in"))}>
-            Sign out
+            {t("Sign out")}
           </button>
         </p>
       </main>
@@ -130,149 +131,150 @@ export function RestaurantShell() {
     else navigate(`/branches/${nextBranchId}/${scope === "branch" ? section || "menu" : "menu"}`);
   };
 
-  const scopeName = scope === "branch" ? branch?.nameEn : scope === "master" ? BRAND_SCOPE[section] ?? "Master Catalog" : "Organization";
+  const scopeName = scope === "branch" ? nm(branch) : scope === "master" ? t(BRAND_SCOPE[section] ?? "Master Catalog") : t("Organization");
   const mayBulk = can("price.edit") || can("branch.assign") || can("branch.price.edit") || can("availability.submit") || can("availability.publish");
 
   return (
     <OrgContext.Provider value={{ brands, branches, reload }}>
       <div className={`shell${collapsed ? " nav-collapsed" : ""}`}>
         <header className="topbar">
-          <button className="ghost icon nav-toggle" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Show navigation" : "Hide navigation"} title={collapsed ? "Show navigation" : "Hide navigation"}>
+          <button className="ghost icon nav-toggle" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? t("Show navigation") : t("Hide navigation")} title={collapsed ? t("Show navigation") : t("Hide navigation")}>
             <Glyph name="sidebar" />
           </button>
           <button className="ghost menu-toggle" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen} aria-controls="sidebar">
-            Menu
+            {t("Menu")}
           </button>
-          <span className="brand-mark">Menu Manager</span>
+          <span className="brand-mark">{t("Menu Manager")}</span>
           {brand && (
-            <nav className="scopebar" aria-label="What you are editing">
-              <Popover label={<>{brand.nameEn}<Glyph name="chevron" /></>} className="scope-btn" title={`Brand: ${brand.nameEn}. Change brand`}>
+            <nav className="scopebar" aria-label={t("What you are editing")}>
+              <Popover label={<>{nm(brand)}<Glyph name="chevron" /></>} className="scope-btn" title={t("Brand: {name}. Change brand", { name: nm(brand) })}>
                 {(close) => (
                   <div role="menu">
-                    <p className="eyebrow menu-heading">Brand</p>
+                    <p className="eyebrow menu-heading">{t("Brand")}</p>
                     {brands.map((b) => (
-                      <MenuItem key={b.id} onClick={() => { close(); switchBrand(b.id); }} hint={b.id === brandId ? "current" : undefined}>
-                        {b.nameEn}
+                      <MenuItem key={b.id} onClick={() => { close(); switchBrand(b.id); }} hint={b.id === brandId ? t("current") : undefined}>
+                        {nm(b)}
                       </MenuItem>
                     ))}
                   </div>
                 )}
               </Popover>
               <span className="scope-sep" aria-hidden>/</span>
-              <Popover label={<>{scopeName}<Glyph name="chevron" /></>} className={`scope-btn scope-${scope}`} title={`Editing: ${scopeName}. Change`} panelClass="scope-panel">
-                {(close) => <ScopePicker brandName={brand.nameEn} branches={brandBranches} current={scope === "branch" ? branchId ?? null : scope === "master" ? null : undefined} onPick={(id) => { close(); switchScope(id); }} />}
+              <Popover label={<>{scopeName}<Glyph name="chevron" /></>} className={`scope-btn scope-${scope}`} title={t("Editing: {name}. Change", { name: scopeName ?? "" })} panelClass="scope-panel">
+                {(close) => <ScopePicker brandName={nm(brand)} branches={brandBranches} current={scope === "branch" ? branchId ?? null : scope === "master" ? null : undefined} onPick={(id) => { close(); switchScope(id); }} />}
               </Popover>
             </nav>
           )}
           <span className="spacer" />
           {brand && <UnpublishedChanges scope={scope} brandId={brandId} branch={branch} brandBranches={brandBranches} />}
           <InboxLink />
+          <LangSwitch />
           <span className="muted who">{me?.user.name || me?.user.email}</span>
         </header>
         {me?.support && (
           <div className="notice notice-warning support-banner" role="status">
-            Support view of <strong>{me.support.organizationName}</strong>, read-only until {dateTime(me.support.expiresAt)}. Changes are refused and every page you open is recorded in their activity log.{" "}
+            {tx("Support view of {org}, read-only until {until}. Changes are refused and every page you open is recorded in their activity log.", { org: <strong>{me.support.organizationName}</strong>, until: dateTime(me.support.expiresAt) })}{" "}
             <button className="ghost" onClick={() => void exitSupport()}>
-              Back to the console
+              {t("Back to the console")}
             </button>
           </div>
         )}
         <Rail brandId={brand?.id} branchId={branchId} can={can} />
-        <nav id="sidebar" className={`sidebar${menuOpen ? " open" : ""}`} aria-label="Main">
+        <nav id="sidebar" className={`sidebar${menuOpen ? " open" : ""}`} aria-label={t("Main")}>
           <div className="nav-user">
             <span className="avatar" aria-hidden>{initials(me?.user.name || me?.user.email || "")}</span>
             <span className="nav-user-text">
-              <strong>{me?.user.name || "Your account"}</strong>
+              <strong>{me?.user.name || t("Your account")}</strong>
               <span>{me?.user.email}</span>
             </span>
           </div>
           {brand && (
             <>
-              <p className="nav-heading">{brand.nameEn}</p>
-              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/catalog`}><NavIcon name="catalog" /><span className="nav-label">Master Catalog</span></NavLink>}
-              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/menus`}><NavIcon name="menus" /><span className="nav-label">Menus</span></NavLink>}
-              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/offers`}><NavIcon name="offers" /><span className="nav-label">Promotions</span></NavLink>}
+              <p className="nav-heading">{nm(brand)}</p>
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/catalog`}><NavIcon name="catalog" /><span className="nav-label">{t("Master Catalog")}</span></NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/menus`}><NavIcon name="menus" /><span className="nav-label">{t("Menus")}</span></NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/offers`}><NavIcon name="offers" /><span className="nav-label">{t("Promotions")}</span></NavLink>}
               {can("catalog.view") && (
                 <NavLink className="has-sub" data-open={section === "design" || section === "banners"} to={`/brands/${brand.id}/design`}>
-                  <NavIcon name="design" /><span className="nav-label">Menu Design</span>
+                  <NavIcon name="design" /><span className="nav-label">{t("Menu Design")}</span>
                   <span className="nav-caret" aria-hidden />
                 </NavLink>
               )}
               {can("catalog.view") && (
                 <NavSub open={section === "design" || section === "banners"}>
                   <NavLink className="sub" to={`/brands/${brand.id}/banners`}>
-                    Banners
+                    {t("Banners")}
                   </NavLink>
                 </NavSub>
               )}
               {can("catalog.view") && (
                 <NavLink className="has-sub" data-open={section === "branches" || section === "compare"} to={`/brands/${brand.id}/branches`}>
-                  <NavIcon name="branches" /><span className="nav-label">Branches</span>
+                  <NavIcon name="branches" /><span className="nav-label">{t("Branches")}</span>
                   <span className="nav-caret" aria-hidden />
                 </NavLink>
               )}
               {can("catalog.view") && (
                 <NavSub open={section === "branches" || section === "compare"}>
                   <NavLink className="sub" to={`/brands/${brand.id}/compare`}>
-                    Branch comparison
+                    {t("Branch comparison")}
                   </NavLink>
                 </NavSub>
               )}
-              {mayBulk && <NavLink to={`/brands/${brand.id}/bulk`}><NavIcon name="bulk" /><span className="nav-label">Bulk edit</span></NavLink>}
-              {can("import.run") && <NavLink to={`/brands/${brand.id}/import`}><NavIcon name="import" /><span className="nav-label">Import</span></NavLink>}
-              {can("publish") && <NavLink to={`/brands/${brand.id}/publish`}><NavIcon name="publish" /><span className="nav-label">Multi-branch Publishing</span></NavLink>}
-              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/history`}><NavIcon name="history" /><span className="nav-label">Catalog History</span></NavLink>}
+              {mayBulk && <NavLink to={`/brands/${brand.id}/bulk`}><NavIcon name="bulk" /><span className="nav-label">{t("Bulk edit")}</span></NavLink>}
+              {can("import.run") && <NavLink to={`/brands/${brand.id}/import`}><NavIcon name="import" /><span className="nav-label">{t("Import")}</span></NavLink>}
+              {can("publish") && <NavLink to={`/brands/${brand.id}/publish`}><NavIcon name="publish" /><span className="nav-label">{t("Multi-branch Publishing")}</span></NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/history`}><NavIcon name="history" /><span className="nav-label">{t("Catalog History")}</span></NavLink>}
             </>
           )}
           {brand && brandBranches.length > 0 && (
             <>
-              <p className="nav-heading">Branches</p>
+              <p className="nav-heading">{t("Branches")}</p>
               {brandBranches.map((b) => {
                 const open = scope === "branch" && b.id === branchId;
                 return (
                   <div key={b.id} className="nav-branch-group">
                     {open ? (
                       <NavLink className="nav-branch has-sub current" data-open to={`/branches/${b.id}/menu`} end>
-                        <span className="nav-label">{b.nameEn}</span>
+                        <span className="nav-label">{nm(b)}</span>
                         <NavCount n={pending.data?.get(b.id)?.changes.length} />
                         <span className="nav-caret" aria-hidden />
                       </NavLink>
                     ) : (
-                      <NavLink className="nav-branch has-sub" data-open={false} to={`/branches/${b.id}/${scope === "branch" ? section || "menu" : "menu"}`} title={`Open the ${b.nameEn} branch`}>
-                        <span className="nav-label">{b.nameEn}</span>
+                      <NavLink className="nav-branch has-sub" data-open={false} to={`/branches/${b.id}/${scope === "branch" ? section || "menu" : "menu"}`} title={t("Open the {name} branch", { name: nm(b) })}>
+                        <span className="nav-label">{nm(b)}</span>
                         <NavCount n={pending.data?.get(b.id)?.changes.length} />
                         <span className="nav-caret" aria-hidden />
                       </NavLink>
                     )}
                     <NavSub open={open}>
-                      <NavLink className="sub" to={`/branches/${b.id}/menu`}>Items &amp; Availability</NavLink>
-                      <NavLink className="sub" to={`/branches/${b.id}/overrides`}>Overrides</NavLink>
-                      <NavLink className="sub" to={`/branches/${b.id}/schedule`}>Menus &amp; Scheduling</NavLink>
-                      <NavLink className="sub" to={`/branches/${b.id}/publish`}>Preview &amp; Publish</NavLink>
-                      <NavLink className="sub" to={`/branches/${b.id}/qr`}>QR Codes &amp; Links</NavLink>
-                      <NavLink className="sub" to={`/branches/${b.id}/history`}>Publishing History</NavLink>
+                      <NavLink className="sub" to={`/branches/${b.id}/menu`}>{t("Items & Availability")}</NavLink>
+                      <NavLink className="sub" to={`/branches/${b.id}/overrides`}>{t("Overrides")}</NavLink>
+                      <NavLink className="sub" to={`/branches/${b.id}/schedule`}>{t("Menus & Scheduling")}</NavLink>
+                      <NavLink className="sub" to={`/branches/${b.id}/publish`}>{t("Preview & Publish")}</NavLink>
+                      <NavLink className="sub" to={`/branches/${b.id}/qr`}>{t("QR Codes & Links")}</NavLink>
+                      <NavLink className="sub" to={`/branches/${b.id}/history`}>{t("Publishing History")}</NavLink>
                     </NavSub>
                   </div>
                 );
               })}
             </>
           )}
-          <p className="nav-heading">Organization</p>
-          {can("analytics.view") && <NavLink to="/analytics"><NavIcon name="analytics" /><span className="nav-label">Analytics</span></NavLink>}
-          {(can("access.grant") || can("roles.manage")) && <NavLink to="/team"><NavIcon name="team" /><span className="nav-label">Team &amp; Roles</span></NavLink>}
-          <NavLink to="/approvals" className="has-count"><NavIcon name="approvals" /><span className="nav-label">Approvals</span><WaitingCount /></NavLink>
-          {can("audit.view") && <NavLink to="/audit"><NavIcon name="audit" /><span className="nav-label">Audit Log</span></NavLink>}
-          {!me?.support && <NavLink to="/account"><NavIcon name="account" /><span className="nav-label">Your account</span></NavLink>}
+          <p className="nav-heading">{t("Organization")}</p>
+          {can("analytics.view") && <NavLink to="/analytics"><NavIcon name="analytics" /><span className="nav-label">{t("Analytics")}</span></NavLink>}
+          {(can("access.grant") || can("roles.manage")) && <NavLink to="/team"><NavIcon name="team" /><span className="nav-label">{t("Team & Roles")}</span></NavLink>}
+          <NavLink to="/approvals" className="has-count"><NavIcon name="approvals" /><span className="nav-label">{t("Approvals")}</span><WaitingCount /></NavLink>
+          {can("audit.view") && <NavLink to="/audit"><NavIcon name="audit" /><span className="nav-label">{t("Audit Log")}</span></NavLink>}
+          {!me?.support && <NavLink to="/account"><NavIcon name="account" /><span className="nav-label">{t("Your account")}</span></NavLink>}
           <button className="ghost signout" onClick={() => void signOut().then(() => navigate("/sign-in"))}>
-            Sign out
+            {t("Sign out")}
           </button>
         </nav>
         <main className="page">
           {brands.length === 0 ? (
-            <Notice>You don't have access to any brand yet. Ask an Owner to add you.</Notice>
+            <Notice>{t("You don't have access to any brand yet. Ask an Owner to add you.")}</Notice>
           ) : (
             <>
-              {brand && scope !== "org" && <ScopeLine scope={scope} section={section} brandName={brand.nameEn} branchName={branch?.nameEn ?? ""} />}
+              {brand && scope !== "org" && <ScopeLine scope={scope} section={section} brandName={nm(brand)} branchName={nm(branch)} />}
               <Outlet context={{ brandId, branchId }} />
             </>
           )}
@@ -288,19 +290,19 @@ function ScopePicker({ brandName, branches, current, onPick }: { brandName: stri
   const shown = branches.filter((b) => !q.trim() || `${b.nameEn} ${b.nameAr}`.toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <div role="menu">
-      <MenuItem onClick={() => onPick(null)} hint={current === null ? "current" : undefined}>
-        <strong>Master Catalog</strong>
-        <small className="muted block">Defaults for every {brandName} branch</small>
+      <MenuItem onClick={() => onPick(null)} hint={current === null ? t("current") : undefined}>
+        <strong>{t("Master Catalog")}</strong>
+        <small className="muted block">{t("Defaults for every {brand} branch", { brand: brandName })}</small>
       </MenuItem>
-      <p className="eyebrow menu-heading">Branches · {branches.length}</p>
-      {branches.length > 8 && <input type="search" className="menu-search" placeholder="Find a branch" value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label="Find a branch" />}
+      <p className="eyebrow menu-heading">{t("Branches")} · {branches.length}</p>
+      {branches.length > 8 && <input type="search" className="menu-search" placeholder={t("Find a branch")} value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label={t("Find a branch")} />}
       <div className="menu-scroll">
         {shown.map((b) => (
-          <MenuItem key={b.id} onClick={() => onPick(b.id)} hint={b.id === current ? "current" : undefined}>
-            {b.nameEn}
+          <MenuItem key={b.id} onClick={() => onPick(b.id)} hint={b.id === current ? t("current") : undefined}>
+            {nm(b)}
           </MenuItem>
         ))}
-        {!shown.length && <p className="muted menu-empty">No branch matches.</p>}
+        {!shown.length && <p className="muted menu-empty">{t("No branch matches.")}</p>}
       </div>
     </div>
   );
@@ -311,19 +313,19 @@ function ScopeLine({ scope, section, brandName, branchName }: { scope: "master" 
   if (scope === "branch")
     return (
       <p className="scope-line branch">
-        <span className="eyebrow">Branch</span>
-        Changes here affect {branchName} only. Names, descriptions and default prices come from the {brandName} Master Catalog.
+        <span className="eyebrow">{t("Branch")}</span>
+        {t("Changes here affect {branch} only. Names, descriptions and default prices come from the {brand} Master Catalog.", { branch: branchName, brand: brandName })}
       </p>
     );
   const master = (BRAND_SCOPE[section] ?? "Master Catalog") === "Master Catalog";
   return (
     <p className="scope-line master">
-      <span className="eyebrow">{master ? "Master" : "Brand-wide"}</span>
+      <span className="eyebrow">{master ? t("Master") : t("Brand-wide")}</span>
       {master
-        ? "Changes here become the default for every branch unless that branch has an override."
+        ? t("Changes here become the default for every branch unless that branch has an override.")
         : section === "design"
-          ? `Applies across ${brandName} branches. Guests see design changes only after Publish design.`
-          : `Applies across ${brandName} branches. Each branch shows changes after it publishes.`}
+          ? t("Applies across {brand} branches. Guests see design changes only after Publish design.", { brand: brandName })
+          : t("Applies across {brand} branches. Each branch shows changes after it publishes.", { brand: brandName })}
     </p>
   );
 }
@@ -367,7 +369,7 @@ function WaitingCount() {
       live = false;
     };
   }, [me?.user.id, location.pathname, tick]);
-  return n ? <span className="nav-waiting" title={`${n} waiting for approval`}>{n}</span> : null;
+  return n ? <span className="nav-waiting" title={t("{n} waiting for approval", { n })}>{n}</span> : null;
 }
 
 /** Line icons for the sidebar and rail, 18px, drawn in the text colour. */
@@ -399,22 +401,22 @@ function NavIcon({ name }: { name: string }) {
 }
 /** A small count in a pill, only when there is something to count. */
 function NavCount({ n }: { n?: number }) {
-  return n ? <span className="nav-count" title={`${n} unpublished change${n === 1 ? "" : "s"}`}>{n}</span> : null;
+  return n ? <span className="nav-count" title={tn(n, "{n} unpublished change", "{n} unpublished changes")}>{n}</span> : null;
 }
 const initials = (s: string) => s.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 
 /** The dark rail on the far left: the places people go most, as icons. */
 function Rail({ brandId, branchId, can }: { brandId?: string; branchId?: string; can: (p: string) => boolean }) {
   const links = [
-    brandId && can("catalog.view") && { to: `/brands/${brandId}/catalog`, icon: "catalog", label: "Master Catalog" },
-    branchId && { to: `/branches/${branchId}/menu`, icon: "branches", label: "Branch menu" },
-    brandId && can("catalog.view") && { to: `/brands/${brandId}/offers`, icon: "offers", label: "Promotions" },
-    brandId && can("catalog.view") && { to: `/brands/${brandId}/design`, icon: "design", label: "Menu Design" },
-    can("analytics.view") && { to: "/analytics", icon: "analytics", label: "Analytics" },
-    (can("access.grant") || can("roles.manage")) && { to: "/team", icon: "team", label: "Team & Roles" },
+    brandId && can("catalog.view") && { to: `/brands/${brandId}/catalog`, icon: "catalog", label: t("Master Catalog") },
+    branchId && { to: `/branches/${branchId}/menu`, icon: "branches", label: t("Branch menu") },
+    brandId && can("catalog.view") && { to: `/brands/${brandId}/offers`, icon: "offers", label: t("Promotions") },
+    brandId && can("catalog.view") && { to: `/brands/${brandId}/design`, icon: "design", label: t("Menu Design") },
+    can("analytics.view") && { to: "/analytics", icon: "analytics", label: t("Analytics") },
+    (can("access.grant") || can("roles.manage")) && { to: "/team", icon: "team", label: t("Team & Roles") },
   ].filter(Boolean) as { to: string; icon: string; label: string }[];
   return (
-    <aside className="rail" aria-label="Shortcuts">
+    <aside className="rail" aria-label={t("Shortcuts")}>
       <div className="rail-dark">
         <span className="rail-mark" aria-hidden><NavIcon name="mark" /></span>
         <span className="rail-sep" aria-hidden />
@@ -424,8 +426,8 @@ function Rail({ brandId, branchId, can }: { brandId?: string; branchId?: string;
           </NavLink>
         ))}
       </div>
-      <span className="rail-label" aria-hidden>Menu Manager · 2026</span>
-      <NavLink to="/account" className="rail-link rail-settings" title="Your account" aria-label="Your account">
+      <span className="rail-label" aria-hidden>{t("Menu Manager")} · 2026</span>
+      <NavLink to="/account" className="rail-link rail-settings" title={t("Your account")} aria-label={t("Your account")}>
         <NavIcon name="settings" />
       </NavLink>
     </aside>
@@ -439,22 +441,23 @@ export function ConsoleShell() {
   return (
     <div className="shell">
       <header className="topbar">
-        <span className="brand-mark">Menu Manager</span>
-        <span className="scope-static">Platform console</span>
+        <span className="brand-mark">{t("Menu Manager")}</span>
+        <span className="scope-static">{t("Platform console")}</span>
         <span className="spacer" />
         <InboxLink />
+        <LangSwitch />
         <span className="muted who">{me?.user.name || me?.user.email}</span>
       </header>
-      <nav id="sidebar" className="sidebar" aria-label="Console">
+      <nav id="sidebar" className="sidebar" aria-label={t("Console")}>
         <NavLink to="/console" end>
-          Organizations and Owners
+          {t("Organizations and Owners")}
         </NavLink>
-        <NavLink to="/console/admins">Platform admins</NavLink>
-        {me?.user.platformRole === "super_admin" && <NavLink to="/console/analytics">Analytics, all restaurants</NavLink>}
-        {me?.user.platformRole === "super_admin" && <NavLink to="/console/operations">Running costs and reliability</NavLink>}
-        <NavLink to="/account">Your account</NavLink>
+        <NavLink to="/console/admins">{t("Platform admins")}</NavLink>
+        {me?.user.platformRole === "super_admin" && <NavLink to="/console/analytics">{t("Analytics, all restaurants")}</NavLink>}
+        {me?.user.platformRole === "super_admin" && <NavLink to="/console/operations">{t("Running costs and reliability")}</NavLink>}
+        <NavLink to="/account">{t("Your account")}</NavLink>
         <button className="ghost signout" onClick={() => void signOut().then(() => navigate("/sign-in"))}>
-          Sign out
+          {t("Sign out")}
         </button>
       </nav>
       <main className="page">

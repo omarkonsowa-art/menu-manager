@@ -1098,3 +1098,25 @@ input, textarea, button.select { border-radius: 11px; box-shadow: var(--well); }
 .type-block h3.eyebrow { margin: 0 0 8px; }
 .type-block .card-head { margin-bottom: 6px; }
 .type-sample { margin: 10px 0 0; font-size: 1.35rem; line-height: 1.5; color: var(--text); }
+
+/* ----- Arabic ----- */
+/* Arabic letters join, so spaced-out labels would break words apart; the typewriter face has no Arabic. */
+:root[lang="ar"] { --font-ui: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, sans-serif; --font-mono: "IBM Plex Sans Arabic", "IBM Plex Mono", ui-monospace, monospace; --switch-out-ms: 420; --switch-in-ms: 680; }
+:root[lang="ar"] body * { letter-spacing: 0 !important; }
+:root[lang="ar"] h1 { font-family: var(--font-ar); }
+[dir="rtl"] .glyph-caret-right { transform: scaleX(-1); }
+[dir="rtl"] .drawer { animation-name: drawer-in-rtl; }
+@keyframes drawer-in-rtl { from { transform: translateX(-24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+/* While the language changes, nothing takes clicks and nothing scrolls sideways. */
+body.switching-lang { overflow-x: hidden; }
+body.switching-lang .shell, body.switching-lang .auth { pointer-events: none; }
+
+/* EN / عربي: a small pill whose thumb slides to the chosen language. */
+.lang-switch { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; flex: none; padding: 2px; border-radius: 999px; background: var(--hover); box-shadow: var(--well); }
+.lang-switch button { position: relative; z-index: 1; min-height: 0; min-width: 44px; padding: 3px 10px; border: 0; border-radius: 999px; background: none; color: var(--muted); font: 500 0.78rem/1.4 var(--font-ui); letter-spacing: 0 !important; transition: color 0.3s ease; }
+.lang-switch button[lang="ar"] { font-family: var(--font-ar); }
+.lang-switch button[aria-pressed="true"] { color: var(--text); }
+.lang-thumb { position: absolute; z-index: 0; inset-block: 2px; left: 2px; width: calc(50% - 2px); border-radius: 999px; background: var(--raised); box-shadow: var(--lift); transition: transform 0.55s cubic-bezier(.65, 0, .35, 1); }
+.lang-switch[data-lang="ar"] .lang-thumb { transform: translateX(100%); }
+@media (prefers-reduced-motion: reduce) { .lang-thumb { transition: none; } }
+.auth-card > .lang-switch { align-self: flex-end; }
