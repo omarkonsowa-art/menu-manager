@@ -229,6 +229,10 @@ export function diffDesign(out: Change[], live: BrandDesign | undefined, draft: 
   if (!same(lb.components ?? {}, db.components ?? {})) out.push({ category: "branding", text: "Dish, section bar or sold-out styles changed" });
   if (!same([lb.radius, lb.buttonShape, lb.shadow, lb.background], [db.radius, db.buttonShape, db.shadow, db.background])) out.push({ category: "branding", text: "Shapes, shadows or background changed" });
   if (lb.logoUrl !== db.logoUrl) out.push({ category: "branding", text: db.logoUrl ? "Logo changed" : "Logo removed" });
+  const la = lb.logo ?? {}, da = db.logo ?? {};
+  if ((la.darkUrl ?? null) !== (da.darkUrl ?? null)) out.push({ category: "branding", text: da.darkUrl ? "Dark logo changed" : "Dark logo removed" });
+  if ((la.iconUrl ?? null) !== (da.iconUrl ?? null)) out.push({ category: "branding", text: da.iconUrl ? "Icon changed" : "Icon removed" });
+  if (!same([la.align, la.height, la.padding], [da.align, da.height, da.padding])) out.push({ category: "branding", text: "Logo size or position changed" });
   if (!same(lb.sectionCovers, db.sectionCovers)) out.push({ category: "branding", text: "Section covers changed" });
   if (!same(lb.social, db.social)) out.push({ category: "branding", text: "Social links changed" });
   const liveBanners = new Map(live.banners.map((b) => [b.id, b]));

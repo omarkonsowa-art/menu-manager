@@ -167,6 +167,37 @@ describe("the draft design", () => {
     await owner("PATCH", `/brands/${seed.brandId}/design`, { revision: saved.revision, branding: { components: null } });
   });
 
+  it("keeps a dark logo, an icon and the logo's place in the header, and draws them on the guest page", async () => {
+    const d = await design();
+    const bad = (branding: unknown) => raw("owner", "PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding });
+    expect((await bad({ logo: { darkUrl: "http://x.test/l.png" } })).status).toBe(400);
+    expect((await bad({ logo: { height: 200 } })).status).toBe(400);
+    expect((await bad({ logo: { align: "middle" } })).status).toBe(400);
+    expect((await bad({ logo: { fit: "fill" } })).status).toBe(400);
+    const logo = { darkUrl: "https://cdn.test/dark.png", iconUrl: "https://cdn.test/icon.png", align: "center", height: 72, padding: 4 } as const;
+    const saved = await owner<{ revision: number; design: { branding: Branding }; warnings?: string[] }>("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { logo } });
+    expect(saved.design.branding.logo).toEqual(logo);
+
+    const snap = live(seed.branchA.id);
+    const branding = { ...snap.brand.design!.branding, logoUrl: "https://cdn.test/main.png", logo };
+    snap.brand.design = { ...snap.brand.design!, layout: { ...snap.brand.design!.layout, header: "both" }, branding };
+    const page = renderMenu(snap, "en", "qr");
+    expect(page).toContain('<link rel="icon" href="https://cdn.test/icon.png">');
+    expect(page).toContain('<img class="logo l" src="https://cdn.test/main.png"');
+    expect(page).toContain('<img class="logo d" src="https://cdn.test/dark.png"');
+    // Logo and name: the brand name follows the logos.
+    expect(page).toMatch(/class="logo d"[^>]*><span class="ar"/);
+    // Each scheme picks its logo; the size and place are the same in both.
+    expect(page).toContain("--logo-light:block;--logo-dark:none");
+    expect(snap.brand.design.branding.dark ? page.includes("--logo-light:none;--logo-dark:block") : true).toBe(true);
+    expect(page).toContain("--logo-align:center");
+    expect(page).toContain("--logo-height:72px");
+    // The brand name alone: no logo, no dark logo.
+    snap.brand.design = { ...snap.brand.design, layout: { ...snap.brand.design.layout, header: "wordmark" } };
+    expect(renderMenu(snap, "en", "qr")).not.toContain('class="logo');
+    await owner("PATCH", `/brands/${seed.brandId}/design`, { revision: saved.revision, branding: { logo: null } });
+  });
+
   it("keeps the brand's branding when switching templates, unless asked to take the template's", async () => {
     let d = await design();
     await brandMgr("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { light: { ink: "#1F1B18", accent: "#7A1F1F" } } });

@@ -49,10 +49,18 @@ export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: 
   const other: Locale = lang === "ar" ? "en" : "ar";
   const title = `${pick(snap.brand.name, lang)} · ${pick(snap.branch.name, lang)}`;
   const design = snap.brand.design;
-  const logo = design?.layout.header === "logo" ? design.branding.logoUrl : null;
-  const wordmark = logo
-    ? `<img class="logo" src="${esc(logo)}" alt="${esc(pick(snap.brand.name, lang))}">`
-    : `<span class="ar" lang="ar">${esc(snap.brand.name.ar || snap.brand.name.en)}</span><span class="en" lang="en">${esc(snap.brand.name.en)}</span>`;
+  const header = design?.layout.header ?? "wordmark";
+  const logo = header !== "wordmark" ? design!.branding.logoUrl : null;
+  const darkLogo = logo ? design!.branding.logo?.darkUrl : null;
+  const names = `<span class="ar" lang="ar">${esc(snap.brand.name.ar || snap.brand.name.en)}</span><span class="en" lang="en">${esc(snap.brand.name.en)}</span>`;
+  // With a dark version both logos are on the page and the colors in use pick one (see designTokens).
+  const logos = logo
+    ? darkLogo
+      ? `<img class="logo l" src="${esc(logo)}" alt="${esc(pick(snap.brand.name, lang))}"><img class="logo d" src="${esc(darkLogo)}" alt="${esc(pick(snap.brand.name, lang))}" loading="lazy">`
+      : `<img class="logo" src="${esc(logo)}" alt="${esc(pick(snap.brand.name, lang))}">`
+    : "";
+  const wordmark = logo ? (header === "both" ? logos + names : logos) : names;
+  const icon = design?.branding.logo?.iconUrl;
   const opt = (l: Locale, label: string) => `<span class="lopt${l === lang ? " on" : ""}" data-l="${l}">${label}</span>`;
   // Search and the Order list are merchant toggles; switched off, the page keeps their markup (the script expects it) and hides them.
   const classes = [design?.branding.background.kind === "paper" && "paper", !featureOn(design, "search") && "no-search", !featureOn(design, "order") && "no-order", ...componentClasses(design?.branding.components)].filter(Boolean).join(" ");
@@ -64,7 +72,7 @@ export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: 
 ${opts.preview?.guestBaseUrl ? `<base href="${esc(opts.preview.guestBaseUrl.replace(/\/*$/, "/"))}">\n` : ""}<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 ${themeMeta(design)}
 <title>${esc(title)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
+${icon ? `<link rel="icon" href="${esc(icon)}">\n<link rel="apple-touch-icon" href="${esc(icon)}">\n` : ""}<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${esc(design ? fontsUrl(design) : FONTS)}" media="print" onload="this.media='all'">
 <style>${cssFor(design)}${opts.preview ? ".lang{pointer-events:none}" : ""}</style>

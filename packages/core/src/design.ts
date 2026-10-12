@@ -99,7 +99,7 @@ export const FONTS: FontInfo[] = [
 export const fontById = (id: string) => FONTS.find((f) => f.id === id) ?? null;
 
 /** Branding settings added after the first designs; older designs don't have them, which means the default. */
-export const OPTIONAL_BRANDING = ["features", "note", "simple", "headingScale", "lineHeight", "density", "components"] as const;
+export const OPTIONAL_BRANDING = ["features", "note", "simple", "headingScale", "lineHeight", "density", "components", "logo"] as const;
 
 const LINE_HEIGHTS = { tight: "1.4", normal: "1.5", relaxed: "1.65" };
 const DENSITY = { compact: { dish: "10px", section: "14px" }, balanced: { dish: "14px", section: "22px" }, spacious: { dish: "18px", section: "32px" } };
@@ -126,7 +126,10 @@ export interface Branding {
   buttonShape: "pill" | "rounded" | "square";
   shadow: "none" | "soft" | "deep";
   background: { kind: "plain" } | { kind: "paper" } | { kind: "image"; imageUrl: string };
+  /** The main logo, drawn on the header band in light colors (and in dark ones too without a dark version). */
   logoUrl: string | null;
+  /** The other brand assets and how the logo sits in the header. Missing: the main logo, as before. */
+  logo?: LogoSettings | null;
   /** Section cover images by section id. */
   sectionCovers: Record<string, string>;
   social: { instagram?: string; facebook?: string; tiktok?: string; whatsapp?: string; phone?: string; website?: string };
@@ -173,6 +176,24 @@ export const COMPONENT_CHOICES = {
   soldOut: ["muted", "label", "overlay", "crossed"],
 } as const;
 
+/** Brand assets beyond the main logo, and how the logo sits in the header. Every field is optional. */
+export interface LogoSettings {
+  /** A version of the logo for dark colors, shown whenever the menu is dark. */
+  darkUrl?: string | null;
+  /** A square brand mark: the browser tab icon and the home screen icon. */
+  iconUrl?: string | null;
+  /** Where the logo sits in the header. Missing: left. */
+  align?: "left" | "center" | "right";
+  /** Tallest the logo draws, in px. Missing: 52. */
+  height?: number;
+  /** Clear space around the logo, in px. Missing: none. */
+  padding?: number;
+}
+
+export const LOGO_HEIGHT = { min: 32, max: 96, default: 52 } as const;
+export const LOGO_PADDING = { max: 16 } as const;
+const LOGO_ALIGN = { left: "flex-start", center: "center", right: "flex-end" } as const;
+
 /** Classes on the guest page's <html> for the components that differ from the default look. */
 export function componentClasses(c: Components | null | undefined): string[] {
   if (!c) return [];
@@ -203,8 +224,8 @@ export interface Layout {
   card: "list" | "grid" | "compact";
   /** How sections look: plain headings, cards, or headings over a cover image. */
   sections: "plain" | "cards" | "covers";
-  /** Header: brand name set in the display font, or the logo. */
-  header: "wordmark" | "logo";
+  /** Header: brand name set in the display font, the logo, or the logo over the name. */
+  header: "wordmark" | "logo" | "both";
   /** Top banner: a carousel of all banners on now, one static banner, or none. */
   banner: "carousel" | "static" | "none";
 }
@@ -374,7 +395,7 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
   const l = d.layout;
   if (!["list", "grid", "compact"].includes(l?.card)) problems.push("layout.card must be list, grid or compact");
   if (!["plain", "cards", "covers"].includes(l?.sections)) problems.push("layout.sections must be plain, cards or covers");
-  if (!["wordmark", "logo"].includes(l?.header)) problems.push("layout.header must be wordmark or logo");
+  if (!["wordmark", "logo", "both"].includes(l?.header)) problems.push("layout.header must be wordmark, logo or both");
   if (!["carousel", "static", "none"].includes(l?.banner)) problems.push("layout.banner must be carousel, static or none");
   const b = d.branding;
   const checkPalette = (p: Palette | null | undefined, name: string) => {
@@ -407,7 +428,19 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
   const bg = b.background;
   if (!bg || !["plain", "paper", "image"].includes(bg.kind) || (bg.kind === "image" && !HTTPS.test(bg.imageUrl))) problems.push("background must be plain, paper, or an image with an https imageUrl");
   if (b.logoUrl !== null && !HTTPS.test(String(b.logoUrl)) && !LOGO_PATH.test(String(b.logoUrl))) problems.push("logoUrl must be an https URL, an uploaded logo, or null");
-  if (l?.header === "logo" && !b.logoUrl) warnings.push("The logo header has no logo yet; the brand name shows instead");
+  const asset = (u: unknown) => u === undefined || u === null || HTTPS.test(String(u)) || LOGO_PATH.test(String(u));
+  const lg = b.logo;
+  if (lg !== undefined && lg !== null && (typeof lg !== "object" || Array.isArray(lg))) problems.push("logo must be an object");
+  else if (lg) {
+    for (const k of Object.keys(lg)) if (!["darkUrl", "iconUrl", "align", "height", "padding"].includes(k)) problems.push(`Unknown logo setting "${k}"`);
+    if (!asset(lg.darkUrl)) problems.push("logo.darkUrl must be an https URL, an uploaded image, or null");
+    if (!asset(lg.iconUrl)) problems.push("logo.iconUrl must be an https URL, an uploaded image, or null");
+    if (lg.align !== undefined && !(lg.align in LOGO_ALIGN)) problems.push("logo.align must be left, center or right");
+    if (lg.height !== undefined && !(Number.isInteger(lg.height) && lg.height >= LOGO_HEIGHT.min && lg.height <= LOGO_HEIGHT.max)) problems.push(`logo.height must be a whole number from ${LOGO_HEIGHT.min} to ${LOGO_HEIGHT.max}`);
+    if (lg.padding !== undefined && !(Number.isInteger(lg.padding) && lg.padding >= 0 && lg.padding <= LOGO_PADDING.max)) problems.push(`logo.padding must be a whole number from 0 to ${LOGO_PADDING.max}`);
+  }
+  if (lg?.darkUrl && !b.logoUrl) warnings.push("The dark logo shows only with a main logo; add the main logo too");
+  if (l?.header !== "wordmark" && !b.logoUrl) warnings.push("The logo header has no logo yet; the brand name shows instead");
   for (const [id, url] of Object.entries(b.sectionCovers ?? {})) if (!HTTPS.test(url)) problems.push(`Section cover for ${id} must be an https URL`);
   for (const [k, v] of Object.entries(b.social ?? {})) {
     if (!["instagram", "facebook", "tiktok", "whatsapp", "phone", "website"].includes(k)) problems.push(`Unknown social link "${k}"`);
@@ -469,6 +502,16 @@ export function designTokens(design: Pick<BrandDesign, "branding">, scheme: "lig
   out["--button-radius"] = BUTTON_RADIUS[b.buttonShape];
   out["--shadow"] = (scheme === "dark" ? DARK_SHADOWS : SHADOWS)[b.shadow];
   out["--page-image"] = b.background.kind === "image" ? `url("${b.background.imageUrl}")` : "none";
+  const lg = b.logo;
+  if (lg?.align && lg.align !== "left") out["--logo-align"] = LOGO_ALIGN[lg.align];
+  if (lg?.height !== undefined && lg.height !== LOGO_HEIGHT.default) out["--logo-height"] = `${lg.height}px`;
+  if (lg?.padding) out["--logo-pad"] = `${lg.padding}px`;
+  // With a dark version, each scheme says which of the two logos shows (both are on the page).
+  if (lg?.darkUrl && b.logoUrl) {
+    const dark = scheme === "dark" && !!b.dark;
+    out["--logo-light"] = dark ? "none" : "block";
+    out["--logo-dark"] = dark ? "block" : "none";
+  }
   if (scheme === "dark") out["color-scheme"] = "dark";
   return out;
 }
