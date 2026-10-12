@@ -1,0 +1,35 @@
+import type { Dictionary } from "./phrase";
+
+/** Menu Design, Brand Assets tab: logos, icon and the logo in the header. */
+export const DESIGN_ASSETS: Dictionary = {
+  "Logos and icon": "الشعارات والأيقونة",
+  "Each image is shown on the header band in your light and dark colors, the way guests see it. PNG, JPG or WebP, up to 2 MB. A logo with a transparent background works best.":
+    "تظهر كل صورة على شريط الهيدر بألوانك الفاتحة والداكنة كما يراها الضيوف. PNG أو JPG أو WebP بحد أقصى 2 ميجابايت. الأفضل شعار بخلفية شفافة.",
+  "Main logo": "الشعار الأساسي",
+  "Shown in the menu header.": "يظهر في هيدر المنيو.",
+  "Logo for dark colors": "شعار للألوان الداكنة",
+  "Optional. Shown instead of the main logo whenever the menu is dark.": "اختياري. يظهر بدل الشعار الأساسي كلما كان المنيو داكنًا.",
+  "Optional. Your colors have no dark version yet, so the main logo always shows.": "اختياري. ألوانك ليس لها نسخة داكنة بعد، لذلك يظهر الشعار الأساسي دائمًا.",
+  Icon: "الأيقونة",
+  "Optional. A square brand mark for the browser tab and the phone's home screen.": "اختياري. علامة مربعة للبراند تظهر في تبويب المتصفح وعلى الشاشة الرئيسية للموبايل.",
+  "Logo in the header": "الشعار في الهيدر",
+  "The header shows the brand name. Choose Logo or Logo and name under Layout to show the logo.": "الهيدر يعرض اسم البراند. اختر «الشعار» أو «الشعار والاسم» من التخطيط لإظهار الشعار.",
+  Position: "المكان",
+  Left: "يسار",
+  Center: "وسط",
+  Right: "يمين",
+  "Largest height ({n}px)": "أقصى ارتفاع ({n}px)",
+  "Clear space around it ({n}px)": "مساحة فارغة حوله ({n}px)",
+  "The logo keeps its proportions and is never cropped.": "يحتفظ الشعار بأبعاده ولا يُقص أبدًا.",
+  None: "لا يوجد",
+  "Light colors": "الألوان الفاتحة",
+  "Dark colors": "الألوان الداكنة",
+  Light: "فاتح",
+  Dark: "داكن",
+  Replace: "استبدال",
+  Upload: "رفع",
+  Remove: "إزالة",
+  "Image link (https)": "رابط الصورة (https)",
+  "Uploaded image": "صورة مرفوعة",
+  "Or paste an https link": "أو الصق رابط https",
+};

@@ -7,6 +7,7 @@ import { ApiError, api, get, type Branding, type DesignDraft, type DesignLibrary
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { useConfirm } from "../Confirm";
+import { BrandAssets } from "./DesignAssets";
 import { Loading, Notice, useAction, useLoad } from "../ui";
 
 /** Plain names for each color, in the order staff think about them. */
@@ -52,7 +53,7 @@ type Device = keyof typeof DEVICES;
 const LAYOUT_CHOICES: { key: keyof Layout; label: string; options: Record<string, string> }[] = [
   { key: "card", label: "Dishes", options: { list: "Rows with a photo", grid: "Two-column grid", compact: "Text only" } },
   { key: "sections", label: "Sections", options: { plain: "Plain headings", cards: "Cards", covers: "Cover images" } },
-  { key: "header", label: "Header", options: { wordmark: "Brand name", logo: "Logo" } },
+  { key: "header", label: "Header", options: { wordmark: "Brand name", logo: "Logo", both: "Logo and name" } },
   { key: "banner", label: "Top banner", options: { carousel: "Carousel", static: "One banner", none: "None" } },
 ];
 
@@ -222,7 +223,7 @@ export function Design() {
     edit({
       template: t.key,
       layout: { ...t.layout },
-      branding: full ? { ...structuredClone(t.branding), logoUrl: keep.logoUrl, social: keep.social, note: keep.note, features: keep.features, sectionCovers: keep.sectionCovers } : keep,
+      branding: full ? { ...structuredClone(t.branding), logoUrl: keep.logoUrl, logo: keep.logo, social: keep.social, note: keep.note, features: keep.features, sectionCovers: keep.sectionCovers } : keep,
     });
   };
   const resetToLive = async () => {
@@ -236,7 +237,7 @@ export function Design() {
   const fontStack = (id: string) => library.data!.fonts.find((f) => f.id === id)?.stack;
   const colorMode = colorModeChoice ?? (draft.branding.simple ? "simple" : "advanced");
   const tried = trying ? library.data.templates.find((t) => t.key === trying) : undefined;
-  const shownDraft: DesignDraft = tried ? { template: tried.key, layout: tried.layout, branding: { ...tried.branding, logoUrl: draft.branding.logoUrl, social: draft.branding.social, note: draft.branding.note, features: draft.branding.features } } : draft;
+  const shownDraft: DesignDraft = tried ? { template: tried.key, layout: tried.layout, branding: { ...tried.branding, logoUrl: draft.branding.logoUrl, logo: draft.branding.logo, social: draft.branding.social, note: draft.branding.note, features: draft.branding.features } } : draft;
   const ago = (t: number) => {
     const sec = Math.round((Date.now() - t) / 1000);
     return sec < 10 ? "just now" : sec < 60 ? `${Math.floor(sec / 10) * 10} seconds ago` : sec < 3600 ? `${Math.floor(sec / 60)} min ago` : "earlier";
@@ -681,30 +682,10 @@ export function Design() {
           )}
           {tab === "assets" && (
             <>
+            <BrandAssets brandId={brandId!} draft={draft} setBranding={setBranding} edit={edit} busy={busy} run={run} />
             <section className="card">
-              <h2>Logo and links</h2>
+              <h2>Links</h2>
               <div className="grid-2">
-                <label>
-                  Logo image link (https)
-                  <input type="url" value={draft.branding.logoUrl?.startsWith("/media/") ? "" : (draft.branding.logoUrl ?? "")} onChange={(e) => setBranding({ logoUrl: e.target.value.trim() || null })} placeholder={draft.branding.logoUrl?.startsWith("/media/") ? "Uploaded logo" : "https://…"} />
-                </label>
-                <label>
-                  Or upload the logo (PNG, JPG or WebP, up to 2 MB)
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    disabled={busy}
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      if (!file) return;
-                      const form = new FormData();
-                      form.append("logo", file);
-                      const r = await run(() => api<{ logoUrl: string }>("POST", `/brands/${brandId}/logo`, form));
-                      if (r) edit({ ...draft, layout: { ...draft.layout, header: "logo" }, branding: { ...draft.branding, logoUrl: r.logoUrl } });
-                    }}
-                  />
-                </label>
                 {(["instagram", "facebook", "tiktok", "whatsapp", "phone", "website"] as const).map((k) => (
                   <label key={k}>
                     {k === "whatsapp" ? "WhatsApp" : k === "tiktok" ? "TikTok" : k[0]!.toUpperCase() + k.slice(1)}
@@ -1016,7 +997,8 @@ function ThemePreview({ draft, scheme, lang, brandName }: { draft: DesignDraft; 
     <div className="phone">
       <div className={`theme theme-${L.card} sections-${L.sections}${draft.branding.background.kind === "paper" ? " paper" : ""}`} style={tokens as CSSProperties} dir={lang === "ar" ? "rtl" : "ltr"} lang={lang}>
         <header className="t-head">
-          {L.header === "logo" && draft.branding.logoUrl ? <img src={logoSrc(draft.branding.logoUrl)} alt="" /> : <strong className="t-display">{name}</strong>}
+          {L.header !== "wordmark" && draft.branding.logoUrl && <img src={logoSrc(scheme === "dark" && draft.branding.dark && draft.branding.logo?.darkUrl ? draft.branding.logo.darkUrl : draft.branding.logoUrl)} alt="" />}
+          {(L.header !== "logo" || !draft.branding.logoUrl) && <strong className="t-display">{name}</strong>}
           <small>{t.branch}</small>
         </header>
         {L.banner !== "none" && (
