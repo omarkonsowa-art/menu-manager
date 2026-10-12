@@ -114,6 +114,9 @@ const LINES: Rule[] = [
   [/^Logo size or position changed$/, () => "تغيّر حجم الشعار أو مكانه"],
   [/^Section covers changed$/, () => "تغيّرت أغلفة الأقسام"],
   [/^Social links changed$/, () => "تغيّرت روابط التواصل الاجتماعي"],
+  [/^Order or look of the contact links changed$/, () => "تغيّر ترتيب روابط التواصل أو شكلها"],
+  [/^Menu footer changed$/, () => "تغيّر تذييل المنيو"],
+  [/^Guest features: (.+)$/, (a) => `مزايا الضيوف: ${a.split(", ").map((f) => f.replace(/^(.+) (on|off)$/, (_, name: string, on: string) => `${FEATURES[name] ?? name} ${on === "on" ? "مفعّل" : "متوقف"}`)).join("، ")}`],
   [/^Banner added: (.+)$/, (a) => `أُضيف بانر: ${iso(a)}`],
   [/^Banner changed: (.+)$/, (a) => `تغيّر بانر: ${iso(a)}`],
   [/^Banner removed: (.+)$/, (a) => `حُذف بانر: ${iso(a)}`],
@@ -155,3 +158,5 @@ export function arLine(text: string): string | null {
   }
   return null;
 }
+
+const FEATURES: Record<string, string> = { search: "البحث", "My Order": "طلبي", favorites: "المفضلة", "diet filters": "فلاتر النظام الغذائي", "language switch": "تبديل اللغة" };

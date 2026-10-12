@@ -699,6 +699,9 @@ export function Design() {
                 [
                   ["search", "Search", "Guests can search dishes by name or description."],
                   ["order", "My Order (طلبي)", "Guests can save dishes, with sizes and quantities, to show their waiter. This does not send an order to the kitchen."],
+                  ["favorites", "Favorites", "Guests can heart dishes and see only those. Saved on their phone, across the brand's branches."],
+                  ["diets", "Diet filters", "Chips such as Vegetarian or Vegan that show only matching dishes. They appear only when dishes carry those tags."],
+                  ["language", "Language switch", "The EN / عربي switch in the header. Off, guests get the language their phone asks for."],
                 ] as const
               ).map(([k, label, hint]) => (
                 <label className="check" key={k}>
@@ -709,7 +712,13 @@ export function Design() {
                   </span>
                 </label>
               ))}
-              <p className="muted small">{t("Both are on unless you switch them off. Guests see the change once you publish the design.")}</p>
+              <p className="muted small">{t("All are on unless you switch them off. Guests see the change once you publish the design.")}</p>
+              <p className="muted small">
+                {t("Whether the section bar stays at the top while guests scroll is under Components.")}{" "}
+                <button className="link" onClick={() => setTab("components")}>
+                  {t("Open Components")}
+                </button>
+              </p>
             </section>
             </>
           )}
