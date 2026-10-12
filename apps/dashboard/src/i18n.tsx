@@ -93,8 +93,8 @@ const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches || 
 const ms = (name: string, fallback: number) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || fallback;
 
 /**
- * Holds the language and draws the switch between them: the whole page swipes sideways and fades,
- * the layout mirrors, and the translated page swipes in from the other side.
+ * Holds the language and draws the switch between them: the panels and cards swipe sideways and
+ * fade one after another, the layout mirrors, and the translations swipe in from the other side.
  * Everything inside re-renders, keeping what people were typing.
  */
 export function LangProvider({ children }: { children: (lang: Lang) => ReactNode }) {
@@ -119,29 +119,52 @@ export function LangProvider({ children }: { children: (lang: Lang) => ReactNode
 
       const OUT = ms("--switch-out-ms", 420);
       const IN = ms("--switch-in-ms", 680);
-      // One side swipe for everything (Omar, 2026-10-12): Arabic to English swipes right, English to
-      // Arabic swipes left. The page leaves that way, the layout mirrors, the translated page
-      // follows in from the other side and settles.
-      const d = next === "en" ? 1 : -1;
+      // One side swipe (Omar, 2026-10-12): Arabic to English swipes left, English to Arabic swipes
+      // right. Each piece moves on its own (Omar, 2026-10-12: "each element looks separate"): the rail,
+      // sidebar, top bar and the background card each swipe as a panel, one after another starting
+      // from the side they're heading to, and the cards on the background card add a smaller swipe
+      // of their own. The layout mirrors, then the translated pieces follow in from the other side.
+      const d = next === "en" ? -1 : 1;
       const swipeOut = "cubic-bezier(.5,0,.75,.35)";
       const swipeIn = "cubic-bezier(.16,.84,.3,1)";
-      // The whole page moves as one sheet (Omar, 2026-10-12: "as if the whole page is getting swiped"):
-      // sidebar, top bar and the background card with everything on it.
-      const pages = () => [...document.querySelectorAll<HTMLElement>(".shell, .auth-card")];
-      const dx = Math.round(Math.min(480, innerWidth * 0.3));
+      const PANEL_GAP = 60;
+      const CARD_GAP = 30;
+      const all = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
+      const onScreen = (els: HTMLElement[]) =>
+        els.filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.bottom > 0 && r.top < innerHeight && r.width > 0;
+        });
+      // Leading edge first: going right, the piece furthest right moves first (and the reverse going left).
+      const lead = (els: HTMLElement[]) => {
+        const x = new Map(els.map((el) => [el, el.getBoundingClientRect().left] as const));
+        return els.sort((a, b) => d * (x.get(b)! - x.get(a)!));
+      };
+      const pieces = () => {
+        const panels = lead(onScreen(all(".shell > .rail, .shell > .sidebar, .shell > .topbar, .shell > .page, .shell > .support-banner, .auth-card")));
+        const cards = onScreen(all(".shell > .page > *"));
+        const card = panels.findIndex((el) => el.matches(".shell > .page"));
+        return [
+          ...panels.map((el, k) => ({ el, dx: el.matches(".topbar") ? 120 : 160, delay: k * PANEL_GAP })),
+          ...cards.map((el, k) => ({ el, dx: 48, delay: Math.max(card, 0) * PANEL_GAP + Math.min(k, 8) * CARD_GAP })),
+        ];
+      };
       const frames = (from: number, to: number) => [
         { transform: `translateX(${from}px)`, opacity: from ? 0 : 1 },
         { transform: `translateX(${to}px)`, opacity: to ? 0 : 1 },
       ];
+      const longest = (list: { delay: number }[]) => Math.max(0, ...list.map((p) => p.delay));
 
       document.body.classList.add("switching-lang");
-      const outs = pages().map((el) => el.animate(frames(0, d * dx), { duration: OUT, easing: swipeOut, fill: "forwards" }));
+      const leaving = pieces();
+      const outs = leaving.map(({ el, dx, delay }) => el.animate(frames(0, d * dx), { duration: OUT, delay, easing: swipeOut, fill: "forwards" }));
       setTimeout(() => {
         apply(next);
         outs.forEach((a) => a.cancel());
-        for (const el of pages()) el.animate(frames(-d * dx, 0), { duration: IN, easing: swipeIn, fill: "backwards" });
-        setTimeout(() => document.body.classList.remove("switching-lang"), IN);
-      }, OUT);
+        const coming = pieces();
+        for (const { el, dx, delay } of coming) el.animate(frames(-d * dx, 0), { duration: IN, delay, easing: swipeIn, fill: "backwards" });
+        setTimeout(() => document.body.classList.remove("switching-lang"), IN + longest(coming));
+      }, OUT + longest(leaving));
     },
     [apply],
   );
