@@ -158,7 +158,7 @@ describe("the Workers as deployed", () => {
     // The same run by hand needs the internal token.
     expect((await viaDashboard.request("/api/internal/scheduled-releases/run", { method: "POST" })).status).toBe(401);
     const run = await viaDashboard.request("/api/internal/scheduled-releases/run", { method: "POST", headers: { authorization: "Bearer cron-secret" } });
-    expect(await run.json()).toEqual({ ran: 0, results: [], restocked: [] });
+    expect(await run.json()).toEqual({ ran: 0, results: [], restocked: [], designs: [] });
   }, 60_000);
 
   it("the dashboard Worker serves the app for every other path", async () => {

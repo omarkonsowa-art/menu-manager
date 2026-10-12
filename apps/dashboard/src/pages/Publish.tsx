@@ -364,7 +364,7 @@ export function Publish() {
 }
 
 /** Scheduled releases are picked and shown in Cairo time (all pilot branches are in Egypt) and stored in UTC. */
-const SCHEDULE_TZ = "Africa/Cairo";
+export const SCHEDULE_TZ = "Africa/Cairo";
 
 const RELEASE_STATUS: Record<ScheduledRelease["status"], { label: string; tone: string }> = {
   scheduled: { label: "Scheduled", tone: "" },
@@ -375,10 +375,10 @@ const RELEASE_STATUS: Record<ScheduledRelease["status"], { label: string; tone: 
   cancelled: { label: "Cancelled", tone: "" },
 };
 
-const cairoTime = (iso: string) => new Date(iso).toLocaleString(locale(), { timeZone: SCHEDULE_TZ, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+export const cairoTime = (iso: string) => new Date(iso).toLocaleString(locale(), { timeZone: SCHEDULE_TZ, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** Now in Cairo as a datetime-local value, so the picker doesn't offer past times. */
-function cairoInputNow(): string {
+export function cairoInputNow(): string {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-US", { timeZone: SCHEDULE_TZ, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
       .formatToParts(new Date())
@@ -388,7 +388,7 @@ function cairoInputNow(): string {
 }
 
 /** A wall-clock time in a time zone ("2026-10-09T09:00" in Africa/Cairo) as an instant. */
-function zonedToUtc(local: string, timeZone: string): Date {
+export function zonedToUtc(local: string, timeZone: string): Date {
   const guess = new Date(`${local}:00Z`);
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })

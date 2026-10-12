@@ -1165,3 +1165,4 @@ body.switching-lang .shell, body.switching-lang .auth { pointer-events: none; }
 .release-branches tr.on td { background: var(--pill); }
 .release-confirm p { margin: 0 0 8px; }
 .release-confirm ul { margin: 0 0 8px; padding-inline-start: 18px; }
+.release-schedule { display: grid; gap: 8px; margin: 4px 0 10px; }

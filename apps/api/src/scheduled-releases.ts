@@ -34,7 +34,7 @@ export interface RunResult {
 }
 
 /** The person as they are now, with grants live at `now` (they may have been removed or expired since scheduling). */
-async function principalAt(db: Db, userId: string, now: Date): Promise<Principal | null> {
+export async function principalAt(db: Db, userId: string, now: Date): Promise<Principal | null> {
   const [user] = await db.select().from(users).where(eq(users.id, userId));
   if (!user || user.kind !== "merchant" || user.status !== "active") return null;
   const grants = (await loadGrants(db, user.id)).filter((g) => !g.expiresAt || g.expiresAt > now);

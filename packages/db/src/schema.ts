@@ -95,6 +95,37 @@ export const designVersions = pgTable(
   (t) => [uniqueIndex("design_versions_brand_version").on(t.brandId, t.version)],
 );
 
+/**
+ * A design scheduled to go live on chosen branches at a set time (a Ramadan theme, say), and
+ * optionally to end, when each branch goes back to the design it had before. The design is locked
+ * when scheduled; banners stay content and go out as they are when it runs.
+ */
+export const designSchedules = pgTable("design_schedules", {
+  id: id(),
+  organizationId: text("organization_id").notNull().references(() => organizations.id),
+  brandId: text("brand_id").notNull().references(() => brands.id),
+  name: text("name").notNull().default(""),
+  /** Template, layout and branding, as in brands.design, when it was scheduled. */
+  design: jsonb("design").notNull(),
+  branchIds: jsonb("branch_ids").$type<string[]>().notNull(),
+  startAt: timestamp("start_at", { withTimezone: true }).notNull(),
+  /** Null: it stays until the next design is published. */
+  endAt: timestamp("end_at", { withTimezone: true }),
+  scheduledBy: text("scheduled_by").notNull(),
+  /** "starting"/"ending" while a runner holds it; claims are conditional updates, so only one runner acts. */
+  status: text("status", { enum: ["scheduled", "starting", "live", "ending", "done", "failed", "cancelled"] }).notNull().default("scheduled"),
+  /** The design version it went live as. */
+  version: integer("version"),
+  /** Each branch's design before it went live (null: the template defaults), to go back to at the end. */
+  previous: jsonb("previous").$type<Record<string, unknown>>(),
+  /** Why it failed or was cancelled, or which branches kept a design published since. */
+  reason: text("reason").notNull().default(""),
+  cancelledBy: text("cancelled_by"),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
 /** Promotional banners (one slide each). Draft until a branch publishes. */
 export const banners = pgTable("banners", {
   id: id(),
