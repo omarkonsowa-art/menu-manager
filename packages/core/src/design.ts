@@ -126,7 +126,8 @@ export interface Branding {
   radius: number;
   buttonShape: "pill" | "rounded" | "square";
   shadow: "none" | "soft" | "deep";
-  background: { kind: "plain" } | { kind: "paper" } | { kind: "image"; imageUrl: string };
+  /** The page surface: plain, warm paper (faint speckle), subtle grain, or a custom image. */
+  background: { kind: "plain" } | { kind: "paper" } | { kind: "grain" } | { kind: "image"; imageUrl: string };
   /** The main logo, drawn on the header band in light colors (and in dark ones too without a dark version). */
   logoUrl: string | null;
   /** The other brand assets and how the logo sits in the header. Missing: the main logo, as before. */
@@ -439,7 +440,7 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
   if (!["pill", "rounded", "square"].includes(b.buttonShape)) problems.push("buttonShape must be pill, rounded or square");
   if (!["none", "soft", "deep"].includes(b.shadow)) problems.push("shadow must be none, soft or deep");
   const bg = b.background;
-  if (!bg || !["plain", "paper", "image"].includes(bg.kind) || (bg.kind === "image" && !HTTPS.test(bg.imageUrl))) problems.push("background must be plain, paper, or an image with an https imageUrl");
+  if (!bg || !["plain", "paper", "grain", "image"].includes(bg.kind) || (bg.kind === "image" && !HTTPS.test(bg.imageUrl))) problems.push("background must be plain, paper, grain, or an image with an https imageUrl");
   if (b.logoUrl !== null && !HTTPS.test(String(b.logoUrl)) && !LOGO_PATH.test(String(b.logoUrl))) problems.push("logoUrl must be an https URL, an uploaded logo, or null");
   const asset = (u: unknown) => u === undefined || u === null || HTTPS.test(String(u)) || LOGO_PATH.test(String(u));
   const lg = b.logo;
@@ -497,6 +498,20 @@ const SHADOWS = { none: "none", soft: "0 4px 14px rgba(31, 27, 24, .08)", deep: 
 const DARK_SHADOWS = { none: "none", soft: "0 4px 14px rgba(0, 0, 0, .35)", deep: "0 10px 30px rgba(0, 0, 0, .5)" };
 const BUTTON_RADIUS = { pill: "999px", rounded: "10px", square: "2px" };
 
+/** Fractal noise as a small SVG tile: dark specks on light pages, light specks on dark ones. */
+const noise = (rgb: string, alpha: number) =>
+  `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 ${rgb} 0 0 0 0 ${rgb} 0 0 0 0 ${rgb} 0 0 0 ${alpha} 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E") 0 0/140px`;
+/**
+ * The page surface under the colors, kept faint on purpose (no parchment, folds or heavy texture):
+ * warm paper is two offset speckles, grain is fine noise; dark mode gets light specks (charcoal
+ * stock). A function, not a table, so the guest script doesn't carry it.
+ */
+export function texture(kind: "paper" | "grain", scheme: "light" | "dark"): string {
+  if (kind === "grain") return scheme === "dark" ? noise("1", 0.05) : noise("0", 0.07);
+  const [rgb, a, b] = scheme === "dark" ? ["255 245 230", ".045", ".03"] : ["70 50 30", ".06", ".04"];
+  return `radial-gradient(rgb(${rgb}/${a}) .7px,transparent .9px) 0 0/5px 5px,radial-gradient(rgb(${rgb}/${b}) .7px,transparent .9px) 2px 3px/7px 7px`;
+}
+
 /** CSS custom properties for one scheme, as name → value. */
 export function designTokens(design: Pick<BrandDesign, "branding">, scheme: "light" | "dark" = "light"): Record<string, string> {
   const b = design.branding;
@@ -516,6 +531,7 @@ export function designTokens(design: Pick<BrandDesign, "branding">, scheme: "lig
   out["--button-radius"] = BUTTON_RADIUS[b.buttonShape];
   out["--shadow"] = (scheme === "dark" ? DARK_SHADOWS : SHADOWS)[b.shadow];
   out["--page-image"] = b.background.kind === "image" ? `url("${b.background.imageUrl}")` : "none";
+  if (b.background.kind === "paper" || b.background.kind === "grain") out["--texture"] = texture(b.background.kind, scheme === "dark" && b.dark ? "dark" : "light");
   const lg = b.logo;
   if (lg?.align && lg.align !== "left") out["--logo-align"] = LOGO_ALIGN[lg.align];
   if (lg?.height !== undefined && lg.height !== LOGO_HEIGHT.default) out["--logo-height"] = `${lg.height}px`;

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { renderMenu } from "../apps/guest/src/render";
 import { setBrandLogo } from "../scripts/set-brand-logo";
-import { DEFAULT_SIMPLE, derivePalettes, localToInstant, PAPER_DARK, PAPER_LIGHT, TEMPLATES, type BrandDesign, type Branding, type ContactLinks, type MenuSnapshot } from "@menu/core";
+import { DEFAULT_SIMPLE, derivePalettes, designCss, designProblems, designTokens, localToInstant, PAPER_DARK, PAPER_LIGHT, TEMPLATES, type BrandDesign, type Branding, type ContactLinks, type MenuSnapshot } from "@menu/core";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
@@ -335,6 +335,30 @@ describe("releasing the design", () => {
     expect((await design()).design.branding.radius).toBe(versions[2]!.design.branding.radius);
     expect(liveDesign(seed.branchA.id).branding.radius).toBe(6);
     expect((await raw("nobody", "GET", `/brands/${seed.brandId}/design/versions`)).status).toBe(401);
+  });
+});
+
+describe("the page surface", () => {
+  const warm = TEMPLATES.find((x) => x.key === "warm-paper")!;
+  const withSurface = (background: Branding["background"]) => ({ branding: { ...structuredClone(warm.branding), background } });
+
+  it("is plain, warm paper, subtle grain or an image, and nothing else", () => {
+    for (const background of [{ kind: "plain" }, { kind: "paper" }, { kind: "grain" }, { kind: "image", imageUrl: "https://example.com/bg.jpg" }] as Branding["background"][]) {
+      expect(designProblems({ template: warm.key, layout: warm.layout, branding: withSurface(background).branding }).problems).toEqual([]);
+    }
+    const parchment = { template: warm.key, layout: warm.layout, branding: { ...withSurface({ kind: "plain" }).branding, background: { kind: "parchment" } as unknown as Branding["background"] } };
+    expect(designProblems(parchment).problems.join(" ")).toMatch(/background must be/);
+  });
+
+  it("draws a faint texture under the page colors, with light specks in dark mode", () => {
+    expect(designTokens(withSurface({ kind: "plain" }))["--texture"]).toBeUndefined();
+    const grain = withSurface({ kind: "grain" });
+    expect(designTokens(grain, "light")["--texture"]).toContain("feTurbulence");
+    expect(designTokens(grain, "light")["--texture"]).toContain("0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.07 0");
+    expect(designTokens(grain, "dark")["--texture"]).toContain("0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.05 0");
+    expect(designTokens(withSurface({ kind: "paper" }), "dark")["--texture"]).toMatch(/^radial-gradient\(rgb\(255 245 230/);
+    // Safe inside the page's <style>: no raw angle brackets.
+    expect(designCss(grain)).not.toMatch(/[<>]/);
   });
 });
 

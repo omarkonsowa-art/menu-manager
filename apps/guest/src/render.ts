@@ -63,7 +63,7 @@ export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: 
   const icon = design?.branding.logo?.iconUrl;
   const opt = (l: Locale, label: string) => `<span class="lopt${l === lang ? " on" : ""}" data-l="${l}">${label}</span>`;
   // Search and the Order list are merchant toggles; switched off, the page keeps their markup (the script expects it) and hides them.
-  const classes = [design?.branding.background.kind === "paper" && "paper", ...GUEST_FEATURES.filter((f) => !featureOn(design, f)).map((f) => FEATURE_OFF_CLASS[f]), ...componentClasses(design?.branding.components)].filter(Boolean).join(" ");
+  const classes = [...GUEST_FEATURES.filter((f) => !featureOn(design, f)).map((f) => FEATURE_OFF_CLASS[f]), ...componentClasses(design?.branding.components)].filter(Boolean).join(" ");
 
   return `<!doctype html>
 <html lang="${lang}" dir="${dir}"${classes ? ` class="${classes}"` : ""}>
@@ -124,7 +124,7 @@ export function renderPicker(snap: MenuSnapshot, branches: { token: string; name
   const design = snap.brand.design;
   const other: Locale = lang === "ar" ? "en" : "ar";
   return `<!doctype html>
-<html lang="${lang}" dir="${lang === "ar" ? "rtl" : "ltr"}"${design?.branding.background.kind === "paper" ? ' class="paper"' : ""}>
+<html lang="${lang}" dir="${lang === "ar" ? "rtl" : "ltr"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">

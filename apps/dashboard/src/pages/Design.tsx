@@ -11,6 +11,7 @@ import { BrandAssets } from "./DesignAssets";
 import { ContactLinksCard, MenuFooterCard } from "./DesignContact";
 import { DesignHistory, type DesignVersion } from "./DesignHistory";
 import { DesignSchedules } from "./DesignSchedules";
+import { SurfaceCard } from "./DesignSurface";
 import { cairoInputNow, cairoTime, SCHEDULE_TZ, zonedToUtc } from "./Publish";
 import { Loading, Notice, useAction, useLoad } from "../ui";
 import { locale, nm, t, tn, tr, trLine, tx } from "../i18n";
@@ -670,25 +671,9 @@ export function Design() {
                     <option value="deep">{t("Deep")}</option>
                   </Select>
                 </label>
-                <label>
-                  {t("Page background")}
-                  <Select
-                    value={draft.branding.background.kind}
-                    onChange={(e) => setBranding({ background: e.target.value === "image" ? { kind: "image", imageUrl: "" } : { kind: e.target.value as "plain" | "paper" } })}
-                  >
-                    <option value="plain">{t("Plain")}</option>
-                    <option value="paper">{t("Paper texture")}</option>
-                    <option value="image">{t("An image")}</option>
-                  </Select>
-                </label>
-                {draft.branding.background.kind === "image" && (
-                  <label>
-                    {t("Background image link (https)")}
-                    <input type="url" value={draft.branding.background.imageUrl} onChange={(e) => setBranding({ background: { kind: "image", imageUrl: e.target.value.trim() } })} />
-                  </label>
-                )}
               </div>
             </section>
+            <SurfaceCard draft={draft} setBranding={setBranding} />
             </>
           )}
           {tab === "assets" && (
@@ -1014,7 +999,7 @@ function ThemePreview({ draft, scheme, lang, brandName }: { draft: DesignDraft; 
   const name = brandName || fontById(draft.branding.fonts.display)?.family || "";
   return (
     <div className="phone">
-      <div className={`theme theme-${L.card} sections-${L.sections}${draft.branding.background.kind === "paper" ? " paper" : ""}`} style={tokens as CSSProperties} dir={lang === "ar" ? "rtl" : "ltr"} lang={lang}>
+      <div className={`theme theme-${L.card} sections-${L.sections}`} style={tokens as CSSProperties} dir={lang === "ar" ? "rtl" : "ltr"} lang={lang}>
         <header className="t-head">
           {L.header !== "wordmark" && draft.branding.logoUrl && <img src={logoSrc(scheme === "dark" && draft.branding.dark && draft.branding.logo?.darkUrl ? draft.branding.logo.darkUrl : draft.branding.logoUrl)} alt="" />}
           {(L.header !== "logo" || !draft.branding.logoUrl) && <strong className="t-display">{name}</strong>}

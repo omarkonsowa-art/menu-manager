@@ -255,8 +255,7 @@ body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.
 }
 
 /* ---------- brand design: page background, logo, banners and layouts ---------- */
-.app{background:var(--page-image,none) center/cover no-repeat fixed,var(--bg)}
-.paper .app{background:radial-gradient(rgb(0 0 0/.035) 1px,transparent 1px) 0 0/6px 6px,var(--bg)}
+.app{background:var(--page-image,none) center/cover no-repeat fixed,var(--texture,none),var(--bg)}
 .primary,.ghost{border-radius:var(--button-radius,12px)}
 .dish-text{zoom:var(--type-scale,1)}.cat h2{zoom:calc(var(--type-scale,1)*var(--heading-scale,1))}.sheet h2{zoom:var(--heading-scale,1)}
 .wordmark{flex:1;align-items:var(--logo-align,flex-start)}.wordmark .logo{display:block;max-height:var(--logo-height,52px);max-width:min(240px,100%);object-fit:contain;padding:var(--logo-pad,0);box-sizing:content-box}.wordmark .logo.l{display:var(--logo-light,block)}.wordmark .logo.d{display:var(--logo-dark,none)}.wordmark .logo~.ar{margin-top:6px}

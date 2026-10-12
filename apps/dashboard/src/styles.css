@@ -465,8 +465,7 @@ label.color input { width: 40px; height: 32px; padding: 2px; flex: none; min-hei
 .design-status span:first-child { font-weight: 600; }
 
 /* Sample phone in the design preview. Every color comes from the theme's variables. */
-.theme { height: 100%; overflow: hidden; background: var(--bg) var(--page-image) center / cover; color: var(--ink); font-family: var(--font-body); font-size: calc(14px * var(--type-scale)); display: flex; flex-direction: column; gap: 10px; padding-bottom: 70px; position: relative; }
-.theme.paper { background-image: radial-gradient(rgb(0 0 0 / 0.035) 1px, transparent 1px); background-size: 6px 6px; }
+.theme { height: 100%; overflow: hidden; background: var(--page-image, none) center / cover, var(--texture, none), var(--bg); color: var(--ink); font-family: var(--font-body); font-size: calc(14px * var(--type-scale)); display: flex; flex-direction: column; gap: 10px; padding-bottom: 70px; position: relative; }
 .theme .t-display { font-family: var(--font-display); }
 .t-head { background: var(--char); color: var(--on-char); padding: 22px 16px 14px; display: flex; flex-direction: column; gap: 2px; }
 .t-head strong { font-size: 1.6em; }
@@ -1166,3 +1165,9 @@ body.switching-lang .shell, body.switching-lang .auth { pointer-events: none; }
 .release-confirm p { margin: 0 0 8px; }
 .release-confirm ul { margin: 0 0 8px; padding-inline-start: 18px; }
 .release-schedule { display: grid; gap: 8px; margin: 4px 0 10px; }
+
+/* Page surface swatches (Menu Design, Shape & depth) */
+.surface-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin: 6px 0 10px; }
+.surface-pick { display: grid; gap: 4px; text-align: start; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.surface-pick.on { border-color: var(--brand-accent); }
+.surface-swatch { display: grid; grid-template-columns: 1fr 1fr; height: 56px; border-radius: 5px; overflow: hidden; border: 1px solid var(--line); }
