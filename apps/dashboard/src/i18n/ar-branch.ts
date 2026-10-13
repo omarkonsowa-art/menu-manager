@@ -279,6 +279,7 @@ export const BRANCH: Dictionary = {
   "Or single dishes": "أو أصناف بعينها",
   "{n} dishes chosen.": { one: "تم اختيار صنف واحد.", two: "تم اختيار صنفين.", few: "تم اختيار {n} أصناف.", other: "تم اختيار {n} صنف." },
   "No dishes chosen yet.": "لم تختر أي صنف بعد.",
+  "{n} dishes found": { one: "صنف واحد مطابق", two: "صنفان مطابقان", few: "{n} أصناف مطابقة", other: "{n} صنف مطابق" },
   Change: "التغيير",
   "Up or down by a percent": "زيادة أو تخفيض بنسبة مئوية",
   "Up or down by an amount": "زيادة أو تخفيض بمبلغ",
