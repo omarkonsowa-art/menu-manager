@@ -13,6 +13,7 @@ import { DESIGN_HISTORY } from "./ar-design-history";
 import { DESIGN_SCHEDULES } from "./ar-design-schedules";
 import { DESIGN_SURFACE } from "./ar-design-surface";
 import { MEDIA } from "./ar-media";
+import { DESIGN_FEATURES } from "./ar-design-features";
 
 /**
  * Arabic for the dashboard, keyed by the English on screen. Each area keeps its own file so screens
@@ -20,4 +21,4 @@ import { MEDIA } from "./ar-media";
  * Terms follow the Arabic staff guide: منيو, المنيو الأساسي (Master Catalog), نشر, نفد, سعر خاص بالفرع.
  * Areas may repeat a phrase COMMON already has; the same English always gets the same Arabic.
  */
-export const AR: Dictionary = { ...SERVER, ...CATALOG, ...BRANCH, ...PUBLISH, ...TEAM, ...ANALYTICS, ...DESIGN, ...DESIGN_ASSETS, ...DESIGN_CONTACT, ...DESIGN_HISTORY, ...DESIGN_SCHEDULES, ...DESIGN_SURFACE, ...MEDIA, ...COMMON };
+export const AR: Dictionary = { ...SERVER, ...CATALOG, ...BRANCH, ...PUBLISH, ...TEAM, ...ANALYTICS, ...DESIGN, ...DESIGN_ASSETS, ...DESIGN_CONTACT, ...DESIGN_HISTORY, ...DESIGN_SCHEDULES, ...DESIGN_SURFACE, ...MEDIA, ...DESIGN_FEATURES, ...COMMON };
