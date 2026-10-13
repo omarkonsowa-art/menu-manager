@@ -22,6 +22,24 @@ const ev = (name: AnalyticsEvent["name"], f: Partial<AnalyticsEvent> = {}): Anal
 });
 
 describe("reporting rules", () => {
+  it("counts Order list use in visits: added, opened, checked after adding, took off", () => {
+    const m = computeMetrics([
+      // s1 adds two of one dish and one of another, then opens the list and takes one off.
+      ev("menu_open"),
+      ev("list_add", { product_id: "a", quantity_delta: 2 }),
+      ev("list_add", { product_id: "b", quantity_delta: 1 }),
+      ev("list_open"),
+      ev("list_remove", { product_id: "b", quantity_delta: -1 }),
+      // s2 opens the list before adding anything and never comes back to it.
+      ev("menu_open", { session_id: "s2" }),
+      ev("list_open", { session_id: "s2" }),
+      ev("list_add", { session_id: "s2", product_id: "a", quantity_delta: 1 }),
+      // s3 only browses.
+      ev("menu_open", { session_id: "s3" }),
+    ]);
+    expect(m.orderList).toEqual({ addSessions: 2, openSessions: 2, addThenOpenSessions: 1, removeSessions: 1, dishesAdded: 4 });
+  });
+
   it("drops resent copies by event id", () => {
     const events = [ev("menu_open"), ev("item_open", { product_id: "a", open_id: "o1" })];
     const m = computeMetrics([...events, ...events]);

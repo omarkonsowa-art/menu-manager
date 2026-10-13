@@ -3,4 +3,4 @@ export { EVENT_NAMES, type AnalyticsEvent, type Batch, type EventName, type Stor
 export { ActiveClock } from "./active-clock";
 export { normalizeQuery, sanitizeQuery, isUnrelated } from "./normalize";
 export { uuidv7 } from "./ids";
-export { computeMetrics, type Metrics, type SearchOutcomes } from "./metrics";
+export { computeMetrics, type Metrics, type OrderListUse, type SearchOutcomes } from "./metrics";

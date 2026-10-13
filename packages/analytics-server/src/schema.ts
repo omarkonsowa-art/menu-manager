@@ -102,6 +102,17 @@ const STATEMENTS = [
     clicks integer NOT NULL,
     PRIMARY KEY (day, branch_id, promotion_id)
   )`,
+  // How guests use the Order list (طلبي), in visits; one row per branch with events that day.
+  `CREATE TABLE IF NOT EXISTS analytics_daily_order_list (
+    day date NOT NULL,
+    branch_id text NOT NULL,
+    add_sessions integer NOT NULL,
+    open_sessions integer NOT NULL,
+    add_then_open_sessions integer NOT NULL,
+    remove_sessions integer NOT NULL,
+    dishes_added integer NOT NULL,
+    PRIMARY KEY (day, branch_id)
+  )`,
   // Visits split by one property of the visit: local hour it started ('hour', '0'..'23'),
   // menu language at open ('language') or device class ('device').
   `CREATE TABLE IF NOT EXISTS analytics_daily_breakdown (

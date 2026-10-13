@@ -54,7 +54,7 @@ async function rebuildDay(db: Db, day: string, tz: string): Promise<{ branches: 
           AND received_at >= ${new Date(start).toISOString()} AND received_at < ${new Date(end).toISOString()}`),
     );
     const activeMs = Object.values(m.engagedMsBySession).reduce((a, b) => a + b, 0);
-    for (const table of ["analytics_daily_branch", "analytics_daily_dish", "analytics_daily_category", "analytics_daily_search", "analytics_daily_promotion", "analytics_daily_breakdown"]) {
+    for (const table of ["analytics_daily_branch", "analytics_daily_dish", "analytics_daily_category", "analytics_daily_search", "analytics_daily_promotion", "analytics_daily_breakdown", "analytics_daily_order_list"]) {
       await db.execute(sql`DELETE FROM ${sql.raw(table)} WHERE day = ${day} AND branch_id = ${branch_id}`);
     }
     await db.execute(sql`
@@ -62,6 +62,9 @@ async function rebuildDay(db: Db, day: string, tz: string): Promise<{ branches: 
         ${m.dishViews}, ${m.dishSeen}, ${m.quickCloses}, ${m.categoryViews}, ${m.engagedSessions}, ${activeMs},
         ${m.search.searches}, ${m.search.successful}, ${m.search.noPick}, ${m.search.failedNoMatch}, ${m.search.failedUnavailable},
         ${m.listAddSessions}, ${m.internalExcluded}, ${m.suspectSessions}, ${quarantined}, ${RULES_V1.version}, ${builtAt})`);
+    const o = m.orderList;
+    await db.execute(sql`INSERT INTO analytics_daily_order_list VALUES (${day}, ${branch_id}, ${o.addSessions}, ${o.openSessions},
+      ${o.addThenOpenSessions}, ${o.removeSessions}, ${o.dishesAdded})`);
     const products = new Set([...Object.keys(m.dishViewsByProduct), ...Object.keys(m.dishSeenByProduct), ...Object.keys(m.listAddsByProduct)]);
     for (const p of products) {
       await db.execute(sql`INSERT INTO analytics_daily_dish VALUES (${day}, ${branch_id}, ${p},
@@ -103,4 +106,18 @@ async function rebuildDay(db: Db, day: string, tz: string): Promise<{ branches: 
     INSERT INTO analytics_rollup_run (id, finished_at, day) VALUES (1, ${new Date().toISOString()}, ${day})
     ON CONFLICT (id) DO UPDATE SET finished_at = excluded.finished_at, day = excluded.day`);
   return { branches: branches.length };
+}
+
+/**
+ * Days rolled up before the Order list figures existed, newest first, that still have raw events
+ * (before `cutoff` they may be gone). The hourly job rebuilds a few each run until none are left.
+ */
+export async function daysMissingOrderList(db: Db, cutoff: string, limit = 7): Promise<string[]> {
+  return rowsOf<{ day: string }>(
+    await db.execute(sql`
+      SELECT DISTINCT to_char(b.day, 'YYYY-MM-DD') AS day FROM analytics_daily_branch b
+      WHERE b.day >= ${cutoff}
+        AND NOT EXISTS (SELECT 1 FROM analytics_daily_order_list o WHERE o.day = b.day AND o.branch_id = b.branch_id)
+      ORDER BY day DESC LIMIT ${limit}`),
+  ).map((r) => r.day);
 }

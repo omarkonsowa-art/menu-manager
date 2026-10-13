@@ -55,12 +55,41 @@ export interface Metrics {
   listAddsByProduct: Record<string, number>;
   /** Sessions that added anything to the Order list. */
   listAddSessions: number;
+  /** How guests use the Order list (طلبي), counted in visits. A reminder list, never an order. */
+  orderList: OrderListUse;
   categoryViews: number;
   categoryViewsByCategory: Record<string, number>;
   engagedMsBySession: Record<string, number>;
   search: SearchOutcomes;
   searchesByQuery: Record<string, QueryRow>;
   promotions: Record<string, PromotionRow>;
+}
+
+export interface OrderListUse {
+  /** Visits that added at least one dish. */
+  addSessions: number;
+  /** Visits that opened the list from the Order button. */
+  openSessions: number;
+  /** Visits that added a dish and then opened the list in the same visit. */
+  addThenOpenSessions: number;
+  /** Visits that took a dish off the list (or cleared it). */
+  removeSessions: number;
+  /** Dishes added, counting quantities (two of a dish is two). */
+  dishesAdded: number;
+}
+
+/** Order list use from one period's guest events (deduplicated, staff and suspect sessions already out). */
+function orderListUse(adds: AnalyticsEvent[], opens: AnalyticsEvent[], removes: AnalyticsEvent[]): OrderListUse {
+  const firstAdd = new Map<string, number>();
+  for (const e of adds) firstAdd.set(e.session_id, Math.min(firstAdd.get(e.session_id) ?? Infinity, e.occurred_at));
+  const addThenOpen = new Set(opens.filter((e) => (firstAdd.get(e.session_id) ?? Infinity) <= e.occurred_at).map((e) => e.session_id));
+  return {
+    addSessions: firstAdd.size,
+    openSessions: new Set(opens.map((e) => e.session_id)).size,
+    addThenOpenSessions: addThenOpen.size,
+    removeSessions: new Set(removes.map((e) => e.session_id)).size,
+    dishesAdded: adds.reduce((a, e) => a + Math.max(0, Number(e.quantity_delta) || 0), 0),
+  };
 }
 
 const SUSPECT_EVENTS_PER_MINUTE = 120;
@@ -206,6 +235,7 @@ export function computeMetrics(raw: AnalyticsEvent[]): Metrics {
     dishSeenByProduct,
     listAddsByProduct,
     listAddSessions: new Set(by("list_add").map((e) => e.session_id)).size,
+    orderList: orderListUse(by("list_add"), by("list_open"), by("list_remove")),
     categoryViews: sum(categoryViews),
     categoryViewsByCategory: categoryViews,
     engagedMsBySession,

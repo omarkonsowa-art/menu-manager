@@ -274,6 +274,36 @@ function Kpi({ label, value, hint, delta }: { label: string; value: ReactNode; h
   );
 }
 
+interface OrderListUse {
+  sessions: number;
+  addSessions: number;
+  addRate: number | null;
+  openSessions: number;
+  openRate: number | null;
+  addThenOpenSessions: number;
+  checkedRate: number | null;
+  removeSessions: number;
+  dishesAdded: number;
+  dishesPerAddingVisit: number | null;
+}
+
+/** Whether guests use the Order list (طلبي) at all, in visits. Never shown as orders. */
+function OrderListSection({ o, onCsv }: { o: OrderListUse; onCsv?: () => void }) {
+  return (
+    <Section title={t("Order list use")} hint={t("How many visits use the Order list (طلبي). It is a reminder on the guest's own phone and nothing reaches the restaurant, so these are not orders.")} onCsv={onCsv}>
+      {o.sessions === 0 ? <Empty /> : (
+        <div className="kpis">
+          <Kpi label={t("Added a dish")} value={<Rate value={o.addRate} />} hint={t("{visits} out of {total}", { visits: visits(o.addSessions), total: n(o.sessions) })} />
+          <Kpi label={t("Opened the Order list")} value={<Rate value={o.openRate} />} hint={t("{visits} tapped the Order button", { visits: visits(o.openSessions) })} />
+          <Kpi label={t("Checked the list after adding")} value={<Rate value={o.checkedRate} />} hint={t("{visits} of the visits that added a dish then opened the list", { visits: visits(o.addThenOpenSessions) })} />
+          <Kpi label={t("Dishes per list")} value={o.dishesPerAddingVisit == null ? <span className="muted">{t("Not enough data")}</span> : n(o.dishesPerAddingVisit)} hint={t("{count} dishes added in all, counting quantities", { count: n(o.dishesAdded) })} />
+          <Kpi label={t("Took a dish off")} value={n(o.removeSessions)} hint={t("Visits that removed a dish or cleared the list")} />
+        </div>
+      )}
+    </Section>
+  );
+}
+
 function SummaryCards({ s, versus }: { s: Summary; versus: string }) {
   const c = s.comparison;
   const period = c.range.to !== c.range.from ? t("{from} to {to}", { from: shortDay(c.range.from), to: shortDay(c.range.to) }) : shortDay(c.range.from);
@@ -595,7 +625,7 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
     const q = (view: string) => get<unknown>(`/analytics${path}/${view}?${range.apiQuery}`);
     // Bring today's figures up to the last few minutes first; old figures are still worth showing if it fails.
     if (range.to >= cairoToday()) await api("POST", "/analytics/refresh").catch(() => undefined);
-    const [summary, insights, distribution, daily, dishes, searches] = await Promise.all([q("summary"), q("insights"), q("distribution"), q("daily"), q("dishes"), q("searches")]);
+    const [summary, insights, distribution, daily, dishes, searches, orderList] = await Promise.all([q("summary"), q("insights"), q("distribution"), q("daily"), q("dishes"), q("searches"), q("orderlist")]);
     const extra =
       scope.kind === "platform"
         ? { brands: await q("brands"), branches: await q("branches") }
@@ -612,6 +642,7 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
       daily: daily as Day[],
       dishes: dishes as DishRow[],
       searches: searches as { queries: SearchRow[]; other: SearchRow },
+      orderList: orderList as OrderListUse,
       brands: (extra as { brands?: BrandRow[] }).brands,
       branches: (extra as { branches?: BranchRow[] }).branches,
       categories: (extra as { categories?: { categoryId: string; views: number }[] }).categories,
@@ -752,6 +783,11 @@ function AnalyticsView({ scope, places, base }: { scope: Scope; places: Places; 
             )}
             {list.more("dishes", data.dishes.length)}
           </Section>
+
+          <OrderListSection
+            o={data.orderList}
+            onCsv={csv?.("order-list", [{ visits: data.orderList.sessions, addedADish: data.orderList.addSessions, openedTheList: data.orderList.openSessions, checkedAfterAdding: data.orderList.addThenOpenSessions, tookADishOff: data.orderList.removeSessions, dishesAdded: data.orderList.dishesAdded }])}
+          />
 
           {data.categories && (
             <Section title={t("Sections read")} hint={t("A section counts once per visit when a guest stayed on it for 3 seconds.")} onCsv={csv?.("sections", data.categories.map((c) => ({ section: nameText(c.categoryId), visits: c.views })))}>

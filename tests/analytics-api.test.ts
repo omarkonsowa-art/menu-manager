@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { createLocalDb } from "@menu/db/local";
 import { uuidv7, type AnalyticsEvent } from "@menu/analytics";
 import { sql } from "drizzle-orm";
-import { ensureAnalyticsSchema, ingest, localDay, rollupDay } from "@menu/analytics-server";
+import { ensureAnalyticsSchema, ingest, localDay, rollupDay, runRollup } from "@menu/analytics-server";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
 import { acceptInvite, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail } from "../scripts/seed";
@@ -83,6 +83,12 @@ beforeAll(async () => {
     ...visit(seed.branchA.id, seed.brandId, products[0]!.id, 2),
     ...visit(seed.branchB.id, seed.brandId, products[1]!.id, 3),
   ];
+  // The visit at branch B also puts two of its dish on the Order list, then opens the list.
+  const b = events.at(-1)!;
+  events.push(
+    { ...b, event_id: uuidv7(), name: "list_add", quantity_delta: 2, occurred_at: b.occurred_at + 1000 },
+    { ...b, event_id: uuidv7(), name: "list_open", product_id: undefined, open_id: undefined, placement_id: undefined, occurred_at: b.occurred_at + 2000 },
+  );
   await ingest(dbHandle.db, { batch: { sent_at: Date.now(), events }, received_at: Date.now() });
   await rollupDay(dbHandle.db, today);
 });
@@ -104,6 +110,20 @@ describe("analytics read access", () => {
     const daily = await get(tokens.owner!, `/brands/${seed.brandId}/daily`);
     expect(daily.body).toHaveLength(7);
     expect(daily.body.at(-1)).toMatchObject({ day: today, sessions: 3 });
+  });
+
+  it("Order list use reads in visits, for each scope a person may see", async () => {
+    const o = await get(tokens.owner!, `/brands/${seed.brandId}/orderlist?from=${today}&to=${today}`);
+    expect(o.status).toBe(200);
+    expect(o.body).toMatchObject({ sessions: 3, addSessions: 1, openSessions: 1, addThenOpenSessions: 1, dishesAdded: 2, dishesPerAddingVisit: 2, addRate: null });
+    expect((await get(tokens.branchManager!, `/branches/${seed.branchB.id}/orderlist`)).status).toBe(404);
+    expect((await get(tokens.superAdmin!, `/platform/orderlist?from=${today}&to=${today}`)).body).toMatchObject({ addSessions: 1 });
+
+    // Days rolled up before these figures existed are filled in by the hourly job.
+    await dbHandle.db.execute(sql`DELETE FROM analytics_daily_order_list`);
+    const run = await runRollup(dbHandle.db, { now: Date.now() + 2 * 86_400_000 });
+    expect(run.backfilled).toContain(today);
+    expect((await get(tokens.owner!, `/brands/${seed.brandId}/orderlist?from=${today}&to=${today}`)).body).toMatchObject({ addSessions: 1, dishesAdded: 2 });
   });
 
   it("a branch manager sees only their branch", async () => {
