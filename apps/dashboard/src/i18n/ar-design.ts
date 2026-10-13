@@ -297,6 +297,11 @@ export const DESIGN: Dictionary = {
   Hue: "درجة اللون",
   "Each color has a light and a dark version side by side. Opening a dark color switches the preview to dark.": "لكل لون نسخة فاتحة ونسخة داكنة جنبًا إلى جنب. فتح لون داكن يحوّل المعاينة إلى الوضع الداكن.",
 
+  // Font lists
+  "In use now": "المستخدم حاليًا",
+  Serif: "بخطوط زخرفية (Serif)",
+  "Sans serif": "بدون زخارف (Sans serif)",
+
   // Server warning shown on this page
   "The logo header has no logo yet; the brand name shows instead": "رأس اللوجو بدون لوجو بعد؛ سيظهر اسم البراند بدلًا منه",
 };
