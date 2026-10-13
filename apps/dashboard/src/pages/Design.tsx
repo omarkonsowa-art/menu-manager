@@ -1,7 +1,7 @@
 import { Select } from "../Select";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { contrastChecks, DEFAULT_SIMPLE, type Components, derivePalettes, designTokens, fontById, fontsUrl, PALETTE_KEYS, type Palette, type SimpleColors } from "@menu/core";
+import { arabicFontId, contrastChecks, DEFAULT_SIMPLE, type Components, derivePalettes, designTokens, fontById, fontsUrl, PALETTE_KEYS, type Palette, type SimpleColors } from "@menu/core";
 import { usePreviewPage } from "../guestPreview";
 import { ApiError, api, get, type Branding, type DesignDraft, type DesignLibrary, type DesignState, type DraftPreview, type Layout } from "../api";
 import { useOrg } from "../Shell";
@@ -246,7 +246,14 @@ export function Design() {
     lastEdit.current = 0;
     edit(structuredClone(s.liveDesign));
   };
-  const linkedFonts = !draft.branding.fonts.displayAr && !draft.branding.fonts.bodyAr;
+  const fonts = draft.branding.fonts;
+  // Linking only makes sense while the English fonts cover Arabic; an English-only font always
+  // leaves Arabic its own picks.
+  const englishCoversArabic = !!fontById(fonts.display)?.arabic && !!fontById(fonts.body)?.arabic;
+  const linkedFonts = englishCoversArabic && !fonts.displayAr && !fonts.bodyAr;
+  // Picking an English-only font keeps the Arabic text in the Arabic font it showed before.
+  const setEnglishFont = (role: "display" | "body", id: string) =>
+    setBranding({ fonts: { ...fonts, [role]: id, displayAr: arabicFontId(fonts, "display"), bodyAr: arabicFontId(fonts, "body"), ...(fontById(id)?.arabic && linkedFonts ? { displayAr: null, bodyAr: null } : {}) } });
   const fontName = (id: string) => library.data!.fonts.find((f) => f.id === id)?.family ?? id;
   const fontStack = (id: string) => library.data!.fonts.find((f) => f.id === id)?.stack;
   const colorMode = colorModeChoice ?? (draft.branding.simple ? "simple" : "advanced");
@@ -404,14 +411,18 @@ export function Design() {
                   {(["display", "body"] as const).map((role) => (
                     <label key={role}>
                       {role === "display" ? t("Heading font") : t("Body font")}
-                      <FontSelect fonts={library.data!.fonts} role={role} value={draft.branding.fonts[role]} onChange={(v) => setBranding({ fonts: { ...draft.branding.fonts, [role]: v } })} />
+                      <FontSelect fonts={library.data!.fonts} script="en" role={role} value={fonts[role]} onChange={(v) => setEnglishFont(role, v)} />
                     </label>
                   ))}
                 </div>
+                <p className="type-sample" lang="en" dir="ltr" style={{ fontFamily: fontStack(fonts.display) }}>
+                  Charcoal grills · Kofta, lamb chops and grilled chicken
+                </p>
               </div>
               <div className="type-block">
                 <div className="card-head">
                   <h3 className="eyebrow">{t("Arabic")}</h3>
+                  {englishCoversArabic && (
                   <label className="check">
                     <input
                       type="checkbox"
@@ -426,6 +437,7 @@ export function Design() {
                     />
                     {t("Link English and Arabic fonts")}
                   </label>
+                  )}
                 </div>
                 {linkedFonts ? (
                   <p className="muted small">{t("Arabic uses {heading} for headings and {body} for text.", { heading: fontName(draft.branding.fonts.display), body: fontName(draft.branding.fonts.body) })}</p>
@@ -436,15 +448,16 @@ export function Design() {
                         {role === "displayAr" ? t("Heading font") : t("Body font")}
                         <FontSelect
                           fonts={library.data!.fonts}
+                          script="ar"
                           role={role === "displayAr" ? "display" : "body"}
-                          value={draft.branding.fonts[role] ?? draft.branding.fonts[role === "displayAr" ? "display" : "body"]}
+                          value={arabicFontId(fonts, role === "displayAr" ? "display" : "body")}
                           onChange={(v) => setBranding({ fonts: { ...draft.branding.fonts, [role]: v } })}
                         />
                       </label>
                     ))}
                   </div>
                 )}
-                <p className="type-sample" lang="ar" dir="rtl" style={{ fontFamily: fontStack(draft.branding.fonts.displayAr ?? draft.branding.fonts.display) }}>
+                <p className="type-sample" lang="ar" dir="rtl" style={{ fontFamily: fontStack(arabicFontId(fonts, "display")) }}>
                   مشويات على الفحم · كفتة، ريش ضاني وفراخ مشوية
                 </p>
               </div>
@@ -838,16 +851,35 @@ function MenuPreview({ branchId, draft, live, scheme, lang, device, fallback }: 
   );
 }
 
-function FontSelect({ fonts, role, value, onChange }: { fonts: DesignLibrary["fonts"]; role: "display" | "body"; value: string; onChange: (id: string) => void }) {
-  return (
-    <Select value={value} onChange={(e) => onChange(e.target.value)}>
-      {fonts
-        .filter((f) => f.role === "both" || f.role === role)
-        .map((f) => (
+/** English fonts for English text and Arabic fonts for Arabic text; a font picked before stays listed. */
+function FontSelect({ fonts, script, role, value, onChange }: { fonts: DesignLibrary["fonts"]; script: "en" | "ar"; role: "display" | "body"; value: string; onChange: (id: string) => void }) {
+  const fits = (f: DesignLibrary["fonts"][number]) => (script === "en" ? f.latin : f.arabic) && (f.role === "both" || f.role === role);
+  const shown = fonts.filter(fits);
+  const current = fonts.find((f) => f.id === value && !fits(f));
+  const serif = (f: DesignLibrary["fonts"][number]) => /serif/.test(f.stack) && !/sans-serif/.test(f.stack);
+  const group = (label: string, list: DesignLibrary["fonts"]) =>
+    list.length > 0 && (
+      <optgroup label={t(label)}>
+        {list.map((f) => (
           <option key={f.id} value={f.id}>
             {f.family}
           </option>
         ))}
+      </optgroup>
+    );
+  return (
+    <Select value={value} onChange={(e) => onChange(e.target.value)}>
+      {current && group("In use now", [current])}
+      {/* The in-page Select reads <option>/<optgroup> children directly, so no fragment here. */}
+      {script === "en" && group("Serif", shown.filter(serif))}
+      {script === "en" && group("Sans serif", shown.filter((f) => !serif(f)))}
+      {script === "ar" && (
+        shown.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.family}
+          </option>
+        ))
+      )}
     </Select>
   );
 }

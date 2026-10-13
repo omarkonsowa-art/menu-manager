@@ -79,22 +79,47 @@ export interface FontInfo {
   stack: string;
   /** Google Fonts css2 family parameter. */
   google: string;
+  /** Covers Arabic: offered for Arabic text. */
   arabic: boolean;
+  /** Designed for English: offered for English text. */
   latin: boolean;
   role: "display" | "body" | "both";
 }
 
-/** Curated fonts (PRD 8: curated library with Arabic coverage). Every one covers Arabic and Latin. */
+/**
+ * Curated fonts (PRD 8). Arabic fonts (arabic: true) cover Arabic and carry Latin letters too; they
+ * are offered for Arabic text. English fonts (arabic: false) are offered for English text only, and
+ * Arabic text then keeps an Arabic font of its own (see arabicFontId).
+ */
 export const FONTS: FontInfo[] = [
-  { id: "reem-kufi", family: "Reem Kufi", stack: '"Reem Kufi", "IBM Plex Sans Arabic", system-ui, sans-serif', google: "Reem+Kufi:wght@500;600;700", arabic: true, latin: true, role: "display" },
-  { id: "el-messiri", family: "El Messiri", stack: '"El Messiri", "IBM Plex Sans Arabic", system-ui, sans-serif', google: "El+Messiri:wght@500;600;700", arabic: true, latin: true, role: "display" },
-  { id: "aref-ruqaa", family: "Aref Ruqaa", stack: '"Aref Ruqaa", "Amiri", serif', google: "Aref+Ruqaa:wght@400;700", arabic: true, latin: true, role: "display" },
-  { id: "amiri", family: "Amiri", stack: '"Amiri", serif', google: "Amiri:wght@400;700", arabic: true, latin: true, role: "both" },
-  { id: "ibm-plex-sans-arabic", family: "IBM Plex Sans Arabic", stack: '"IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif', google: "IBM+Plex+Sans+Arabic:wght@400;500;600;700", arabic: true, latin: true, role: "both" },
-  { id: "noto-kufi-arabic", family: "Noto Kufi Arabic", stack: '"Noto Kufi Arabic", system-ui, sans-serif', google: "Noto+Kufi+Arabic:wght@400;500;600;700", arabic: true, latin: true, role: "both" },
-  { id: "cairo", family: "Cairo", stack: '"Cairo", system-ui, sans-serif', google: "Cairo:wght@400;500;600;700", arabic: true, latin: true, role: "both" },
-  { id: "tajawal", family: "Tajawal", stack: '"Tajawal", system-ui, sans-serif', google: "Tajawal:wght@400;500;700", arabic: true, latin: true, role: "both" },
-  { id: "readex-pro", family: "Readex Pro", stack: '"Readex Pro", system-ui, sans-serif', google: "Readex+Pro:wght@400;500;600;700", arabic: true, latin: true, role: "both" },
+  { id: "reem-kufi", family: "Reem Kufi", stack: '"Reem Kufi", "IBM Plex Sans Arabic", system-ui, sans-serif', google: "Reem+Kufi:wght@500;600;700", arabic: true, latin: false, role: "display" },
+  { id: "el-messiri", family: "El Messiri", stack: '"El Messiri", "IBM Plex Sans Arabic", system-ui, sans-serif', google: "El+Messiri:wght@500;600;700", arabic: true, latin: false, role: "display" },
+  { id: "aref-ruqaa", family: "Aref Ruqaa", stack: '"Aref Ruqaa", "Amiri", serif', google: "Aref+Ruqaa:wght@400;700", arabic: true, latin: false, role: "display" },
+  { id: "amiri", family: "Amiri", stack: '"Amiri", serif', google: "Amiri:wght@400;700", arabic: true, latin: false, role: "both" },
+  { id: "ibm-plex-sans-arabic", family: "IBM Plex Sans Arabic", stack: '"IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif', google: "IBM+Plex+Sans+Arabic:wght@400;500;600;700", arabic: true, latin: false, role: "both" },
+  { id: "noto-kufi-arabic", family: "Noto Kufi Arabic", stack: '"Noto Kufi Arabic", system-ui, sans-serif', google: "Noto+Kufi+Arabic:wght@400;500;600;700", arabic: true, latin: false, role: "both" },
+  { id: "cairo", family: "Cairo", stack: '"Cairo", system-ui, sans-serif', google: "Cairo:wght@400;500;600;700", arabic: true, latin: false, role: "both" },
+  { id: "tajawal", family: "Tajawal", stack: '"Tajawal", system-ui, sans-serif', google: "Tajawal:wght@400;500;700", arabic: true, latin: false, role: "both" },
+  { id: "readex-pro", family: "Readex Pro", stack: '"Readex Pro", system-ui, sans-serif', google: "Readex+Pro:wght@400;500;600;700", arabic: true, latin: false, role: "both" },
+  // English fonts
+  { id: "playfair-display", family: "Playfair Display", stack: '"Playfair Display", Georgia, "Times New Roman", serif', google: "Playfair+Display:wght@500;600;700", arabic: false, latin: true, role: "display" },
+  { id: "dm-serif-display", family: "DM Serif Display", stack: '"DM Serif Display", Georgia, "Times New Roman", serif', google: "DM+Serif+Display", arabic: false, latin: true, role: "display" },
+  { id: "cormorant-garamond", family: "Cormorant Garamond", stack: '"Cormorant Garamond", Georgia, "Times New Roman", serif', google: "Cormorant+Garamond:wght@500;600;700", arabic: false, latin: true, role: "display" },
+  { id: "fraunces", family: "Fraunces", stack: '"Fraunces", Georgia, "Times New Roman", serif', google: "Fraunces:wght@500;600;700", arabic: false, latin: true, role: "display" },
+  { id: "abril-fatface", family: "Abril Fatface", stack: '"Abril Fatface", Georgia, "Times New Roman", serif', google: "Abril+Fatface", arabic: false, latin: true, role: "display" },
+  { id: "bebas-neue", family: "Bebas Neue", stack: '"Bebas Neue", system-ui, -apple-system, "Segoe UI", sans-serif', google: "Bebas+Neue", arabic: false, latin: true, role: "display" },
+  { id: "oswald", family: "Oswald", stack: '"Oswald", system-ui, -apple-system, "Segoe UI", sans-serif', google: "Oswald:wght@500;600;700", arabic: false, latin: true, role: "display" },
+  { id: "josefin-sans", family: "Josefin Sans", stack: '"Josefin Sans", system-ui, -apple-system, "Segoe UI", sans-serif', google: "Josefin+Sans:wght@400;500;600;700", arabic: false, latin: true, role: "display" },
+  { id: "lora", family: "Lora", stack: '"Lora", Georgia, "Times New Roman", serif', google: "Lora:wght@400;500;600;700", arabic: false, latin: true, role: "both" },
+  { id: "libre-baskerville", family: "Libre Baskerville", stack: '"Libre Baskerville", Georgia, "Times New Roman", serif', google: "Libre+Baskerville:wght@400;700", arabic: false, latin: true, role: "both" },
+  { id: "source-serif-4", family: "Source Serif 4", stack: '"Source Serif 4", Georgia, "Times New Roman", serif', google: "Source+Serif+4:wght@400;500;600;700", arabic: false, latin: true, role: "both" },
+  { id: "inter", family: "Inter", stack: '"Inter", system-ui, -apple-system, "Segoe UI", sans-serif', google: "Inter:wght@400;500;600;700", arabic: false, latin: true, role: "both" },
+  { id: "dm-sans", family: "DM Sans", stack: '"DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif', google: "DM+Sans:wght@400;500;600;700", arabic: false, latin: true, role: "both" },
+  { id: "poppins", family: "Poppins", stack: '"Poppins", system-ui, -apple-system, "Segoe UI", sans-serif', google: "Poppins:wght@400;500;600;700", arabic: false, latin: true, role: "both" },
+  { id: "montserrat", family: "Montserrat", stack: '"Montserrat", system-ui, -apple-system, "Segoe UI", sans-serif', google: "Montserrat:wght@400;500;600;700", arabic: false, latin: true, role: "both" },
+  { id: "lato", family: "Lato", stack: '"Lato", system-ui, -apple-system, "Segoe UI", sans-serif', google: "Lato:wght@400;700", arabic: false, latin: true, role: "both" },
+  { id: "work-sans", family: "Work Sans", stack: '"Work Sans", system-ui, -apple-system, "Segoe UI", sans-serif', google: "Work+Sans:wght@400;500;600;700", arabic: false, latin: true, role: "both" },
+  { id: "nunito-sans", family: "Nunito Sans", stack: '"Nunito Sans", system-ui, -apple-system, "Segoe UI", sans-serif', google: "Nunito+Sans:wght@400;600;700", arabic: false, latin: true, role: "both" },
 ];
 
 export const fontById = (id: string) => FONTS.find((f) => f.id === id) ?? null;
@@ -549,7 +574,7 @@ export function designTokens(design: Pick<BrandDesign, "branding">, scheme: "lig
 /** Google Fonts stylesheet URL for the design's two fonts. */
 export function fontsUrl(design: Pick<BrandDesign, "branding">): string {
   const f = design.branding.fonts;
-  const ids = [...new Set([f.display, f.body, f.displayAr, f.bodyAr].filter((x): x is string => !!x))];
+  const ids = [...new Set([f.display, f.body, arabicFontId(f, "display"), arabicFontId(f, "body")])];
   return `https://fonts.googleapis.com/css2?${ids.map((id) => `family=${fontById(id)?.google ?? FONTS[4]!.google}`).join("&")}&display=swap`;
 }
 
@@ -574,12 +599,23 @@ function schemeCss(design: Pick<BrandDesign, "branding">): string {
   return `${block(":root", light)}@media (prefers-color-scheme: dark){${block(':root:not([data-theme="light"])', dark)}}${block(':root[data-theme="dark"]', dark)}`;
 }
 
+/**
+ * The font Arabic text uses for a role: its own Arabic pick, else the English font when that one
+ * covers Arabic, else IBM Plex Sans Arabic, so Arabic never falls back to the phone's own font.
+ */
+export function arabicFontId(f: Branding["fonts"], role: "display" | "body"): string {
+  const own = role === "display" ? f.displayAr : f.bodyAr;
+  if (own && fontById(own)?.arabic) return own;
+  return fontById(f[role])?.arabic ? f[role] : "ibm-plex-sans-arabic";
+}
+
 /** Arabic fonts of their own, applied while the page is in Arabic (the page switches lang on <html>). Last, so it wins over the scheme blocks. */
 export function arabicFontsCss(design: Pick<BrandDesign, "branding">): string {
   const f = design.branding.fonts;
   const vars: Record<string, string> = {};
-  if (f.displayAr && f.displayAr !== f.display) vars["--font-display"] = fontById(f.displayAr)!.stack;
-  if (f.bodyAr && f.bodyAr !== f.body) vars["--font-body"] = fontById(f.bodyAr)!.stack;
+  const display = arabicFontId(f, "display"), body = arabicFontId(f, "body");
+  if (display !== f.display) vars["--font-display"] = fontById(display)!.stack;
+  if (body !== f.body) vars["--font-body"] = fontById(body)!.stack;
   return Object.keys(vars).length ? block(":root:lang(ar)", vars) : "";
 }
 
