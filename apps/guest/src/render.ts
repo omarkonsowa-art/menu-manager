@@ -1,4 +1,4 @@
-import { componentClasses, FEATURE_OFF_CLASS, featureOn, GUEST_FEATURES, fontsUrl, type BrandDesign, type Localized, type Locale, type MenuSnapshot } from "@menu/core";
+import { componentClasses, footerText, FEATURE_OFF_CLASS, featureOn, GUEST_FEATURES, fontsUrl, type BrandDesign, type Localized, type Locale, type MenuSnapshot } from "@menu/core";
 import { cssFor } from "./styles";
 import { menuExpiry } from "./freshness";
 import { GLYPH_DEFS, PAD, SEARCH, UI, bannersHTML, chipsHTML, dietChipsHTML, esc, infoHTML, layoutClass, linksHTML, menuData, menusLine, pick, scheduleMeta, sectionsHTML, updatedText, viewAt } from "./view";
@@ -39,6 +39,18 @@ export interface RenderOptions {
    * dashboard's own toggle picks the language, so the page's toggle is shown but does nothing.
    */
   preview?: { guestBaseUrl: string };
+}
+
+/**
+ * The menu footer as a slim line on the bottom bar, where guests see it without scrolling to the
+ * end; a tap goes to the full text at the end of the menu. Both languages are drawn and the page's
+ * lang shows one, so switching language needs no script.
+ */
+function tabNote(data: ReturnType<typeof menuData>): string {
+  const f = footerText(data.brand.design?.branding);
+  if (!f.en && !f.ar) return "";
+  const line = (l: Locale) => `<span lang="${l}" dir="${l === "ar" ? "rtl" : "ltr"}">${esc(pick(f, l))}</span>`;
+  return `<a class="tabnote" href="#info">${line("en")}${line("ar")}</a>`;
 }
 
 export function renderMenu(snap: MenuSnapshot, lang: Locale, token: string, at: Date = new Date(), opts: RenderOptions = {}): string {
@@ -102,7 +114,7 @@ ${bannersHTML(data, lang, at, view.timezone)}
 ${linksHTML(data) ? `<section class="info" id="links">${linksHTML(data)}</section>` : ""}
 <footer class="foot" id="foot">${opts.analytics ? `<a id="privacy" href="/m/${esc(token)}/privacy" data-en="${PRIVACY.en.link}" data-ar="${PRIVACY.ar.link}" style="color:inherit">${PRIVACY[lang].link}</a> · ` : ""}<span>${esc(updatedText(data, lang))}</span></footer>
 </div>
-<nav class="tabbar" id="tabbar" dir="ltr" hidden><div class="bar"><div class="side"></div>${HUMP}<div class="side"></div></div><div class="safe"></div><button type="button" class="orderbtn" id="orderbtn" aria-label="${ui.order}">${PAD()}</button></nav>
+<nav class="tabbar" id="tabbar" dir="ltr" hidden><div class="bar"><div class="side"></div>${HUMP}<div class="side"></div></div>${tabNote(data)}<div class="safe"></div><button type="button" class="orderbtn" id="orderbtn" aria-label="${ui.order}">${PAD()}</button></nav>
 <div class="scrim" id="scrim" hidden></div>
 <script type="application/json" id="menu-meta">${scriptJson({ publicationId: snap.publicationId, branchId: snap.branch.id, brandId: snap.brand.id, qrId: token })}</script>
 <script type="application/json" id="menu-schedule">${scriptJson({ ...scheduleMeta(view), expires: menuExpiry(snap, at).toISOString() })}</script>

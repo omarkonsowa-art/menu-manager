@@ -26,11 +26,7 @@ export const DESIGN_CONTACT: Dictionary = {
   "Move up": "تحريك لأعلى",
   "Move down": "تحريك لأسفل",
   "Menu footer": "تذييل المنيو",
-  "Short lines at the end of every branch menu. Fill only the ones you need; empty lines don't show.": "سطور قصيرة في آخر منيو كل فرع. املأ ما تحتاجه فقط؛ السطور الفارغة لا تظهر.",
-  "Tax and pricing": "الضريبة والأسعار",
-  "Service charge": "رسوم الخدمة",
-  Allergens: "مسببات الحساسية",
-  "Custom message": "رسالة خاصة",
+  "One short text, such as taxes, service charge or a thank-you. Guests see it on the bar at the bottom of the menu, and in full at the end.": "نص قصير واحد، زي الضريبة أو الخدمة أو كلمة شكر. الضيوف بيشوفوه على الشريط اللي تحت في المنيو، وكامل في آخر المنيو.",
   // Guest Features tab
   Favorites: "المفضلة",
   "Guests can heart dishes and see only those. Saved on their phone, across the brand's branches.": "يمكن للضيوف تفضيل الأصناف وعرضها وحدها. تُحفظ على موبايلهم وتظهر في كل فروع البراند.",

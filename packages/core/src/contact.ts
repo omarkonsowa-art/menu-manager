@@ -20,13 +20,22 @@ export interface ContactLinks {
   style?: "icons" | "text";
 }
 
-/** Fixed lines at the end of the menu, each in English and Arabic. The brand's `note` is the custom message. */
+/**
+ * Lines from the first Menu Footer, kept so older designs still show them. The footer is now one
+ * text, the brand's `note`; footerText joins these in front of it, and the editor saves the result as the note.
+ */
 export interface MenuFooter {
   tax?: Localized;
   service?: Localized;
   allergens?: Localized;
 }
 export const FOOTER_KEYS = ["tax", "service", "allergens"] as const;
+
+/** The menu footer as one text in each language: the older fixed lines, then the note. */
+export function footerText(b: { footer?: MenuFooter | null; note?: Localized } | undefined): Localized {
+  const join = (l: keyof Localized) => [...FOOTER_KEYS.map((k) => b?.footer?.[k]?.[l]), b?.note?.[l]].map((x) => x?.trim()).filter(Boolean).join(" ");
+  return { en: join("en"), ar: join("ar") };
+}
 export const LABEL_MAX = 40;
 export const FOOTER_MAX = 300;
 

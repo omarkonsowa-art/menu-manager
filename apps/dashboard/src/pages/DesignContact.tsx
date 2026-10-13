@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { normalizeSocial, SOCIAL_KEYS, type ContactLinks, type Localized, type MenuFooter, type SocialKey } from "@menu/core";
+import { FOOTER_MAX, footerText, normalizeSocial, SOCIAL_KEYS, type ContactLinks, type Localized, type SocialKey } from "@menu/core";
 import type { Branding, DesignDraft } from "../api";
 import { t } from "../i18n";
 
@@ -139,49 +139,39 @@ export function ContactLinksCard({ draft, setBranding }: { draft: DesignDraft; s
   );
 }
 
-const FOOTER_LINES: { key: keyof MenuFooter | "note"; label: string; en: string; ar: string }[] = [
-  { key: "tax", label: "Tax and pricing", en: "Prices include 14% VAT.", ar: "الأسعار شاملة ضريبة القيمة المضافة 14٪." },
-  { key: "service", label: "Service charge", en: "A 12% service charge applies at selected branches.", ar: "تُضاف خدمة 12٪ في بعض الفروع." },
-  { key: "allergens", label: "Allergens", en: "Please tell your waiter about any allergies.", ar: "من فضلك أخبر الويتر بأي حساسية من الطعام." },
-  { key: "note", label: "Custom message", en: "Thank you for dining with us.", ar: "شكرًا لزيارتكم." },
-];
-
-/** Menu Footer: up to four short lines at the end of every branch menu, each in English and Arabic. */
+/**
+ * Menu Footer: one short text in English and Arabic, shown as a slim line on the bottom bar of every
+ * branch menu and in full at the end. Older designs had separate lines (tax, service, allergens);
+ * they show joined here and are saved as the one text on the first edit.
+ */
 export function MenuFooterCard({ draft, setBranding }: { draft: DesignDraft; setBranding: (b: Partial<Branding>) => void }) {
   const b = draft.branding;
-  const lineOf = (k: keyof MenuFooter | "note") => (k === "note" ? b.note : b.footer?.[k]);
-  const setLine = (k: keyof MenuFooter | "note", lang: keyof Localized, text: string) => {
-    const cur = lineOf(k);
-    const line = { en: cur?.en ?? "", ar: cur?.ar ?? "", [lang]: text };
-    const value = line.en.trim() || line.ar.trim() ? line : undefined;
-    if (k === "note") return setBranding({ note: value });
-    const footer: MenuFooter = { ...b.footer, [k]: value };
-    for (const key of Object.keys(footer) as (keyof MenuFooter)[]) if (!footer[key]) delete footer[key];
-    setBranding({ footer: Object.keys(footer).length ? footer : null });
+  // Older lines show joined until the first edit saves them as the one text; after that the text is shown as typed.
+  const text = b.footer && Object.values(b.footer).some(Boolean) ? footerText(b) : { en: b.note?.en ?? "", ar: b.note?.ar ?? "" };
+  const setText = (lang: keyof Localized, value: string) => {
+    const next = { ...text, [lang]: value };
+    setBranding({ note: next.en.trim() || next.ar.trim() ? next : undefined, footer: null });
   };
   return (
     <section className="card">
       <h2>{t("Menu footer")}</h2>
-      <p className="muted small">{t("Short lines at the end of every branch menu. Fill only the ones you need; empty lines don't show.")}</p>
-      {FOOTER_LINES.map((f) => (
-        <div key={f.key} className="footer-line">
-          <span className="field-label">{t(f.label)}</span>
-          <div className="grid-2">
-            {(["en", "ar"] as const).map((l) => (
-              <input
-                key={l}
-                dir={l === "ar" ? "rtl" : "ltr"}
-                lang={l}
-                maxLength={300}
-                aria-label={`${t(f.label)} · ${l === "en" ? t("English") : t("Arabic")}`}
-                value={lineOf(f.key)?.[l] ?? ""}
-                placeholder={l === "en" ? f.en : f.ar}
-                onChange={(e) => setLine(f.key, l, e.target.value)}
-              />
-            ))}
-          </div>
-        </div>
-      ))}
+      <p className="muted small">{t("One short text, such as taxes, service charge or a thank-you. Guests see it on the bar at the bottom of the menu, and in full at the end.")}</p>
+      <div className="grid-2">
+        {(["en", "ar"] as const).map((l) => (
+          <label key={l}>
+            {l === "en" ? t("English") : t("Arabic")}
+            <textarea
+              dir={l === "ar" ? "rtl" : "ltr"}
+              lang={l}
+              rows={2}
+              maxLength={FOOTER_MAX}
+              value={text[l]}
+              placeholder={l === "en" ? "Prices include 14% VAT. Thank you for dining with us." : "الأسعار شاملة ضريبة القيمة المضافة 14٪. شكرًا لزيارتكم."}
+              onChange={(e) => setText(l, e.target.value)}
+            />
+          </label>
+        ))}
+      </div>
     </section>
   );
 }
