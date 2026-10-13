@@ -16,6 +16,7 @@ import { LayoutPick } from "./DesignLayoutPick";
 import { MediaLibraryCard } from "./MediaLibrary";
 import { cairoInputNow, cairoTime, SCHEDULE_TZ, zonedToUtc } from "./Publish";
 import { Loading, Notice, useAction, useLoad } from "../ui";
+import { ColorField } from "../ColorPicker";
 import { locale, nm, t, tn, tr, trLine, tx } from "../i18n";
 
 /** Plain names for each color, in the order staff think about them. */
@@ -85,10 +86,8 @@ export function Design() {
   const [params, setParams] = useSearchParams();
   const tab: Tab = TABS.some(([k]) => k === params.get("tab")) ? (params.get("tab") as Tab) : "theme";
   const setTab = (t: Tab) => setParams((p) => (p.set("tab", t), p), { replace: true });
-  // Which colors are being edited, and separately, how the preview shows the menu.
-  const [scheme, setScheme] = useState<"light" | "dark">("light");
+  // Light or dark in the preview: the one switch, also flipped by opening a light or dark color.
   const [previewScheme, setPreviewScheme] = useState<"light" | "dark">("light");
-  useEffect(() => setPreviewScheme(scheme), [scheme]);
   const [lang, setLang] = useState<"ar" | "en">("ar");
   const [device, setDevice] = useState<Device>("mobile");
   // The preview draws the brand's first branch: the design is the same at every branch, and the
@@ -515,16 +514,7 @@ export function Design() {
                 <div className="stack">
                   <div className="field-row">
                     <span className="field-label">{t("Brand accent")}</span>
-                    <label className="accent-pick">
-                      <input type="color" value={simple.accent} onChange={(e) => setSimple({ ...simple, accent: e.target.value.toUpperCase() })} />
-                      <input
-                        className="hex"
-                        aria-label={t("Brand accent hex")}
-                        defaultValue={simple.accent}
-                        key={simple.accent}
-                        onBlur={(e) => /^#[0-9a-fA-F]{6}$/.test(e.target.value.trim()) && setSimple({ ...simple, accent: e.target.value.trim().toUpperCase() })}
-                      />
-                    </label>
+                    <ColorField label={t("Brand accent")} value={simple.accent} onChange={(v) => setSimple({ ...simple, accent: v })} />
                     <span className="muted small">{t("Used for prices on offer, the Order button and selected states, the same in light and dark.")}</span>
                   </div>
                   <div className="field-row">
@@ -563,44 +553,40 @@ export function Design() {
                 </div>
               ) : (
                 <>
-                  <div className="field-row">
-                    <span className="field-label">{t("Editing")}</span>
-                    <div className="segmented small-seg" role="group" aria-label={t("Editing light or dark colors")}>
-                      <button className={scheme === "light" ? "on" : ""} aria-pressed={scheme === "light"} onClick={() => setScheme("light")}>
-                        {t("Light")}
-                      </button>
-                      <button className={scheme === "dark" ? "on" : ""} aria-pressed={scheme === "dark"} onClick={() => setScheme("dark")}>
-                        {t("Dark")}
-                      </button>
+                  <p className="muted small">{t("Each color has a light and a dark version side by side. Opening a dark color switches the preview to dark.")}</p>
+                  <div className="color-table" role="table" aria-label={t("Colors")}>
+                    <div className="color-row head" role="row">
+                      <span role="columnheader" />
+                      <span role="columnheader">{t("Light")}</span>
+                      <span role="columnheader">{t("Dark")}</span>
                     </div>
-                  </div>
-                  {scheme === "dark" && !draft.branding.dark ? (
-                    <div className="stack">
-                      <p className="muted">{t("No dark colors, so the menu always shows light.")}</p>
-                      <div>
-                        <button onClick={() => setBranding({ dark: structuredClone(draft.branding.light), simple: null })}>{t("Add dark colors")}</button>
+                    {PALETTE_KEYS.map((k, i) => (
+                      <div key={k} className="color-row" role="row">
+                        <span role="rowheader">{t(COLOR_LABELS[k])}</span>
+                        <span role="cell">
+                          <ColorField label={`${t(COLOR_LABELS[k])} (${t("light")})`} value={draft.branding.light[k]} onOpen={() => setPreviewScheme("light")} onChange={(v) => setColor("light", k, v)} />
+                        </span>
+                        <span role="cell">
+                          {draft.branding.dark ? (
+                            <ColorField label={`${t(COLOR_LABELS[k])} (${t("dark")})`} value={draft.branding.dark[k]} onOpen={() => setPreviewScheme("dark")} onChange={(v) => setColor("dark", k, v)} />
+                          ) : (
+                            i === 0 && (
+                              <button className="small-button" onClick={() => setBranding({ dark: structuredClone(draft.branding.light), simple: null })}>
+                                {t("Add dark colors")}
+                              </button>
+                            )
+                          )}
+                        </span>
                       </div>
+                    ))}
+                  </div>
+                  {!draft.branding.dark && <p className="muted small">{t("No dark colors, so the menu always shows light.")}</p>}
+                  {draft.branding.dark && draft.branding.colorScheme === "light" && (
+                    <div>
+                      <button className="ghost" onClick={() => setBranding({ dark: null, simple: null })}>
+                        {t("Remove dark colors")}
+                      </button>
                     </div>
-                  ) : (
-                    <div className="colors">
-                      {PALETTE_KEYS.map((k) => {
-                        const value = (draft.branding[scheme] ?? draft.branding.light)[k];
-                        return (
-                          <label key={k} className="color">
-                            <input type="color" value={value} onChange={(e) => setColor(scheme, k, e.target.value.toUpperCase())} />
-                            <span>
-                              {t(COLOR_LABELS[k])}
-                              <small className="muted block">{value}</small>
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {scheme === "dark" && draft.branding.dark && draft.branding.colorScheme === "light" && (
-                    <button className="ghost" onClick={() => setBranding({ dark: null, simple: null })}>
-                      {t("Remove dark colors")}
-                    </button>
                   )}
                 </>
               )}

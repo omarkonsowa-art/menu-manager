@@ -292,6 +292,11 @@ export const DESIGN: Dictionary = {
   "No menu items, prices or availability changes will be published. Banners go out with the design.": "لن يُنشر أي تغيير في الأصناف أو الأسعار أو التوفر. البانرات تُنشر مع التصميم.",
   "Save the draft first. Only the saved draft is published.": "احفظ المسودة أولًا. تُنشر المسودة المحفوظة فقط.",
 
+  // Color picker
+  "{name}: {hex}": "{name}: {hex}",
+  Hue: "درجة اللون",
+  "Each color has a light and a dark version side by side. Opening a dark color switches the preview to dark.": "لكل لون نسخة فاتحة ونسخة داكنة جنبًا إلى جنب. فتح لون داكن يحوّل المعاينة إلى الوضع الداكن.",
+
   // Server warning shown on this page
   "The logo header has no logo yet; the brand name shows instead": "رأس اللوجو بدون لوجو بعد؛ سيظهر اسم البراند بدلًا منه",
 };
