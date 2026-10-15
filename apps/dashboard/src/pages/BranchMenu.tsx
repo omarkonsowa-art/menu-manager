@@ -476,7 +476,7 @@ function BranchRow({
             <OtherName en={p.name.en} ar={p.name.ar} className="item-ar" />
           </div>
         </td>
-        <td className="num c-master muted">{masterLabel}</td>
+        <td className="num c-master muted" data-label={t("Master")}>{masterLabel}</td>
         <td className="c-branch">
           {!p.active ? (
             <span className="faint">—</span>

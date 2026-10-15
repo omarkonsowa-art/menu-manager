@@ -33,6 +33,8 @@ import { Compare } from "./pages/Compare";
 import { Loading } from "./ui";
 import { LangProvider } from "./i18n";
 import "./styles.css";
+import "./phone.css";
+import { usePhoneTableLabels } from "./phoneTables";
 
 /** Restaurant home: the first branch's menu, where most day-to-day work happens. */
 function Home() {
@@ -52,6 +54,7 @@ function Home() {
 function App() {
   const { me, loading } = useSession();
   const location = useLocation();
+  usePhoneTableLabels();
   if (loading) return <main className="page"><Loading /></main>;
 
   const publicRoutes = (
