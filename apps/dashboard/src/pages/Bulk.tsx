@@ -22,7 +22,10 @@ const egp = (minor: number | null) => (minor == null ? t("no price") : toPounds(
 /** Shown through t(). */
 const AVAILABILITY: Record<string, string> = { available: "available", sold_out: "sold out", hidden: "hidden" };
 
-/** A heading with one button that picks every item in the list, or clears them once all are picked. */
+/**
+ * A card title with one button on its row that picks every item in the card, or clears them once all
+ * are picked. In "Which dishes" it picks every section, which is every dish.
+ */
 function PickHead({ title, label, all, chosen, onChange }: { title: string; label?: boolean; all: string[]; chosen: string[]; onChange: (ids: string[]) => void }) {
   const every = all.length > 0 && all.every((id) => chosen.includes(id));
   return (
@@ -48,7 +51,7 @@ function DishPicker({ catalog, productIds, categoryIds, onChange }: { catalog: C
   return (
     <div className="stack">
       <div>
-        <PickHead title={t("Whole sections")} label all={catalog.categories.map((c) => c.id)} chosen={categoryIds} onChange={(c) => onChange(productIds, c)} />
+        <p className="label">{t("Whole sections")}</p>
         <div className="chips">
           {catalog.categories.map((c) => (
             <button key={c.id} type="button" className={`chip${categoryIds.includes(c.id) ? " on" : ""}`} aria-pressed={categoryIds.includes(c.id)} onClick={() => onChange(productIds, toggle(categoryIds, c.id))}>
@@ -198,7 +201,7 @@ function MasterPrices({ brandId, catalog, onSaved }: { brandId: string; catalog:
   return (
     <div className="stack">
       <section className="card stack">
-        <h2>{t("Which dishes")}</h2>
+        <PickHead title={t("Which dishes")} all={catalog.categories.map((c) => c.id)} chosen={categoryIds} onChange={setCategoryIds} />
         <DishPicker catalog={catalog} productIds={productIds} categoryIds={categoryIds} onChange={(p, c) => (setProductIds(p), setCategoryIds(c))} />
       </section>
       <section className="card stack">
@@ -341,7 +344,7 @@ function BranchDishes({ brandId, catalog }: { brandId: string; catalog: Catalog 
         </div>
       </section>
       <section className="card stack">
-        <h2>{t("Which dishes")}</h2>
+        <PickHead title={t("Which dishes")} all={catalog.categories.map((c) => c.id)} chosen={categoryIds} onChange={setCategoryIds} />
         <DishPicker catalog={catalog} productIds={productIds} categoryIds={categoryIds} onChange={(p, c) => (setProductIds(p), setCategoryIds(c))} />
       </section>
       <section className="card stack">
@@ -437,6 +440,7 @@ function ReuseSections({ brandId, onSaved }: { brandId: string; onSaved: () => v
 
   return (
     <section className="card stack">
+      <PickHead title={t("Sections to copy")} all={source.data?.categories.map((c) => c.id) ?? []} chosen={categoryIds} onChange={setCategoryIds} />
       <label>
         {t("Copy from")}
         <Select value={fromBrandId} onChange={(e) => (setFromBrandId(e.target.value), setCategoryIds([]))}>
@@ -452,7 +456,6 @@ function ReuseSections({ brandId, onSaved }: { brandId: string; onSaved: () => v
         <Loading />
       ) : (
         <>
-        <PickHead title={t("Sections")} label all={source.data.categories.map((c) => c.id)} chosen={categoryIds} onChange={setCategoryIds} />
         <div className="check-list">
           {source.data.categories.map((c) => (
             <label key={c.id} className="check">
