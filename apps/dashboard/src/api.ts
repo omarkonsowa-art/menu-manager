@@ -611,6 +611,22 @@ export interface NotificationInbox {
   unread: number;
 }
 
+export type Importance = "low" | "medium" | "high" | "urgent";
+/** A feature suggestion as its sender sees it on Your account. */
+export interface Suggestion {
+  id: string;
+  title: string;
+  importance: Importance;
+  createdAt: string;
+}
+/** A feature suggestion in the platform console, with who sent it. */
+export interface PlatformSuggestion extends Suggestion {
+  details: string;
+  senderName: string;
+  senderEmail: string;
+  organizationName: string | null;
+}
+
 export interface NotificationPreference {
   event: string;
   label: string;

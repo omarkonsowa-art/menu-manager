@@ -697,3 +697,22 @@ export const scheduledReleases = pgTable(
   },
   (t) => [index("scheduled_releases_due").on(t.status, t.scheduledAt), index("scheduled_releases_branch").on(t.branchId, t.scheduledAt)],
 );
+
+/**
+ * Feature suggestions people send from Your account. Only super admins read them, in the platform
+ * console, most important first. Deleting an organization deletes its people's suggestions.
+ */
+export const featureSuggestions = pgTable(
+  "feature_suggestions",
+  {
+    id: id(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** Null when a platform admin sent it. */
+    organizationId: text("organization_id").references(() => organizations.id),
+    title: text("title").notNull(),
+    details: text("details").notNull().default(""),
+    importance: text("importance", { enum: ["low", "medium", "high", "urgent"] }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("feature_suggestions_user_time").on(t.userId, t.createdAt)],
+);

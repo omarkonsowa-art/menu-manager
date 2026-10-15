@@ -29,6 +29,7 @@ import { registerOpsRoutes } from "./routes/ops";
 import { registerScheduleRoutes } from "./routes/schedules";
 import { registerDesignRoutes } from "./routes/design";
 import { registerSupportRoutes } from "./routes/support";
+import { registerSuggestionRoutes } from "./routes/suggestions";
 import { READ_METHODS, SUPPORT_ENDED, SUPPORT_HEADER, SUPPORT_READ_ONLY, supportPrincipal } from "./support";
 import { registerScheduledReleaseRoutes } from "./routes/scheduled-releases";
 import { registerExportRoutes } from "./routes/export";
@@ -116,6 +117,7 @@ export function createApi(deps: ApiDeps) {
   registerPlatformRoutes(app, deps);
   registerTeamRoutes(app, deps);
   registerSupportRoutes(app, deps);
+  registerSuggestionRoutes(app, deps);
   sweepStale = registerApprovalRoutes(app, deps).sweepStale;
   registerAuditRoutes(app, deps);
   registerQrRoutes(app, deps);
