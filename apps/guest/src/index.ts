@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
-import { keys, MEDIA_BRAND, MEDIA_FILE, type Locale, type MenuSnapshot, type PickerEntry, type PlaceEntry } from "@menu/core";
+import { fixedLanguage, keys, MEDIA_BRAND, MEDIA_FILE, type Locale, type MenuSnapshot, type PickerEntry, type PlaceEntry } from "@menu/core";
 import { PRIVACY_PLACEHOLDERS, renderMenu, renderNotFound, renderPicker, renderPlace, renderPrivacy, renderUnavailable, type PrivacyDetails } from "./render";
 import { COLLECTOR_JS } from "./collector.generated";
 import { acceptEvents, forwardToIngest, type IngestMessage } from "./analytics";
@@ -57,7 +57,9 @@ const snapshotCache = new Map<string, MenuSnapshot>();
 
 const LANG_COOKIE = "menu_lang";
 
-function chooseLang(c: { req: { query(k: string): string | undefined; header(k: string): string | undefined } }, cookie: string | undefined, fallback: Locale): { lang: Locale; fromQuery: boolean } {
+function chooseLang(c: { req: { query(k: string): string | undefined; header(k: string): string | undefined } }, cookie: string | undefined, fallback: Locale, fixed?: Locale | null): { lang: Locale; fromQuery: boolean } {
+  // The restaurant switched the language switch off and set one language: every guest gets it.
+  if (fixed) return { lang: fixed, fromQuery: false };
   const q = c.req.query("lang");
   if (q === "en" || q === "ar") return { lang: q, fromQuery: true };
   if (cookie === "en" || cookie === "ar") return { lang: cookie, fromQuery: false };
@@ -129,7 +131,7 @@ app.get("/m/:token", async (c) => {
   const cookie = getCookie(c, LANG_COOKIE);
   const found = await loadMenu(c.env, token);
   const snap = found?.snap;
-  const { lang, fromQuery } = chooseLang(c, cookie, snap?.brand.defaultLocale ?? "ar");
+  const { lang, fromQuery } = chooseLang(c, cookie, snap?.brand.defaultLocale ?? "ar", fixedLanguage(snap?.brand.design));
   if (fromQuery) setCookie(c, LANG_COOKIE, lang, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "Lax" });
   c.header("Content-Language", lang);
   c.header("Vary", "Accept-Language, Cookie");
@@ -160,7 +162,7 @@ app.get("/b/:token", async (c) => {
   const listed = raw ? (JSON.parse(raw) as PickerEntry).branches : [];
   const live = (await Promise.all(listed.map(async (b) => ({ ...b, key: await c.env.MENU_KV.get(keys.live(b.id)) })))).filter((b) => b.key);
   const snap = live[0] ? await loadSnapshot(c.env, live[0].key!) : null;
-  const { lang, fromQuery } = chooseLang(c, getCookie(c, LANG_COOKIE), snap?.brand.defaultLocale ?? "ar");
+  const { lang, fromQuery } = chooseLang(c, getCookie(c, LANG_COOKIE), snap?.brand.defaultLocale ?? "ar", fixedLanguage(snap?.brand.design));
   if (fromQuery) setCookie(c, LANG_COOKIE, lang, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "Lax" });
   c.header("Cache-Control", "public, max-age=0, s-maxage=60");
   c.header("Vary", "Accept-Language, Cookie");

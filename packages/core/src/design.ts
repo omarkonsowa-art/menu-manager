@@ -125,7 +125,7 @@ export const FONTS: FontInfo[] = [
 export const fontById = (id: string) => FONTS.find((f) => f.id === id) ?? null;
 
 /** Branding settings added after the first designs; older designs don't have them, which means the default. */
-export const OPTIONAL_BRANDING = ["features", "note", "simple", "headingScale", "lineHeight", "density", "components", "logo", "links", "footer"] as const;
+export const OPTIONAL_BRANDING = ["features", "menuLanguage", "note", "simple", "headingScale", "lineHeight", "density", "components", "logo", "links", "footer"] as const;
 
 const LINE_HEIGHTS = { tight: "1.4", normal: "1.5", relaxed: "1.65" };
 const DENSITY = { compact: { dish: "10px", section: "14px" }, balanced: { dish: "14px", section: "22px" }, spacious: { dish: "18px", section: "32px" } };
@@ -168,6 +168,8 @@ export interface Branding {
   components?: Components | null;
   /** Guest features the merchant can switch off (PRD 6): search and the Order list. Missing means on. */
   features?: GuestFeatures;
+  /** The one language guests get while the language switch is off. Missing: the phone's own language. */
+  menuLanguage?: "ar" | "en" | null;
   /** A short line at the end of every branch menu, such as "Prices include VAT. 12% service charge." Missing: none. */
   note?: Localized;
   /** Simple color mode: the accent and choices light and dark were derived from. Null or missing: colors were set one by one (advanced). */
@@ -247,7 +249,7 @@ export interface GuestFeatures {
   favorites?: boolean;
   /** The "Show only" vegetarian, vegan… chips (they show only when dishes carry those tags). */
   diets?: boolean;
-  /** The EN / عربي switch in the header. Off, guests get the language their phone asks for. */
+  /** The EN / عربي switch in the header. Off, guests get menuLanguage, or the language their phone asks for. */
   language?: boolean;
 }
 export const GUEST_FEATURES = ["search", "order", "favorites", "diets", "language"] as const;
@@ -256,6 +258,9 @@ export const FEATURE_OFF_CLASS: Record<(typeof GUEST_FEATURES)[number], string> 
 
 /** Whether a guest feature is on for a published design. Every feature is on unless switched off. */
 export const featureOn = (design: Pick<BrandDesign, "branding"> | undefined, k: keyof GuestFeatures) => design?.branding.features?.[k] !== false;
+/** The language every guest gets: set only while the language switch is off and one was picked. */
+export const fixedLanguage = (design: Pick<BrandDesign, "branding"> | undefined): "ar" | "en" | null =>
+  !featureOn(design, "language") && (design?.branding.menuLanguage === "ar" || design?.branding.menuLanguage === "en") ? design.branding.menuLanguage : null;
 
 /** Layout choices: what a template sets. */
 export interface Layout {
@@ -496,6 +501,7 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
     else if (!(k in COMPONENT_CHOICES)) problems.push(`Unknown component setting "${k}"`);
     else if (!(COMPONENT_CHOICES[k as keyof typeof COMPONENT_CHOICES] as readonly string[]).includes(v as string)) problems.push(`components.${k} must be one of ${COMPONENT_CHOICES[k as keyof typeof COMPONENT_CHOICES].join(", ")}`);
   }
+  if (b.menuLanguage !== undefined && b.menuLanguage !== null && b.menuLanguage !== "ar" && b.menuLanguage !== "en") problems.push("menuLanguage must be ar, en or null");
   const f = b.features;
   if (f !== undefined && (typeof f !== "object" || f === null || Array.isArray(f))) problems.push(`features must be { ${GUEST_FEATURES.join(", ")} }`);
   else for (const [k, v] of Object.entries(f ?? {})) {

@@ -9,7 +9,7 @@ const FEATURES: [Key, string, string][] = [
   ["order", "My Order (طلبي)", "Guests can save dishes, with sizes and quantities, to show their waiter. This does not send an order to the kitchen."],
   ["favorites", "Favorites", "Guests can heart dishes and see only those. Saved on their phone, across the brand's branches."],
   ["diets", "Diet filters", "Chips such as Vegetarian or Vegan that show only matching dishes. They appear only when dishes carry those tags."],
-  ["language", "Language switch", "The EN / عربي switch in the header. Off, guests get the language their phone asks for."],
+  ["language", "Language switch", "The EN / عربي switch in the header. Off, pick below which language guests get."],
 ];
 
 /**
@@ -39,6 +39,25 @@ export function GuestFeaturesCard({ draft, setBranding, openComponents }: { draf
           </label>
         ))}
       </div>
+      {!on("language") && (
+        <div className="field-row feature-language">
+          <span className="field-label">{t("Menu language")}</span>
+          <div className="segmented small-seg" role="group" aria-label={t("Menu language")}>
+            {(
+              [
+                [null, "Phone's language"],
+                ["ar", "Arabic"],
+                ["en", "English"],
+              ] as const
+            ).map(([v, label]) => (
+              <button key={label} className={(draft.branding.menuLanguage ?? null) === v ? "on" : ""} aria-pressed={(draft.branding.menuLanguage ?? null) === v} onClick={() => setBranding({ menuLanguage: v })}>
+                {t(label)}
+              </button>
+            ))}
+          </div>
+          <span className="muted small">{t("With the switch off, every guest gets this language. Phone's language follows each guest's phone.")}</span>
+        </div>
+      )}
       <p className="muted small">{t("All are on unless you switch them off. Guests see the change once you publish the design.")}</p>
       <p className="muted small">
         {t("Whether the section bar stays at the top while guests scroll is under Components.")}{" "}
