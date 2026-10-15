@@ -48,24 +48,31 @@ export function Account() {
           </ul>
         </section>
       )}
-      <form className="card stack narrow-form" onSubmit={submit}>
-        <h2>{t("Change password")}</h2>
-        <label>
-          {t("Current password")}
-          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
-        </label>
-        <label>
-          {t("New password")}
-          <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required minLength={10} />
-        </label>
-        <Notice kind="error">{error}</Notice>
-        {done && <Notice kind="success">{t("Password changed. You've been signed out on your other devices.")}</Notice>}
-        <button className="primary" disabled={busy}>
-          {t("Change password")}
-        </button>
-      </form>
-      <TwoStep />
-      <EmailPreferences />
+      {/* Two columns on wide screens: sign-in settings on the start side, email notifications on the end side. */}
+      <div className="account-cols">
+        <div className="account-col">
+          <form className="card stack narrow-form" onSubmit={submit}>
+            <h2>{t("Change password")}</h2>
+            <label>
+              {t("Current password")}
+              <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+            </label>
+            <label>
+              {t("New password")}
+              <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required minLength={10} />
+            </label>
+            <Notice kind="error">{error}</Notice>
+            {done && <Notice kind="success">{t("Password changed. You've been signed out on your other devices.")}</Notice>}
+            <button className="primary" disabled={busy}>
+              {t("Change password")}
+            </button>
+          </form>
+          <TwoStep />
+        </div>
+        <div className="account-col">
+          <EmailPreferences />
+        </div>
+      </div>
     </>
   );
 }
