@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ApiError, SAVED_EVENT, api, get, type Branch, type Change, type PendingChanges, type SavedDetail } from "./api";
 import { useSession } from "./session";
@@ -26,13 +26,22 @@ const FRESH_MS = 60_000;
  * slow work, so it's asked again only after a menu save or when an old count comes back into view.
  */
 const cache = new Map<string, { at: number; value: Promise<PendingChanges> }>();
-const countFor = (id: string) => {
+/** Told when a branch gets a new count, so every part showing it (the top-bar pill too) shows that one. */
+const counted = new Set<(id: string, value: PendingChanges) => void>();
+/**
+ * The branch's count, from the shared cache while it's fresh. `fresh` asks the API again anyway:
+ * the publishing pages do, and their answer replaces what the top bar shows, so the two never differ.
+ */
+export const countFor = (id: string, fresh = false) => {
   const hit = cache.get(id);
-  if (hit && Date.now() - hit.at < FRESH_MS) return hit.value;
+  if (!fresh && hit && Date.now() - hit.at < FRESH_MS) return hit.value;
   const value = get<PendingChanges>(`/branches/${id}/changes`);
   cache.set(id, { at: Date.now(), value });
-  // A failed count isn't kept: the next look tries again.
-  value.catch(() => cache.get(id)?.value === value && cache.delete(id));
+  value.then(
+    (v) => cache.get(id)?.value === value && counted.forEach((f) => f(id, v)),
+    // A failed count isn't kept: the next look tries again.
+    () => cache.get(id)?.value === value && cache.delete(id),
+  );
   return value;
 };
 
@@ -45,11 +54,15 @@ export function usePending(branchIds: string[]) {
     // Every part listening clears before any of them asks again (that waits a moment), so they share one count.
     const saved = (e: Event) => changesMenu(e) && (cache.clear(), setTick((t) => t + 1));
     const back = () => document.hidden || setTick((t) => t + 1);
+    // A newer count of one of these branches, asked by another part of the page.
+    const update = (id: string, v: PendingChanges) => setData((d) => (d?.has(id) ? new Map(d).set(id, v) : d));
     window.addEventListener(SAVED_EVENT, saved);
     document.addEventListener("visibilitychange", back);
+    counted.add(update);
     return () => {
       window.removeEventListener(SAVED_EVENT, saved);
       document.removeEventListener("visibilitychange", back);
+      counted.delete(update);
     };
   }, []);
   useEffect(() => {
@@ -58,7 +71,7 @@ export function usePending(branchIds: string[]) {
     // Saves often come in bursts (bulk edits); wait for a quiet moment before counting.
     const t = setTimeout(
       () => {
-        Promise.all(branchIds.map(countFor))
+        Promise.all(branchIds.map((id) => countFor(id)))
           .then((all) => live && setData(new Map(branchIds.map((id, i) => [id, all[i]!]))))
           .catch(() => live && setData(null));
       },
@@ -71,6 +84,8 @@ export function usePending(branchIds: string[]) {
   }, [key, tick]);
   return {
     data,
+    /** Ask again if the counts are older than FRESH_MS (opening the pop-up does). */
+    recheck: () => setTick((t) => t + 1),
     refresh: () => {
       cache.clear();
       setTick((t) => t + 1);
@@ -96,6 +111,13 @@ export function UnpublishedTag({ productId }: { productId: string }) {
       <span aria-hidden>○</span> {t("Unpublished")}
     </span>
   );
+}
+
+/** Runs `run` once when it appears: a pop-up checks its counts are still current when opened. */
+function OnOpen({ run, children }: { run: () => void; children: ReactNode }) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(run, []);
+  return <div>{children}</div>;
 }
 
 /** Changes grouped by item, using the "Item name: what changed" shape the server writes. */
@@ -126,7 +148,7 @@ function byItem(changes: Change[]) {
  */
 export function UnpublishedChanges({ scope, brandId, branch, brandBranches }: { scope: "master" | "branch" | "org"; brandId?: string; branch?: Branch; brandBranches: Branch[] }) {
   const ids = scope === "branch" && branch ? [branch.id] : scope === "master" ? brandBranches.map((b) => b.id) : [];
-  const { data, refresh } = usePending(ids);
+  const { data, refresh, recheck } = usePending(ids);
   if (!data) return null;
 
   if (scope === "branch" && branch) {
@@ -134,7 +156,11 @@ export function UnpublishedChanges({ scope, brandId, branch, brandBranches }: { 
     if (!c || c.changes.length === 0) return <span className="draft-pill clean">{t("All changes published")}</span>;
     return (
       <Popover label={<><span className="draft-dot" aria-hidden />{tn(c.changes.length, "{n} unpublished change", "{n} unpublished changes")}</>} className="draft-pill" title={tn(c.changes.length, "{n} unpublished change at {branch}. Review", "{n} unpublished changes at {branch}. Review", { branch: nm(branch) })} panelClass="draft-panel" align="end">
-        {(close) => <BranchSummary branch={branch} pending={c} close={close} refresh={refresh} />}
+        {(close) => (
+          <OnOpen run={recheck}>
+            <BranchSummary branch={branch} pending={c} close={close} refresh={refresh} />
+          </OnOpen>
+        )}
       </Popover>
     );
   }
@@ -144,7 +170,7 @@ export function UnpublishedChanges({ scope, brandId, branch, brandBranches }: { 
   return (
     <Popover label={<><span className="draft-dot" aria-hidden />{tn(waiting.length, "{n} branch with unpublished changes", "{n} branches with unpublished changes")}</>} className="draft-pill" title={t("Branches with unpublished changes")} panelClass="draft-panel" align="end">
       {(close) => (
-        <div>
+        <OnOpen run={recheck}>
           <p className="eyebrow">{t("Waiting to publish")}</p>
           <p className="muted small">{t("Master Catalog edits reach guests when each branch publishes.")}</p>
           <ul className="draft-branches">
@@ -162,7 +188,7 @@ export function UnpublishedChanges({ scope, brandId, branch, brandBranches }: { 
               {t("Publish several branches…")}
             </Link>
           </div>
-        </div>
+        </OnOpen>
       )}
     </Popover>
   );
