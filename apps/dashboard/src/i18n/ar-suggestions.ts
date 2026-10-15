@@ -23,7 +23,7 @@ export const SUGGESTIONS: Dictionary = {
   "Send suggestion": "إرسال الاقتراح",
   "What you've sent": "اقتراحاتك اللي بعتها",
   "Feature suggestions": "اقتراحات الميزات",
-  "Sent from Your account by restaurant teams and admins. Most important first, then newest.": "مرسلة من صفحة حسابك بواسطة فرق المطاعم والمشرفين. الأهم الأول، وبعدين الأحدث.",
+  "Sent from Your account by restaurant teams and admins. Most important first, then newest. Each new one is also emailed to super admins.": "مرسلة من صفحة حسابك بواسطة فرق المطاعم والمشرفين. الأهم الأول، وبعدين الأحدث. وكل اقتراح جديد بيتبعت كمان بالإيميل للمشرفين العامين.",
   "No suggestions yet.": "لسه مفيش اقتراحات.",
   "{name} ({email}) · {org} · {date}": "{name} ({email}) · {org} · {date}",
   Platform: "المنصة",

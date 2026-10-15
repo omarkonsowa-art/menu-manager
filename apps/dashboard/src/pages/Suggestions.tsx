@@ -118,7 +118,7 @@ export function PlatformSuggestions() {
       <div className="page-head">
         <div>
           <h1>{t("Feature suggestions")}</h1>
-          <p className="muted">{t("Sent from Your account by restaurant teams and admins. Most important first, then newest.")}</p>
+          <p className="muted">{t("Sent from Your account by restaurant teams and admins. Most important first, then newest. Each new one is also emailed to super admins.")}</p>
         </div>
       </div>
       <Notice kind="error">{error}</Notice>

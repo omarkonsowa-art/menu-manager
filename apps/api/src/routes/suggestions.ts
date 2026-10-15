@@ -1,9 +1,10 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { platform, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { newId } from "../ids";
+import { notificationEmail } from "../email/templates";
 
 const { featureSuggestions, users, organizations } = schema;
 
@@ -13,11 +14,13 @@ const TITLE_MAX = 120;
 const DETAILS_MAX = 4000;
 
 /** Most important first: urgent, high, medium, low. */
+const LABEL: Record<Importance, string> = { low: "Low", medium: "Medium", high: "High", urgent: "Urgent" };
+
 const rank = sql`case ${featureSuggestions.importance} when 'urgent' then 0 when 'high' then 1 when 'medium' then 2 else 3 end`;
 
 /**
  * Feature suggestions: anyone signed in sends one from Your account with how important it is to them,
- * and sees what they sent. Super admins read all of them in the platform console.
+ * and sees what they sent. Super admins get an email for each one and read all of them in the platform console.
  */
 export function registerSuggestionRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   const { db } = deps;
@@ -29,6 +32,22 @@ export function registerSuggestionRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (p.support) throw new HTTPException(403, { message: "Support access is read-only" });
     if (p.organizationSuspended) throw new HTTPException(403, { message: "Your organization's access has been suspended by the platform. Contact support to restore it." });
     return p;
+  };
+
+  /** Each active super admin gets an email per new suggestion. A failed send never fails the suggestion. */
+  const emailSuperAdmins = async (s: typeof featureSuggestions.$inferSelect, name: string, email: string, orgId: string | null) => {
+    const admins = await db.select({ email: users.email }).from(users).where(and(eq(users.platformRole, "super_admin"), eq(users.status, "active")));
+    if (!admins.length) return;
+    const [org] = orgId ? await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, orgId)) : [];
+    const title = `Feature suggestion (${LABEL[s.importance]}): ${s.title}`;
+    const body = [`From ${name} (${email}), ${org?.name ?? "platform"}.`, ...(s.details ? [s.details] : [])].join("\n\n");
+    for (const a of admins) {
+      try {
+        await deps.mailer.send(notificationEmail({ to: a.email, tag: "feature-suggestion", title, body, link: `${deps.appBaseUrl}/console/suggestions` }));
+      } catch (e) {
+        console.error("feature suggestion email not sent", e instanceof Error ? e.message : e);
+      }
+    }
   };
 
   app.get("/suggestions/mine", async (c) => {
@@ -45,7 +64,8 @@ export function registerSuggestionRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.post("/suggestions", async (c) => {
     const p = sender(c);
     const body = await c.req.json<{ title?: unknown; details?: unknown; importance?: unknown }>().catch(() => ({}) as Record<string, unknown>);
-    const title = typeof body.title === "string" ? body.title.trim() : "";
+    // One line: it becomes the subject of the super admins' email.
+    const title = typeof body.title === "string" ? body.title.replace(/\s+/g, " ").trim() : "";
     const details = typeof body.details === "string" ? body.details.trim() : "";
     if (!title) throw new HTTPException(400, { message: "Give your suggestion a short title" });
     if (title.length > TITLE_MAX) throw new HTTPException(400, { message: "Keep the title under 120 characters" });
@@ -55,6 +75,7 @@ export function registerSuggestionRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       .insert(featureSuggestions)
       .values({ id: newId("sug"), userId: p.user.id, organizationId: p.user.organizationId, title, details, importance: body.importance as Importance })
       .returning();
+    await emailSuperAdmins(row!, p.user.name || p.user.email, p.user.email, p.user.organizationId);
     return c.json(row, 201);
   });
 
