@@ -1309,3 +1309,12 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .image-field > label { flex: 1 1 260px; }
 .image-chosen { display: inline-flex; align-items: center; gap: 10px; }
 .image-chosen img { width: 64px; height: 40px; object-fit: cover; border-radius: 4px; }
+
+/* Your account: sign-in settings and email notifications side by side, one column on small screens. */
+.account-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; align-items: start; }
+.account-col { min-width: 0; }
+.account-col > .narrow-form { max-width: none; }
+@media (max-width: 1100px) {
+  .account-cols { grid-template-columns: minmax(0, 1fr); }
+  .account-col > .narrow-form { max-width: 440px; }
+}
