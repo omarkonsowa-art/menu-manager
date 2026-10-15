@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { usePreviewPage } from "../guestPreview";
-import { ApiError, api, get, type ChangeCategory, type DraftPreview, type PendingChanges, type Publication, type QrCode, type ScheduledRelease } from "../api";
+import { ApiError, api, get, type ChangeCategory, type DraftPreview, type Publication, type QrCode, type ScheduledRelease } from "../api";
 import { useConfirm } from "../Confirm";
+import { countFor } from "../UnpublishedChanges";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, CopyButton, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
@@ -18,7 +19,7 @@ export function Publish() {
   const branch = branches.find((b) => b.id === branchId);
   const { can } = useSession();
   const ask = useConfirm();
-  const changes = useLoad(() => get<PendingChanges>(`/branches/${branchId}/changes`), [branchId]);
+  const changes = useLoad(() => countFor(branchId!, true), [branchId]);
   // Empty = now. Otherwise a wall-clock time in the branch's time zone, such as "2026-10-09T09:00".
   const [when, setWhen] = useState("");
   const preview = useLoad(async () => {

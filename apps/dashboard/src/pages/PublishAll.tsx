@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { ApiError, api, get, type ChangeCategory, type PendingChanges } from "../api";
+import { ApiError, api, type ChangeCategory } from "../api";
+import { countFor } from "../UnpublishedChanges";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, Loading, Notice, useAction, useLoad } from "../ui";
@@ -24,7 +25,7 @@ export function PublishAll() {
   const brandBranches = branches.filter((b) => b.brandId === brandId);
   const { can } = useSession();
   const pending = useLoad(
-    async () => Object.fromEntries(await Promise.all(brandBranches.map(async (b) => [b.id, await get<PendingChanges>(`/branches/${b.id}/changes`)] as const))),
+    async () => Object.fromEntries(await Promise.all(brandBranches.map(async (b) => [b.id, await countFor(b.id, true)] as const))),
     [brandId, brandBranches.length],
   );
   const [chosen, setChosen] = useState<string[] | null>(null);
