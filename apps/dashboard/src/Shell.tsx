@@ -99,9 +99,8 @@ export function RestaurantShell() {
     }
   }, [brandId, branchId]);
 
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = usePhoneMenu();
   const [collapsed, setCollapsed] = useStored("menu-manager:nav-collapsed", false);
-  useEffect(() => setMenuOpen(false), [location.pathname]);
   const pending = usePending(brandBranches.map((b) => b.id));
 
   if (me?.organizationSuspended)
@@ -141,9 +140,7 @@ export function RestaurantShell() {
           <button className="ghost icon nav-toggle" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? t("Show navigation") : t("Hide navigation")} title={collapsed ? t("Show navigation") : t("Hide navigation")}>
             <Glyph name="sidebar" />
           </button>
-          <button className="ghost menu-toggle" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen} aria-controls="sidebar">
-            {t("Menu|toggle")}
-          </button>
+          <MenuToggle open={menuOpen} onToggle={() => setMenuOpen((o) => !o)} />
           <span className="brand-mark">{t("Menu Manager")}</span>
           {brand && (
             <nav className="scopebar" aria-label={t("What you are editing")}>
@@ -180,6 +177,7 @@ export function RestaurantShell() {
           </div>
         )}
         <Rail brandId={brand?.id} branchId={branchId} can={can} />
+        <div className={`nav-scrim${menuOpen ? " open" : ""}`} onClick={() => setMenuOpen(false)} aria-hidden />
         <nav id="sidebar" className={`sidebar${menuOpen ? " open" : ""}`} aria-label={t("Main")}>
           <div className="nav-user">
             <span className="avatar" aria-hidden>{initials(me?.user.name || me?.user.email || "")}</span>
@@ -187,6 +185,7 @@ export function RestaurantShell() {
               <strong>{me?.user.name || t("Your account")}</strong>
               <span>{me?.user.email}</span>
             </span>
+            <MenuClose onClose={() => setMenuOpen(false)} />
           </div>
           {brand && (
             <>
@@ -331,10 +330,11 @@ function ScopeLine({ scope, section, brandName, branchName }: { scope: "master" 
 }
 
 /** Small line icons drawn in the text colour. */
-export function Glyph({ name }: { name: "chevron" | "sidebar" | "more" | "grip" | "caret-right" | "caret-down" | "close" }) {
+export function Glyph({ name }: { name: "chevron" | "sidebar" | "menu" | "more" | "grip" | "caret-right" | "caret-down" | "close" }) {
   const paths: Record<string, string> = {
     chevron: "M4 6l4 4 4-4",
     sidebar: "M2.5 3.5h11v9h-11zM6 3.5v9",
+    menu: "M2.5 4.5h11M2.5 8h11M2.5 11.5h11",
     more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
     grip: "M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01",
     "caret-right": "M6 4l4 4-4 4",
@@ -435,12 +435,45 @@ function Rail({ brandId, branchId, can }: { brandId?: string; branchId?: string;
 }
 
 /** Layout for platform admins (super admin console). */
+/** The sidebar on phones: a panel over the page, closed by a page change, Escape, the scrim or its close button. */
+function usePhoneMenu() {
+  const location = useLocation();
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [location.pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  return [open, setOpen] as const;
+}
+
+function MenuToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <button className="ghost menu-toggle" onClick={onToggle} aria-expanded={open} aria-controls="sidebar">
+      <Glyph name="menu" />
+      <span>{t("Menu|toggle")}</span>
+    </button>
+  );
+}
+
+function MenuClose({ onClose }: { onClose: () => void }) {
+  return (
+    <button className="ghost icon nav-close" onClick={onClose} aria-label={t("Close the menu")} title={t("Close the menu")}>
+      <Glyph name="close" />
+    </button>
+  );
+}
+
 export function ConsoleShell() {
   const { me, signOut } = useSession();
   const navigate = useNavigate();
+  const [menuOpen, setMenuOpen] = usePhoneMenu();
   return (
     <div className="shell">
       <header className="topbar">
+        <MenuToggle open={menuOpen} onToggle={() => setMenuOpen((o) => !o)} />
         <span className="brand-mark">{t("Menu Manager")}</span>
         <span className="scope-static">{t("Platform console")}</span>
         <span className="spacer" />
@@ -448,7 +481,9 @@ export function ConsoleShell() {
         <LangSwitch />
         <span className="muted who">{me?.user.name || me?.user.email}</span>
       </header>
-      <nav id="sidebar" className="sidebar" aria-label={t("Console")}>
+      <div className={`nav-scrim${menuOpen ? " open" : ""}`} onClick={() => setMenuOpen(false)} aria-hidden />
+      <nav id="sidebar" className={`sidebar${menuOpen ? " open" : ""}`} aria-label={t("Console")}>
+        <MenuClose onClose={() => setMenuOpen(false)} />
         <NavLink to="/console" end>
           {t("Organizations and Owners")}
         </NavLink>

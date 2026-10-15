@@ -1,0 +1,179 @@
+/* ===== Phones (Omar, 2026-10-15): portrait 360 to 430 px wide, English and Arabic, light and dark.
+   The sidebar slides in over the page, nothing is wider than the screen, and every control is at
+   least 44 px tall so it can be tapped. Loaded after styles.css so these rules win at the same weight. */
+
+.nav-scrim, .nav-close { display: none; }
+
+@media (max-width: 760px) {
+  html, body { overflow-x: clip; }
+  .shell { padding: 0; }
+  body { background-color: var(--bg); }
+  .shell > .page { margin: 0; }
+
+  /* Top bar: menu, changes, inbox and language on the first row; brand / branch on its own row. */
+  .shell > .topbar { height: auto; min-height: 56px; flex-wrap: wrap; row-gap: 0; column-gap: 6px; padding: 6px 10px; padding-top: max(6px, env(safe-area-inset-top)); }
+  .topbar > .scopebar { order: 1; flex: 1 0 100%; margin: 0; padding: 0 0 2px; border: 0; }
+  .topbar .scope-btn { min-height: 40px; max-width: none; min-width: 0; padding: 4px 6px; }
+  .topbar .scope-btn > :first-child { overflow: hidden; text-overflow: ellipsis; }
+  .topbar .scopebar > .popover { min-width: 0; flex: 0 1 auto; }
+  .topbar .scopebar > .popover > .scope-btn { width: 100%; }
+  /* The brand and branch pickers open as a full-width panel under the top bar. */
+  .topbar .scopebar .popover { position: static; }
+  .topbar .scopebar .popover-panel { position: absolute; top: calc(100% + 4px); inset-inline: 8px; max-width: none; min-width: 0; }
+  .menu-item { min-height: 44px; flex-wrap: wrap; row-gap: 0; }
+  .menu-item small { white-space: normal; }
+  .menu-toggle { min-height: 44px; min-width: 44px; padding: 6px 10px; gap: 8px; font-weight: 500; }
+  .inbox-link { min-height: 44px; min-width: 44px; justify-content: center; }
+  .draft-pill { min-height: 36px; }
+  .lang-switch button { min-height: 40px; min-width: 44px; padding: 3px 8px; }
+
+  /* The sidebar is a panel that slides in from the start edge over a dimmed page. It moves with the
+     `translate` property so the language swipe (which animates `transform`) never pulls it on screen. */
+  .shell > .sidebar, .shell.nav-collapsed > .sidebar {
+    display: flex; position: fixed; inset: 0 auto 0 0; inset-inline-start: 0; inset-inline-end: auto;
+    width: min(320px, 86vw); height: 100dvh; z-index: 30; margin: 0;
+    padding: max(14px, env(safe-area-inset-top)) 12px 24px; border-radius: 0; overflow-y: auto; overscroll-behavior: contain;
+    box-shadow: 0 0 40px rgb(0 0 0 / 0.25);
+    translate: -100% 0; visibility: hidden;
+    transition: translate 0.26s cubic-bezier(.2, .8, .3, 1), visibility 0s linear 0.26s;
+  }
+  [dir="rtl"] .shell > .sidebar { inset: 0 0 0 auto; translate: 100% 0; }
+  .shell > .sidebar.open { translate: 0 0; visibility: visible; transition: translate 0.26s cubic-bezier(.2, .8, .3, 1), visibility 0s; }
+  .nav-scrim { display: block; position: fixed; inset: 0; z-index: 29; background: var(--scrim); opacity: 0; pointer-events: none; transition: opacity 0.26s ease; }
+  .nav-scrim.open { opacity: 1; pointer-events: auto; }
+  body:has(.sidebar.open) { overflow: hidden; }
+  .nav-close { display: inline-flex; margin-inline-start: auto; min-width: 44px; min-height: 44px; justify-content: center; }
+  .nav-user { align-items: center; }
+  .sidebar a, .sidebar a.sub { min-height: 44px; font-size: 0.95rem; }
+  .sidebar .signout { min-height: 44px; margin-top: 18px; }
+
+  /* Page panel edge to edge. */
+  .shell > .page { padding: 16px 14px 72px; }
+  .scope-line { flex-wrap: wrap; gap: 4px 8px; }
+  .page-head { align-items: stretch; }
+  .page-head > * { min-width: 0; }
+  .filters, .arrange-hint { position: static; }
+  label.check { min-height: 44px; }
+  button.chip { min-height: 40px; }
+  .row-more, button.ghost.icon { min-width: 44px; min-height: 44px; }
+  .segmented { flex-wrap: wrap; flex: 0 1 auto; max-width: 100%; }
+  .segmented button { min-height: 44px; }
+
+  /* Tap targets: every button, field and link-button is at least 44 px tall. */
+  button, .button, a.button, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), select, button.select { min-height: 44px; }
+  textarea { min-height: 88px; }
+  input, select, textarea { font-size: 16px; } /* keeps iOS from zooming into a field */
+  button.small-button, button.link { min-height: 44px; }
+  input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; }
+
+  /* Dialogs and popovers use the whole width and stay inside the screen. */
+  .dialog-backdrop { padding: 12px 8px; align-items: flex-end; }
+  .dialog, .dialog.wide { max-width: none; padding: 16px 14px; border-radius: 16px; }
+  .popover-panel { max-width: calc(100vw - 20px); }
+  .toast { inset-inline: 10px; bottom: max(12px, env(safe-area-inset-bottom)); max-width: none; }
+
+  /* Wide tables scroll sideways inside their card instead of widening the page. */
+  .table-scroll, .ledger-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+}
+
+@media (max-width: 760px) and (prefers-reduced-motion: reduce) {
+  .shell > .sidebar, .shell > .sidebar.open, .nav-scrim { transition: none; }
+}
+
+/* ----- Item lists (branch Items & Availability, Master Catalog): each dish becomes a card. -----
+   Row 1: tick box, name, more menu. Then price, availability and status underneath. */
+@media (max-width: 760px) {
+  .ledger-wrap:has(.catalog-ledger) { overflow: visible; background: transparent; box-shadow: none; }
+  .catalog-ledger { min-width: 0; table-layout: auto; display: block; }
+  .catalog-ledger colgroup, .catalog-ledger thead { display: none; }
+  .catalog-ledger tbody { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+  .catalog-ledger td, .catalog-ledger tr.item:hover td, .catalog-ledger tr.item.picked td { border: 0; padding: 0; overflow: visible; white-space: normal; background: transparent; box-shadow: none; }
+  .catalog-ledger tr.item.picked { box-shadow: var(--lift), inset 0 0 0 2px var(--accent); }
+
+  .catalog-ledger tr.group-row { display: flex; align-items: center; gap: 4px; }
+  .catalog-ledger .group-row td { background: none; border: 0; padding: 0; }
+  .catalog-ledger .group-row td:not(.c-check) { flex: 1; min-width: 0; }
+  .catalog-ledger .group-row td.c-more { flex: none; }
+  .catalog-ledger .group-toggle { width: 100%; min-height: 44px; flex-wrap: wrap; row-gap: 0; text-align: start; }
+
+  .catalog-ledger tr.item {
+    display: grid; grid-template-columns: 34px minmax(0, 1fr) auto 44px; align-items: center; gap: 6px 8px;
+    grid-template-areas: "check item price more" ". meta meta meta" ". avail avail avail" ". status status status";
+    padding: 10px 6px 12px 10px; background: var(--surface); border-radius: 14px; box-shadow: var(--lift);
+  }
+  .catalog-ledger tr.item > td.c-check { grid-area: check; display: grid; place-items: center; min-height: 44px; }
+  .catalog-ledger tr.item > td.c-item { grid-area: item; }
+  .catalog-ledger tr.item > td.c-more { grid-area: more; text-align: end; }
+  .catalog-ledger tr.item .row-more { opacity: 1; min-width: 44px; min-height: 44px; }
+  .catalog-ledger .item-name { white-space: normal; text-align: start; }
+  .catalog-ledger td[data-label]::before { content: attr(data-label); display: block; font: 500 0.66rem var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+
+  /* Master Catalog */
+  .catalog-ledger:not(.branch-ledger) tr.item > td.c-price { grid-area: price; font-weight: 600; text-align: end; }
+  .catalog-ledger:not(.branch-ledger) tr.item { grid-template-areas: "check item price more" ". sections sections sections" ". avail mods mods" ". status status status"; }
+  .catalog-ledger:not(.branch-ledger) tr.item > td.c-sections { grid-area: sections; }
+  .catalog-ledger:not(.branch-ledger) tr.item > td.c-avail { grid-area: avail; }
+  .catalog-ledger:not(.branch-ledger) tr.item > td.c-mods { grid-area: mods; text-align: end; }
+  .catalog-ledger:not(.branch-ledger) tr.item > td.c-status { grid-area: status; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+  .catalog-ledger:not(.branch-ledger) tr.item > td.c-status:not(:has(*:not(:empty))) { display: none; }
+
+  /* Branch Items & Availability: master price beside the branch price, then the availability switch. */
+  .branch-ledger tr.item { grid-template-areas: "check item item more" ". master branch branch" ". avail avail avail" ". status status status"; }
+  .branch-ledger tr.item > td.c-master { grid-area: master; text-align: start; }
+  .catalog-ledger td.num[data-label] { text-align: start !important; }
+  .branch-ledger tr.item > td.c-branch { grid-area: branch; justify-self: end; }
+  .branch-ledger tr.item > td.c-availability { grid-area: avail; }
+  .branch-ledger tr.item > td.c-status { grid-area: status; display: flex; flex-wrap: wrap; gap: 4px 8px; }
+  .branch-ledger tr.item > td.c-status:empty { display: none; }
+  .branch-ledger .price-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .branch-ledger .price-field { width: 104px; min-height: 44px; }
+  .branch-ledger .avail-text { display: none; }
+  .branch-ledger .avail-switch { display: flex; width: 100%; }
+  .branch-ledger .avail-switch button { flex: 1; min-height: 44px; font-size: 0.86rem; }
+  /* Option rows opened under a dish */
+  .branch-ledger tr:not(.item):not(.group-row) { display: block; }
+  .branch-ledger tr:not(.item):not(.group-row) > td { display: block; }
+  .option-ledger { min-width: 0; }
+}
+
+/* ----- Other tables: each row becomes a card; cells carry their column heading (phoneTables.ts). ----- */
+@media (max-width: 760px) {
+  table.table:not(.option-table) { display: block; background: transparent; box-shadow: none; padding: 0; border: 0; }
+  table.table:not(.option-table) > thead, table.table:not(.option-table) > colgroup { display: none; }
+  table.table:not(.option-table) > tbody { display: flex; flex-direction: column; gap: 8px; }
+  table.table:not(.option-table) > tbody + tbody { margin-top: 8px; }
+  table.table:not(.option-table) > tbody > tr { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: var(--surface); border-radius: 14px; box-shadow: var(--lift); }
+  table.table:not(.option-table) > tbody > tr > td { display: block; position: relative; min-height: 1.4em; padding: 0 0 0 36%; padding-inline: 36% 0; border: 0; white-space: normal; text-align: start !important; }
+  table.table:not(.option-table) > tbody > tr > td::before { content: attr(data-label); position: absolute; inset-inline-start: 0; top: 0.2em; width: 33%; font: 500 0.66rem/1.5 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); overflow-wrap: anywhere; }
+  table.table:not(.option-table) > tbody > tr > td:first-child, table.table:not(.option-table) > tbody > tr > td[data-label=""], table.table:not(.option-table) > tbody > tr > td:not([data-label]) { padding-inline-start: 0; }
+  table.table:not(.option-table) > tbody > tr > td:first-child::before, table.table:not(.option-table) > tbody > tr > td[data-label=""]::before, table.table:not(.option-table) > tbody > tr > td:not([data-label])::before { content: none; }
+  table.table:not(.option-table) > tbody > tr > td:first-child { font-weight: 500; }
+  table.table:not(.option-table) > tbody > tr > td:empty { display: none; }
+  /* The actions cell: its buttons in a row at the bottom of the card. */
+  table.table:not(.option-table) > tbody > tr > td:last-child:has(button, a.button) { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; padding: 4px 0 0; }
+  table.table:not(.option-table) > tbody > tr > td:last-child:has(button, a.button)::before { content: none; }
+  .sidebar > .nav-close { align-self: flex-end; }
+}
+
+/* ----- Menu Design: one column; the phone preview fits the screen. ----- */
+@media (max-width: 760px) {
+  .design-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .templates { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ----- Overrides: each override is a card with the master and branch values side by side. ----- */
+@media (max-width: 760px) {
+  .override-ledger, .override-ledger tbody { display: block; }
+  .override-ledger thead { display: flex; padding: 0 0 6px; }
+  .override-ledger thead tr { display: flex; align-items: center; }
+  .override-ledger thead th:not(.c-check) { display: none; }
+  .override-ledger thead th.c-check { border: 0; padding: 0 10px; min-height: 44px; display: grid; place-items: center; }
+  .override-ledger tbody tr { display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr); gap: 4px 8px; align-items: center; grid-template-areas: "check item item" ". kind kind" ". master branch"; padding: 10px 12px; margin-bottom: 8px; background: var(--surface); border-radius: 14px; box-shadow: var(--lift); }
+  .override-ledger tbody td { border: 0; padding: 0; background: transparent; text-align: start !important; }
+  .override-ledger tbody td:nth-child(1) { grid-area: check; min-height: 44px; display: grid; place-items: center; }
+  .override-ledger tbody td:nth-child(2) { grid-area: item; }
+  .override-ledger tbody td:nth-child(3) { grid-area: kind; }
+  .override-ledger tbody td:nth-child(4) { grid-area: master; }
+  .override-ledger tbody td:nth-child(5) { grid-area: branch; }
+  .override-ledger td[data-label]::before { content: attr(data-label); display: block; font: 500 0.66rem var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+}
