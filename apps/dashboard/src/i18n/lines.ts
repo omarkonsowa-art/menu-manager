@@ -116,6 +116,9 @@ const LINES: Rule[] = [
   [/^Social links changed$/, () => "تغيّرت روابط التواصل الاجتماعي"],
   [/^Order or look of the contact links changed$/, () => "تغيّر ترتيب روابط التواصل أو شكلها"],
   [/^Menu footer changed$/, () => "تغيّر تذييل المنيو"],
+  [/^Menu language set to Arabic$/, () => "لغة المنيو أصبحت العربية"],
+  [/^Menu language set to English$/, () => "لغة المنيو أصبحت الإنجليزية"],
+  [/^Menu language follows the phone$/, () => "لغة المنيو تتبع لغة الموبايل"],
   // Scheduled designs
   [/^Kept the design published since on (.+)\.$/, (b) => `احتفظ بالتصميم المنشور بعدها: ${b.split(", ").map(iso).join("، ")}.`],
   [/^Its end time passed before it could go live\.$/, () => "عدّى وقت النهاية قبل ما يبدأ."],
