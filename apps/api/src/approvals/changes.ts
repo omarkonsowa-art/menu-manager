@@ -1,4 +1,4 @@
-import { buildSnapshot, featureOn, GUEST_FEATURES, type BrandDesign, type BranchProductState, type CatalogProduct, type Localized, type SnapshotInput } from "@menu/core";
+import { buildSnapshot, featureOn, fixedLanguage, GUEST_FEATURES, type BrandDesign, type BranchProductState, type CatalogProduct, type Localized, type SnapshotInput } from "@menu/core";
 import type { Db } from "@menu/db";
 import { getBranchWithBrand, loadBranchDesign, loadBranchMenus, loadBranchPromotions, loadBranchStates, loadCatalog, toBranchInfo, toBrandInfo } from "../catalog";
 import { sha256 } from "../ids";
@@ -237,6 +237,10 @@ export function diffDesign(out: Change[], live: BrandDesign | undefined, draft: 
   if (!same(lb.social, db.social)) out.push({ category: "branding", text: "Social links changed" });
   const flipped = GUEST_FEATURES.filter((f) => featureOn(live, f) !== featureOn(draft, f));
   if (flipped.length) out.push({ category: "branding", text: `Guest features: ${flipped.map((f) => `${FEATURE_NAMES[f]} ${featureOn(draft, f) ? "on" : "off"}`).join(", ")}` });
+  if (fixedLanguage(live) !== fixedLanguage(draft)) {
+    const to = fixedLanguage(draft);
+    out.push({ category: "branding", text: to ? `Menu language set to ${to === "ar" ? "Arabic" : "English"}` : "Menu language follows the phone" });
+  }
   if (!same(lb.links ?? {}, db.links ?? {})) out.push({ category: "branding", text: "Order or look of the contact links changed" });
   if (!same([lb.footer ?? {}, lb.note ?? null], [db.footer ?? {}, db.note ?? null])) out.push({ category: "branding", text: "Menu footer changed" });
   const liveBanners = new Map(live.banners.map((b) => [b.id, b]));

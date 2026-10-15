@@ -95,6 +95,26 @@ describe("search and Order list toggles", () => {
     await seed.call("POST", `/brands/${seed.brandId}/design/release`, { branchIds: [seed.branchA.id] });
     expect(await html(`/m/${seed.branchA.qrToken}`)).toMatch(/<html lang="en" dir="ltr">/);
   });
+
+  it("give every guest one set language while the switch is off", async () => {
+    const d = await seed.call<{ revision: number }>("GET", `/brands/${seed.brandId}/design`);
+    expect((await raw("owner", "PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { menuLanguage: "fr" } })).status).toBe(400);
+    await seed.call("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { features: { language: false }, menuLanguage: "ar" } });
+    const state = await seed.call<{ changes: string[] }>("GET", `/brands/${seed.brandId}/design`);
+    expect(state.changes).toContain("Menu language set to Arabic");
+    await seed.call("POST", `/brands/${seed.brandId}/design/release`, { branchIds: [seed.branchA.id] });
+    // An English phone, an English cookie and ?lang=en all get the Arabic menu.
+    expect(await html(`/m/${seed.branchA.qrToken}`)).toMatch(/<html lang="ar" dir="rtl" class="no-lang">/);
+    expect(await (await fetchGuest(`/m/${seed.branchA.qrToken}?lang=en`, { "accept-language": "en", cookie: "menu_lang=en" })).text()).toMatch(/<html lang="ar" dir="rtl"/);
+    // Switched back on, the set language no longer applies and guests choose again.
+    const back = await seed.call<{ revision: number }>("GET", `/brands/${seed.brandId}/design`);
+    await seed.call("PATCH", `/brands/${seed.brandId}/design`, { revision: back.revision, branding: { features: { language: true } } });
+    await seed.call("POST", `/brands/${seed.brandId}/design/release`, { branchIds: [seed.branchA.id] });
+    expect(await html(`/m/${seed.branchA.qrToken}`)).toMatch(/<html lang="en" dir="ltr">/);
+    const last = await seed.call<{ revision: number }>("GET", `/brands/${seed.brandId}/design`);
+    await seed.call("PATCH", `/brands/${seed.brandId}/design`, { revision: last.revision, branding: { menuLanguage: null } });
+    await seed.call("POST", `/brands/${seed.brandId}/design/release`, { branchIds: [seed.branchA.id] });
+  });
 });
 
 describe("nothing available right now", () => {
