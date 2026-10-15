@@ -384,6 +384,21 @@ export const qrCodes = pgTable("qr_codes", {
   uniqueIndex("qr_codes_active_table").on(t.branchId, t.table).where(sql`${t.active} and ${t.table} is not null`),
 ]);
 
+/**
+ * A multi-brand QR code for one location where an organization runs several brands side by side (a
+ * food court, a shared building). It opens a page where guests choose a brand, then that brand's
+ * branch menu. Optional and organization-level; branch and table codes never pass through it.
+ */
+export const placeCodes = pgTable("place_codes", {
+  token: text("token").primaryKey(),
+  organizationId: text("organization_id").notNull().references(() => organizations.id),
+  label: text("label").notNull().default(""),
+  /** The branches it lists, in the order guests see their brands. At most one branch per brand. */
+  branchIds: jsonb("branch_ids").$type<string[]>().notNull(),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
 export const publications = pgTable("publications", {
   id: id(),
   branchId: text("branch_id").notNull().references(() => branches.id),

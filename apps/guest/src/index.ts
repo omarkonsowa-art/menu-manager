@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
-import { fixedLanguage, keys, MEDIA_BRAND, MEDIA_FILE, type Locale, type MenuSnapshot, type PickerEntry } from "@menu/core";
-import { PRIVACY_PLACEHOLDERS, renderMenu, renderNotFound, renderPicker, renderPrivacy, renderUnavailable, type PrivacyDetails } from "./render";
+import { fixedLanguage, keys, MEDIA_BRAND, MEDIA_FILE, type Locale, type MenuSnapshot, type PickerEntry, type PlaceEntry } from "@menu/core";
+import { PRIVACY_PLACEHOLDERS, renderMenu, renderNotFound, renderPicker, renderPlace, renderPrivacy, renderUnavailable, type PrivacyDetails } from "./render";
 import { COLLECTOR_JS } from "./collector.generated";
 import { acceptEvents, forwardToIngest, type IngestMessage } from "./analytics";
 import { SERVICE_WORKER } from "./sw";
@@ -172,6 +172,25 @@ app.get("/b/:token", async (c) => {
   // One branch open: nothing to choose, go straight to its menu.
   if (live.length === 1) return c.redirect(`/m/${live[0]!.token}`, 302);
   return c.html(renderPicker(snap, live, lang, c.req.param("token")));
+});
+
+// A multi-brand QR (several brands at one location): guests choose a brand, then open its branch menu.
+app.get("/p/:token", async (c) => {
+  const raw = await c.env.MENU_KV.get(keys.place(c.req.param("token")));
+  const listed = raw ? (JSON.parse(raw) as PlaceEntry).branches : [];
+  const live = (await Promise.all(listed.map(async (b) => ({ ...b, key: await c.env.MENU_KV.get(keys.live(b.id)) })))).filter((b) => b.key);
+  const snaps = await Promise.all(live.map(async (b) => ({ snap: await loadSnapshot(c.env, b.key!), token: b.token })));
+  const shown = snaps.filter((s): s is { snap: MenuSnapshot; token: string } => !!s.snap);
+  const { lang, fromQuery } = chooseLang(c, getCookie(c, LANG_COOKIE), shown[0]?.snap.brand.defaultLocale ?? "ar");
+  if (fromQuery) setCookie(c, LANG_COOKIE, lang, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "Lax" });
+  c.header("Cache-Control", "public, max-age=0, s-maxage=60");
+  c.header("Vary", "Accept-Language, Cookie");
+  if (!shown.length) return c.html(renderNotFound(lang), 404);
+  // Suspension hides every branch of the organization at once, so the first one tells.
+  if (await c.env.MENU_KV.get(keys.hidden(live[0]!.id))) return c.html(renderUnavailable(shown[0]!.snap, lang), 503);
+  // One brand open: nothing to choose, go straight to its menu.
+  if (shown.length === 1) return c.redirect(`/m/${shown[0]!.token}`, 302);
+  return c.html(renderPlace(shown, lang, c.req.param("token")));
 });
 
 /**
