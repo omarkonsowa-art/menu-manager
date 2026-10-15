@@ -3,7 +3,9 @@ import { HTTPException } from "hono/http-exception";
 import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import { schema, type Db } from "@menu/db";
 import { dayRange, ensureAnalyticsSchema, localDay } from "@menu/analytics-server";
-import { ANNUAL_VISITS, availability, DEFAULT_PRICES, estimateCosts, loadPlan, MAX_PUBLISH_LAG_MS, normalizePrices, STRESS, type AiJob, type BranchUsage, type PriceList, type UptimeCheck, type UptimeTarget } from "@menu/ops";
+import { ANNUAL_VISITS, availability, databaseCost, databaseUsage, DEFAULT_PRICES, estimateCosts, loadPlan, MAX_PUBLISH_LAG_MS, normalizePrices, plannedAwakeHours, upgradeStoredPrices, STRESS, type AiJob, type BranchUsage, type PriceList, type UptimeCheck, type UptimeTarget } from "@menu/ops";
+import { neonPeriod, servedMenus } from "../ops-usage";
+import { UPTIME_EVERY_MINUTES } from "../uptime";
 import { audit } from "../audit";
 import { actorOf, platform, type ApiDeps, type AppEnv, type Ctx } from "../env";
 
@@ -83,13 +85,14 @@ async function hasColumn(db: Db, table: string, column: string) {
 
 export async function loadPrices(db: Db): Promise<PriceList> {
   const [r] = rows<{ value: unknown }>(await db.execute(sql`SELECT value FROM ops_settings WHERE key = 'prices'`));
-  return r ? normalizePrices(typeof r.value === "string" ? JSON.parse(r.value) : r.value) : DEFAULT_PRICES;
+  return r ? normalizePrices(upgradeStoredPrices(typeof r.value === "string" ? JSON.parse(r.value) : r.value)) : DEFAULT_PRICES;
 }
 
 /**
  * Running cost and reliability for the super admin (PRD sections 15, 17 and 20), plus the endpoint the
- * synthetic uptime checker reports to. Nothing here calls an outside service: costs are estimates from
- * usage the platform records, and uptime results come from a checker Omar has to approve and schedule.
+ * synthetic uptime checker reports to. Costs are estimates from usage the platform records, made exact where
+ * the optional read-only Cloudflare and Neon settings are present (ops-usage.ts): menus served per branch
+ * and the database's own compute and storage. Uptime results come from the API's own timer.
  *
  *   GET  /platform/ops/costs?from=&to=        estimated cost per branch, per 1,000 visits and per AI job
  *   GET  /platform/ops/prices, PUT (super admin)   the price list behind the estimate
@@ -122,8 +125,11 @@ export function registerOpsRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   const branchList = () =>
     db.select({ id: branches.id, brandId: branches.brandId, nameEn: branches.nameEn, brandNameEn: brands.nameEn, livePublicationId: branches.livePublicationId }).from(branches).innerJoin(brands, eq(brands.id, branches.brandId)).orderBy(asc(brands.createdAt), asc(branches.createdAt));
 
-  /** Usage per branch: visits and events from guest analytics, publishes from the publication log. */
-  async function usageFor(start: number, end: number, from: string, to: string): Promise<{ usage: BranchUsage[]; visitsMeasured: boolean }> {
+  /**
+   * Usage per branch: visits from guest analytics, or, with analytics off, menus served as Cloudflare
+   * counted them (a reload counts again, so this runs a little high); events and publishes as recorded.
+   */
+  async function usageFor(start: number, end: number, from: string, to: string) {
     const list = await branchList();
     const visits = rows<{ branch_id: string; n: number }>(
       await db.execute(sql`SELECT branch_id, sum(sessions)::int n FROM analytics_daily_branch WHERE day BETWEEN ${from} AND ${to} GROUP BY branch_id`),
@@ -137,10 +143,49 @@ export function registerOpsRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       .where(and(gte(publications.createdAt, new Date(start)), lt(publications.createdAt, new Date(end))))
       .groupBy(publications.branchId);
     const get = (r: { branch_id: string; n: number }[], id: string) => Number(r.find((x) => x.branch_id === id)?.n ?? 0);
+    const served = visits.length ? null : await servedMenus(deps.usage ?? {}, start, end);
+    const visitsSource: "analytics" | "served" | "none" = visits.length ? "analytics" : served && !served.error ? "served" : "none";
     return {
-      visitsMeasured: visits.length > 0,
-      usage: list.map((b) => ({ branchId: b.id, brandId: b.brandId, visits: get(visits, b.id), events: get(events, b.id), publishes: Number(pubs.find((p) => p.branchId === b.id)?.n ?? 0) })),
+      visitsMeasured: visitsSource !== "none",
+      visitsSource,
+      servedError: served?.error ?? null,
+      usage: list.map((b): BranchUsage => ({
+        branchId: b.id,
+        brandId: b.brandId,
+        visits: visitsSource === "served" ? (served!.counts.get(b.id) ?? 0) : get(visits, b.id),
+        events: get(events, b.id),
+        publishes: Number(pubs.find((p) => p.branchId === b.id)?.n ?? 0),
+      })),
     };
+  }
+
+  /**
+   * Moments something made the database work in the period, to the minute: analytics batches arriving,
+   * saves (the audit log), sign-ins, imports, publishes and uptime checks. Pages that only read leave no
+   * trace; the price list's unseen allowance covers them and the nightly backup.
+   */
+  async function activityMinutes(start: number, end: number): Promise<number[]> {
+    const s = new Date(start).toISOString();
+    const e = new Date(end).toISOString();
+    const r = rows<{ m: number | string }>(
+      await db.execute(sql`SELECT DISTINCT (floor(extract(epoch from t) / 60))::bigint m FROM (
+        SELECT received_at t FROM analytics_event WHERE received_at >= ${s} AND received_at < ${e}
+        UNION ALL SELECT created_at FROM audit_log WHERE created_at >= ${s} AND created_at < ${e}
+        UNION ALL SELECT created_at FROM sessions WHERE created_at >= ${s} AND created_at < ${e}
+        UNION ALL SELECT created_at FROM import_jobs WHERE created_at >= ${s} AND created_at < ${e}
+        UNION ALL SELECT created_at FROM publications WHERE created_at >= ${s} AND created_at < ${e}
+        UNION ALL SELECT checked_at FROM ops_uptime_check WHERE checked_at >= ${s} AND checked_at < ${e}
+      ) a`),
+    );
+    return r.map((x) => Number(x.m) * 60_000);
+  }
+
+  async function databaseBytes(): Promise<number> {
+    try {
+      return Number(rows<{ n: number | string }>(await db.execute(sql`SELECT pg_database_size(current_database())::bigint n`))[0]?.n ?? 0);
+    } catch {
+      return 0;
+    }
   }
 
   /** AI import jobs and what each cost. The cost columns arrive with the AI import (PR #6); before that, none. */
@@ -160,16 +205,24 @@ export function registerOpsRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.get("/platform/ops/costs", async (c) => {
     const r = rangeOf(c);
     const prices = await loadPrices(db);
-    const { usage, visitsMeasured } = await usageFor(r.start, r.end, r.from, r.to);
+    const { usage, visitsMeasured, visitsSource, servedError } = await usageFor(r.start, r.end, r.from, r.to);
     const ai = await aiJobsFor(r.start, r.end);
     const names = new Map((await branchList()).map((b) => [b.id, { branch: b.nameEn, brand: b.brandNameEn }]));
-    const est = estimateCosts(usage, ai.jobs, prices, r.days);
+    const end = Math.min(r.end, Date.now());
+    const database = databaseCost(databaseUsage(await activityMinutes(r.start, end), await databaseBytes(), prices, r.days), prices, r.days);
+    const neon = await neonPeriod(deps.usage ?? {});
+    const est = estimateCosts(usage, ai.jobs, prices, r.days, { database });
     return c.json({
       from: r.from,
       to: r.to,
       ...est,
       branches: est.branches.map((b) => ({ ...b, name: names.get(b.branchId)?.branch ?? b.branchId, brandName: names.get(b.branchId)?.brand ?? "" })),
       visitsMeasured,
+      visitsSource,
+      servedError,
+      database,
+      neon: neon && { ...neon, ...(neon.error ? {} : { bill: databaseCost({ awakeHours: neon.activeHours, computeHours: neon.computeHours, storageGb: neon.storageGb, measured: true }, prices, 30) }) },
+      sources: { cloudflare: !!deps.usage?.cloudflare, neon: !!deps.usage?.neon },
       aiCostRecorded: ai.recorded,
     });
   });
@@ -194,15 +247,26 @@ export function registerOpsRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.get("/platform/ops/capacity", async (c) => {
     const prices = await loadPrices(db);
     const branchCount = Math.max(1, (await branchList()).length);
+    // The database grows by about 500 bytes an analytics event kept, for the 24 months events are kept.
+    const storageGbAfterAYear = (analytics: boolean, monthVisits: number) => (analytics ? (monthVisits * prices.perVisit.analyticsRows * 500 * 12) / 1e9 : 0.05);
+    const monthCost = (monthVisits: number, analytics: boolean) => {
+      // One month at this adoption, spread evenly over today's branches; 25 events a visit (PRD 17) when on.
+      const usage = Array.from({ length: branchCount }, (_, i) => ({ branchId: `b${i}`, brandId: "all", visits: monthVisits / branchCount, events: analytics ? (monthVisits * prices.perVisit.analyticsRows) / branchCount : 0, publishes: 30 }));
+      const awakeHours = plannedAwakeHours(monthVisits / 30, analytics, prices, UPTIME_EVERY_MINUTES);
+      // Analytics outgrows the Free plan's storage within weeks, so plan it on Launch.
+      const plan = analytics ? { ...prices, database: { ...prices.database, plan: 1 } } : prices;
+      const database = databaseCost({ awakeHours, computeHours: awakeHours * prices.database.computeUnits, storageGb: storageGbAfterAYear(analytics, monthVisits), measured: false }, plan, 30);
+      const cost = estimateCosts(usage, [], plan, 30, { database, analytics });
+      return { monthCostMicroUsd: cost.total.total, per1000VisitsMicroUsd: cost.per1000Visits, databaseMicroUsd: database.totalMicroUsd, databaseAwakeHours: Math.round(awakeHours) };
+    };
     const scenarios = [0.25, 0.5, 1].map((adoption) => {
       const plan = loadPlan({ adoption });
       const monthVisits = Math.round((ANNUAL_VISITS * adoption) / 12);
-      // One month at this adoption, spread evenly over today's branches, 25 events a visit (PRD 17).
-      const usage = Array.from({ length: branchCount }, (_, i) => ({ branchId: `b${i}`, brandId: "all", visits: monthVisits / branchCount, events: (monthVisits * 25) / branchCount, publishes: 30 }));
-      const cost = estimateCosts(usage, [], prices, 30);
-      return { ...plan, monthVisits, monthCostMicroUsd: cost.total.total, per1000VisitsMicroUsd: cost.per1000Visits };
+      const off = monthCost(monthVisits, false);
+      const on = monthCost(monthVisits, true);
+      return { ...plan, monthVisits, ...off, analyticsOn: on };
     });
-    return c.json({ branches: branchCount, stressTargets: STRESS, scenarios, note: prices.note });
+    return c.json({ branches: branchCount, stressTargets: STRESS, scenarios, note: prices.note, egpPerUsd: prices.egpPerUsd });
   });
 
   app.get("/platform/ops/reliability", async (c) => {

@@ -164,6 +164,36 @@ describe("running cost", () => {
     expect(after.body.branches.find((x: { branchId: string }) => x.branchId === seed.branchA.id).cost.ai).toBe(300_000);
   });
 
+  it("with analytics off, counts menus served from Cloudflare and shows Neon's own figures", async () => {
+    const asked: { url: string; body: string; auth: string | null }[] = [];
+    const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      asked.push({ url, body: String(init?.body ?? ""), auth: new Headers(init?.headers).get("authorization") });
+      if (url.includes("analytics_engine/sql")) return Response.json({ data: [{ branch_id: seed.branchA.id, n: "120" }, { branch_id: seed.branchB.id, n: 40 }] });
+      return Response.json({ project: { compute_time_seconds: 36_000, active_time_seconds: 144_000, synthetic_storage_size: 2e9, consumption_period_start: "2026-10-01T00:00:00Z", consumption_period_end: "2026-11-01T00:00:00Z" } });
+    }) as typeof fetch;
+    const withUsage = createApi({
+      db: dbHandle.db,
+      store: guest.store,
+      guestBaseUrl: guest.url,
+      mailer: new MemoryMailer(),
+      appBaseUrl: "http://app.local",
+      usage: { cloudflare: { accountId: "acc", token: "cf-token", dataset: "menus_served" }, neon: { apiKey: "neon-key", projectId: "proj" }, fetch: fakeFetch },
+    });
+    // A week before any analytics was recorded.
+    const day = localDay(Date.now() - 10 * 86_400_000);
+    const res = await withUsage.request(`/api/platform/ops/costs?from=${day}&to=${day}`, { headers: { authorization: `Bearer ${accounts.adminToken}` } });
+    const body = (await res.json()) as Record<string, any>;
+    expect(body).toMatchObject({ visitsSource: "served", visitsMeasured: true, visits: 160, sources: { cloudflare: true, neon: true } });
+    expect(asked[0]!.url).toBe("https://api.cloudflare.com/client/v4/accounts/acc/analytics_engine/sql");
+    expect(asked[0]!.body).toMatch(/FROM menus_served WHERE timestamp >= toDateTime\('\d{4}-\d\d-\d\d \d\d:\d\d:\d\d'\)/);
+    expect(asked[0]!.auth).toBe("Bearer cf-token");
+    expect(body.database).toMatchObject({ plan: "Free", totalMicroUsd: 0, measured: false });
+    expect(body.database.storageGb).toBeGreaterThan(0);
+    // 10 compute-hours and 2 GB, on the Free plan: no bill, 10% of the 100-hour allowance.
+    expect(body.neon).toMatchObject({ computeHours: 10, activeHours: 40, storageGb: 2, error: null, bill: { plan: "Free", totalMicroUsd: 0, freeComputeUsed: 0.1 } });
+  });
+
   it("projects the monthly cost of 1.5 million visits a year", async () => {
     const cap = await call("/platform/ops/capacity");
     expect(cap.body.scenarios.map((s: { adoption: number; visitsPerDay: number }) => [s.adoption, s.visitsPerDay])).toEqual([
@@ -172,6 +202,10 @@ describe("running cost", () => {
       [1, 4110],
     ]);
     expect(cap.body.scenarios[2].monthVisits).toBe(125_000);
-    expect(cap.body.scenarios[2].monthCostMicroUsd).toBeGreaterThan(0);
+    // Analytics off: the $30 of plans set above and nothing else, usage stays inside the allowances and the
+    // database on the Free plan; on: the database awake most of the day on Launch.
+    expect(cap.body.scenarios[2].monthCostMicroUsd).toBe(30_000_000);
+    expect(cap.body.scenarios[2].analyticsOn.monthCostMicroUsd).toBeGreaterThan(20_000_000);
+    expect(cap.body.scenarios[2].analyticsOn.databaseAwakeHours).toBeGreaterThan(540);
   });
 });

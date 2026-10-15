@@ -10,6 +10,8 @@ the value. Staging and production get different values.
 | --- | --- | --- | --- | --- |
 | `RESEND_API_KEY` | API | Resend key with "sending access" for `crumblabs.app` only | Omar creates it in Resend once the domain is verified | Invitations and password resets aren't emailed (the API logs them instead) |
 | `ANTHROPIC_API_KEY` | API | Claude API key for reading menu PDFs and photos | Omar | PDF and photo imports are refused; spreadsheet imports still work |
+| `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN` | API | Cloudflare account id and an API token with only **Account Analytics: Read**, so the cost page counts menus served per branch | Omar, in Cloudflare > My Profile > API Tokens | With guest analytics off, the cost page can't count visits and splits plans evenly |
+| `NEON_API_KEY`, `NEON_PROJECT_ID` | API | A Neon API key and the project id (`menu-production`'s on production), so the cost page shows Neon's own compute and storage for the billing period | Omar, in Neon > Account settings > API keys | The database line is estimated from activity only |
 
 ## Worker settings (not secret, in `wrangler.toml` under `[env.*.vars]`)
 
@@ -18,6 +20,7 @@ the value. Staging and production get different values.
 | `APP_BASE_URL` | API | `https://admin.crumblabs.app` (links in emails) |
 | `GUEST_BASE_URL` | API | `https://menu.crumblabs.app` (QR links) |
 | `EMAIL_FROM` | API | `Menu Manager <no-reply@crumblabs.app>` |
+| `MENUS_SERVED_DATASET` | API | `menus_served` (`menus_served_staging` on staging): the dataset the cost page reads |
 | `IMPORT_AI_*` | API | Optional AI import limits (model, prices, $1 per job, $20 per organization a month, 3 jobs per branch a month); defaults in `apps/api/src/ai-import.ts` |
 
 ## Bindings (ids in `wrangler.toml`, not secret)
