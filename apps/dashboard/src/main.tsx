@@ -129,6 +129,19 @@ function App() {
   );
 }
 
+// Date and time fields open their calendar from a click anywhere on the field, not only its icon.
+// The field looks the same, and typing into it still works.
+const PICKER_TYPES = new Set(["date", "datetime-local", "time", "month", "week"]);
+document.addEventListener("click", (e) => {
+  const el = e.target;
+  if (!(el instanceof HTMLInputElement) || !PICKER_TYPES.has(el.type) || el.disabled || el.readOnly) return;
+  try {
+    el.showPicker();
+  } catch {
+    // Older browsers, or the picker is already open: the field still works as before.
+  }
+});
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {/* Everything below is drawn again in the chosen language when it changes. */}
