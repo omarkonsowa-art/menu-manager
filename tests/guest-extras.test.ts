@@ -210,6 +210,69 @@ describe("brand QR code with a branch picker", () => {
   });
 });
 
+describe("multi-brand QR code", () => {
+  let url = "";
+  let other: { id: string; qrToken: string };
+  const placePath = () => new URL(url).pathname;
+
+  beforeAll(async () => {
+    const brand = await seed.call<{ id: string }>("POST", "/brands", { slug: "malakite", nameEn: "Malakite", nameAr: "ملكيت" });
+    other = await seed.call<{ id: string; qrToken: string }>("POST", `/brands/${brand.id}/branches`, { slug: "mall", nameEn: "Mall", nameAr: "المول" });
+    await seed.call("POST", `/branches/${other.id}/publish`);
+  });
+
+  it("is made by people who manage QR codes for every branch it lists, one branch per brand", async () => {
+    expect(await seed.call("GET", "/places")).toEqual([]);
+    expect((await raw("branch", "POST", "/places", { branchIds: [seed.branchA.id, other.id] })).status).toBe(403);
+    expect((await raw("owner", "POST", "/places", { branchIds: [seed.branchA.id] })).status).toBe(400);
+    expect((await raw("owner", "POST", "/places", { branchIds: [seed.branchA.id, seed.branchB.id] })).status).toBe(400);
+    expect((await raw("owner", "POST", "/places", { branchIds: [seed.branchA.id, "brn_nope"] })).status).toBe(404);
+    const made = await seed.call<{ url: string; label: string; active: boolean; branches: { brand: { en: string } }[] }>("POST", "/places", { label: "Food court", branchIds: [seed.branchA.id, other.id] });
+    expect(made.url).toMatch(/^http:\/\/menu\.local\/p\/[A-Za-z0-9_-]+$/);
+    expect(made.branches.map((b) => b.brand.en)).toEqual(["Seekh Mashwy", "Malakite"]);
+    url = made.url;
+    // Someone who doesn't reach every branch on it doesn't see it.
+    expect(await (await raw("branch", "GET", "/places")).json()).toEqual([]);
+    const svg = await raw("owner", "GET", `/places${placePath().slice(2)}/code.svg`);
+    expect(svg.status).toBe(200);
+    expect(svg.headers.get("content-type")).toContain("image/svg+xml");
+  });
+
+  it("opens a page where guests choose a brand, each linking to that brand's branch menu", async () => {
+    const res = await fetchGuest(placePath());
+    expect(res.status).toBe(200);
+    const page = await res.text();
+    expect(page).toContain("Choose a restaurant");
+    expect(page).toContain(`href="/m/${seed.branchA.qrToken}?lang=en"`);
+    expect(page).toContain(`href="/m/${other.qrToken}?lang=en"`);
+    expect(page.indexOf("Seekh Mashwy")).toBeLessThan(page.indexOf("Malakite"));
+    const ar = await (await fetchGuest(placePath(), { "accept-language": "ar" })).text();
+    expect(ar).toContain('dir="rtl"');
+    expect(ar).toContain("اختر المطعم");
+    expect(ar).toContain("ملكيت");
+    // Branch codes still open their own menu.
+    expect(await html(`/m/${other.qrToken}`)).toContain("Malakite");
+  });
+
+  it("goes straight to the menu when only one brand is open, and switches off and back on with the same link", async () => {
+    await seed.call("PATCH", `/qr/${other.qrToken}`, { active: false });
+    let res = await fetchGuest(placePath());
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`/m/${seed.branchA.qrToken}`);
+    await seed.call("PATCH", `/qr/${other.qrToken}`, { active: true });
+    expect((await fetchGuest(placePath())).status).toBe(200);
+
+    const token = placePath().split("/")[2]!;
+    await seed.call("PATCH", `/places/${token}`, { active: false });
+    expect((await fetchGuest(placePath())).status).toBe(404);
+    const back = await seed.call<{ url: string }>("PATCH", `/places/${token}`, { active: true });
+    expect(back.url).toBe(url);
+    res = await fetchGuest(placePath());
+    expect(res.status).toBe(200);
+    expect((await fetchGuest("/p/doesnotexist")).status).toBe(404);
+  });
+});
+
 describe("favorites", () => {
   it("are kept on the phone per brand, apart from the Order list", async () => {
     const js = await bundleClient();

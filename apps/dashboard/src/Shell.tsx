@@ -261,6 +261,7 @@ export function RestaurantShell() {
           )}
           <p className="nav-heading">{t("Organization")}</p>
           {can("analytics.view") && <NavLink to="/analytics"><NavIcon name="analytics" /><span className="nav-label">{t("Analytics")}</span></NavLink>}
+          {can("qr.manage") && brands.length > 1 && <NavLink to="/places"><NavIcon name="qr" /><span className="nav-label">{t("Multi-brand QR codes")}</span></NavLink>}
           {(can("access.grant") || can("roles.manage")) && <NavLink to="/team"><NavIcon name="team" /><span className="nav-label">{t("Team & Roles")}</span></NavLink>}
           <NavLink to="/approvals" className="has-count"><NavIcon name="approvals" /><span className="nav-label">{t("Approvals")}</span><WaitingCount /></NavLink>
           {can("audit.view") && <NavLink to="/audit"><NavIcon name="audit" /><span className="nav-label">{t("Audit Log")}</span></NavLink>}
@@ -387,6 +388,7 @@ const ICONS: Record<string, string> = {
   team: "M7.5 9a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM3 16.5c0-2.5 2-4.5 4.5-4.5S12 14 12 16.5M13 4.2a2.5 2.5 0 010 4.6M14.5 12.2c1.5.6 2.5 2.2 2.5 4.3",
   approvals: "M4 10.5l3.5 3.5L16 5.5",
   audit: "M5.5 3.5h7l3 3v10h-10zM8 9h5M8 12h5M8 15h3",
+  qr: "M4 4h4.5v4.5H4zM11.5 4H16v4.5h-4.5zM4 11.5h4.5V16H4zM11.5 11.5h1.5M15 11.5h1M11.5 14.5v1.5M14 14h2v2h-2z",
   account: "M10 9.5a3 3 0 100-6 3 3 0 000 6zM4 16.5c.6-3 3-4.5 6-4.5s5.4 1.5 6 4.5",
   home: "M3.5 9.5L10 4l6.5 5.5M5.5 8v8.5h9V8",
   settings: "M10 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4",
