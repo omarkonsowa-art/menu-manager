@@ -7,7 +7,7 @@ import { loadBranchStates, loadCatalog, getBranchProduct, getBranchWithBrand } f
 import { nextRestock } from "./restock";
 import { forgetNextRelease } from "./release-timer";
 import { acceptImport, createImportJob } from "./imports";
-import { aiBudget, createAiImportJob, estimateAiImport, mediaTypeOf } from "./ai-import";
+import { DEFAULT_AI_CONFIG, aiBudget, createAiImportJob, creditsFor, estimateAiImport, mediaTypeOf } from "./ai-import";
 import { draftSnapshot, publishAvailability } from "./publish";
 import { audit } from "./audit";
 import { newQrToken, newId } from "./ids";
@@ -207,7 +207,9 @@ export function createApi(deps: ApiDeps) {
     demand(p, "import.run", await importTarget(db, p, c.req.param("id")));
     const [job] = await db.select().from(importJobs).where(eq(importJobs.id, c.req.param("id")));
     if (!job) throw notFound("Import");
-    return c.json(job);
+    // Restaurants see AI use in credits; the dollar cost stays on the super admin's cost page.
+    const { aiCostMicroUsd, ...shown } = job;
+    return c.json({ ...shown, aiCredits: creditsFor(deps.ai?.config ?? DEFAULT_AI_CONFIG, Number(aiCostMicroUsd ?? 0)) });
   });
 
   /** Accepting writes master content and prices, so it needs those capabilities as well as import.run. */
