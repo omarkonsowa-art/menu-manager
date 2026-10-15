@@ -7,7 +7,7 @@ import type { MenuStore } from "./store";
 
 const {
   organizations, brands, banners, branches, products, optionGroups, options, categories, placements, menus, branchMenus, promotions,
-  branchProducts, branchOptionPrices, qrCodes, publications, importJobs, aiExtractions, auditLog, users, roles, grants, sessions,
+  branchProducts, branchOptionPrices, qrCodes, placeCodes, publications, importJobs, aiExtractions, auditLog, users, roles, grants, sessions,
   emailTokens, approvalPolicies, approvalRequests, notifications, notificationPreferences, featureSuggestions, supportGrants, scheduledReleases, designVersions,
   designSchedules, brandMedia,
 } = schema;
@@ -52,6 +52,7 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     const productIds = brandIds.length ? await ids(tx.select({ id: products.id }).from(products).where(inArray(products.brandId, brandIds)), "id") : [];
     const categoryIds = brandIds.length ? await ids(tx.select({ id: categories.id }).from(categories).where(inArray(categories.brandId, brandIds)), "id") : [];
     const groupIds = productIds.length ? await ids(tx.select({ id: optionGroups.id }).from(optionGroups).where(inArray(optionGroups.productId, productIds)), "id") : [];
+    const placeTokens = await ids(tx.select({ token: placeCodes.token }).from(placeCodes).where(eq(placeCodes.organizationId, orgId)), "token");
     const qrTokens = branchIds.length ? await ids(tx.select({ token: qrCodes.token }).from(qrCodes).where(inArray(qrCodes.branchId, branchIds)), "token") : [];
     const photoKeys = productIds.length
       ? (await tx.select({ photo: products.photo }).from(products).where(inArray(products.id, productIds))).flatMap((r) => (r.photo ? photoFiles(r.photo as DishPhoto) : []))
@@ -77,6 +78,7 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     await wipe("notificationPreferences", notificationPreferences, notificationPreferences.userId, any(notificationPreferences.userId, userIds));
     await wipe("sessions", sessions, sessions.userId, any(sessions.userId, userIds));
     await wipe("emailTokens", emailTokens, emailTokens.userId, any(emailTokens.userId, userIds));
+    await wipe("placeCodes", placeCodes, placeCodes.token, eq(placeCodes.organizationId, orgId));
     await wipe("qrCodes", qrCodes, qrCodes.token, any(qrCodes.branchId, branchIds));
     await wipe("publications", publications, publications.id, any(publications.branchId, branchIds));
     await wipe("branchMenus", branchMenus, branchMenus.branchId, any(branchMenus.branchId, branchIds));
@@ -126,6 +128,7 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
       await store.kv.delete(keys.hidden(id));
     }
     for (const token of qrTokens) await store.kv.delete(keys.qr(token));
+    for (const token of placeTokens) await store.kv.delete(keys.place(token));
     if (store.r2.delete) {
       // Replaced and removed photos are kept for undo and older publications, so the dish rows don't
       // name them all: sweep each brand's media folder as well.

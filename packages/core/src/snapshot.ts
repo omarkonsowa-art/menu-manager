@@ -177,4 +177,6 @@ export const keys = {
   snapshot: (branchId: string, publicationId: string) => `snapshots/${branchId}/${publicationId}.json`,
   /** The brand QR's branch list (PickerEntry), only while the brand has the branch picker on. */
   picker: (token: string) => `picker:${token}`,
+  /** A multi-brand QR's brand list (PlaceEntry), only while the code is switched on. */
+  place: (token: string) => `place:${token}`,
 };

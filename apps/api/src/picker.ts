@@ -7,6 +7,7 @@ import { audit } from "./audit";
 import { brandTarget, demand } from "./auth/access";
 import { newQrToken } from "./ids";
 import { qrPdf, qrPng, qrSvg } from "./qr";
+import { syncPlacesForBrand } from "./places";
 import type { MenuStore } from "./store";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "./env";
 
@@ -15,9 +16,12 @@ const { brands, branches, qrCodes } = schema;
 /**
  * Write (or remove) the brand QR's branch list in KV. Each branch is listed with its oldest active
  * whole-branch code (not a table code), so the picker opens the same link as the branch's door code.
- * Called when the setting changes, when codes or branch names change, and on every publish.
+ * Called when the setting changes, when codes or branch names change, and on every publish. Also
+ * refreshes the organization's multi-brand codes that list one of the brand's branches.
  */
 export async function syncPicker(db: Db, store: MenuStore, brandId: string) {
+  // Multi-brand codes list branches the same way and change on the same events.
+  await syncPlacesForBrand(db, store, brandId);
   const [brand] = await db.select({ on: brands.branchPicker, token: brands.pickerToken }).from(brands).where(eq(brands.id, brandId));
   if (!brand?.token) return;
   if (!brand.on) return void (await store.kv.delete(keys.picker(brand.token)));

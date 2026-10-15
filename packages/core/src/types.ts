@@ -115,6 +115,12 @@ export interface PickerEntry {
   branches: { id: string; token: string; name: Localized }[];
 }
 
+/** A multi-brand QR's list: one branch per brand, each with its whole-branch code, in the order guests see them. */
+export interface PlaceEntry {
+  orgId: string;
+  branches: { id: string; brandId: string; token: string; name: Localized }[];
+}
+
 export interface BranchContact {
   phone?: string;
   whatsapp?: string;
