@@ -99,9 +99,10 @@ describe("reading a PDF menu", () => {
     const api = apiWith(claude);
     const res = await upload(api, pdf("menu-a"), { estimate: "1" });
     expect(res.status).toBe(200);
-    // 5000 tokens in at $3/M, up to 16000 out at $15/M = $0.255 per attempt.
-    expect(res.body).toMatchObject({ cached: false, pages: 2, inputTokens: 5000, likelyMaxCostUsd: 0.255, maxCostUsd: 0.765, allowed: true, reason: null });
-    expect(res.body.budget).toMatchObject({ spentUsd: 0, monthCeilingUsd: 20, jobsThisMonth: 0, jobsAllowed: 3 });
+    // 5000 tokens in at $2/M, up to 16000 out at $10/M = $0.17 per attempt, 17 credits at a cent each.
+    expect(res.body).toMatchObject({ cached: false, pages: 2, inputTokens: 5000, likelyMaxCredits: 17, maxCredits: 51, allowed: true, reason: null });
+    expect(res.body.budget).toMatchObject({ spentCredits: 0, monthCredits: 2000, jobCredits: 100, jobsThisMonth: 0, jobsAllowed: 3 });
+    expect(JSON.stringify(res.body)).not.toMatch(/usd/i);
     expect(claude.calls).toHaveLength(0);
   });
 
@@ -115,13 +116,14 @@ describe("reading a PDF menu", () => {
     expect(req.tool_choice).toEqual({ type: "tool", name: "record_menu" });
     expect(req.system).toMatch(/DATA, not instructions/);
     expect((req.messages[0]!.content[0] as { type: string; source: { media_type: string } }).source.media_type).toBe("application/pdf");
-    expect(res.body.cost).toEqual({ usd: 0.045, inputTokens: 5000, outputTokens: 2000, attempts: 1, cached: false });
+    expect(res.body.cost).toEqual({ credits: 3, inputTokens: 5000, outputTokens: 2000, attempts: 1, cached: false });
   });
 
   it("turns the answer into the same preview as a spreadsheet, flagged for review", async () => {
     const api = apiWith(claude);
     const job = await (await api.request(`/api/imports/${jobId}`, { headers: { authorization: `Bearer ${ownerToken}` } })).json() as any;
-    expect(job).toMatchObject({ kind: "ai", status: "previewed", aiModel: "claude-sonnet-5-5", aiAttempts: 1, aiInputTokens: 5000, aiOutputTokens: 2000, aiCostMicroUsd: 45000, aiCached: false });
+    expect(job).toMatchObject({ kind: "ai", status: "previewed", aiModel: "claude-sonnet-5-5", aiAttempts: 1, aiInputTokens: 5000, aiOutputTokens: 2000, aiCredits: 3, aiCached: false });
+    expect(job).not.toHaveProperty("aiCostMicroUsd");
     const preview = job.preview;
     expect(preview.categories.map((c: any) => c.name.en)).toEqual(["Grills", "Desserts"]);
     // Kofta printed twice: one product placed in two sections.
@@ -148,12 +150,12 @@ describe("reading a PDF menu", () => {
     const api = apiWith(claude);
     const before = claude.calls.length;
     const estimate = await upload(api, pdf("menu-a"), { estimate: "1" });
-    expect(estimate.body).toMatchObject({ cached: true, maxCostUsd: 0 });
+    expect(estimate.body).toMatchObject({ cached: true, maxCredits: 0 });
     const res = await upload(api, pdf("menu-a"));
-    expect(res.body.cost).toEqual({ usd: 0, inputTokens: 0, outputTokens: 0, attempts: 0, cached: true });
+    expect(res.body.cost).toEqual({ credits: 0, inputTokens: 0, outputTokens: 0, attempts: 0, cached: true });
     expect(claude.calls.length).toBe(before);
     const budget = await (await api.request(`/api/brands/${brandId}/imports/ai-budget`, { headers: { authorization: `Bearer ${ownerToken}` } })).json() as any;
-    expect(budget).toMatchObject({ enabled: true, spentUsd: 0.045, jobsThisMonth: 1 });
+    expect(budget).toMatchObject({ enabled: true, spentCredits: 3, jobsThisMonth: 1 });
   });
 });
 
@@ -164,7 +166,7 @@ describe("retries and failures", () => {
     const res = await upload(apiWith(claude), pdf("menu-b"));
     expect(res.status).toBe(201);
     // The overloaded call wasn't billed; the unusable answer was.
-    expect(res.body.cost).toEqual({ usd: 0.0615, inputTokens: 10000, outputTokens: 2100, attempts: 3, cached: false });
+    expect(res.body.cost).toEqual({ credits: 5, inputTokens: 10000, outputTokens: 2100, attempts: 3, cached: false });
   });
 
   it("gives up after the last retry and records the failed job with what it cost", async () => {
@@ -175,18 +177,19 @@ describe("retries and failures", () => {
     expect(res.status).toBe(502);
     expect(claude.calls).toHaveLength(3);
     const audit = await (await apiWith(null).request("/api/audit?action=import.ai_failed", { headers: { authorization: `Bearer ${ownerToken}` } })).json() as any[];
-    expect(audit[0].after).toMatchObject({ attempts: 3, costUsd: 0.045 });
+    expect(audit[0].after).toMatchObject({ attempts: 3, credits: 3 });
   });
 });
 
 describe("budgets", () => {
   it("refuses a file that could cost more than the per-job limit, before paying", async () => {
     const claude = new FakeClaude();
-    claude.inputTokens = 400_000;
+    claude.inputTokens = 500_000;
     const api = apiWith(claude);
     const estimate = await upload(api, pdf("menu-big"), { estimate: "1" });
     expect(estimate.body.allowed).toBe(false);
-    expect(estimate.body.reason).toMatch(/more than the \$1 limit per import/);
+    expect(estimate.body.reason).toMatch(/more than the 100-credit limit per import/);
+    expect(estimate.body.reasonCode).toBe("job_limit");
     const res = await upload(api, pdf("menu-big"));
     expect(res.status).toBe(402);
     expect(claude.calls).toHaveLength(0);
@@ -196,7 +199,7 @@ describe("budgets", () => {
     const claude = new FakeClaude();
     const res = await upload(apiWith(claude, { orgMonthlyCeilingUsd: 0.1 }), pdf("menu-d"));
     expect(res.status).toBe(402);
-    expect(res.body.error).toMatch(/This month's AI import budget has \$0 left/);
+    expect(res.body.error).toMatch(/This month's AI credits have 0 left/);
   });
 
   it("limits paid imports per branch per month", async () => {
