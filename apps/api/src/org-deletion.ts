@@ -8,7 +8,7 @@ import type { MenuStore } from "./store";
 const {
   organizations, brands, banners, branches, products, optionGroups, options, categories, placements, menus, branchMenus, promotions,
   branchProducts, branchOptionPrices, qrCodes, placeCodes, publications, importJobs, aiExtractions, auditLog, users, roles, grants, sessions,
-  emailTokens, approvalPolicies, approvalRequests, notifications, notificationPreferences, supportGrants, scheduledReleases, designVersions,
+  emailTokens, approvalPolicies, approvalRequests, notifications, notificationPreferences, featureSuggestions, supportGrants, scheduledReleases, designVersions,
   designSchedules, brandMedia,
 } = schema;
 
@@ -74,6 +74,7 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     await wipe("supportGrants", supportGrants, supportGrants.id, eq(supportGrants.organizationId, orgId));
     await wipe("grants", grants, grants.id, eq(grants.organizationId, orgId));
     await wipe("notifications", notifications, notifications.id, userIds.length ? or(eq(notifications.organizationId, orgId), inArray(notifications.userId, userIds)) : eq(notifications.organizationId, orgId));
+    await wipe("featureSuggestions", featureSuggestions, featureSuggestions.id, userIds.length ? or(eq(featureSuggestions.organizationId, orgId), inArray(featureSuggestions.userId, userIds)) : eq(featureSuggestions.organizationId, orgId));
     await wipe("notificationPreferences", notificationPreferences, notificationPreferences.userId, any(notificationPreferences.userId, userIds));
     await wipe("sessions", sessions, sessions.userId, any(sessions.userId, userIds));
     await wipe("emailTokens", emailTokens, emailTokens.userId, any(emailTokens.userId, userIds));

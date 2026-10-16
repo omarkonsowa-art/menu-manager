@@ -1318,3 +1318,22 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
   .account-cols { grid-template-columns: minmax(0, 1fr); }
   .account-col > .narrow-form { max-width: 440px; }
 }
+
+/* Feature suggestions: the form on Your account and the list in the platform console. */
+.stack-tight { display: flex; flex-direction: column; gap: 6px; }
+.suggest-card .stack-tight + .stack-tight, .suggest-card > .stack-tight { margin-top: 8px; }
+.importance-pick { display: flex; width: 100%; }
+.importance-pick button { flex: 1 1 0; min-width: 0; min-height: 32px; }
+.pill.importance-medium { background: var(--accent-soft); color: var(--accent-ink); }
+.pill.importance-high { background: var(--warn-soft); color: var(--warn); }
+.pill.importance-urgent { background: var(--danger-soft); color: var(--danger); font-weight: 600; }
+.suggestion-list { list-style: none; margin: 0; padding: 0; }
+.suggestion-list li { padding: 6px 0; border-top: 1px solid var(--line); }
+.suggestion-list .pill { margin-inline-start: 6px; }
+.suggestion-title { overflow-wrap: anywhere; }
+.suggestion-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.suggestion-cards .card { margin: 0; }
+.suggestion-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.suggestion-head .pill { margin-inline-start: 0; }
+.suggestion-details { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
+.suggestion-cards .card > p:last-child { margin-bottom: 0; }

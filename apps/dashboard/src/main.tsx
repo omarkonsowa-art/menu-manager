@@ -28,6 +28,7 @@ import { Notifications } from "./pages/Notifications";
 import { Admins, OrganizationDetail, Organizations } from "./pages/Console";
 import { AnalyticsHome, PlaceAnalytics, PlatformAnalytics } from "./pages/Analytics";
 import { Operations } from "./pages/Operations";
+import { PlatformSuggestions } from "./pages/Suggestions";
 import { Overrides } from "./pages/Overrides";
 import { Compare } from "./pages/Compare";
 import { Loading } from "./ui";
@@ -86,6 +87,7 @@ function App() {
           <Route path="/console/admins" element={<Admins />} />
           <Route path="/console/analytics" element={<PlatformAnalytics />} />
           <Route path="/console/operations" element={<Operations />} />
+          <Route path="/console/suggestions" element={<PlatformSuggestions />} />
           <Route path="/console/analytics/brands/:brandId" element={<PlaceAnalytics base="/console/analytics" />} />
           <Route path="/console/analytics/branches/:branchId" element={<PlaceAnalytics base="/console/analytics" />} />
           <Route path="/account" element={<Account />} />

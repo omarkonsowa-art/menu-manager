@@ -176,6 +176,13 @@
       "when": 1792059306787,
       "tag": "0024_place_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1792061374088,
+      "tag": "0025_feature_suggestions",
+      "breakpoints": true
     }
   ]
 }

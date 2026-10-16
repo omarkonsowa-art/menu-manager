@@ -492,6 +492,7 @@ export function ConsoleShell() {
         <NavLink to="/console/admins">{t("Platform admins")}</NavLink>
         {me?.user.platformRole === "super_admin" && <NavLink to="/console/analytics">{t("Analytics, all restaurants")}</NavLink>}
         {me?.user.platformRole === "super_admin" && <NavLink to="/console/operations">{t("Running costs and reliability")}</NavLink>}
+        {me?.user.platformRole === "super_admin" && <NavLink to="/console/suggestions">{t("Feature suggestions")}</NavLink>}
         <NavLink to="/account">{t("Your account")}</NavLink>
         <button className="ghost signout" onClick={() => void signOut().then(() => navigate("/sign-in"))}>
           {t("Sign out")}
