@@ -154,6 +154,58 @@ ${themeMeta(design)}
 </html>`;
 }
 
+/** Only the multi-brand page uses these, so they stay out of the menu page's script. */
+const PICK_BRAND = { en: "Choose a restaurant", ar: "اختر المطعم" };
+const HEX = /^#[0-9a-fA-F]{3,8}$/;
+
+/**
+ * The multi-brand QR's page: one tile per brand at this location, in that brand's header color with
+ * its logo (or its name when it has none), each linking to the brand's branch menu here. Drawn from
+ * each brand's live menu, so it shows what guests already see on those menus.
+ */
+export function renderPlace(brands: { snap: MenuSnapshot; token: string }[], lang: Locale, self: string): string {
+  const other: Locale = lang === "ar" ? "en" : "ar";
+  const tiles = brands
+    .map(({ snap, token }) => {
+      const name = pick(snap.brand.name, lang);
+      const b = snap.brand.design?.branding;
+      const bg = b && HEX.test(b.light.deep) ? b.light.deep : HEX.test(snap.brand.theme.primary) ? snap.brand.theme.primary : "#231F1C";
+      const fg = b && HEX.test(b.light.onDeep) ? b.light.onDeep : "#FFFFFF";
+      const logo = b?.logoUrl;
+      return `<a class="brand-tile" href="/m/${esc(token)}?lang=${lang}" style="--tile:${bg};--on-tile:${fg}">${logo ? `<img src="${esc(logo)}" alt="">` : ""}<span>${esc(name)}</span></a>`;
+    })
+    .join("");
+  return `<!doctype html>
+<html lang="${lang}" dir="${lang === "ar" ? "rtl" : "ltr"}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>${PICK_BRAND[lang]}</title>
+<style>
+:root{--bg:#F4F2EE;--ink:#1E1C1A;--muted:#6B655E}
+@media (prefers-color-scheme:dark){:root{--bg:#121110;--ink:#F2EFEA;--muted:#A39C93}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+.place{max-width:560px;margin:0 auto;padding:20px 16px 32px}
+.place-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.place h1{font-size:21px;line-height:1.3;margin:0}
+.lang{color:var(--muted);font-size:15px;font-weight:600;text-decoration:none;padding:8px 12px;border:1px solid currentColor;border-radius:999px}
+.brands{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.brand-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:150px;padding:18px 12px;border-radius:16px;background:var(--tile);color:var(--on-tile);text-decoration:none;text-align:center;font-size:17px;font-weight:650;line-height:1.3;box-shadow:inset 0 0 0 1px rgba(128,128,128,.28)}
+.brand-tile img{max-width:80%;max-height:72px;object-fit:contain}
+.brand-tile:active{transform:scale(.98)}
+</style>
+</head>
+<body>
+<main class="place">
+<div class="place-top"><h1>${PICK_BRAND[lang]}</h1><a class="lang" href="/p/${esc(self)}?lang=${other}" lang="${other}">${other === "ar" ? "عربي" : "EN"}</a></div>
+<div class="brands">${tiles}</div>
+</main>
+</body>
+</html>`;
+}
+
 export function renderNotFound(lang: Locale): string {
   return `<!doctype html><html lang="${lang}" dir="${lang === "ar" ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Menu</title></head>
 <body style="font-family:system-ui,sans-serif;text-align:center;padding:48px 16px"><p>${UI[lang].notFound}</p><p lang="${lang === "ar" ? "en" : "ar"}">${UI[lang === "ar" ? "en" : "ar"].notFound}</p></body></html>`;

@@ -21,7 +21,7 @@ the value. Staging and production get different values.
 | `GUEST_BASE_URL` | API | `https://menu.crumblabs.app` (QR links) |
 | `EMAIL_FROM` | API | `Menu Manager <no-reply@crumblabs.app>` |
 | `MENUS_SERVED_DATASET` | API | `menus_served` (`menus_served_staging` on staging): the dataset the cost page reads |
-| `IMPORT_AI_*` | API | Optional AI import limits (model, prices, $1 per job, $20 per organization a month, 3 jobs per branch a month); defaults in `apps/api/src/ai-import.ts` |
+| `IMPORT_AI_*` | API | Optional AI import limits (model, prices, $1 per job, $20 per organization a month, 3 jobs per branch a month) and `IMPORT_AI_USD_PER_CREDIT` (default $0.01: restaurants see AI use in credits, never dollars); defaults in `apps/api/src/ai-import.ts` |
 
 ## Bindings (ids in `wrangler.toml`, not secret)
 

@@ -801,8 +801,8 @@ function ItemRow({
       <td className="num c-price">
         {price.amount == null ? <span className="faint">{t("No price")}</span> : <>{price.from && <small className="muted">{t("from")} </small>}{money(price.amount)}</>}
       </td>
-      <td className="c-avail">{p.schedule ? <span title={scheduleText(p.schedule)}>{scheduleText(p.schedule)}</span> : <span className="muted">{t("Always")}</span>}</td>
-      <td className="c-mods">
+      <td className="c-avail" data-label={t("Availability")}>{p.schedule ? <span title={scheduleText(p.schedule)}>{scheduleText(p.schedule)}</span> : <span className="muted">{t("Always")}</span>}</td>
+      <td className="c-mods" data-label={t("Modifiers")}>
         {mods.length ? <span title={mods.map((g) => `${nameOf(g.name)}: ${g.options.length}`).join(" · ")}>{tn(mods.length, "{n} group", "{n} groups")}</span> : <span className="faint">—</span>}
       </td>
       <td className="c-status">

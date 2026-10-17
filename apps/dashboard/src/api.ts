@@ -422,7 +422,7 @@ export interface ImportJob {
     source?: { kind: "ai"; model: string; currency: string | null; pages: Record<number, number> };
   };
   /** What reading a PDF or photo cost. */
-  cost?: { usd: number; inputTokens: number; outputTokens: number; attempts: number; cached: boolean };
+  cost?: { credits: number; inputTokens: number; outputTokens: number; attempts: number; cached: boolean };
 }
 
 export type AiBudget =
@@ -430,10 +430,10 @@ export type AiBudget =
   | {
       enabled: true;
       month: string;
-      spentUsd: number;
-      monthCeilingUsd: number;
-      remainingUsd: number;
-      jobCeilingUsd: number;
+      spentCredits: number;
+      monthCredits: number;
+      remainingCredits: number;
+      jobCredits: number;
       jobsThisMonth: number;
       jobsAllowed: number;
       maxPages: number;
@@ -445,10 +445,12 @@ export interface AiEstimate {
   cached: boolean;
   pages: number;
   inputTokens: number | null;
-  likelyMaxCostUsd: number;
-  maxCostUsd: number;
+  likelyMaxCredits: number;
+  maxCredits: number;
   allowed: boolean;
   reason: string | null;
+  reasonCode?: "job_limit" | "month_left" | "jobs_used" | null;
+  budget?: { remainingCredits: number; jobCredits: number; jobsAllowed: number };
 }
 
 /* ----- scheduled menus and promotions ----- */
@@ -609,6 +611,22 @@ export interface AppNotification {
 export interface NotificationInbox {
   items: AppNotification[];
   unread: number;
+}
+
+export type Importance = "low" | "medium" | "high" | "urgent";
+/** A feature suggestion as its sender sees it on Your account. */
+export interface Suggestion {
+  id: string;
+  title: string;
+  importance: Importance;
+  createdAt: string;
+}
+/** A feature suggestion in the platform console, with who sent it. */
+export interface PlatformSuggestion extends Suggestion {
+  details: string;
+  senderName: string;
+  senderEmail: string;
+  organizationName: string | null;
 }
 
 export interface NotificationPreference {

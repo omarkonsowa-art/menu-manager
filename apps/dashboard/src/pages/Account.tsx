@@ -3,6 +3,7 @@ import { api, get, type NotificationPreference } from "../api";
 import { useSession } from "../session";
 import { t, tn, tr, tx } from "../i18n";
 import { CopyButton, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
+import { SuggestFeature } from "./Suggestions";
 
 /** How each kind of access scope reads after the role name. */
 const SCOPE = { organization: "all brands", brand: "brand", branch: "branch" } as const;
@@ -48,7 +49,7 @@ export function Account() {
           </ul>
         </section>
       )}
-      {/* Two columns on wide screens: sign-in settings on the start side, email notifications on the end side. */}
+      {/* Two columns on wide screens: sign-in settings on the start side, email notifications and suggestions on the end side. */}
       <div className="account-cols">
         <div className="account-col">
           <form className="card stack narrow-form" onSubmit={submit}>
@@ -71,6 +72,7 @@ export function Account() {
         </div>
         <div className="account-col">
           <EmailPreferences />
+          <SuggestFeature />
         </div>
       </div>
     </>

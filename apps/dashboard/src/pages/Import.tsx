@@ -5,18 +5,28 @@ import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { PublishLink } from "../PublishLink";
 import { Notice, useAction, useLoad } from "../ui";
-import { nm, t, tn, tx } from "../i18n";
+import { locale, nm, t, tn, tx } from "../i18n";
 
 const SEVERITY = { error: "Must fix", warning: "Check", info: "Note" } as const;
 const SHEET = /\.xlsx$/i;
 const AI_TYPES = "application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp";
-const usd = (n: number) => `$${n < 0.01 && n > 0 ? n.toFixed(4) : n.toFixed(2)}`;
+/** Why a file can't be read, in the reader's language; the server's English when the reason is new. */
+function refusal(e: AiEstimate) {
+  const b = e.budget;
+  if (b && e.reasonCode === "job_limit") return t("Reading this file could use up to {max}, more than the {limit} limit per import. Upload fewer pages.", { max: credits(e.likelyMaxCredits), limit: credits(b.jobCredits) });
+  if (b && e.reasonCode === "month_left") return t("Only {left} left this month, and this file could use up to {max}.", { left: credits(b.remainingCredits), max: credits(e.likelyMaxCredits) });
+  if (b && e.reasonCode === "jobs_used") return tn(b.jobsAllowed, "This brand has used its {n} AI import for this month.", "This brand has used its {n} AI imports for this month.");
+  return e.reason;
+}
+
+/** AI use is shown in credits, never money: restaurants see one stable unit whatever Claude costs. */
+const credits = (n: number) => tn(n, "{count} credit", "{count} credits", { count: n.toLocaleString(locale()) });
 
 /** Why a PDF or photo upload was refused, in words staff can act on. */
 function aiError(e: unknown): string {
   if (!(e instanceof ApiError)) return e instanceof Error ? e.message : String(e);
   if (e.status === 503) return t("Reading PDFs and photos isn't switched on yet. Upload the Excel sheet instead.");
-  if (e.status === 402) return t("Over this month's AI import budget. {message}", { message: e.message });
+  if (e.status === 402) return t("Out of AI credits for this month. {message}", { message: e.message });
   if (e.status === 502) return t("Claude couldn't read this file. Try a clearer photo or a PDF. ({message})", { message: e.message });
   return e.message;
 }
@@ -121,16 +131,16 @@ export function Import() {
           <h2>{t("Reading PDFs and photos")}</h2>
           <div className="budget">
             <div>
-              {tx("{spent} of {ceiling} used in {month}", { spent: <strong>{usd(ai.spentUsd)}</strong>, ceiling: usd(ai.monthCeilingUsd), month: ai.month })}
+              {tx("{spent} of {ceiling} used in {month}", { spent: <strong>{credits(ai.spentCredits)}</strong>, ceiling: credits(ai.monthCredits), month: ai.month })}
             </div>
             <div>
               {tx("{used} of {allowed} imports this month", { used: <strong>{ai.jobsThisMonth}</strong>, allowed: ai.jobsAllowed })}
             </div>
             <div>
-              {tx("Up to {cost} per import, {pages} pages, {mb} MB", { cost: <strong>{usd(ai.jobCeilingUsd)}</strong>, pages: ai.maxPages, mb: ai.maxMegabytes })}
+              {tx("Up to {cost} per import, {pages} pages, {mb} MB", { cost: <strong>{credits(ai.jobCredits)}</strong>, pages: ai.maxPages, mb: ai.maxMegabytes })}
             </div>
           </div>
-          <small className="muted">{t("Re-uploading a file already read this month costs nothing.")}</small>
+          <small className="muted">{t("Re-uploading a file already read this month uses no credits.")}</small>
         </section>
       )}
 
@@ -153,18 +163,18 @@ export function Import() {
         {estimate && (
           <Notice kind={estimate.allowed ? "info" : "error"}>
             {estimate.cached ? (
-              <>{t("This file was read before. Using that result costs nothing.")}</>
+              <>{t("This file was read before. Using that result uses no credits.")}</>
             ) : estimate.allowed ? (
               <>
                 {tn(
                   estimate.pages,
-                  "{n} page. Reading it should cost about {likely}, and at most {max} if Claude needs to retry.",
-                  "{n} pages. Reading it should cost about {likely}, and at most {max} if Claude needs to retry.",
-                  { likely: usd(estimate.likelyMaxCostUsd), max: usd(estimate.maxCostUsd) },
+                  "{n} page. Reading it should use about {likely}, and at most {max} if Claude needs to retry.",
+                  "{n} pages. Reading it should use about {likely}, and at most {max} if Claude needs to retry.",
+                  { likely: credits(estimate.likelyMaxCredits), max: credits(estimate.maxCredits) },
                 )}
               </>
             ) : (
-              estimate.reason
+              refusal(estimate)
             )}
           </Notice>
         )}
@@ -185,8 +195,8 @@ export function Import() {
                 : estimate
                   ? estimate.cached
                     ? t("Use the earlier reading")
-                    : t("Read it for up to {cost}", { cost: usd(estimate.maxCostUsd) })
-                  : t("See what it costs")}
+                    : t("Read it for up to {cost}", { cost: credits(estimate.maxCredits) })
+                  : t("See how many credits it uses")}
           </button>
         </div>
       </form>
@@ -211,10 +221,10 @@ export function Import() {
           {job.cost && (
             <p className="muted small">
               {job.cost.cached
-                ? t("Reused an earlier reading at no cost.")
+                ? t("Reused an earlier reading, no credits used.")
                 : job.cost.attempts > 1
-                  ? t("Read by Claude for {cost} over {n} tries.", { cost: usd(job.cost.usd), n: job.cost.attempts })
-                  : t("Read by Claude for {cost}.", { cost: usd(job.cost.usd) })}
+                  ? t("Read by Claude for {cost} over {n} tries.", { cost: credits(job.cost.credits), n: job.cost.attempts })
+                  : t("Read by Claude for {cost}.", { cost: credits(job.cost.credits) })}
               {job.preview.source?.currency && job.preview.source.currency !== brand?.currency && ` ${t("Prices on the menu looked like {currency}; check them.", { currency: job.preview.source.currency })}`}
             </p>
           )}

@@ -125,8 +125,8 @@ export function Overrides() {
                   {o.optionName && <small className="muted"> · {o.optionName}</small>}
                 </td>
                 <td className="muted">{t(OVERRIDE_LABELS[o.kind])}</td>
-                <td className="num muted">{o.master}</td>
-                <td className="num">
+                <td className="num muted" data-label={t("Master")}>{o.master}</td>
+                <td className="num" data-label={nm(branch)}>
                   <span className="ovr-value">{o.branch}</span>
                 </td>
               </tr>

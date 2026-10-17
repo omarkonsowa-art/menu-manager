@@ -21,17 +21,21 @@ import { Branches } from "./pages/Branches";
 import { PublishAll } from "./pages/PublishAll";
 import { BranchHistory, CatalogHistory } from "./pages/History";
 import { Team } from "./pages/Team";
+import { Places } from "./pages/Places";
 import { Audit } from "./pages/Audit";
 import { Account } from "./pages/Account";
 import { Notifications } from "./pages/Notifications";
 import { Admins, OrganizationDetail, Organizations } from "./pages/Console";
 import { AnalyticsHome, PlaceAnalytics, PlatformAnalytics } from "./pages/Analytics";
 import { Operations } from "./pages/Operations";
+import { PlatformSuggestions } from "./pages/Suggestions";
 import { Overrides } from "./pages/Overrides";
 import { Compare } from "./pages/Compare";
 import { Loading } from "./ui";
 import { LangProvider } from "./i18n";
 import "./styles.css";
+import "./phone.css";
+import { usePhoneTableLabels } from "./phoneTables";
 
 /** Restaurant home: the first branch's menu, where most day-to-day work happens. */
 function Home() {
@@ -51,6 +55,7 @@ function Home() {
 function App() {
   const { me, loading } = useSession();
   const location = useLocation();
+  usePhoneTableLabels();
   if (loading) return <main className="page"><Loading /></main>;
 
   const publicRoutes = (
@@ -82,6 +87,7 @@ function App() {
           <Route path="/console/admins" element={<Admins />} />
           <Route path="/console/analytics" element={<PlatformAnalytics />} />
           <Route path="/console/operations" element={<Operations />} />
+          <Route path="/console/suggestions" element={<PlatformSuggestions />} />
           <Route path="/console/analytics/brands/:brandId" element={<PlaceAnalytics base="/console/analytics" />} />
           <Route path="/console/analytics/branches/:branchId" element={<PlaceAnalytics base="/console/analytics" />} />
           <Route path="/account" element={<Account />} />
@@ -117,6 +123,7 @@ function App() {
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/approvals/:id" element={<ApprovalDetail />} />
         <Route path="/team" element={<Team />} />
+        <Route path="/places" element={<Places />} />
         <Route path="/audit" element={<Audit />} />
         <Route path="/analytics" element={<AnalyticsHome />} />
         <Route path="/analytics/brands/:brandId" element={<PlaceAnalytics base="/analytics" />} />

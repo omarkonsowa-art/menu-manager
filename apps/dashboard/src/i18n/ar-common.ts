@@ -14,6 +14,7 @@ export const COMMON: Dictionary = {
   "Show navigation": "إظهار القائمة الجانبية",
   "Hide navigation": "إخفاء القائمة الجانبية",
   "Menu|toggle": "القائمة",
+  "Close the menu": "إغلاق القائمة",
   Menu: "المنيو",
   Override: "سعر خاص",
   "Menu Manager": "مدير المنيو",

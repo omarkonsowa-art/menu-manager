@@ -133,7 +133,7 @@ export function LangProvider({ children }: { children: (lang: Lang) => ReactNode
       const onScreen = (els: HTMLElement[]) =>
         els.filter((el) => {
           const r = el.getBoundingClientRect();
-          return r.bottom > 0 && r.top < innerHeight && r.width > 0;
+          return r.bottom > 0 && r.top < innerHeight && r.width > 0 && getComputedStyle(el).visibility !== "hidden";
         });
       // Leading edge first: going right, the piece furthest right moves first (and the reverse going left).
       const lead = (els: HTMLElement[]) => {

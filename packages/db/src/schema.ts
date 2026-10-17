@@ -384,6 +384,21 @@ export const qrCodes = pgTable("qr_codes", {
   uniqueIndex("qr_codes_active_table").on(t.branchId, t.table).where(sql`${t.active} and ${t.table} is not null`),
 ]);
 
+/**
+ * A multi-brand QR code for one location where an organization runs several brands side by side (a
+ * food court, a shared building). It opens a page where guests choose a brand, then that brand's
+ * branch menu. Optional and organization-level; branch and table codes never pass through it.
+ */
+export const placeCodes = pgTable("place_codes", {
+  token: text("token").primaryKey(),
+  organizationId: text("organization_id").notNull().references(() => organizations.id),
+  label: text("label").notNull().default(""),
+  /** The branches it lists, in the order guests see their brands. At most one branch per brand. */
+  branchIds: jsonb("branch_ids").$type<string[]>().notNull(),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
 export const publications = pgTable("publications", {
   id: id(),
   branchId: text("branch_id").notNull().references(() => branches.id),
@@ -696,4 +711,23 @@ export const scheduledReleases = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("scheduled_releases_due").on(t.status, t.scheduledAt), index("scheduled_releases_branch").on(t.branchId, t.scheduledAt)],
+);
+
+/**
+ * Feature suggestions people send from Your account. Only super admins read them, in the platform
+ * console, most important first. Deleting an organization deletes its people's suggestions.
+ */
+export const featureSuggestions = pgTable(
+  "feature_suggestions",
+  {
+    id: id(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** Null when a platform admin sent it. */
+    organizationId: text("organization_id").references(() => organizations.id),
+    title: text("title").notNull(),
+    details: text("details").notNull().default(""),
+    importance: text("importance", { enum: ["low", "medium", "high", "urgent"] }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("feature_suggestions_user_time").on(t.userId, t.createdAt)],
 );

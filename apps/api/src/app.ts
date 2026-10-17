@@ -7,7 +7,7 @@ import { loadBranchStates, loadCatalog, getBranchProduct, getBranchWithBrand } f
 import { nextRestock } from "./restock";
 import { forgetNextRelease } from "./release-timer";
 import { acceptImport, createImportJob } from "./imports";
-import { aiBudget, createAiImportJob, estimateAiImport, mediaTypeOf } from "./ai-import";
+import { DEFAULT_AI_CONFIG, aiBudget, createAiImportJob, creditsFor, estimateAiImport, mediaTypeOf } from "./ai-import";
 import { draftSnapshot, publishAvailability } from "./publish";
 import { audit } from "./audit";
 import { newQrToken, newId } from "./ids";
@@ -29,10 +29,12 @@ import { registerOpsRoutes } from "./routes/ops";
 import { registerScheduleRoutes } from "./routes/schedules";
 import { registerDesignRoutes } from "./routes/design";
 import { registerSupportRoutes } from "./routes/support";
+import { registerSuggestionRoutes } from "./routes/suggestions";
 import { READ_METHODS, SUPPORT_ENDED, SUPPORT_HEADER, SUPPORT_READ_ONLY, supportPrincipal } from "./support";
 import { registerScheduledReleaseRoutes } from "./routes/scheduled-releases";
 import { registerExportRoutes } from "./routes/export";
 import { registerPickerRoutes } from "./picker";
+import { registerPlaceRoutes } from "./places";
 import { registerOptionRoutes } from "./routes/options";
 import { registerMediaRoutes } from "./routes/media";
 import { registerCatalogRoutes, internalRef } from "./routes/catalog";
@@ -116,6 +118,7 @@ export function createApi(deps: ApiDeps) {
   registerPlatformRoutes(app, deps);
   registerTeamRoutes(app, deps);
   registerSupportRoutes(app, deps);
+  registerSuggestionRoutes(app, deps);
   sweepStale = registerApprovalRoutes(app, deps).sweepStale;
   registerAuditRoutes(app, deps);
   registerQrRoutes(app, deps);
@@ -129,6 +132,7 @@ export function createApi(deps: ApiDeps) {
   registerScheduledReleaseRoutes(app, deps);
   registerExportRoutes(app, deps);
   registerPickerRoutes(app, deps);
+  registerPlaceRoutes(app, deps);
   registerOptionRoutes(app, deps);
   registerMediaRoutes(app, deps);
   registerCatalogRoutes(app, deps);
@@ -207,7 +211,9 @@ export function createApi(deps: ApiDeps) {
     demand(p, "import.run", await importTarget(db, p, c.req.param("id")));
     const [job] = await db.select().from(importJobs).where(eq(importJobs.id, c.req.param("id")));
     if (!job) throw notFound("Import");
-    return c.json(job);
+    // Restaurants see AI use in credits; the dollar cost stays on the super admin's cost page.
+    const { aiCostMicroUsd, ...shown } = job;
+    return c.json({ ...shown, aiCredits: creditsFor(deps.ai?.config ?? DEFAULT_AI_CONFIG, Number(aiCostMicroUsd ?? 0)) });
   });
 
   /** Accepting writes master content and prices, so it needs those capabilities as well as import.run. */

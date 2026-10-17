@@ -1,0 +1,35 @@
+import type { Dictionary } from "./phrase";
+
+/** Feature suggestions: the form on Your account, the console list, and the server's messages about them. */
+export const SUGGESTIONS: Dictionary = {
+  "Suggest a feature": "اقترح ميزة",
+  "Missing something, or found a step that could be easier? Tell us and say how much it matters to you.": "ناقصك حاجة، أو فيه خطوة ممكن تبقى أسهل؟ قول لنا وحدد أهميتها بالنسبة لك.",
+  "Thanks, your suggestion was sent.": "شكرًا، تم إرسال اقتراحك.",
+  "What would you like?": "عايز إيه؟",
+  "For example: copy a dish to another brand": "مثلًا: نسخ طبق لبراند تاني",
+  "Details (optional)": "التفاصيل (اختياري)",
+  "What are you trying to do, and what gets in the way today?": "بتحاول تعمل إيه، وإيه اللي معطلك النهارده؟",
+  "How important is it?": "أهميته قد إيه؟",
+  Low: "منخفضة",
+  Medium: "متوسطة",
+  High: "عالية",
+  Urgent: "عاجلة",
+  "Nice to have, whenever there's time.": "حلو لو اتعمل، وقت ما يكون فيه وقت.",
+  "Would make everyday work easier.": "هيسهّل الشغل اليومي.",
+  "Slows the team down often.": "بيعطّل الفريق كتير.",
+  "Blocks work or service right now.": "واقف عليه الشغل أو الخدمة دلوقتي.",
+  "Pick one.": "اختار واحدة.",
+  "Choose how important it is": "اختار أهميته قد إيه",
+  "Send suggestion": "إرسال الاقتراح",
+  "What you've sent": "اقتراحاتك اللي بعتها",
+  "Feature suggestions": "اقتراحات الميزات",
+  "Sent from Your account by restaurant teams and admins. Most important first, then newest. Each new one is also emailed to super admins.": "مرسلة من صفحة حسابك بواسطة فرق المطاعم والمشرفين. الأهم الأول، وبعدين الأحدث. وكل اقتراح جديد بيتبعت كمان بالإيميل للمشرفين العامين.",
+  "No suggestions yet.": "لسه مفيش اقتراحات.",
+  "{name} ({email}) · {org} · {date}": "{name} ({email}) · {org} · {date}",
+  Platform: "المنصة",
+  // Server messages (apps/api/src/routes/suggestions.ts)
+  "Give your suggestion a short title": "اكتب عنوان قصير لاقتراحك",
+  "Keep the title under 120 characters": "خلي العنوان أقل من 120 حرف",
+  "Keep the details under 4,000 characters": "خلي التفاصيل أقل من 4,000 حرف",
+  "Support access is read-only": "وصول الدعم للقراءة فقط",
+};

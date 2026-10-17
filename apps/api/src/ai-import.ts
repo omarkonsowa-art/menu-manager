@@ -41,6 +41,11 @@ export interface AiImportConfig {
   jobCeilingUsd: number;
   /** All AI imports of an organization in a calendar month (UTC). */
   orgMonthlyCeilingUsd: number;
+  /**
+   * What one AI credit stands for in real Claude API cost. Restaurants only ever see credits, so a price
+   * change at Anthropic or a later markup changes this one number, not every screen.
+   */
+  usdPerCredit: number;
   /** Paid AI imports per branch per month, counted across each brand's branches. */
   jobsPerBranchPerMonth: number;
   backoffMs?: number;
@@ -52,10 +57,12 @@ export const DEFAULT_AI_CONFIG: AiImportConfig = {
   maxRetries: 2,
   maxBytes: 20 * 1024 * 1024,
   maxPages: 15,
-  inputUsdPerMTok: 3,
-  outputUsdPerMTok: 15,
+  // Claude Sonnet 5.5 list prices (Anthropic API, checked 15 October 2026).
+  inputUsdPerMTok: 2,
+  outputUsdPerMTok: 10,
   jobCeilingUsd: 1,
   orgMonthlyCeilingUsd: 20,
+  usdPerCredit: 0.01,
   jobsPerBranchPerMonth: 3,
 };
 
@@ -78,6 +85,7 @@ export function aiImportFromEnv(env: Record<string, string | undefined>, fetchIm
       outputUsdPerMTok: num("IMPORT_AI_OUTPUT_USD_PER_MTOK", d.outputUsdPerMTok),
       jobCeilingUsd: num("IMPORT_AI_JOB_CEILING_USD", d.jobCeilingUsd),
       orgMonthlyCeilingUsd: num("IMPORT_AI_ORG_MONTHLY_CEILING_USD", d.orgMonthlyCeilingUsd),
+      usdPerCredit: num("IMPORT_AI_USD_PER_CREDIT", d.usdPerCredit) || d.usdPerCredit,
       jobsPerBranchPerMonth: num("IMPORT_AI_JOBS_PER_BRANCH_PER_MONTH", d.jobsPerBranchPerMonth),
       maxPages: num("IMPORT_AI_MAX_PAGES", d.maxPages),
     },
@@ -85,7 +93,10 @@ export function aiImportFromEnv(env: Record<string, string | undefined>, fetchIm
 }
 
 const micro = (usd: number) => Math.round(usd * 1_000_000);
-const usd = (micros: number) => Math.round(micros) / 1_000_000;
+/** Credits a cost uses, rounded up so a job never shows as free when it wasn't. */
+export const creditsFor = (c: Pick<AiImportConfig, "usdPerCredit">, micros: number) => (micros > 0 ? Math.ceil(micros / micro(c.usdPerCredit) - 1e-9) : 0);
+/** Whole credits an allowance holds, rounded down. */
+const creditsIn = (c: Pick<AiImportConfig, "usdPerCredit">, micros: number) => Math.max(0, Math.floor(micros / micro(c.usdPerCredit) + 1e-9));
 const costMicros = (c: AiImportConfig, u: Usage) => Math.round(u.input_tokens * c.inputUsdPerMTok + u.output_tokens * c.outputUsdPerMTok);
 
 /** File type from the upload, falling back to the extension (phones often send no type). */
@@ -119,10 +130,10 @@ export async function aiBudget(db: Db, ai: AiImport, orgId: string, brandId: str
   const jobsAllowed = Math.max(1, b?.n ?? 0) * ai.config.jobsPerBranchPerMonth;
   return {
     month: since.toISOString().slice(0, 7),
-    spentUsd: usd(spentMicros),
-    monthCeilingUsd: ai.config.orgMonthlyCeilingUsd,
-    remainingUsd: usd(Math.max(0, micro(ai.config.orgMonthlyCeilingUsd) - spentMicros)),
-    jobCeilingUsd: ai.config.jobCeilingUsd,
+    spentCredits: creditsFor(ai.config, spentMicros),
+    monthCredits: creditsIn(ai.config, micro(ai.config.orgMonthlyCeilingUsd)),
+    remainingCredits: creditsIn(ai.config, micro(ai.config.orgMonthlyCeilingUsd) - spentMicros),
+    jobCredits: creditsIn(ai.config, micro(ai.config.jobCeilingUsd)),
     jobsThisMonth: jobs?.n ?? 0,
     jobsAllowed,
     maxPages: ai.config.maxPages,
@@ -136,12 +147,14 @@ export interface AiEstimate {
   cached: boolean;
   pages: number | null;
   inputTokens: number | null;
-  /** Most the job can cost (every attempt using its full answer length), capped by the job ceiling. */
-  maxCostUsd: number;
-  /** One attempt with its full answer length: what a normal run costs at most. */
-  likelyMaxCostUsd: number;
+  /** Most credits the job can use (every attempt using its full answer length), capped by the job ceiling. */
+  maxCredits: number;
+  /** One attempt with its full answer length: what a normal run uses at most. */
+  likelyMaxCredits: number;
   allowed: boolean;
   reason: string | null;
+  /** Why it isn't allowed, so the dashboard can say it in the reader's language. */
+  reasonCode?: "job_limit" | "month_left" | "jobs_used" | null;
   budget: Omit<Awaited<ReturnType<typeof aiBudget>>, "spentMicros">;
 }
 
@@ -169,7 +182,7 @@ async function prepare(db: Db, ai: AiImport, orgId: string, brandId: string, fil
     .from(aiExtractions)
     .where(and(eq(aiExtractions.organizationId, orgId), eq(aiExtractions.fileHash, hash), eq(aiExtractions.model, c.model), eq(aiExtractions.promptVersion, PROMPT_VERSION)));
   if (hit) {
-    return { bytes, mediaType, hash, cached: hit.result as ExtractedMenu, estimate: { cached: true, pages, inputTokens: null, maxCostUsd: 0, likelyMaxCostUsd: 0, allowed: true, reason: null, budget } };
+    return { bytes, mediaType, hash, cached: hit.result as ExtractedMenu, estimate: { cached: true, pages, inputTokens: null, maxCredits: 0, likelyMaxCredits: 0, allowed: true, reason: null, reasonCode: null, budget } };
   }
 
   // Counting tokens is free and exact, so the job is priced before anything is paid.
@@ -177,11 +190,13 @@ async function prepare(db: Db, ai: AiImport, orgId: string, brandId: string, fil
   const { input_tokens } = await ai.client.countTokens(countable);
   const perAttempt = costMicros(c, { input_tokens, output_tokens: c.maxTokens });
   const remaining = micro(c.orgMonthlyCeilingUsd) - spentMicros;
+  const reasonCode: AiEstimate["reasonCode"] =
+    perAttempt > micro(c.jobCeilingUsd) ? "job_limit" : perAttempt > remaining ? "month_left" : budget.jobsThisMonth >= budget.jobsAllowed ? "jobs_used" : null;
   const reason =
     perAttempt > micro(c.jobCeilingUsd)
-      ? `Reading this file could cost up to $${usd(perAttempt)}, more than the $${c.jobCeilingUsd} limit per import. Upload fewer pages.`
+      ? `Reading this file could use up to ${creditsFor(c, perAttempt)} credits, more than the ${budget.jobCredits}-credit limit per import. Upload fewer pages.`
       : perAttempt > remaining
-        ? `This month's AI import budget has $${usd(Math.max(0, remaining))} left, and this file could cost up to $${usd(perAttempt)}.`
+        ? `This month's AI credits have ${budget.remainingCredits} left, and this file could use up to ${creditsFor(c, perAttempt)}.`
         : budget.jobsThisMonth >= budget.jobsAllowed
           ? `This brand has used its ${budget.jobsAllowed} AI imports for this month.`
           : null;
@@ -194,10 +209,11 @@ async function prepare(db: Db, ai: AiImport, orgId: string, brandId: string, fil
       cached: false,
       pages,
       inputTokens: input_tokens,
-      maxCostUsd: usd(Math.min(perAttempt * (1 + c.maxRetries), micro(c.jobCeilingUsd))),
-      likelyMaxCostUsd: usd(perAttempt),
+      maxCredits: creditsFor(c, Math.min(perAttempt * (1 + c.maxRetries), micro(c.jobCeilingUsd))),
+      likelyMaxCredits: creditsFor(c, perAttempt),
       allowed: !reason,
       reason,
+      reasonCode,
       budget,
     },
   };
@@ -234,7 +250,7 @@ export async function createAiImportJob(db: Db, ai: AiImport, orgId: string, bra
         // Each retry must still fit in what is left of the job and the month at its most expensive.
         beforeAttempt: (n) => {
           if (n > 1 && (spent.micros + perAttempt > micro(c.jobCeilingUsd) || spent.micros + perAttempt > monthLeft)) {
-            throw new Error("Stopped before going over the AI budget");
+            throw new Error("Stopped before using more AI credits than allowed");
           }
           spent.attempts = n;
         },
@@ -252,7 +268,7 @@ export async function createAiImportJob(db: Db, ai: AiImport, orgId: string, bra
         id, brandId, fileName: file.name, status: "failed", preview: {}, kind: "ai", fileHash: prep.hash, aiModel: c.model,
         aiAttempts: spent.attempts, aiInputTokens: spent.input, aiOutputTokens: spent.output, aiCostMicroUsd: spent.micros, error: message, createdBy: by.actor,
       });
-      await audit(db, { ...by, action: "import.ai_failed", entity: "brand", entityId: brandId, after: { jobId: id, fileName: file.name, attempts: spent.attempts, costUsd: usd(spent.micros), error: message } });
+      await audit(db, { ...by, action: "import.ai_failed", entity: "brand", entityId: brandId, after: { jobId: id, fileName: file.name, attempts: spent.attempts, credits: creditsFor(c, spent.micros), error: message } });
       throw new HTTPException(502, { message: `Couldn't read this file: ${message}` });
     }
   }
@@ -271,6 +287,6 @@ export async function createAiImportJob(db: Db, ai: AiImport, orgId: string, bra
     aiAttempts: spent.attempts, aiInputTokens: spent.input, aiOutputTokens: spent.output, aiCostMicroUsd: spent.micros, createdBy: by.actor,
   };
   await db.insert(importJobs).values(job);
-  await audit(db, { ...by, action: "import.ai", entity: "brand", entityId: brandId, after: { jobId: id, fileName: file.name, cached: !!prep.cached, attempts: spent.attempts, costUsd: usd(spent.micros), products: preview.stats.products } });
-  return { id, preview, cost: { usd: usd(spent.micros), inputTokens: spent.input, outputTokens: spent.output, attempts: spent.attempts, cached: !!prep.cached } };
+  await audit(db, { ...by, action: "import.ai", entity: "brand", entityId: brandId, after: { jobId: id, fileName: file.name, cached: !!prep.cached, attempts: spent.attempts, credits: creditsFor(c, spent.micros), products: preview.stats.products } });
+  return { id, preview, cost: { credits: creditsFor(c, spent.micros), inputTokens: spent.input, outputTokens: spent.output, attempts: spent.attempts, cached: !!prep.cached } };
 }
