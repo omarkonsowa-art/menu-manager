@@ -6,6 +6,7 @@ import type { AuditActor } from "./audit";
 import type { Mailer } from "./email/mailer";
 import type { AiImport } from "./ai-import";
 import type { MenuStore } from "./store";
+import type { UsageSources } from "./ops-usage";
 
 export interface ApiDeps {
   db: Db;
@@ -24,6 +25,8 @@ export interface ApiDeps {
   internalToken?: string;
   /** Reading PDFs and photos with Claude. Missing: those uploads are refused. */
   ai?: AiImport | null;
+  /** Read-only usage from Cloudflare and Neon for the cost page. Missing: the page estimates instead. */
+  usage?: UsageSources;
 }
 
 export type AppEnv = { Variables: { principal: Principal | null; sessionToken: string | null } };

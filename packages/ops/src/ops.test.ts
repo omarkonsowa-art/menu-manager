@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { availability, DEFAULT_PRICES, estimateCosts, HOURLY_SHARE, loadPlan, normalizePrices, STRESS, type UptimeCheck } from "./index";
+import { availability, awakeMinutes, databaseCost, databaseUsage, DEFAULT_PRICES, estimateCosts, HOURLY_SHARE, loadPlan, normalizePrices, plannedAwakeHours, STRESS, upgradeStoredPrices, type UptimeCheck } from "./index";
 
 describe("cost estimate", () => {
   const usage = [
@@ -12,8 +12,9 @@ describe("cost estimate", () => {
   it("shares fixed plans by visits, and AI across the brand's branches", () => {
     const r = estimateCosts(usage, ai, DEFAULT_PRICES, 30);
     const [a, b, c] = r.branches;
-    expect(a!.cost.fixedShare).toBe(18_000_000);
-    expect(b!.cost.fixedShare).toBe(6_000_000);
+    // $6.20 of plans a month (Workers $5, domain $1.20), shared 3:1.
+    expect(a!.cost.fixedShare).toBe(4_650_000);
+    expect(b!.cost.fixedShare).toBe(1_550_000);
     expect(c!.cost.fixedShare).toBe(0);
     expect(a!.cost.ai).toBe(300_000);
     expect(b!.cost.ai).toBe(100_000);
@@ -31,11 +32,31 @@ describe("cost estimate", () => {
   it("at 1.5 million visits a year, usage beyond the allowances is charged", () => {
     const month = [{ branchId: "all", brandId: "x", visits: 125_000, events: 3_125_000, publishes: 300 }];
     const r = estimateCosts(month, [], DEFAULT_PRICES, 30);
-    // 625,000 worker requests stay inside 10M, but 1.125M queue operations pass the 1M allowance.
+    // 5.25M worker requests, 5.1M KV reads and 2.6M R2 reads stay inside the plan; 1.125M queue
+    // operations pass the 1M allowance by $0.05.
+    expect(r.units).toMatchObject({ workerRequests: 5_250_000, kvReads: 5_125_000, r2ClassB: 2_562_500, cpuMs: 15_750_000, queueOperations: 1_125_000 });
     expect(r.total.menuDelivery).toBe(0);
+    expect(r.total.media).toBe(0);
     expect(r.total.analytics).toBe(50_000);
-    expect(r.total.fixedShare).toBe(24_000_000);
-    expect(r.per1000Visits).toBe(192_400);
+    expect(r.total.fixedShare).toBe(6_200_000);
+    expect(r.per1000Visits).toBe(50_000);
+  });
+
+  it("photos are their own line, and only branches with analytics pay for it", () => {
+    const big = [
+      { branchId: "a", brandId: "x", visits: 400_000, events: 0, publishes: 0 },
+      { branchId: "b", brandId: "x", visits: 400_000, events: 10_000_000, publishes: 0 },
+    ];
+    const r = estimateCosts(big, [], DEFAULT_PRICES, 30);
+    const [a, b] = r.branches;
+    expect(a!.cost.media).toBeGreaterThan(0);
+    expect(a!.cost.analytics).toBe(0);
+    expect(b!.cost.analytics).toBeGreaterThan(0);
+  });
+
+  it("shares the database by visits", () => {
+    const r = estimateCosts(usage, [], DEFAULT_PRICES, 30, { database: { totalMicroUsd: 8_000_000 } });
+    expect(r.branches.map((x) => x.cost.database)).toEqual([6_000_000, 2_000_000, 0]);
   });
 
   it("an edited price list keeps defaults for missing values and refuses bad ones", () => {
@@ -43,6 +64,45 @@ describe("cost estimate", () => {
     expect(p.perVisit.workerRequests).toBe(7);
     expect(p.perVisit.kvReads).toBe(DEFAULT_PRICES.perVisit.kvReads);
     expect(() => normalizePrices({ perVisit: { kvReads: -1 } })).toThrow(/perVisit.kvReads/);
+  });
+});
+
+describe("database", () => {
+  const min = 60_000;
+  it("is awake from each piece of work until it has slept 5 minutes later", () => {
+    expect(awakeMinutes([], 5)).toBe(0);
+    expect(awakeMinutes([0], 5)).toBe(5);
+    // Work at 0, 3 and 20 minutes: awake 0-8 and 20-25.
+    expect(awakeMinutes([20 * min, 0, 3 * min], 5)).toBe(13);
+  });
+
+  it("costs nothing on the Free plan and bills hours and storage on Launch", () => {
+    const u = databaseUsage([0], 2e9, DEFAULT_PRICES, 30);
+    // 5 minutes of work plus 30 unseen minutes a day for 30 days = 15.08 h at 0.25 compute units.
+    expect(u.awakeHours).toBeCloseTo(15.083, 2);
+    expect(u.computeHours).toBeCloseTo(3.77, 2);
+    const free = databaseCost(u, DEFAULT_PRICES, 30);
+    expect(free).toMatchObject({ plan: "Free", totalMicroUsd: 0 });
+    expect(free.freeComputeUsed).toBeCloseTo(0.0377, 3);
+    const launch = databaseCost(u, { ...DEFAULT_PRICES, database: { ...DEFAULT_PRICES.database, plan: 1 } }, 30);
+    expect(launch.computeMicroUsd).toBe(Math.round(u.computeHours * 106_000));
+    expect(launch.storageMicroUsd).toBe(700_000);
+  });
+
+  it("with analytics on at 1.5 million visits a year, guests keep it awake most of the day", () => {
+    const on = plannedAwakeHours(4110, true, DEFAULT_PRICES);
+    const off = plannedAwakeHours(4110, false, DEFAULT_PRICES);
+    expect(on / 30).toBeGreaterThan(18);
+    expect(off / 30).toBeLessThan(5);
+  });
+
+  it("an old saved price list takes the new usage and drops the flat database charge", () => {
+    const old = { fixedMonthlyMicroUsd: { "Cloudflare Workers paid plan": 5_000_000, "Postgres (Neon, entry paid plan)": 19_000_000 }, perVisit: { workerRequests: 5, kvReads: 2 } };
+    const p = normalizePrices(upgradeStoredPrices(old));
+    expect(p.fixedMonthlyMicroUsd).toEqual({ "Cloudflare Workers paid plan": 5_000_000 });
+    expect(p.perVisit.workerRequests).toBe(DEFAULT_PRICES.perVisit.workerRequests);
+    expect(p.version).toBe(2);
+    expect(upgradeStoredPrices(p)).toBe(p);
   });
 });
 
