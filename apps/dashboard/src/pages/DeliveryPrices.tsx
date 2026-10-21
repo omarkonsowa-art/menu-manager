@@ -82,7 +82,7 @@ export function DeliveryPrices() {
       <div className="page-head">
         <div>
           <h1>{t("Delivery prices")}</h1>
-          <p className="muted">{t("Talabat, Breadfast and other delivery app prices for each branch. Guests never see them: they go to Deyafa with the export on the Import page.")}</p>
+          <p className="muted">{t("Talabat, Breadfast and other delivery app prices for each branch. Guests never see them: they go to Deyafa with the export on the Export page.")}</p>
         </div>
       </div>
       <section className="card stack">

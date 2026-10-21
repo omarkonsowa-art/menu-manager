@@ -36,6 +36,7 @@ import { READ_METHODS, SUPPORT_ENDED, SUPPORT_HEADER, SUPPORT_READ_ONLY, support
 import { registerScheduledReleaseRoutes } from "./routes/scheduled-releases";
 import { registerExportRoutes } from "./routes/export";
 import { registerChannelPriceRoutes } from "./routes/channel-prices";
+import { registerMenuSheetRoutes } from "./routes/menu-sheet";
 import { registerPickerRoutes } from "./picker";
 import { registerPlaceRoutes } from "./places";
 import { registerOptionRoutes } from "./routes/options";
@@ -126,6 +127,7 @@ export function createApi(deps: ApiDeps) {
   registerAuditRoutes(app, deps);
   registerQrRoutes(app, deps);
   registerChannelPriceRoutes(app, deps);
+  registerMenuSheetRoutes(app, deps);
   registerAnalyticsRoutes(app, deps);
   registerOpsRoutes(app, deps);
   registerScheduleRoutes(app, deps);

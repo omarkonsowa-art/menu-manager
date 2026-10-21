@@ -337,20 +337,3 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
 }
 
 /** Download the last Deyafa file with today's prices written in, ready to load into the POS. */
-export function PosExport({ brandId }: { brandId: string }) {
-  return (
-    <section className="card">
-      <h2>{t("Export to Deyafa")}</h2>
-      <p className="muted">
-        {t(
-          "Downloads the last Deyafa file you imported with the current dish, branch, Talabat and Breadfast prices written in. Everything else in the file stays exactly as Deyafa made it, so it can be loaded straight back into the POS. Prices are taken from the catalog, including changes not published yet.",
-        )}
-      </p>
-      <div className="row-end">
-        <a className="button ghost" href={`/api/pos/deyafa/export?brandId=${encodeURIComponent(brandId)}`} download>
-          {t("Download Deyafa file")}
-        </a>
-      </div>
-    </section>
-  );
-}

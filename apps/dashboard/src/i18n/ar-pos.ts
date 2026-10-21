@@ -72,8 +72,8 @@ export const POS: Dictionary = {
     "ينزّل آخر ملف ضيافة قمت باستيراده بعد كتابة أسعار الأصناف والفروع وطلبات وبريد فاست الحالية فيه. كل شيء آخر في الملف يبقى كما صنعته ضيافة تمامًا، فيمكن تحميله مباشرة في نظام الكاشير. الأسعار مأخوذة من المنيو الأساسي، بما فيها التغييرات التي لم تُنشر بعد.",
   "Download Deyafa file": "تنزيل ملف ضيافة",
   "Delivery prices": "أسعار التوصيل",
-  "Talabat, Breadfast and other delivery app prices for each branch. Guests never see them: they go to Deyafa with the export on the Import page.":
-    "أسعار طلبات وبريد فاست وتطبيقات التوصيل الأخرى لكل فرع. الضيوف لا يرونها أبدًا: تذهب إلى ضيافة مع التصدير من صفحة الاستيراد.",
+  "Talabat, Breadfast and other delivery app prices for each branch. Guests never see them: they go to Deyafa with the export on the Export page.":
+    "أسعار طلبات وبريد فاست وتطبيقات التوصيل الأخرى لكل فرع. الضيوف لا يرونها أبدًا: تذهب إلى ضيافة مع التصدير من صفحة التصدير.",
   "This brand has no branches yet.": "لا توجد فروع لهذا البراند بعد.",
   "the delivery prices": "أسعار التوصيل",
   "No dishes on this branch's menu yet.": "لا توجد أصناف في منيو هذا الفرع بعد.",
@@ -85,4 +85,23 @@ export const POS: Dictionary = {
     few: "تم حفظ {n} أسعار توصيل.",
     other: "تم حفظ {n} سعر توصيل.",
   },
+  "Import from": "الاستيراد من",
+  "Excel sheet (.xlsx)": "ملف إكسل (.xlsx)",
+  "Deyafa POS (.xls)": "نظام ضيافة (.xls)",
+  "PDF or photos of the printed menu": "ملف PDF أو صور المنيو المطبوع",
+  "PDF or photos (not switched on yet)": "ملف PDF أو صور (غير مفعّل بعد)",
+  "Foodics (coming soon)": "فودكس (قريبًا)",
+  "Excel sheet": "ملف إكسل",
+  "Deyafa menu export": "ملف المنيو المصدَّر من ضيافة",
+  "PDF or photo": "ملف PDF أو صورة",
+  "Download the blank template": "تنزيل النموذج الفارغ",
+  "The menu export from Deyafa, as it comes. You'll match its price lists to your branches, then review the dishes before anything changes.":
+    "ملف المنيو المصدَّر من ضيافة كما هو. ستربط قوائم أسعاره بفروعك، ثم تراجع الأصناف قبل أن يتغير أي شيء.",
+  Export: "تصدير",
+  "Export to": "التصدير إلى",
+  "Download the menu of {brand} as a file. Prices come from the catalog, including changes not published yet.":
+    "نزّل منيو {brand} كملف. الأسعار مأخوذة من المنيو الأساسي، بما فيها التغييرات التي لم تُنشر بعد.",
+  "Every dish of the master catalog with its sections, descriptions, master price and options, in the same columns as the import template. Edit it and import it back on the Import page.":
+    "كل أصناف المنيو الأساسي بأقسامها ووصفها وسعرها الأساسي واختياراتها، بنفس أعمدة نموذج الاستيراد. عدّله ثم استورده مرة أخرى من صفحة الاستيراد.",
+  "Download Excel sheet": "تنزيل ملف الإكسل",
 };

@@ -425,6 +425,8 @@ button.small-button { padding: 4px 12px; font-size: 0.82rem; min-height: 0; }
 .pos-pick input[type="checkbox"] { width: auto; }
 .channel-price { width: 96px; text-align: end; }
 .channel-price[aria-invalid="true"] { border-color: var(--danger, #c0392b); }
+.template-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.export-format { max-width: 420px; }
 .grow { flex: 1 1 260px; }
 tr.ended { opacity: 0.6; }
 .problems { margin: 0; padding-inline-start: 20px; }
