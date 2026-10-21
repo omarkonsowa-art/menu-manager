@@ -6,12 +6,21 @@ import { useSession } from "../session";
 import { PublishLink } from "../PublishLink";
 import { Notice, useAction, useLoad } from "../ui";
 import { locale, nm, t, tn, tx } from "../i18n";
-import { PosExport, PosImport } from "./PosImport";
+import { PosImport } from "./PosImport";
+import { Select } from "../Select";
 
 const SEVERITY = { error: "Must fix", warning: "Check", info: "Note" } as const;
 /** Excel sheets, including old .xls files such as Deyafa POS menu exports. */
 const SHEET = /\.xlsx?$/i;
 const AI_TYPES = "application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp";
+
+/** What the person is importing from; it picks which files the file box offers and the help shown. */
+type Source = "excel" | "deyafa" | "ai" | "foodics";
+const ACCEPT: Record<Exclude<Source, "foodics">, string> = {
+  excel: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  deyafa: ".xls,application/vnd.ms-excel",
+  ai: AI_TYPES,
+};
 /** Why a file can't be read, in the reader's language; the server's English when the reason is new. */
 function refusal(e: AiEstimate) {
   const b = e.budget;
@@ -44,6 +53,7 @@ export function Import() {
   const brand = brands.find((b) => b.id === brandId);
   const { can } = useSession();
   const budget = useLoad(() => get<AiBudget>(`/brands/${brandId}/imports/ai-budget`), [brandId]);
+  const [source, setSource] = useState<Source>("excel");
   const [file, setFile] = useState<File | null>(null);
   const [estimate, setEstimate] = useState<AiEstimate | null>(null);
   const [job, setJob] = useState<ImportJob | null>(null);
@@ -156,19 +166,40 @@ export function Import() {
 
       <form className="card stack" onSubmit={upload}>
         <label>
-          {ai ? t("Menu file (.xlsx, a Deyafa .xls, PDF, or a photo)") : t("Spreadsheet (.xlsx, or a Deyafa .xls)")}
-          <input
-            key={inputKey}
-            type="file"
-            accept={`.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xls,application/vnd.ms-excel${ai ? `,${AI_TYPES}` : ""}`}
-            onChange={(e) => pick(e.target.files?.[0] ?? null)}
-          />
+          {t("Import from")}
+          <Select
+            value={source}
+            onChange={(e) => {
+              setSource(e.target.value as Source);
+              pick(null);
+            }}
+          >
+            <option value="excel">{t("Excel sheet (.xlsx)")}</option>
+            <option value="deyafa">{t("Deyafa POS (.xls)")}</option>
+            <option value="ai" disabled={budget.data !== null && !ai}>
+              {ai || !budget.data ? t("PDF or photos of the printed menu") : t("PDF or photos (not switched on yet)")}
+            </option>
+            <option value="foodics" disabled>
+              {t("Foodics (coming soon)")}
+            </option>
+          </Select>
         </label>
-        <small className="muted">
-          {t("Sheet columns: Category English/Arabic, Plate English/Arabic Name, English/Arabic Description, Price, then Addition name/Arabic/price groups.")}
-          {ai && ` ${t("Photos and PDFs are read by Claude and every dish must be checked against the original.")}`}
-        </small>
-        {budget.data && !budget.data.enabled && <small className="muted">{t("Reading PDFs and photos isn't switched on yet, so only Excel sheets can be imported.")}</small>}
+        {source !== "foodics" && (
+          <label>
+            {source === "excel" ? t("Excel sheet") : source === "deyafa" ? t("Deyafa menu export") : t("PDF or photo")}
+            <input key={inputKey} type="file" accept={ACCEPT[source]} onChange={(e) => pick(e.target.files?.[0] ?? null)} />
+          </label>
+        )}
+        {source === "excel" && (
+          <div className="template-row">
+            <small className="muted">{t("Sheet columns: Category English/Arabic, Plate English/Arabic Name, English/Arabic Description, Price, then Addition name/Arabic/price groups.")}</small>
+            <a className="button ghost" href="/api/import-template" download>
+              {t("Download the blank template")}
+            </a>
+          </div>
+        )}
+        {source === "deyafa" && <small className="muted">{t("The menu export from Deyafa, as it comes. You'll match its price lists to your branches, then review the dishes before anything changes.")}</small>}
+        {source === "ai" && <small className="muted">{t("Photos and PDFs are read by Claude and every dish must be checked against the original.")}</small>}
 
         {estimate && (
           <Notice kind={estimate.allowed ? "info" : "error"}>
@@ -318,7 +349,6 @@ export function Import() {
           </div>
         </section>
       )}
-      {can("import.run") && <PosExport brandId={brandId!} />}
     </>
   );
 }

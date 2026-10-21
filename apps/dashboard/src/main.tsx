@@ -9,6 +9,7 @@ import { Catalog } from "./pages/Catalog";
 import { BranchMenu } from "./pages/BranchMenu";
 import { Publish } from "./pages/Publish";
 import { Import } from "./pages/Import";
+import { Export } from "./pages/Export";
 import { Menus } from "./pages/Menus";
 import { MenuHours } from "./pages/MenuHours";
 import { Promotions } from "./pages/Promotions";
@@ -106,6 +107,7 @@ function App() {
         <Route path="/" element={<Home />} />
         <Route path="/brands/:brandId/catalog" element={<Catalog />} />
         <Route path="/brands/:brandId/import" element={<Import />} />
+        <Route path="/brands/:brandId/export" element={<Export />} />
         <Route path="/brands/:brandId/menus" element={<Menus />} />
         <Route path="/brands/:brandId/offers" element={<Promotions />} />
         <Route path="/brands/:brandId/design" element={<Design />} />
