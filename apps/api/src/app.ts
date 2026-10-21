@@ -7,6 +7,8 @@ import { loadBranchStates, loadCatalog, getBranchProduct, getBranchWithBrand } f
 import { nextRestock } from "./restock";
 import { forgetNextRelease } from "./release-timer";
 import { acceptImport, createImportJob } from "./imports";
+import { acceptPosImport, createPosImport, exportPos, remapPosImport, type PosAcceptBody } from "./pos";
+import { POS_ADAPTERS, detectPos, type PosProvider } from "@menu/importer";
 import { DEFAULT_AI_CONFIG, aiBudget, createAiImportJob, creditsFor, estimateAiImport, mediaTypeOf } from "./ai-import";
 import { draftSnapshot, publishAvailability } from "./publish";
 import { audit } from "./audit";
@@ -192,8 +194,43 @@ export function createApi(deps: ApiDeps) {
       if (form.get("estimate") === "1") return c.json(await estimateAiImport(db, deps.ai, t.orgId, t.brandId!, file));
       return c.json(await createAiImportJob(db, deps.ai, t.orgId, t.brandId!, file, actorOf(p)), 201);
     }
-    const job = await createImportJob(db, t.brandId!, file.name, await file.arrayBuffer(), actorOf(p));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const pos = detectPos(bytes, file.name);
+    if (pos) return c.json(await createPosImport(db, deps.store, t.orgId, t.brandId!, pos, file.name, bytes, actorOf(p)), 201);
+    const job = await createImportJob(db, t.brandId!, file.name, bytes.buffer, actorOf(p));
     return c.json(job, 201);
+  });
+
+  /** POS imports: say which branch and channel each of the file's price lists is for, and match again. */
+  app.put("/imports/:id/pos-lists", async (c) => {
+    const p = merchant(c);
+    demand(p, "import.run", await importTarget(db, p, c.req.param("id")));
+    const body = await c.req.json<{ lists?: { listId: string; branchId: string | null; channel: string }[] }>();
+    if (!Array.isArray(body.lists)) throw new HTTPException(400, { message: "Send the lists to change" });
+    return c.json(await remapPosImport(db, deps.store, c.req.param("id"), body.lists, actorOf(p)));
+  });
+
+  /**
+   * The latest uploaded POS file with the platform's current prices written in, for the brands the
+   * person can import for (?brandId= narrows it to one). Load it into the POS as is.
+   */
+  app.get("/pos/:provider/export", async (c) => {
+    const p = merchant(c);
+    const provider = c.req.param("provider");
+    if (!(provider in POS_ADAPTERS)) throw new HTTPException(404, { message: "Unknown POS" });
+    const orgId = p.user.organizationId!;
+    const only = c.req.query("brandId");
+    const orgBrands = await db.select({ id: brands.id }).from(brands).where(eq(brands.organizationId, orgId));
+    const brandIds = orgBrands.map((b) => b.id).filter((id) => (!only || id === only) && can(p, "import.run", { orgId, brandId: id }));
+    if (!brandIds.length) throw new HTTPException(403, { message: "You can't export menus for this organization" });
+    const x = await exportPos(db, deps.store, orgId, provider as PosProvider, brandIds);
+    await audit(db, { ...actorOf(p), action: "pos.export", entity: "organization", entityId: orgId, brandId: only ?? null, branchId: null, after: { provider, brandIds, baseFile: x.baseFile, changed: x.changed, skipped: x.skipped } });
+    return c.body(x.file as Uint8Array<ArrayBuffer>, 200, {
+      "content-type": x.contentType,
+      "content-disposition": `attachment; filename="export${POS_ADAPTERS[provider as PosProvider]!.extension}"; filename*=UTF-8''${encodeURIComponent(x.fileName)}`,
+      "cache-control": "no-store",
+      "x-prices-changed": String(x.changed),
+    });
   });
 
   /** This month's AI import spend and limits, shown before any paid import. */
@@ -219,7 +256,14 @@ export function createApi(deps: ApiDeps) {
   /** Accepting writes master content and prices, so it needs those capabilities as well as import.run. */
   app.post("/imports/:id/accept", async (c) => {
     const p = merchant(c);
-    demand(p, ["import.run", "catalog.edit", "price.edit"], await importTarget(db, p, c.req.param("id")));
+    const t = await importTarget(db, p, c.req.param("id"));
+    const [job] = await db.select({ kind: importJobs.kind }).from(importJobs).where(eq(importJobs.id, c.req.param("id")));
+    if (job?.kind === "deyafa") {
+      // POS imports also set branch prices.
+      demand(p, ["import.run", "catalog.edit", "price.edit", "branch.price.edit"], t);
+      return c.json(await acceptPosImport(db, c.req.param("id"), await c.req.json<PosAcceptBody>().catch(() => ({})), actorOf(p)));
+    }
+    demand(p, ["import.run", "catalog.edit", "price.edit"], t);
     return c.json(await acceptImport(db, c.req.param("id"), actorOf(p)));
   });
 

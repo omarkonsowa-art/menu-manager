@@ -1,14 +1,16 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useParams } from "react-router";
-import { ApiError, api, get, type AiBudget, type AiEstimate, type ImportIssue, type ImportJob } from "../api";
+import { ApiError, api, get, type AiBudget, type AiEstimate, type ImportIssue, type ImportJob, type PosAcceptResult, type PosImportJob } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { PublishLink } from "../PublishLink";
 import { Notice, useAction, useLoad } from "../ui";
 import { locale, nm, t, tn, tx } from "../i18n";
+import { PosExport, PosImport } from "./PosImport";
 
 const SEVERITY = { error: "Must fix", warning: "Check", info: "Note" } as const;
-const SHEET = /\.xlsx$/i;
+/** Excel sheets, including old .xls files such as Deyafa POS menu exports. */
+const SHEET = /\.xlsx?$/i;
 const AI_TYPES = "application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp";
 /** Why a file can't be read, in the reader's language; the server's English when the reason is new. */
 function refusal(e: AiEstimate) {
@@ -45,6 +47,8 @@ export function Import() {
   const [file, setFile] = useState<File | null>(null);
   const [estimate, setEstimate] = useState<AiEstimate | null>(null);
   const [job, setJob] = useState<ImportJob | null>(null);
+  const [posJob, setPosJob] = useState<PosImportJob | null>(null);
+  const [posDone, setPosDone] = useState<PosAcceptResult | null>(null);
   const [accepted, setAccepted] = useState<{ created: number; updated: number; unchanged: number; priceChanges: unknown[] } | null>(null);
   const { busy, error, setError, run } = useAction();
   const ai = budget.data?.enabled ? budget.data : null;
@@ -85,9 +89,15 @@ export function Import() {
       if (est && current.current === priced) setEstimate(est);
       return;
     }
-    const j = await run(() => send(false) as Promise<ImportJob>);
+    setPosDone(null);
+    setPosJob(null);
+    const j = await run(() => send(false) as Promise<ImportJob | PosImportJob>);
+    if (j && "kind" in j && j.kind === "deyafa") {
+      setPosJob(j);
+      return;
+    }
     if (j) {
-      setJob(j);
+      setJob(j as ImportJob);
       setEstimate(null);
       if (!isSheet) void budget.reload();
     }
@@ -146,11 +156,11 @@ export function Import() {
 
       <form className="card stack" onSubmit={upload}>
         <label>
-          {ai ? t("Menu file (.xlsx, PDF, or a photo)") : t("Spreadsheet (.xlsx)")}
+          {ai ? t("Menu file (.xlsx, a Deyafa .xls, PDF, or a photo)") : t("Spreadsheet (.xlsx, or a Deyafa .xls)")}
           <input
             key={inputKey}
             type="file"
-            accept={`.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet${ai ? `,${AI_TYPES}` : ""}`}
+            accept={`.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xls,application/vnd.ms-excel${ai ? `,${AI_TYPES}` : ""}`}
             onChange={(e) => pick(e.target.files?.[0] ?? null)}
           />
         </label>
@@ -213,6 +223,33 @@ export function Import() {
             : t("Imported: {created} new dishes, {updated} updated, {unchanged} unchanged. Changes are in the draft.", { created: accepted.created, updated: accepted.updated, unchanged: accepted.unchanged })}{" "}
           <PublishLink brandId={brandId!} />
         </Notice>
+      )}
+
+      {posDone && (
+        <Notice kind="success">
+          {t("Deyafa prices imported: {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.", {
+            linked: posDone.linked,
+            prices: posDone.priceChanges.length,
+            branch: posDone.branchPrices,
+            channel: posDone.channelPrices,
+            groups: posDone.groupsAdded,
+          })}{" "}
+          <PublishLink brandId={brandId!} />
+        </Notice>
+      )}
+
+      {posJob && (
+        <PosImport
+          key={posJob.id}
+          brandId={brandId!}
+          job={posJob}
+          onDiscard={() => setPosJob(null)}
+          onDone={(r) => {
+            setPosDone(r);
+            setPosJob(null);
+            pick(null);
+          }}
+        />
       )}
 
       {job && (
@@ -281,6 +318,7 @@ export function Import() {
           </div>
         </section>
       )}
+      {can("import.run") && <PosExport brandId={brandId!} />}
     </>
   );
 }

@@ -1,0 +1,74 @@
+import type { Dictionary } from "./phrase";
+
+/** Arabic for importing from and exporting to a POS (Deyafa), on the Import page. */
+export const POS: Dictionary = {
+  "Menu file (.xlsx, a Deyafa .xls, PDF, or a photo)": "ملف المنيو (‎.xlsx، أو ملف ‎.xls من ضيافة، أو PDF، أو صورة)",
+  "Spreadsheet (.xlsx, or a Deyafa .xls)": "شيت إكسل (‎.xlsx، أو ملف ‎.xls من ضيافة)",
+  "Deyafa prices imported: {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.":
+    "تم استيراد أسعار ضيافة: ربط {linked} صنف واختيار، و{prices} تغيير في السعر الأساسي، و{branch} سعر خاص بالفروع، و{channel} سعر لطلبات وبريد فاست، وإضافة {groups} مجموعة اختيارات. التغييرات في المسودة.",
+  "Deyafa menu file": "ملف منيو ضيافة",
+  "Prices in this file replace the dish prices: each dish gets the price most branches charge, and branches that charge differently get their own branch price. Talabat and Breadfast prices are kept for exporting back to Deyafa; guests always see the dine-in price.":
+    "الأسعار في هذا الملف تحل محل أسعار الأصناف: كل صنف يأخذ السعر الذي تبيع به أغلب الفروع، والفروع التي تبيع بسعر مختلف يكون لها سعر خاص بالفرع. أسعار طلبات وبريد فاست تُحفظ لتصديرها إلى ضيافة مرة أخرى؛ الضيوف يرون دائمًا سعر الصالة.",
+  "Price lists": "قوائم الأسعار",
+  "Say which branch and channel each Deyafa price list is for. Lists for other brands' branches are used when importing for that brand.":
+    "حدد الفرع والقناة لكل قائمة أسعار في ضيافة. القوائم الخاصة بفروع براندات أخرى تُستخدم عند الاستيراد لذلك البراند.",
+  "Deyafa price list": "قائمة أسعار ضيافة",
+  "{n} other price lists (other brands, or not used)": {
+    one: "قائمة أسعار أخرى واحدة (براندات أخرى، أو غير مستخدمة)",
+    two: "قائمتا أسعار أخريان (براندات أخرى، أو غير مستخدمة)",
+    few: "{n} قوائم أسعار أخرى (براندات أخرى، أو غير مستخدمة)",
+    other: "{n} قائمة أسعار أخرى (براندات أخرى، أو غير مستخدمة)",
+  },
+  Channel: "القناة",
+  "Not used": "غير مستخدمة",
+  "Dine-in (guest menu)": "الصالة (منيو الضيوف)",
+  Talabat: "طلبات",
+  Breadfast: "بريد فاست",
+  Careem: "كريم",
+  Mrsool: "مرسول",
+  "POS items for this brand": "صنف في نظام الكاشير لهذا البراند",
+  matched: "مطابق",
+  "to check": "للمراجعة",
+  "not on our menu": "غير موجود في المنيو",
+  "No price list is assigned to this brand's branches yet, so no prices will change.": "لم تُحدد أي قائمة أسعار لفروع هذا البراند بعد، لذلك لن تتغير أي أسعار.",
+  "Check {n} similar names": {
+    one: "راجع اسمًا واحدًا متشابهًا",
+    two: "راجع اسمين متشابهين",
+    few: "راجع {n} أسماء متشابهة",
+    other: "راجع {n} اسمًا متشابهًا",
+  },
+  "These look like the same dish with a different spelling. Untick any that aren't.": "تبدو هذه نفس الأصناف بكتابة مختلفة. ألغِ التحديد عن أي صنف ليس كذلك.",
+  "{n} POS items aren't on our menu": {
+    one: "صنف واحد في نظام الكاشير غير موجود في المنيو",
+    two: "صنفان في نظام الكاشير غير موجودين في المنيو",
+    few: "{n} أصناف في نظام الكاشير غير موجودة في المنيو",
+    other: "{n} صنفًا في نظام الكاشير غير موجود في المنيو",
+  },
+  "Nothing is created for these. If one is a dish we have under another name, pick it and its prices are imported too.":
+    "لن يُنشأ شيء لهذه الأصناف. إذا كان أحدها صنفًا موجودًا عندنا باسم آخر، اختره وستُستورد أسعاره أيضًا.",
+  "Not on our menu": "غير موجود في المنيو",
+  "Closest names": "أقرب الأسماء",
+  "All dishes": "كل الأصناف",
+  Dish: "الصنف",
+  "Choices to add": "اختيارات للإضافة",
+  "Deyafa offers these choices with dishes that have none here yet. Their names are in Arabic only; add English names in the catalog.":
+    "ضيافة تعرض هذه الاختيارات مع أصناف ليس لها اختيارات هنا بعد. أسماؤها بالعربية فقط؛ أضف الأسماء الإنجليزية في المنيو الأساسي.",
+  "{n} items matched by name or by their Deyafa code": {
+    one: "صنف واحد مطابق بالاسم أو بكوده في ضيافة",
+    two: "صنفان مطابقان بالاسم أو بكودهما في ضيافة",
+    few: "{n} أصناف مطابقة بالاسم أو بكودها في ضيافة",
+    other: "{n} صنفًا مطابقًا بالاسم أو بكوده في ضيافة",
+  },
+  "{n} of our dishes aren't in the file": {
+    one: "صنف واحد من أصنافنا غير موجود في الملف",
+    two: "صنفان من أصنافنا غير موجودين في الملف",
+    few: "{n} أصناف من أصنافنا غير موجودة في الملف",
+    other: "{n} صنفًا من أصنافنا غير موجود في الملف",
+  },
+  "Their prices stay as they are.": "تبقى أسعارها كما هي.",
+  "Someone who can edit the catalog, master prices and branch prices must accept this import.": "يجب أن يقبل هذا الاستيراد شخص يمكنه تعديل المنيو الأساسي والأسعار الأساسية وأسعار الفروع.",
+  "Export to Deyafa": "التصدير إلى ضيافة",
+  "Downloads the last Deyafa file you imported with the current dish, branch, Talabat and Breadfast prices written in. Everything else in the file stays exactly as Deyafa made it, so it can be loaded straight back into the POS. Prices are taken from the catalog, including changes not published yet.":
+    "ينزّل آخر ملف ضيافة قمت باستيراده بعد كتابة أسعار الأصناف والفروع وطلبات وبريد فاست الحالية فيه. كل شيء آخر في الملف يبقى كما صنعته ضيافة تمامًا، فيمكن تحميله مباشرة في نظام الكاشير. الأسعار مأخوذة من المنيو الأساسي، بما فيها التغييرات التي لم تُنشر بعد.",
+  "Download Deyafa file": "تنزيل ملف ضيافة",
+};

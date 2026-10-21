@@ -183,6 +183,13 @@
       "when": 1792061374088,
       "tag": "0025_feature_suggestions",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1792590086105,
+      "tag": "0026_pos_menus",
+      "breakpoints": true
     }
   ]
 }
