@@ -13,6 +13,12 @@ export const POS: Dictionary = {
   "Say which branch and channel each Deyafa price list is for. Lists for other brands' branches are used when importing for that brand.":
     "حدد الفرع والقناة لكل قائمة أسعار في ضيافة. القوائم الخاصة بفروع براندات أخرى تُستخدم عند الاستيراد لذلك البراند.",
   "Deyafa price list": "قائمة أسعار ضيافة",
+  "{n} other price lists (other brands, or not used)": {
+    one: "قائمة أسعار أخرى واحدة (براندات أخرى، أو غير مستخدمة)",
+    two: "قائمتا أسعار أخريان (براندات أخرى، أو غير مستخدمة)",
+    few: "{n} قوائم أسعار أخرى (براندات أخرى، أو غير مستخدمة)",
+    other: "{n} قائمة أسعار أخرى (براندات أخرى، أو غير مستخدمة)",
+  },
   Channel: "القناة",
   "Not used": "غير مستخدمة",
   "Dine-in (guest menu)": "الصالة (منيو الضيوف)",

@@ -10,7 +10,13 @@ import { nm, t, tn } from "../i18n";
 type Item = PosImportJob["preview"]["items"][number];
 
 /** Sales channels a price list can be for. Delivery channels keep their own prices, never shown to guests. */
-const CHANNELS: Record<string, string> = { dine_in: "Dine-in (guest menu)", talabat: "Talabat", breadfast: "Breadfast", careem: "Careem", mrsool: "Mrsool" };
+const CHANNELS: Record<string, string> = {
+  dine_in: "Dine-in (guest menu)",
+  talabat: "Talabat",
+  breadfast: "Breadfast",
+  careem: "Careem",
+  mrsool: "Mrsool",
+};
 const NOT_ON_MENU = "";
 const enc = (x: PosTarget) => (x.optionId ? `${x.productId}/${x.optionId}` : x.productId);
 const dec = (v: string): PosTarget | null => {
@@ -61,13 +67,28 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
 
   const remap = async (listId: string, change: { branchId?: string | null; channel?: string }) => {
     const l = p.lists.find((x) => x.listId === listId)!;
-    const next = await run(() => api<PosImportJob>("PUT", `/imports/${job.id}/pos-lists`, { lists: [{ listId, branchId: change.branchId !== undefined ? change.branchId : l.branchId, channel: change.channel ?? l.channel }] }));
+    const next = await run(() =>
+      api<PosImportJob>("PUT", `/imports/${job.id}/pos-lists`, {
+        lists: [
+          {
+            listId,
+            branchId: change.branchId !== undefined ? change.branchId : l.branchId,
+            channel: change.channel ?? l.channel,
+          },
+        ],
+      }),
+    );
     if (next) setJob(next);
   };
 
   const accept = async () => {
     const groups = p.newGroups.map(groupKey).filter((k) => !skipGroups.has(k));
-    const r = await run(() => api<PosAcceptResult>("POST", `/imports/${job.id}/accept`, { links, groups }));
+    const r = await run(() =>
+      api<PosAcceptResult>("POST", `/imports/${job.id}/accept`, {
+        links,
+        groups,
+      }),
+    );
     if (r) onDone(r);
   };
 
@@ -88,14 +109,69 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
           <option key={d.id} value={d.id}>
             {label({ productId: d.id })}
           </option>,
-          ...d.optionGroups.flatMap((g) => g.options.map((o) => (
-            <option key={o.id} value={`${d.id}/${o.id}`}>
-              {label({ productId: d.id, optionId: o.id })}
-            </option>
-          ))),
+          ...d.optionGroups.flatMap((g) =>
+            g.options.map((o) => (
+              <option key={o.id} value={`${d.id}/${o.id}`}>
+                {label({ productId: d.id, optionId: o.id })}
+              </option>
+            )),
+          ),
         ])}
       </optgroup>
     </>
+  );
+
+  const ours = (l: { branchId: string | null }) => !!l.branchId && branches.find((x) => x.id === l.branchId)?.brandId === brandId;
+  const mine = p.lists.filter(ours);
+  const others = p.lists.filter((l) => !ours(l));
+  const listTable = (rows: typeof p.lists) => (
+    <div className="table-scroll">
+      <table className="table">
+        <thead>
+          <tr>
+            <th>{t("Deyafa price list")}</th>
+            <th>{t("Branch")}</th>
+            <th>{t("Channel")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((l) => (
+            <tr key={l.listId}>
+              <td dir="rtl">{l.name}</td>
+              <td>
+                <Select value={l.branchId ?? ""} disabled={busy} onChange={(e) => void remap(l.listId, { branchId: e.target.value || null })} aria-label={t("Branch")}>
+                  <option value="">{t("Not used")}</option>
+                  {brands.map((b) => (
+                    <optgroup key={b.id} label={nm(b)}>
+                      {branches
+                        .filter((x) => x.brandId === b.id)
+                        .map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {nm(x)}
+                          </option>
+                        ))}
+                    </optgroup>
+                  ))}
+                </Select>
+                {l.branchId && branches.find((x) => x.id === l.branchId)?.brandId !== brandId && <small className="muted"> {brandName(l.branchId)}</small>}
+              </td>
+              <td>
+                <Select value={l.channel} disabled={busy} onChange={(e) => void remap(l.listId, { channel: e.target.value })} aria-label={t("Channel")}>
+                  {Object.entries({
+                    ...CHANNELS,
+                    ...(CHANNELS[l.channel] ? {} : { [l.channel]: l.channel }),
+                  }).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {t(v)}
+                    </option>
+                  ))}
+                </Select>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 
   const brandName = (branchId: string) => nm(brands.find((b) => b.id === branches.find((x) => x.id === branchId)?.brandId));
@@ -104,53 +180,20 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
     <section className="card stack">
       <h2>{t("Deyafa menu file")}</h2>
       <p className="muted">
-        {t("Prices in this file replace the dish prices: each dish gets the price most branches charge, and branches that charge differently get their own branch price. Talabat and Breadfast prices are kept for exporting back to Deyafa; guests always see the dine-in price.")}
+        {t(
+          "Prices in this file replace the dish prices: each dish gets the price most branches charge, and branches that charge differently get their own branch price. Talabat and Breadfast prices are kept for exporting back to Deyafa; guests always see the dine-in price.",
+        )}
       </p>
 
       <h3>{t("Price lists")}</h3>
       <p className="muted small">{t("Say which branch and channel each Deyafa price list is for. Lists for other brands' branches are used when importing for that brand.")}</p>
-      <div className="table-scroll">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>{t("Deyafa price list")}</th>
-              <th>{t("Branch")}</th>
-              <th>{t("Channel")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {p.lists.map((l) => (
-              <tr key={l.listId}>
-                <td dir="rtl">{l.name}</td>
-                <td>
-                  <Select value={l.branchId ?? ""} disabled={busy} onChange={(e) => void remap(l.listId, { branchId: e.target.value || null })} aria-label={t("Branch")}>
-                    <option value="">{t("Not used")}</option>
-                    {brands.map((b) => (
-                      <optgroup key={b.id} label={nm(b)}>
-                        {branches.filter((x) => x.brandId === b.id).map((x) => (
-                          <option key={x.id} value={x.id}>
-                            {nm(x)}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </Select>
-                  {l.branchId && branches.find((x) => x.id === l.branchId)?.brandId !== brandId && <small className="muted"> {brandName(l.branchId)}</small>}
-                </td>
-                <td>
-                  <Select value={l.channel} disabled={busy} onChange={(e) => void remap(l.listId, { channel: e.target.value })} aria-label={t("Channel")}>
-                    {Object.entries({ ...CHANNELS, ...(CHANNELS[l.channel] ? {} : { [l.channel]: l.channel }) }).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {t(v)}
-                      </option>
-                    ))}
-                  </Select>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {listTable(mine)}
+      {others.length > 0 && (
+        <details>
+          <summary>{tn(others.length, "{n} other price list (other brands, or not used)", "{n} other price lists (other brands, or not used)")}</summary>
+          {listTable(others)}
+        </details>
+      )}
 
       <div className="stats">
         <div>
@@ -176,7 +219,16 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
             {suggested.map((it) => (
               <li key={it.code}>
                 <label className="pos-pick grow">
-                  <input type="checkbox" checked={chosen(it) !== null} onChange={(e) => setLinks((x) => ({ ...x, [it.code]: e.target.checked ? it.match : null }))} />
+                  <input
+                    type="checkbox"
+                    checked={chosen(it) !== null}
+                    onChange={(e) =>
+                      setLinks((x) => ({
+                        ...x,
+                        [it.code]: e.target.checked ? it.match : null,
+                      }))
+                    }
+                  />
                   <span dir="rtl">{it.name}</span> <span className="muted">→</span> <strong>{label(it.match!)}</strong>
                 </label>
                 <small className="muted">{priceRange(it)}</small>
@@ -194,7 +246,10 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
             {unmatched.map((it) => (
               <li key={it.code}>
                 <span className="grow">
-                  <span dir="rtl">{it.name}</span> <small className="muted">{it.categoryName} · {priceRange(it)}</small>
+                  <span dir="rtl">{it.name}</span>{" "}
+                  <small className="muted">
+                    {it.categoryName} · {priceRange(it)}
+                  </small>
                 </span>
                 <Select value={chosen(it) ? enc(chosen(it)!) : NOT_ON_MENU} onChange={(e) => setLinks((x) => ({ ...x, [it.code]: dec(e.target.value) }))} aria-label={t("Dish")}>
                   {dishChoices(it)}
@@ -213,9 +268,22 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
             {p.newGroups.map((g) => (
               <li key={groupKey(g)}>
                 <label className="pos-pick">
-                  <input type="checkbox" checked={!skipGroups.has(groupKey(g))} onChange={(e) => setSkipGroups((s) => { const n = new Set(s); if (e.target.checked) n.delete(groupKey(g)); else n.add(groupKey(g)); return n; })} />
+                  <input
+                    type="checkbox"
+                    checked={!skipGroups.has(groupKey(g))}
+                    onChange={(e) =>
+                      setSkipGroups((s) => {
+                        const n = new Set(s);
+                        if (e.target.checked) n.delete(groupKey(g));
+                        else n.add(groupKey(g));
+                        return n;
+                      })
+                    }
+                  />
                   <strong>{label({ productId: g.productId })}</strong> <span dir="rtl">{g.nameAr}</span>
-                  <small className="muted" dir="rtl">{g.options.map((o) => o.nameAr).join("، ")}</small>
+                  <small className="muted" dir="rtl">
+                    {g.options.map((o) => o.nameAr).join("، ")}
+                  </small>
                 </label>
               </li>
             ))}
@@ -274,7 +342,9 @@ export function PosExport({ brandId }: { brandId: string }) {
     <section className="card">
       <h2>{t("Export to Deyafa")}</h2>
       <p className="muted">
-        {t("Downloads the last Deyafa file you imported with the current dish, branch, Talabat and Breadfast prices written in. Everything else in the file stays exactly as Deyafa made it, so it can be loaded straight back into the POS. Prices are taken from the catalog, including changes not published yet.")}
+        {t(
+          "Downloads the last Deyafa file you imported with the current dish, branch, Talabat and Breadfast prices written in. Everything else in the file stays exactly as Deyafa made it, so it can be loaded straight back into the POS. Prices are taken from the catalog, including changes not published yet.",
+        )}
       </p>
       <div className="row-end">
         <a className="button ghost" href={`/api/pos/deyafa/export?brandId=${encodeURIComponent(brandId)}`} download>
