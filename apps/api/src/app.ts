@@ -35,6 +35,7 @@ import { registerSuggestionRoutes } from "./routes/suggestions";
 import { READ_METHODS, SUPPORT_ENDED, SUPPORT_HEADER, SUPPORT_READ_ONLY, supportPrincipal } from "./support";
 import { registerScheduledReleaseRoutes } from "./routes/scheduled-releases";
 import { registerExportRoutes } from "./routes/export";
+import { registerChannelPriceRoutes } from "./routes/channel-prices";
 import { registerPickerRoutes } from "./picker";
 import { registerPlaceRoutes } from "./places";
 import { registerOptionRoutes } from "./routes/options";
@@ -124,6 +125,7 @@ export function createApi(deps: ApiDeps) {
   sweepStale = registerApprovalRoutes(app, deps).sweepStale;
   registerAuditRoutes(app, deps);
   registerQrRoutes(app, deps);
+  registerChannelPriceRoutes(app, deps);
   registerAnalyticsRoutes(app, deps);
   registerOpsRoutes(app, deps);
   registerScheduleRoutes(app, deps);
