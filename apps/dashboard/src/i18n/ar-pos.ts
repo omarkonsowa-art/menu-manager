@@ -71,4 +71,18 @@ export const POS: Dictionary = {
   "Downloads the last Deyafa file you imported with the current dish, branch, Talabat and Breadfast prices written in. Everything else in the file stays exactly as Deyafa made it, so it can be loaded straight back into the POS. Prices are taken from the catalog, including changes not published yet.":
     "ينزّل آخر ملف ضيافة قمت باستيراده بعد كتابة أسعار الأصناف والفروع وطلبات وبريد فاست الحالية فيه. كل شيء آخر في الملف يبقى كما صنعته ضيافة تمامًا، فيمكن تحميله مباشرة في نظام الكاشير. الأسعار مأخوذة من المنيو الأساسي، بما فيها التغييرات التي لم تُنشر بعد.",
   "Download Deyafa file": "تنزيل ملف ضيافة",
+  "Delivery prices": "أسعار التوصيل",
+  "Talabat, Breadfast and other delivery app prices for each branch. Guests never see them: they go to Deyafa with the export on the Import page.":
+    "أسعار طلبات وبريد فاست وتطبيقات التوصيل الأخرى لكل فرع. الضيوف لا يرونها أبدًا: تذهب إلى ضيافة مع التصدير من صفحة الاستيراد.",
+  "This brand has no branches yet.": "لا توجد فروع لهذا البراند بعد.",
+  "the delivery prices": "أسعار التوصيل",
+  "No dishes on this branch's menu yet.": "لا توجد أصناف في منيو هذا الفرع بعد.",
+  "Dine-in": "الصالة",
+  "Prices must be amounts like 85 or 85.50.": "يجب أن تكون الأسعار مبالغ مثل 85 أو 85.50.",
+  "Saved {n} delivery prices.": {
+    one: "تم حفظ سعر توصيل واحد.",
+    two: "تم حفظ سعرَي توصيل.",
+    few: "تم حفظ {n} أسعار توصيل.",
+    other: "تم حفظ {n} سعر توصيل.",
+  },
 };

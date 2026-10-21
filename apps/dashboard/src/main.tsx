@@ -17,6 +17,7 @@ import { Banners } from "./pages/Banners";
 import { ApprovalDetail, Approvals } from "./pages/Approvals";
 import { QrCodes } from "./pages/QrCodes";
 import { Bulk } from "./pages/Bulk";
+import { DeliveryPrices } from "./pages/DeliveryPrices";
 import { Branches } from "./pages/Branches";
 import { PublishAll } from "./pages/PublishAll";
 import { BranchHistory, CatalogHistory } from "./pages/History";
@@ -110,6 +111,7 @@ function App() {
         <Route path="/brands/:brandId/design" element={<Design />} />
         <Route path="/brands/:brandId/banners" element={<Banners />} />
         <Route path="/brands/:brandId/bulk" element={<Bulk />} />
+        <Route path="/brands/:brandId/delivery-prices" element={<DeliveryPrices />} />
         <Route path="/brands/:brandId/branches" element={<Branches />} />
         <Route path="/brands/:brandId/publish" element={<PublishAll />} />
         <Route path="/brands/:brandId/history" element={<CatalogHistory />} />
