@@ -247,6 +247,8 @@ export const options = pgTable("options", {
   nameAr: text("name_ar").notNull(),
   price: integer("price").notNull().default(0),
   sort: integer("sort").notNull().default(0),
+  /** POS item reference (e.g. a Deyafa item code), so POS imports and exports find this option. Never shown to guests. */
+  posRef: text("pos_ref"),
 });
 
 export const categories = pgTable("categories", {
@@ -427,8 +429,8 @@ export const importJobs = pgTable("import_jobs", {
   /** failed: the AI extraction gave up (the attempts it made are still costed here). */
   status: text("status", { enum: ["previewed", "accepted", "discarded", "failed"] }).notNull(),
   preview: jsonb("preview").notNull(),
-  /** xlsx, or ai for PDFs and photos read by Claude. */
-  kind: text("kind", { enum: ["xlsx", "ai"] }).notNull().default("xlsx"),
+  /** xlsx, ai for PDFs and photos read by Claude, or deyafa for a Deyafa POS menu export (.xls). */
+  kind: text("kind", { enum: ["xlsx", "ai", "deyafa"] }).notNull().default("xlsx"),
   /** SHA-256 of the uploaded file. */
   fileHash: text("file_hash"),
   aiModel: text("ai_model"),
@@ -730,4 +732,64 @@ export const featureSuggestions = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("feature_suggestions_user_time").on(t.userId, t.createdAt)],
+);
+
+/** POS systems menus are imported from and exported to. Each has a reader/writer in @menu/importer. */
+export const POS_PROVIDERS = ["deyafa", "foodics"] as const;
+
+/**
+ * POS menu files an organization uploaded (e.g. Deyafa .xls exports). The latest one per POS is the
+ * template prices are written back into, so every column the POS needs comes back exactly as it was.
+ */
+export const posFiles = pgTable(
+  "pos_files",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    pos: text("pos", { enum: POS_PROVIDERS }).notNull(),
+    fileName: text("file_name").notNull(),
+    fileHash: text("file_hash").notNull(),
+    /** R2 key of the original file. */
+    fileKey: text("file_key").notNull(),
+    uploadedBy: text("uploaded_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("pos_files_org_time").on(t.organizationId, t.pos, t.createdAt)],
+);
+
+/**
+ * Which branch and sales channel each POS price list belongs to (Deyafa: OrderChannelsPrice). Lists
+ * with no branch are left untouched on export. Channel: "dine_in" (the guest menu's prices) or a
+ * delivery channel slug such as "talabat" or "breadfast".
+ */
+export const posPriceLists = pgTable(
+  "pos_price_lists",
+  {
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    pos: text("pos", { enum: POS_PROVIDERS }).notNull(),
+    listId: text("list_id").notNull(),
+    name: text("name").notNull(),
+    branchId: text("branch_id").references(() => branches.id, { onDelete: "set null" }),
+    channel: text("channel").notNull().default("dine_in"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.pos, t.listId] })],
+);
+
+/**
+ * Prices for other sales channels (delivery apps such as Talabat or Breadfast) per branch, for a dish
+ * (optionId "") or one of its options. Kept for the POS only: guests always see the dine-in price.
+ */
+export const channelPrices = pgTable(
+  "channel_prices",
+  {
+    branchId: text("branch_id").notNull().references(() => branches.id, { onDelete: "cascade" }),
+    channel: text("channel").notNull(),
+    productId: text("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+    /** "" for the dish itself, otherwise the option id (not a foreign key, so it can be part of the key). */
+    optionId: text("option_id").notNull().default(""),
+    price: integer("price").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.branchId, t.channel, t.productId, t.optionId] })],
 );

@@ -1,0 +1,375 @@
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { HTTPException } from "hono/http-exception";
+import {
+  POS_ADAPTERS, buildPosPreview, combinedPrice, commonPrice, guessChannel, nameTokens, posChoiceCategories,
+  type CatalogDishRef, type CatalogOptionRef, type PosImportPreview, type PosListMapping, type PosMenu, type PosPriceChange, type PosProvider, type PosTarget,
+} from "@menu/importer";
+import { schema, type Db } from "@menu/db";
+import { newId } from "./ids";
+import { audit, type AuditActor } from "./audit";
+import type { MenuStore } from "./store";
+
+/**
+ * POS menu import and export (Deyafa now; any POS with an adapter in @menu/importer). The uploaded
+ * file is kept, every POS item is linked to a dish or option by its code (posRef), and exporting
+ * writes the platform's current prices back into that same file for the POS to load.
+ */
+
+const { brands, branches, products, optionGroups, options, branchProducts, branchOptionPrices, importJobs, posFiles, posPriceLists, channelPrices } = schema;
+
+export const DINE_IN = "dine_in";
+
+const adapterFor = (provider: PosProvider) => {
+  const a = POS_ADAPTERS[provider];
+  if (!a) throw new HTTPException(400, { message: `${provider} files can't be imported yet.` });
+  return a;
+};
+
+const fileKey = (orgId: string, provider: PosProvider, hash: string, ext: string) => `pos/${orgId}/${provider}/${hash}${ext}`;
+
+async function hashBytes(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function readMenu(provider: PosProvider, bytes: Uint8Array): PosMenu {
+  try {
+    return adapterFor(provider).read(bytes);
+  } catch (e) {
+    if (e instanceof HTTPException) throw e;
+    throw new HTTPException(400, { message: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/**
+ * Which branch a price list is for, from its name: it must name the brand ("سيخ مشوي ...") and
+ * exactly one of the brand's branches ("... الدقي"). Anything unclear stays unassigned for a person.
+ */
+export function guessBranch(listName: string, brand: { nameAr: string; nameEn: string }, brandBranches: { id: string; nameAr: string; nameEn: string }[]): string | null {
+  const list = nameTokens(listName, 1);
+  const brandWords = nameTokens(brand.nameAr, 1);
+  if (!brandWords.size || [...brandWords].some((w) => !list.has(w))) return null;
+  const hits = brandBranches.filter((b) => {
+    const own = [...nameTokens(b.nameAr, 1)].filter((w) => !brandWords.has(w));
+    return own.length > 0 && own.every((w) => list.has(w));
+  });
+  return hits.length === 1 ? hits[0]!.id : null;
+}
+
+/** Saves the file's price lists for the organization: new ones get a guessed branch and channel, known ones keep theirs. */
+async function syncLists(db: Db, orgId: string, provider: PosProvider, menu: PosMenu): Promise<PosListMapping[]> {
+  const saved = await db.select().from(posPriceLists).where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider)));
+  const known = new Map(saved.map((l) => [l.listId, l]));
+  const orgBrands = await db.select().from(brands).where(eq(brands.organizationId, orgId));
+  const orgBranches = orgBrands.length ? await db.select().from(branches).where(inArray(branches.brandId, orgBrands.map((b) => b.id))) : [];
+  const out: PosListMapping[] = [];
+  for (const l of menu.priceLists) {
+    const k = known.get(l.id);
+    if (k) {
+      if (k.name !== l.name) await db.update(posPriceLists).set({ name: l.name, updatedAt: new Date() }).where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider), eq(posPriceLists.listId, l.id)));
+      out.push({ listId: l.id, name: l.name, branchId: k.branchId, channel: k.channel });
+      continue;
+    }
+    const guesses = orgBrands.map((b) => guessBranch(l.name, b, orgBranches.filter((x) => x.brandId === b.id))).filter((x): x is string => !!x);
+    const branchId = guesses.length === 1 ? guesses[0]! : null;
+    const channel = guessChannel(l.name);
+    await db.insert(posPriceLists).values({ organizationId: orgId, pos: provider, listId: l.id, name: l.name, branchId, channel });
+    out.push({ listId: l.id, name: l.name, branchId, channel });
+  }
+  return out;
+}
+
+async function loadDishes(db: Db, brandId: string): Promise<CatalogDishRef[]> {
+  const rows = await db.select().from(products).where(and(eq(products.brandId, brandId), isNull(products.archivedAt)));
+  const groups = rows.length ? await db.select().from(optionGroups).where(inArray(optionGroups.productId, rows.map((r) => r.id))) : [];
+  const opts = groups.length ? await db.select().from(options).where(inArray(options.groupId, groups.map((g) => g.id))) : [];
+  const groupProduct = new Map(groups.map((g) => [g.id, g.productId]));
+  const groupKind = new Map(groups.map((g) => [g.id, g.kind]));
+  return rows.map((p) => ({
+    id: p.id,
+    nameEn: p.nameEn,
+    nameAr: p.nameAr,
+    price: p.price,
+    posRef: p.posRef,
+    options: opts.filter((o) => groupProduct.get(o.groupId) === p.id).map((o) => ({ id: o.id, groupId: o.groupId, kind: groupKind.get(o.groupId)!, nameEn: o.nameEn, nameAr: o.nameAr, price: o.price, posRef: o.posRef })),
+  }));
+}
+
+async function brandBranchIds(db: Db, brandId: string) {
+  return (await db.select({ id: branches.id }).from(branches).where(eq(branches.brandId, brandId))).map((b) => b.id);
+}
+
+async function previewFor(db: Db, brandId: string, menu: PosMenu, lists: PosListMapping[]): Promise<PosImportPreview> {
+  return buildPosPreview(menu, lists, await brandBranchIds(db, brandId), await loadDishes(db, brandId));
+}
+
+/** Upload: keep the file, save its price lists, and preview the match against the brand's catalog. */
+export async function createPosImport(db: Db, store: MenuStore, orgId: string, brandId: string, provider: PosProvider, fileName: string, bytes: Uint8Array, by: AuditActor) {
+  const adapter = adapterFor(provider);
+  const menu = readMenu(provider, bytes);
+  const hash = await hashBytes(bytes);
+  const key = fileKey(orgId, provider, hash, adapter.extension);
+  if (!(await store.r2.head(key))) await store.r2.put(key, bytes, { httpMetadata: { contentType: adapter.contentType } });
+  await db.insert(posFiles).values({ id: newId("pos"), organizationId: orgId, pos: provider, fileName, fileHash: hash, fileKey: key, uploadedBy: by.actor });
+  const lists = await syncLists(db, orgId, provider, menu);
+  const preview = await previewFor(db, brandId, menu, lists);
+  const id = newId("imp");
+  await db.insert(importJobs).values({ id, brandId, fileName, status: "previewed", kind: "deyafa", fileHash: hash, preview, createdBy: by.actor });
+  return { id, kind: "deyafa" as const, fileName, status: "previewed" as const, preview };
+}
+
+async function jobFile(db: Db, store: MenuStore, jobId: string) {
+  const [job] = await db.select().from(importJobs).where(eq(importJobs.id, jobId));
+  if (!job || job.kind !== "deyafa") throw new HTTPException(404, { message: "Import not found" });
+  const [brand] = await db.select().from(brands).where(eq(brands.id, job.brandId));
+  const preview = job.preview as PosImportPreview;
+  const provider = preview.provider;
+  const [file] = await db.select().from(posFiles).where(and(eq(posFiles.organizationId, brand!.organizationId), eq(posFiles.fileHash, job.fileHash!))).limit(1);
+  const obj = file ? await store.r2.get(file.fileKey) : null;
+  if (!obj) throw new HTTPException(410, { message: "The uploaded file is no longer stored. Upload it again." });
+  return { job, orgId: brand!.organizationId, provider, menu: readMenu(provider, new Uint8Array(await obj.arrayBuffer())) };
+}
+
+/** Change which branch and channel price lists belong to, then match again. */
+export async function remapPosImport(db: Db, store: MenuStore, jobId: string, changes: { listId: string; branchId: string | null; channel: string }[], by: AuditActor) {
+  const { job, orgId, provider, menu } = await jobFile(db, store, jobId);
+  if (job.status !== "previewed") throw new HTTPException(409, { message: `Import already ${job.status}` });
+  const orgBranches = new Set(
+    (await db.select({ id: branches.id }).from(branches).innerJoin(brands, eq(brands.id, branches.brandId)).where(eq(brands.organizationId, orgId))).map((b) => b.id),
+  );
+  for (const c of changes) {
+    if (c.branchId && !orgBranches.has(c.branchId)) throw new HTTPException(400, { message: "Unknown branch" });
+    const channel = c.channel.trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 32);
+    if (!channel) throw new HTTPException(400, { message: "Pick a channel" });
+    await db
+      .update(posPriceLists)
+      .set({ branchId: c.branchId, channel, updatedAt: new Date() })
+      .where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider), eq(posPriceLists.listId, c.listId)));
+  }
+  const lists = await syncLists(db, orgId, provider, menu);
+  const preview = await previewFor(db, job.brandId, menu, lists);
+  await db.update(importJobs).set({ preview }).where(eq(importJobs.id, jobId));
+  await audit(db, { ...by, action: "pos.lists", entity: "brand", entityId: job.brandId, after: { provider, changes } });
+  return { id: jobId, kind: "deyafa" as const, fileName: job.fileName, status: job.status, preview };
+}
+
+export interface PosAcceptBody {
+  /** Item code → what it is in the catalog, or null for "not on our menu". Missing: the preview's match. */
+  links?: Record<string, PosTarget | null>;
+  /** Choice groups to add, as "itemCode:categoryCode". Missing: all of them. */
+  groups?: string[];
+}
+
+export interface PosAcceptResult {
+  linked: number;
+  priceChanges: { productId: string; optionId?: string; name: string; from: number | null; to: number }[];
+  branchPrices: number;
+  channelPrices: number;
+  groupsAdded: number;
+  /** Prices for branches where the dish isn't on the menu: left alone. */
+  notOnBranch: number;
+}
+
+/**
+ * Apply a POS import. The POS is the source of truth for prices: each dish gets the price most of
+ * the brand's branches charge as its master price, other branches get an override, and delivery
+ * channel prices are stored per branch. Links (posRef) are saved so the next import and every
+ * export find the same dishes. Dishes the POS doesn't list are left alone; nothing is activated.
+ */
+export async function acceptPosImport(db: Db, jobId: string, body: PosAcceptBody, by: AuditActor): Promise<PosAcceptResult> {
+  return db.transaction(async (tx) => {
+    const [job] = await tx.select().from(importJobs).where(eq(importJobs.id, jobId));
+    if (!job || job.kind !== "deyafa") throw new HTTPException(404, { message: "Import not found" });
+    if (job.status !== "previewed") throw new HTTPException(409, { message: `Import already ${job.status}` });
+    const preview = job.preview as PosImportPreview;
+    const brandId = job.brandId;
+    const dishes = await loadDishes(tx, brandId);
+    const dishById = new Map(dishes.map((d) => [d.id, d]));
+    const optionById = new Map(dishes.flatMap((d) => d.options.map((o) => [o.id, { ...o, productId: d.id }] as const)));
+    const valid = (t: PosTarget) => (t.optionId ? optionById.get(t.optionId)?.productId === t.productId : dishById.has(t.productId));
+    const branchIds = await brandBranchIds(tx, brandId);
+    // Current branch prices, so only real changes are written.
+    const overrides = new Map(
+      branchIds.length ? (await tx.select().from(branchProducts).where(inArray(branchProducts.branchId, branchIds))).map((r) => [`${r.branchId}/${r.productId}`, r.priceOverride]) : [],
+    );
+    const optionOverrides = new Map(
+      branchIds.length ? (await tx.select().from(branchOptionPrices).where(inArray(branchOptionPrices.branchId, branchIds))).map((r) => [`${r.branchId}/${r.optionId}`, r.price]) : [],
+    );
+    const channelNow = new Map(
+      branchIds.length ? (await tx.select().from(channelPrices).where(inArray(channelPrices.branchId, branchIds))).map((r) => [`${r.branchId}/${r.channel}/${r.productId}/${r.optionId}`, r.price]) : [],
+    );
+    const result: PosAcceptResult = { linked: 0, priceChanges: [], branchPrices: 0, channelPrices: 0, groupsAdded: 0, notOnBranch: 0 };
+
+    // Dish prices as this import leaves them, for options whose POS price includes the dish's.
+    const masterNow = new Map(dishes.map((d) => [d.id, d.price ?? 0]));
+    const dishPriceAt = (branchId: string, productId: string) => overrides.get(`${branchId}/${productId}`) ?? masterNow.get(productId) ?? 0;
+
+    const setPrices = async (t: PosTarget, prices: Record<string, Record<string, number>>, label: string, combined = false) => {
+      let dineIn = prices[DINE_IN] ?? {};
+      // The POS sells "dish with this choice" as one item: keep only what the choice adds.
+      if (combined) dineIn = Object.fromEntries(Object.entries(dineIn).map(([b, price]) => [b, Math.max(0, price - dishPriceAt(b, t.productId))]));
+      const master = commonPrice(Object.values(dineIn));
+      if (master !== null) {
+        if (t.optionId) {
+          const o = optionById.get(t.optionId)!;
+          if (o.price !== master) {
+            await tx.update(options).set({ price: master }).where(eq(options.id, t.optionId));
+            result.priceChanges.push({ productId: t.productId, optionId: t.optionId, name: label, from: o.price, to: master });
+          }
+          for (const [branchId, price] of Object.entries(dineIn)) {
+            const now = optionOverrides.get(`${branchId}/${t.optionId}`);
+            if (price === master) {
+              if (now !== undefined) await tx.delete(branchOptionPrices).where(and(eq(branchOptionPrices.branchId, branchId), eq(branchOptionPrices.optionId, t.optionId)));
+            } else {
+              if (now !== price) await tx.insert(branchOptionPrices).values({ branchId, optionId: t.optionId, price }).onConflictDoUpdate({ target: [branchOptionPrices.branchId, branchOptionPrices.optionId], set: { price } });
+              result.branchPrices++;
+            }
+          }
+        } else {
+          const d = dishById.get(t.productId)!;
+          if (d.price !== master) {
+            await tx.update(products).set({ price: master, updatedAt: new Date() }).where(eq(products.id, t.productId));
+            result.priceChanges.push({ productId: t.productId, name: label, from: d.price, to: master });
+          }
+          masterNow.set(t.productId, master);
+          for (const [branchId, price] of Object.entries(dineIn)) {
+            const now = overrides.get(`${branchId}/${t.productId}`);
+            if (now === undefined) {
+              result.notOnBranch++;
+              continue;
+            }
+            const priceOverride = price === master ? null : price;
+            overrides.set(`${branchId}/${t.productId}`, priceOverride);
+            if (priceOverride !== now) await tx.update(branchProducts).set({ priceOverride, updatedAt: new Date() }).where(and(eq(branchProducts.branchId, branchId), eq(branchProducts.productId, t.productId)));
+            if (priceOverride !== null) result.branchPrices++;
+          }
+        }
+      }
+      for (const [channel, byBranch] of Object.entries(prices)) {
+        if (channel === DINE_IN) continue;
+        for (const [branchId, price] of Object.entries(byBranch)) {
+          const optionId = t.optionId ?? "";
+          result.channelPrices++;
+          if (channelNow.get(`${branchId}/${channel}/${t.productId}/${optionId}`) === price) continue;
+          await tx
+            .insert(channelPrices)
+            .values({ branchId, channel, productId: t.productId, optionId, price })
+            .onConflictDoUpdate({ target: [channelPrices.branchId, channelPrices.channel, channelPrices.productId, channelPrices.optionId], set: { price, updatedAt: new Date() } });
+        }
+      }
+    };
+
+    const linkRef = async (code: string, t: PosTarget) => {
+      // One POS item, one place in the brand's catalog: move the code if it pointed elsewhere.
+      await tx.update(products).set({ posRef: null }).where(and(eq(products.brandId, brandId), eq(products.posRef, code), ne(products.id, t.optionId ? "" : t.productId)));
+      const brandGroups = tx.select({ id: optionGroups.id }).from(optionGroups).innerJoin(products, eq(products.id, optionGroups.productId)).where(eq(products.brandId, brandId));
+      await tx.update(options).set({ posRef: null }).where(and(eq(options.posRef, code), inArray(options.groupId, brandGroups), ne(options.id, t.optionId ?? "")));
+      if (t.optionId) await tx.update(options).set({ posRef: code }).where(eq(options.id, t.optionId));
+      else await tx.update(products).set({ posRef: code }).where(eq(products.id, t.productId));
+    };
+
+    const byCode = new Map(preview.items.map((i) => [i.code, i]));
+    const links: { it: (typeof preview.items)[number]; t: PosTarget; combined: boolean }[] = [];
+    for (const it of preview.items) {
+      const chosen = body.links && it.code in body.links ? body.links[it.code] : it.match;
+      if (!chosen) continue;
+      const t: PosTarget = { productId: chosen.productId, ...(chosen.optionId ? { optionId: chosen.optionId } : {}) };
+      if (!valid(t)) throw new HTTPException(400, { message: `"${it.name}" is linked to a dish that isn't in this brand.` });
+      links.push({ it, t, combined: combinedPrice(it.role, t.optionId ? optionById.get(t.optionId)!.kind : undefined) });
+    }
+    // Dishes first, so options priced on top of a dish see its new price.
+    for (const { it, t, combined } of [...links.filter((l) => !l.combined), ...links.filter((l) => l.combined)]) {
+      await linkRef(it.code, t);
+      result.linked++;
+      const d = dishById.get(t.productId)!;
+      const o = t.optionId ? optionById.get(t.optionId)! : null;
+      await setPrices(t, it.prices, o ? `${d.nameEn || d.nameAr} · ${o.nameEn || o.nameAr}` : d.nameEn || d.nameAr, combined);
+    }
+
+    const wanted = body.groups ? new Set(body.groups) : null;
+    for (const g of preview.newGroups) {
+      if (wanted && !wanted.has(`${g.itemCode}:${g.categoryCode}`)) continue;
+      // The dish link may have been changed or removed in review.
+      const chosen = body.links && g.itemCode in body.links ? body.links[g.itemCode] : byCode.get(g.itemCode)?.match;
+      if (!chosen || chosen.optionId || chosen.productId !== g.productId) continue;
+      const groupId = newId("grp");
+      const existing = (await tx.select({ id: optionGroups.id }).from(optionGroups).where(eq(optionGroups.productId, g.productId))).length;
+      await tx.insert(optionGroups).values({ id: groupId, productId: g.productId, kind: g.kind, nameEn: "", nameAr: g.nameAr, minChoices: g.minChoices, maxChoices: g.maxChoices, sort: existing });
+      for (const [i, o] of g.options.entries()) {
+        const item = byCode.get(o.code);
+        const optionId = newId("opt");
+        const price = commonPrice(Object.values(item?.prices[DINE_IN] ?? {})) ?? 0;
+        await tx.insert(options).values({ id: optionId, groupId, nameEn: "", nameAr: o.nameAr, price, sort: i, posRef: o.code });
+        optionById.set(optionId, { id: optionId, groupId, kind: g.kind, nameEn: "", nameAr: o.nameAr, price, posRef: o.code, productId: g.productId });
+        if (item) await setPrices({ productId: g.productId, optionId }, item.prices, o.nameAr);
+      }
+      result.groupsAdded++;
+    }
+
+    await tx.update(importJobs).set({ status: "accepted" }).where(eq(importJobs.id, jobId));
+    await audit(tx, { ...by, action: "import.accept", entity: "brand", entityId: brandId, after: { jobId, provider: preview.provider, ...result, priceChanges: result.priceChanges.length } });
+    return result;
+  });
+}
+
+/**
+ * Export: the latest uploaded POS file with every linked price replaced by the platform's current
+ * one, for the price lists mapped to branches of the given brands. Other lists, items and columns
+ * stay exactly as the POS wrote them.
+ */
+export async function exportPos(db: Db, store: MenuStore, orgId: string, provider: PosProvider, brandIds: string[]) {
+  const adapter = adapterFor(provider);
+  const [file] = await db.select().from(posFiles).where(and(eq(posFiles.organizationId, orgId), eq(posFiles.pos, provider))).orderBy(desc(posFiles.createdAt)).limit(1);
+  if (!file) throw new HTTPException(404, { message: `Import a ${adapter.label} file first: the export is written into it.` });
+  const obj = await store.r2.get(file.fileKey);
+  if (!obj) throw new HTTPException(410, { message: `The last ${adapter.label} file is no longer stored. Import it again.` });
+  const original = new Uint8Array(await obj.arrayBuffer());
+  const menu = readMenu(provider, original);
+
+  const lists = await db.select().from(posPriceLists).where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider)));
+  const branchRows = brandIds.length ? await db.select().from(branches).where(inArray(branches.brandId, brandIds)) : [];
+  const branchBrand = new Map(branchRows.map((b) => [b.id, b.brandId]));
+  const listMap = new Map(lists.filter((l) => l.branchId && branchBrand.has(l.branchId)).map((l) => [l.listId, l]));
+
+  // Per brand: what each POS code is in the catalog, and its prices.
+  const refs = new Map<string, { productId: string; optionId?: string; kind?: CatalogOptionRef["kind"]; price: number | null; dishPrice: number | null }>();
+  for (const brandId of brandIds) {
+    for (const d of await loadDishes(db, brandId)) {
+      if (d.posRef) refs.set(`${brandId}/${d.posRef}`, { productId: d.id, price: d.price, dishPrice: d.price });
+      for (const o of d.options) if (o.posRef) refs.set(`${brandId}/${o.posRef}`, { productId: d.id, optionId: o.id, kind: o.kind, price: o.price, dishPrice: d.price });
+    }
+  }
+  const choiceCats = posChoiceCategories(menu);
+  const roleOf = new Map(menu.items.map((i) => [i.code, choiceCats.has(i.categoryCode) ? ("option" as const) : ("dish" as const)]));
+  const ids = [...branchBrand.keys()];
+  const overrides = new Map(
+    ids.length ? (await db.select().from(branchProducts).where(inArray(branchProducts.branchId, ids))).map((r) => [`${r.branchId}/${r.productId}`, r.priceOverride]) : [],
+  );
+  const optionOverrides = new Map(ids.length ? (await db.select().from(branchOptionPrices).where(inArray(branchOptionPrices.branchId, ids))).map((r) => [`${r.branchId}/${r.optionId}`, r.price]) : []);
+  const channel = new Map(
+    ids.length ? (await db.select().from(channelPrices).where(inArray(channelPrices.branchId, ids))).map((r) => [`${r.branchId}/${r.channel}/${r.productId}/${r.optionId}`, r.price]) : [],
+  );
+
+  const changes: PosPriceChange[] = [];
+  for (const p of menu.prices) {
+    const l = listMap.get(p.listId);
+    if (!l) continue;
+    const ref = refs.get(`${branchBrand.get(l.branchId!)}/${p.itemCode}`);
+    if (!ref) continue;
+    let ours: number | null | undefined;
+    if (l.channel === DINE_IN) {
+      const dish = overrides.get(`${l.branchId}/${ref.productId}`) ?? ref.dishPrice;
+      if (!ref.optionId) ours = dish;
+      else {
+        const option = optionOverrides.get(`${l.branchId}/${ref.optionId}`) ?? ref.price;
+        ours = combinedPrice(roleOf.get(p.itemCode) ?? "dish", ref.kind) ? (dish ?? 0) + (option ?? 0) : option;
+      }
+    }
+    else ours = channel.get(`${l.branchId}/${l.channel}/${ref.productId}/${ref.optionId ?? ""}`);
+    if (ours === null || ours === undefined) continue;
+    if (p.price === null || Math.round(p.price * 100) !== ours) changes.push({ listId: p.listId, itemCode: p.itemCode, price: ours / 100 });
+  }
+  const written = adapter.write(original, changes);
+  const stem = file.fileName.replace(/\.[^.]+$/, "");
+  return { file: written.file, fileName: `${stem} - ${new Date().toISOString().slice(0, 10)}${adapter.extension}`, contentType: adapter.contentType, changed: written.written.length, skipped: written.skipped.length, baseFile: file.fileName };
+}

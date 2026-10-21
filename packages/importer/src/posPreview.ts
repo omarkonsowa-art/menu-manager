@@ -1,0 +1,251 @@
+import { nameScore, nameTokens, normalizeArabic } from "./deyafa/match";
+import type { PosMenu, PosProvider } from "./pos";
+
+/**
+ * Matches a POS menu export to a brand's catalog and works out the prices it carries for each
+ * branch and channel. Nothing is written here: the result is the review the person accepts.
+ */
+
+/** Price list → branch and channel, as saved for the organization (unmapped lists have branchId null). */
+export interface PosListMapping {
+  listId: string;
+  name: string;
+  branchId: string | null;
+  channel: string;
+}
+
+export interface CatalogOptionRef {
+  id: string;
+  groupId: string;
+  /** Sizes carry the dish's whole price; choices and extras add to it. */
+  kind: "size" | "choice" | "extra";
+  nameEn: string;
+  nameAr: string;
+  price: number;
+  posRef: string | null;
+}
+
+export interface CatalogDishRef {
+  id: string;
+  nameEn: string;
+  nameAr: string;
+  price: number | null;
+  posRef: string | null;
+  options: CatalogOptionRef[];
+}
+
+export interface PosTarget {
+  productId: string;
+  /** Set when the POS item is one of the dish's options (a size, choice or extra). */
+  optionId?: string;
+}
+
+export interface PosItemMatch extends PosTarget {
+  /** pos_ref: linked on an earlier import; name: same Arabic name; suggested: similar name, check it. */
+  how: "pos_ref" | "name" | "suggested";
+  score: number;
+}
+
+export interface PosPreviewItem {
+  code: string;
+  name: string;
+  categoryName: string;
+  /** option: the item is a choice of other items (bread, sides, weights). */
+  role: "dish" | "option";
+  match: PosItemMatch | null;
+  /** Closest catalog entries when there is no confident match. */
+  suggestions: (PosTarget & { score: number })[];
+  /** Minor units, by channel then branch id. */
+  prices: Record<string, Record<string, number>>;
+}
+
+/** Choices a matched dish has in the POS but not in the catalog yet; accepting adds them. */
+export interface PosNewGroup {
+  itemCode: string;
+  productId: string;
+  categoryCode: string;
+  nameAr: string;
+  kind: "size" | "choice" | "extra";
+  minChoices: number | null;
+  maxChoices: number | null;
+  options: { code: string; nameAr: string }[];
+}
+
+export interface PosImportPreview {
+  kind: "pos";
+  provider: PosProvider;
+  lists: PosListMapping[];
+  items: PosPreviewItem[];
+  newGroups: PosNewGroup[];
+  /** Brand dishes no POS item points to. */
+  unmatchedProducts: { productId: string; nameEn: string; nameAr: string }[];
+  stats: { items: number; matched: number; suggested: number; unmatched: number; lists: number };
+}
+
+const SUGGEST_AT = 0.75;
+const SHOW_AT = 0.34;
+const toMinor = (p: number) => Math.round(p * 100);
+
+export function buildPosPreview(menu: PosMenu, lists: PosListMapping[], brandBranchIds: string[], dishes: CatalogDishRef[]): PosImportPreview {
+  const brandBranches = new Set(brandBranchIds);
+  const mapped = new Map(lists.filter((l) => l.branchId && brandBranches.has(l.branchId)).map((l) => [l.listId, l]));
+  const catName = new Map(menu.categories.map((c) => [c.code, c.name]));
+
+  // Items sold at this brand's branches, with their prices by channel and branch.
+  const prices = new Map<string, Record<string, Record<string, number>>>();
+  for (const p of menu.prices) {
+    const l = mapped.get(p.listId);
+    if (!l || p.price === null) continue;
+    const byChannel = prices.get(p.itemCode) ?? {};
+    (byChannel[l.channel] ??= {})[l.branchId!] = toMinor(p.price);
+    prices.set(p.itemCode, byChannel);
+  }
+  const items = menu.items.filter((i) => prices.has(i.code) && !i.placeholder);
+  const choiceCats = posChoiceCategories(menu);
+
+  const byRef = new Map<string, PosTarget>();
+  for (const d of dishes) {
+    if (d.posRef) byRef.set(d.posRef, { productId: d.id });
+    for (const o of d.options) if (o.posRef) byRef.set(o.posRef, { productId: d.id, optionId: o.id });
+  }
+  const dishTokens = new Map(dishes.map((d) => [d.id, nameTokens(d.nameAr)]));
+  const optionTokens = new Map(dishes.flatMap((d) => d.options.map((o) => [o.id, nameTokens(`${d.nameAr} ${o.nameAr}`)] as const)));
+  const dishByName = new Map<string, CatalogDishRef[]>();
+  for (const d of dishes) {
+    const k = normalizeArabic(d.nameAr);
+    if (k) dishByName.set(k, [...(dishByName.get(k) ?? []), d]);
+  }
+  const dishById = new Map(dishes.map((d) => [d.id, d]));
+  const optionKind = new Map(dishes.flatMap((d) => d.options.map((o) => [o.id, o.kind] as const)));
+  const taken = new Set<string>();
+  const key = (t: PosTarget) => t.optionId ?? t.productId;
+
+  const out: PosPreviewItem[] = items.map((i) => ({
+    code: i.code,
+    name: i.name,
+    categoryName: catName.get(i.categoryCode) ?? "",
+    role: choiceCats.has(i.categoryCode) ? "option" : "dish",
+    match: null,
+    suggestions: [],
+    prices: prices.get(i.code)!,
+  }));
+  const claim = (it: PosPreviewItem, t: PosTarget, how: PosItemMatch["how"], score: number) => {
+    it.match = { ...t, how, score };
+    taken.add(key(t));
+  };
+
+  // 1. Links kept from earlier imports.
+  for (const it of out) {
+    const t = byRef.get(it.code);
+    if (t && dishById.has(t.productId)) claim(it, t, "pos_ref", 1);
+  }
+  // 2. Dishes with exactly the same Arabic name.
+  for (const it of out) {
+    if (it.match || it.role !== "dish") continue;
+    const same = (dishByName.get(normalizeArabic(it.name)) ?? []).filter((d) => !taken.has(d.id));
+    if (same.length === 1) claim(it, { productId: same[0]!.id }, "name", 1);
+  }
+  // Similar names, best first so the closest item gets each dish.
+  const suggest = (role: PosPreviewItem["role"]) => {
+    const candidates: { it: PosPreviewItem; t: PosTarget; score: number }[] = [];
+    for (const it of out) {
+      if (it.match || it.role !== role) continue;
+      const tok = nameTokens(it.name);
+      const scored: (PosTarget & { score: number })[] = [];
+      for (const d of dishes) {
+        scored.push({ productId: d.id, score: nameScore(tok, dishTokens.get(d.id)!) });
+        for (const o of d.options) {
+          const s = nameScore(tok, optionTokens.get(o.id)!);
+          if (s >= SHOW_AT) scored.push({ productId: d.id, optionId: o.id, score: s });
+        }
+      }
+      it.suggestions = scored.filter((s) => s.score >= SHOW_AT && !taken.has(key(s))).sort((a, b) => b.score - a.score).slice(0, 3);
+      const [best, next] = it.suggestions;
+      // A dish sold on its own is only taken for a dish or a size without asking; a choice or extra is a person's call.
+      const plain = (x: PosTarget) => !x.optionId || role === "option" || optionKind.get(x.optionId) === "size";
+      if (best && plain(best) && best.score >= SUGGEST_AT && (!next || next.score < best.score)) candidates.push({ it, t: best, score: best.score });
+    }
+    for (const c of candidates.sort((a, b) => b.score - a.score)) {
+      if (!taken.has(key(c.t))) claim(c.it, { productId: c.t.productId, ...(c.t.optionId ? { optionId: c.t.optionId } : {}) }, "suggested", c.score);
+    }
+  };
+  // 3. Dishes with similar names.
+  suggest("dish");
+  // 4. Options: look among the options of the dishes that offer them, then anywhere by similar name.
+  const parentsOf = new Map<string, string[]>();
+  for (const i of items) {
+    const m = out.find((o) => o.code === i.code)!.match;
+    if (!m || m.optionId) continue;
+    for (const c of i.choiceCategories) parentsOf.set(c, [...(parentsOf.get(c) ?? []), m.productId]);
+  }
+  const itemByCode = new Map(items.map((i) => [i.code, i]));
+  for (const it of out) {
+    if (it.match || it.role !== "option") continue;
+    const parents = parentsOf.get(itemByCode.get(it.code)!.categoryCode) ?? [];
+    const n = normalizeArabic(it.name);
+    const found = parents.flatMap((pid) => dishById.get(pid)!.options.filter((o) => !taken.has(o.id) && normalizeArabic(o.nameAr) === n).map((o) => ({ productId: pid, optionId: o.id })));
+    if (found.length === 1) claim(it, found[0]!, "name", 1);
+  }
+  suggest("option");
+
+  // Choices the POS gives a matched dish that the catalog dish doesn't have yet.
+  const newGroups: PosNewGroup[] = [];
+  for (const it of out) {
+    const m = it.match;
+    if (!m || m.optionId || it.role !== "dish") continue;
+    const dish = dishById.get(m.productId)!;
+    for (const cat of itemByCode.get(it.code)!.choiceCategories) {
+      const opts = out.filter((o) => itemByCode.get(o.code)!.categoryCode === cat);
+      // A single forced choice ("خبز") tells the guest nothing.
+      if (opts.length < 2) continue;
+      // A dish that already has options keeps them; its POS options are matched to them one by one instead.
+      if (dish.options.length || opts.some((o) => o.match?.productId === dish.id && o.match.optionId)) continue;
+      const name = catName.get(cat) ?? "";
+      const src = itemByCode.get(it.code)!;
+      const priced = opts.some((o) => Object.values(o.prices.dine_in ?? {}).some((p) => p > 0));
+      const kind = /^اوزان/.test(normalizeArabic(name)) ? "size" : priced && !src.choiceRequired ? "extra" : "choice";
+      newGroups.push({
+        itemCode: it.code,
+        productId: dish.id,
+        categoryCode: cat,
+        nameAr: name.replace(/^\s*(اختيارات|اختيار|اختار)\s+/, "").trim() || name,
+        kind,
+        minChoices: kind === "size" ? null : src.choiceRequired ? 1 : 0,
+        maxChoices: kind === "size" ? null : src.maxChoices,
+        options: opts.map((o) => ({ code: o.code, nameAr: o.name })),
+      });
+    }
+  }
+
+  const linked = new Set(out.filter((o) => o.match).map((o) => o.match!.productId));
+  const matched = out.filter((o) => o.match && o.match.how !== "suggested").length;
+  const suggested = out.filter((o) => o.match?.how === "suggested").length;
+  return {
+    kind: "pos",
+    provider: menu.provider,
+    lists,
+    items: out,
+    newGroups,
+    unmatchedProducts: dishes.filter((d) => !linked.has(d.id)).map((d) => ({ productId: d.id, nameEn: d.nameEn, nameAr: d.nameAr })),
+    stats: { items: out.length, matched, suggested, unmatched: out.length - matched - suggested, lists: mapped.size },
+  };
+}
+
+/** Categories whose items are choices of other items (bread, sides, weights): their items are options, not dishes. */
+export function posChoiceCategories(menu: PosMenu): Set<string> {
+  return new Set(menu.items.filter((i) => !i.placeholder).flatMap((i) => i.choiceCategories));
+}
+
+/**
+ * True when a POS item sold on its own ("آيس ماتشا فانيليا") stands for a choice or extra of a dish
+ * ("Iced Matcha" with "Vanilla"): the POS price is then the dish's price plus the option's.
+ */
+export const combinedPrice = (role: "dish" | "option", optionKind: CatalogOptionRef["kind"] | undefined) => role === "dish" && !!optionKind && optionKind !== "size";
+
+/** Most common value; ties go to the lowest, so a branch charging more never sets the master price. */
+export function commonPrice(values: number[]): number | null {
+  if (!values.length) return null;
+  const n = new Map<number, number>();
+  for (const v of values) n.set(v, (n.get(v) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]![0];
+}

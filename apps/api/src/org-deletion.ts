@@ -9,7 +9,7 @@ const {
   organizations, brands, banners, branches, products, optionGroups, options, categories, placements, menus, branchMenus, promotions,
   branchProducts, branchOptionPrices, qrCodes, placeCodes, publications, importJobs, aiExtractions, auditLog, users, roles, grants, sessions,
   emailTokens, approvalPolicies, approvalRequests, notifications, notificationPreferences, featureSuggestions, supportGrants, scheduledReleases, designVersions,
-  designSchedules, brandMedia,
+  designSchedules, brandMedia, posFiles, posPriceLists, channelPrices,
 } = schema;
 
 /** How long a scheduled deletion waits before the purge, so it can still be cancelled. */
@@ -57,6 +57,7 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     const photoKeys = productIds.length
       ? (await tx.select({ photo: products.photo }).from(products).where(inArray(products.id, productIds))).flatMap((r) => (r.photo ? photoFiles(r.photo as DishPhoto) : []))
       : [];
+    const posFileKeys = await ids(tx.select({ key: posFiles.fileKey }).from(posFiles).where(eq(posFiles.organizationId, orgId)), "key");
     const snapshotKeys = branchIds.length ? await ids(tx.select({ key: publications.snapshotKey }).from(publications).where(inArray(publications.branchId, branchIds)), "key") : [];
 
     const counts: Record<string, number> = {};
@@ -83,6 +84,8 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     await wipe("publications", publications, publications.id, any(publications.branchId, branchIds));
     await wipe("branchMenus", branchMenus, branchMenus.branchId, any(branchMenus.branchId, branchIds));
     await wipe("branchProducts", branchProducts, branchProducts.branchId, any(branchProducts.branchId, branchIds));
+    await wipe("channelPrices", channelPrices, channelPrices.branchId, any(channelPrices.branchId, branchIds));
+    await wipe("posPriceLists", posPriceLists, posPriceLists.listId, eq(posPriceLists.organizationId, orgId));
     await wipe("branchOptionPrices", branchOptionPrices, branchOptionPrices.branchId, any(branchOptionPrices.branchId, branchIds));
     await wipe("placements", placements, placements.productId, any(placements.categoryId, categoryIds));
     await wipe("options", options, options.id, any(options.groupId, groupIds));
@@ -98,6 +101,7 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     await wipe("importJobs", importJobs, importJobs.id, any(importJobs.brandId, brandIds));
     await wipe("branches", branches, branches.id, any(branches.id, branchIds));
     await wipe("brands", brands, brands.id, eq(brands.organizationId, orgId));
+    await wipe("posFiles", posFiles, posFiles.id, eq(posFiles.organizationId, orgId));
     await wipe("aiExtractions", aiExtractions, aiExtractions.id, eq(aiExtractions.organizationId, orgId));
     await wipe("users", users, users.id, eq(users.organizationId, orgId));
     await wipe("roles", roles, roles.id, eq(roles.organizationId, orgId));
@@ -143,7 +147,7 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
           } while (cursor);
         }
       }
-      for (const key of [...snapshotKeys, ...files]) await store.r2.delete(key);
+      for (const key of [...snapshotKeys, ...posFileKeys, ...files]) await store.r2.delete(key);
     }
 
     return { organizationId: orgId, counts, brandIds, branchIds };

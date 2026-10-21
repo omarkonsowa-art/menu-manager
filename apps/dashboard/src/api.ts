@@ -425,6 +425,46 @@ export interface ImportJob {
   cost?: { credits: number; inputTokens: number; outputTokens: number; attempts: number; cached: boolean };
 }
 
+/** What a POS item is in the catalog: a dish, or one of its options. */
+export interface PosTarget {
+  productId: string;
+  optionId?: string;
+}
+
+/** A POS menu export (Deyafa .xls) matched against the brand's catalog. See buildPosPreview in @menu/importer. */
+export interface PosImportJob {
+  id: string;
+  kind: "deyafa";
+  fileName: string;
+  status: string;
+  preview: {
+    kind: "pos";
+    provider: "deyafa" | "foodics";
+    lists: { listId: string; name: string; branchId: string | null; channel: string }[];
+    items: {
+      code: string;
+      name: string;
+      categoryName: string;
+      role: "dish" | "option";
+      match: (PosTarget & { how: "pos_ref" | "name" | "suggested"; score: number }) | null;
+      suggestions: (PosTarget & { score: number })[];
+      prices: Record<string, Record<string, number>>;
+    }[];
+    newGroups: { itemCode: string; productId: string; categoryCode: string; nameAr: string; kind: "size" | "choice" | "extra"; options: { code: string; nameAr: string }[] }[];
+    unmatchedProducts: { productId: string; nameEn: string; nameAr: string }[];
+    stats: { items: number; matched: number; suggested: number; unmatched: number; lists: number };
+  };
+}
+
+export interface PosAcceptResult {
+  linked: number;
+  priceChanges: unknown[];
+  branchPrices: number;
+  channelPrices: number;
+  groupsAdded: number;
+  notOnBranch: number;
+}
+
 export type AiBudget =
   | { enabled: false }
   | {
