@@ -423,7 +423,7 @@ button.small-button { padding: 4px 12px; font-size: 0.82rem; min-height: 0; }
 /* POS import review: a tick or picker beside the POS item's name */
 .pos-pick { display: flex; flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 400; }
 .pos-pick input[type="checkbox"] { width: auto; }
-.channel-price { width: 96px; text-align: end; }
+.channel-price { width: 96px; text-align: start; }
 .channel-price[aria-invalid="true"] { border-color: var(--danger, #c0392b); }
 .grow { flex: 1 1 260px; }
 tr.ended { opacity: 0.6; }
