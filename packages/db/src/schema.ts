@@ -927,3 +927,77 @@ export const coreEvents = core.table(
     index("events_unrelayed").on(t.occurredAt).where(sql`${t.relayedAt} is null`),
   ],
 );
+
+/** A guest who ordered, one per organization and phone number. Shared context for Dispatch, Care and loyalty later. */
+export const coreCustomers = core.table(
+  "customers",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    name: text("name"),
+    phone: text("phone"),
+    /** Digits only with the country code (e.g. 201001234567), so the same person matches across sources. */
+    phoneKey: text("phone_key"),
+    email: text("email"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("customers_org_phone").on(t.organizationId, t.phoneKey)],
+);
+
+export const coreAddresses = core.table("addresses", {
+  id: id(),
+  customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
+  text: text("text").notNull(),
+  area: text("area"),
+  lat: doublePrecision("lat"),
+  lng: doublePrecision("lng"),
+  notes: text("notes"),
+  createdAt: createdAt(),
+});
+
+/**
+ * A Crumb order: one per order in its source (Foodics, Deyafa, phone...). Commercial state only;
+ * kitchen, delivery, assignment and run states live in their own modules (Dispatch PRD section 74).
+ * Money in minor units.
+ */
+export const coreOrders = core.table(
+  "orders",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    branchId: text("branch_id").notNull().references(() => branches.id),
+    source: text("source").notNull(),
+    /** The order's id in its source, so a re-import updates the same order. */
+    externalRef: text("external_ref").notNull(),
+    channel: text("channel", { enum: ["delivery", "pickup", "dine_in"] }).notNull(),
+    commercialState: text("commercial_state", { enum: ["accepted", "cancelled", "completed"] }).notNull().default("accepted"),
+    customerId: text("customer_id").references(() => coreCustomers.id, { onDelete: "set null" }),
+    addressId: text("address_id").references(() => coreAddresses.id, { onDelete: "set null" }),
+    subtotal: integer("subtotal").notNull(),
+    discount: integer("discount").notNull().default(0),
+    deliveryFee: integer("delivery_fee").notNull().default(0),
+    total: integer("total").notNull(),
+    paymentType: text("payment_type", { enum: ["cash", "card", "online", "other"] }),
+    notes: text("notes"),
+    placedAt: timestamp("placed_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("orders_org_source_ref").on(t.organizationId, t.source, t.externalRef), index("orders_branch_time").on(t.branchId, t.placedAt)],
+);
+
+export const coreOrderItems = core.table("order_items", {
+  id: id(),
+  orderId: text("order_id").notNull().references(() => coreOrders.id, { onDelete: "cascade" }),
+  /** The Crumb item, when the source line matched one (by POS reference or SKU). */
+  itemId: text("item_id").references(() => products.id, { onDelete: "set null" }),
+  externalItemRef: text("external_item_ref"),
+  name: text("name").notNull(),
+  quantity: integer("quantity").notNull(),
+  unitPrice: integer("unit_price").notNull(),
+  /** Chosen sizes and extras: Crumb option id when matched, with the source's name and price. */
+  options: jsonb("options").$type<{ optionId: string | null; externalRef: string | null; name: string; price: number }[]>().notNull().default([]),
+  notes: text("notes"),
+  sort: integer("sort").notNull().default(0),
+});

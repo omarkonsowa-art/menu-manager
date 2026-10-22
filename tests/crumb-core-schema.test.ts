@@ -41,7 +41,7 @@ describe("Crumb Core schema", () => {
     expect(unrelayed[0]!.metadata).toEqual({});
 
     const tables = await db.execute<{ table_name: string }>(sql`select table_name from information_schema.tables where table_schema = 'core' order by table_name`);
-    expect((tables as unknown as { rows: { table_name: string }[] }).rows.map((r) => r.table_name)).toEqual(["branch_locations", "brand_groups", "events", "groups", "locations", "module_activations", "settings", "staff", "staff_branches"]);
+    expect((tables as unknown as { rows: { table_name: string }[] }).rows.map((r) => r.table_name)).toEqual(["addresses", "branch_locations", "brand_groups", "customers", "events", "groups", "locations", "module_activations", "order_items", "orders", "settings", "staff", "staff_branches"]);
 
     // Removing a branch removes its links, not the shared location or the staff member.
     await db.delete(branches).where(eq(branches.id, branchId));
