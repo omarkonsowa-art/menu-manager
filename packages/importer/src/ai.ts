@@ -23,8 +23,10 @@ export interface MessageRequest {
   max_tokens: number;
   system: string;
   messages: { role: "user"; content: unknown[] }[];
-  tools: unknown[];
-  tool_choice: unknown;
+  tools?: unknown[];
+  tool_choice?: unknown;
+  /** Effort and a JSON schema the answer must follow (structured outputs). */
+  output_config?: { effort?: "low" | "medium" | "high"; format?: { type: "json_schema"; schema: unknown } };
 }
 
 export interface Usage {

@@ -1,5 +1,5 @@
 import { HTTPException } from "hono/http-exception";
-import { and, count, eq, gte, sum } from "drizzle-orm";
+import { and, count, eq, gte, inArray, sum } from "drizzle-orm";
 import {
   addAiReview,
   AnthropicClient,
@@ -92,12 +92,12 @@ export function aiImportFromEnv(env: Record<string, string | undefined>, fetchIm
   };
 }
 
-const micro = (usd: number) => Math.round(usd * 1_000_000);
+export const micro = (usd: number) => Math.round(usd * 1_000_000);
 /** Credits a cost uses, rounded up so a job never shows as free when it wasn't. */
 export const creditsFor = (c: Pick<AiImportConfig, "usdPerCredit">, micros: number) => (micros > 0 ? Math.ceil(micros / micro(c.usdPerCredit) - 1e-9) : 0);
 /** Whole credits an allowance holds, rounded down. */
-const creditsIn = (c: Pick<AiImportConfig, "usdPerCredit">, micros: number) => Math.max(0, Math.floor(micros / micro(c.usdPerCredit) + 1e-9));
-const costMicros = (c: AiImportConfig, u: Usage) => Math.round(u.input_tokens * c.inputUsdPerMTok + u.output_tokens * c.outputUsdPerMTok);
+export const creditsIn = (c: Pick<AiImportConfig, "usdPerCredit">, micros: number) => Math.max(0, Math.floor(micros / micro(c.usdPerCredit) + 1e-9));
+export const costMicros = (c: AiImportConfig, u: Usage) => Math.round(u.input_tokens * c.inputUsdPerMTok + u.output_tokens * c.outputUsdPerMTok);
 
 /** File type from the upload, falling back to the extension (phones often send no type). */
 export function mediaTypeOf(file: File): SourceMediaType | null {
@@ -106,7 +106,7 @@ export function mediaTypeOf(file: File): SourceMediaType | null {
   return ext === "pdf" ? PDF_TYPE : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : null;
 }
 
-async function fileHash(bytes: Uint8Array) {
+export async function fileHash(bytes: Uint8Array) {
   const digest = await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -120,7 +120,8 @@ export async function aiBudget(db: Db, ai: AiImport, orgId: string, brandId: str
     .select({ spent: sum(importJobs.aiCostMicroUsd) })
     .from(importJobs)
     .innerJoin(brands, eq(brands.id, importJobs.brandId))
-    .where(and(eq(brands.organizationId, orgId), eq(importJobs.kind, "ai"), gte(importJobs.createdAt, since)));
+    // Suggested translations spend from the same monthly credits; they don't use up AI imports.
+    .where(and(eq(brands.organizationId, orgId), inArray(importJobs.kind, ["ai", "translate"]), gte(importJobs.createdAt, since)));
   const [jobs] = await db
     .select({ n: count() })
     .from(importJobs)

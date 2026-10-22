@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { missingTexts, type MissingText, type TextKind } from "@menu/core";
-import { api, get, type EditorCatalog } from "../api";
+import { api, get, type AiBudget, type EditorCatalog } from "../api";
+import { useConfirm } from "../Confirm";
 import { useSession } from "../session";
 import { Loading, Notice, useAction, useLoad } from "../ui";
-import { t, tn } from "../i18n";
+import { locale, t, tn } from "../i18n";
 import { liveCatalog, nameOf } from "./CatalogEditor";
 import { normalize } from "../catalogModel";
 
@@ -17,7 +18,23 @@ const SHOW: { key: Show; label: string }[] = [
 
 const KIND_LABELS: Record<TextKind, string> = { name: "Dish name", description: "Description", section: "Section", group: "Choice group", option: "Choice" };
 
-const keyOf = (m: MissingText) => `${m.kind}/${m.id}/${m.missing}`;
+const keyOf = (m: { kind: TextKind; id: string; missing: string }) => `${m.kind}/${m.id}/${m.missing}`;
+
+/** Texts sent to Claude in one go (the API's limit). */
+const AI_BATCH = 150;
+
+interface Estimate {
+  count: number;
+  cached: boolean;
+  likelyMaxCredits: number;
+  maxCredits: number;
+  allowed: boolean;
+  reasonCode: "job_limit" | "month_left" | null;
+  remainingCredits: number;
+}
+
+/** AI use is shown in credits, never money, as on the Import page. */
+const credits = (n: number) => tn(n, "{count} credit", "{count} credits", { count: n.toLocaleString(locale()) });
 
 /**
  * Every name and description in the brand's catalog that has only one language, with a box to type
@@ -34,6 +51,12 @@ export function Translations() {
   const [result, setResult] = useState<string | null>(null);
   const { busy, error, run } = useAction();
   const mayEdit = can("catalog.edit");
+  const ask = useConfirm();
+  // Suggestions spend AI credits, so they need the import right too, and AI set up on the server.
+  const mayAi = mayEdit && can("import.run");
+  const budget = useLoad(() => (mayAi ? get<AiBudget>(`/brands/${brandId}/imports/ai-budget`) : Promise.resolve(null)), [brandId, mayAi]);
+  /** Boxes Claude filled that nobody has changed yet. */
+  const [suggested, setSuggested] = useState<Set<string>>(new Set());
 
   const live = useMemo(() => data.data && liveCatalog(data.data), [data.data]);
   const missing = useMemo(() => (live ? missingTexts(live.products, live.categories) : []), [live]);
@@ -75,8 +98,51 @@ export function Translations() {
         : tn(r.filled, "Saved {n} translation. Guests see it after each branch publishes.", "Saved {n} translations. Guests see them after each branch publishes."),
     );
     setEdits({});
+    setSuggested(new Set());
     await data.reload();
   };
+
+  const type = (k: string, v: string) => {
+    setEdits((x) => ({ ...x, [k]: v }));
+    if (suggested.has(k)) setSuggested((s) => new Set([...s].filter((x) => x !== k)));
+  };
+
+  /** Ask Claude for the shown texts that have no translation typed yet, after showing what it may cost. */
+  const suggest = async () => {
+    const items = rows.filter((m) => !(edits[keyOf(m)] ?? "").trim()).slice(0, AI_BATCH).map(({ kind, id, missing }) => ({ kind, id, missing }));
+    if (!items.length) return;
+    setResult(null);
+    const est = await run(() => api<Estimate>("POST", `/brands/${brandId}/translations/suggest`, { items, estimate: true }));
+    if (!est) return;
+    if (!est.allowed) {
+      return setResult(
+        est.reasonCode === "job_limit"
+          ? t("These texts could use more credits than one request may. Filter the list down, then try again.")
+          : t("Only {left} left this month, and these texts could use up to {max}.", { left: credits(est.remainingCredits), max: credits(est.likelyMaxCredits) }),
+      );
+    }
+    const ok = await ask({
+      title: tn(est.count, "Suggest {n} translation?", "Suggest {n} translations?"),
+      body: est.cached
+        ? t("These texts were translated before. Using that result uses no credits.")
+        : t("Claude writes a suggestion for each one. Nothing is saved until you check them and press Save. Usually up to {likely}, never more than {max}. {left} left this month.", { likely: credits(est.likelyMaxCredits), max: credits(est.maxCredits), left: credits(est.remainingCredits) }),
+      confirmLabel: t("Suggest translations"),
+    });
+    if (!ok) return;
+    const r = await run(() => api<{ suggestions: { kind: TextKind; id: string; missing: string; text: string }[]; cost: { credits: number; cached: boolean } }>("POST", `/brands/${brandId}/translations/suggest`, { items }));
+    if (!r) return;
+    const keys = r.suggestions.map(keyOf);
+    setEdits((x) => ({ ...x, ...Object.fromEntries(r.suggestions.filter((s) => !(x[keyOf(s)] ?? "").trim()).map((s) => [keyOf(s), s.text])) }));
+    setSuggested((s) => new Set([...s, ...keys]));
+    setResult(
+      r.cost.cached
+        ? tn(r.suggestions.length, "Filled in {n} suggestion from an earlier request, no credits used. Check it, change what's wrong, then save.", "Filled in {n} suggestions from an earlier request, no credits used. Check each one, change what's wrong, then save.")
+        : tn(r.suggestions.length, "Claude suggested {n} translation for {cost}. Check it, change what's wrong, then save.", "Claude suggested {n} translations for {cost}. Check each one, change what's wrong, then save.", { cost: credits(r.cost.credits) }),
+    );
+    void budget.reload();
+  };
+  const aiOn = !!budget.data?.enabled;
+  const toAsk = rows.filter((m) => !(edits[keyOf(m)] ?? "").trim()).length;
 
   return (
     <>
@@ -105,6 +171,12 @@ export function Translations() {
                   </button>
                 ))}
               </div>
+              <span className="spacer" />
+              {aiOn && (
+                <button disabled={busy || !toAsk} onClick={() => void suggest()} title={t("Paid from this month's AI credits. Up to {n} texts at a time.", { n: AI_BATCH })}>
+                  {toAsk > AI_BATCH ? t("Suggest the first {n} with AI", { n: AI_BATCH }) : tn(toAsk, "Suggest {n} with AI", "Suggest {n} with AI")}
+                </button>
+              )}
             </div>
             {!rows.length && <p className="muted">{t("Nothing matches.")}</p>}
             {rows.length > 0 && (
@@ -132,10 +204,11 @@ export function Translations() {
                           </td>
                           <td>
                             {m.kind === "description" ? (
-                              <textarea rows={2} dir={m.missing === "ar" ? "rtl" : "ltr"} lang={m.missing} value={edits[k] ?? ""} disabled={!mayEdit} placeholder={m.missing === "ar" ? t("Arabic") : t("English")} aria-label={`${m.missing === "ar" ? t("Arabic") : t("English")}: ${m.have}`} onChange={(e) => setEdits((x) => ({ ...x, [k]: e.target.value }))} />
+                              <textarea rows={2} dir={m.missing === "ar" ? "rtl" : "ltr"} lang={m.missing} value={edits[k] ?? ""} disabled={!mayEdit} placeholder={m.missing === "ar" ? t("Arabic") : t("English")} aria-label={`${m.missing === "ar" ? t("Arabic") : t("English")}: ${m.have}`} onChange={(e) => type(k, e.target.value)} />
                             ) : (
-                              <input dir={m.missing === "ar" ? "rtl" : "ltr"} lang={m.missing} value={edits[k] ?? ""} disabled={!mayEdit} placeholder={m.missing === "ar" ? t("Arabic") : t("English")} aria-label={`${m.missing === "ar" ? t("Arabic") : t("English")}: ${m.have}`} onChange={(e) => setEdits((x) => ({ ...x, [k]: e.target.value }))} />
+                              <input dir={m.missing === "ar" ? "rtl" : "ltr"} lang={m.missing} value={edits[k] ?? ""} disabled={!mayEdit} placeholder={m.missing === "ar" ? t("Arabic") : t("English")} aria-label={`${m.missing === "ar" ? t("Arabic") : t("English")}: ${m.have}`} onChange={(e) => type(k, e.target.value)} />
                             )}
+                            {suggested.has(k) && <small className="pill warn">{t("AI suggestion: check it")}</small>}
                           </td>
                         </tr>
                       );

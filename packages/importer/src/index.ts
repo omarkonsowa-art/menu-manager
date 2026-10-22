@@ -7,3 +7,4 @@ export { decodeRk, encodeRk } from "./deyafa/biff";
 export * from "./pos";
 export * from "./posPreview";
 export { normalizeArabic, nameTokens, nameScore } from "./deyafa/match";
+export * from "./translate";
