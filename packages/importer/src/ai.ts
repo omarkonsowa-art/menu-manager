@@ -16,7 +16,7 @@ export type SourceMediaType = typeof PDF_TYPE | (typeof IMAGE_TYPES)[number];
 export const isAiMediaType = (t: string): t is SourceMediaType => t === PDF_TYPE || (IMAGE_TYPES as readonly string[]).includes(t);
 
 /** Bump when the prompt or schema changes, so cached results from the old prompt aren't reused. */
-export const PROMPT_VERSION = "menu-extract-1";
+export const PROMPT_VERSION = "menu-extract-2";
 
 export interface MessageRequest {
   model: string;
@@ -108,20 +108,29 @@ export interface ExtractedMenu {
   sections: { name_en: string; name_ar: string; items: ExtractedItem[] }[];
 }
 
+// Strict tool schemas need additionalProperties: false on every object and no numeric constraints.
 const str = { type: "string" };
-const optionSchema = { type: "object", properties: { name_en: str, name_ar: str, price: { type: ["number", "null"] } }, required: ["name_en", "name_ar", "price"] };
+const nullable = (type: string, description?: string) => ({ anyOf: [{ type }, { type: "null" }], ...(description ? { description } : {}) });
+const optionSchema = { type: "object", properties: { name_en: str, name_ar: str, price: nullable("number") }, required: ["name_en", "name_ar", "price"], additionalProperties: false };
 
+/**
+ * Newer models (Sonnet 5.5 among them) reject a forced tool_choice, so the request leaves it on auto,
+ * the prompt asks for the call, and strict keeps the arguments to the schema.
+ */
 export const EXTRACT_TOOL = {
   name: "record_menu",
   description: "Record every dish printed on the menu, grouped by its section.",
+  strict: true,
   input_schema: {
     type: "object",
+    additionalProperties: false,
     properties: {
-      currency: { type: ["string", "null"], description: "ISO currency code if printed or obvious (EGP for ج.م / LE), else null." },
+      currency: nullable("string", "ISO currency code if printed or obvious (EGP for ج.م / LE), else null."),
       sections: {
         type: "array",
         items: {
           type: "object",
+          additionalProperties: false,
           properties: {
             name_en: str,
             name_ar: str,
@@ -129,15 +138,16 @@ export const EXTRACT_TOOL = {
               type: "array",
               items: {
                 type: "object",
+                additionalProperties: false,
                 properties: {
                   name_en: str,
                   name_ar: str,
                   description_en: str,
                   description_ar: str,
-                  price: { type: ["number", "null"], description: "Single price as printed, in major units. null if only sizes have prices or nothing is printed." },
+                  price: nullable("number", "Single price as printed, in major units. null if only sizes have prices or nothing is printed."),
                   sizes: { type: "array", items: optionSchema, description: "Sizes or portions that each carry a full price." },
                   extras: { type: "array", items: optionSchema, description: "Add-ons priced on top of the dish." },
-                  page: { type: "integer", minimum: 1 },
+                  page: { type: "integer", description: "1-based page number." },
                   confidence: { type: "string", enum: ["high", "medium", "low"] },
                   uncertain_fields: { type: "array", items: str },
                 },
@@ -183,13 +193,14 @@ export function buildRequest(file: { bytes: Uint8Array; mediaType: SourceMediaTy
     system: SYSTEM_PROMPT,
     messages: [{ role: "user", content: [source, { type: "text", text: "Transcribe this menu with record_menu." }] }],
     tools: [EXTRACT_TOOL],
-    tool_choice: { type: "tool", name: "record_menu" },
+    tool_choice: { type: "auto", disable_parallel_tool_use: true },
   };
 }
 
 /** Check the model's tool input and tidy it. Throws when it isn't usable (counts as a failed attempt). */
 export function parseExtraction(res: MessageResponse): ExtractedMenu {
   if (res.stop_reason === "max_tokens") throw new RetryableError("The menu was too long for one answer");
+  if (res.stop_reason === "refusal") throw new RetryableError("Claude declined to read this file");
   const call = res.content.find((c) => c.type === "tool_use" && c.name === "record_menu");
   const input = call?.input as Partial<ExtractedMenu> | undefined;
   if (!input || !Array.isArray(input.sections)) throw new RetryableError("The answer didn't contain the menu");
