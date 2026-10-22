@@ -17,6 +17,10 @@ export const SERVER: Dictionary = {
   "Branding, banners and promotions for assigned brands or branches.": "الهوية والبانرات والعروض للبراندات أو الفروع المخصصة.",
   Staff: "الموظفون",
   "Marks items sold out or back in stock during service.": "يعلّم الأصناف «نفد» أو «متاح» أثناء الخدمة.",
+  Dispatcher: "منسق التوصيل",
+  "Runs live delivery: assigns orders, builds batches and handles standard exceptions.": "يدير التوصيل المباشر: يُسند الطلبات ويكوّن الدفعات ويتعامل مع الحالات المعتادة.",
+  "Dispatch supervisor": "مشرف التوصيل",
+  "Dispatcher rights plus breaking batches, overriding warnings and booking couriers.": "صلاحيات منسق التوصيل مع فك الدفعات وتجاوز التحذيرات وحجز شركات التوصيل.",
   "All brands": "كل البراندات",
 
   // Capabilities
@@ -58,6 +62,16 @@ export const SERVER: Dictionary = {
   "Download analytics": "تنزيل التحليلات",
   "See raw IP records": "عرض سجلات IP الخام",
   "See the audit log": "عرض سجل النشاط",
+  "See live dispatch: orders, drivers and runs": "عرض التوصيل المباشر: الطلبات والسائقون والرحلات",
+  "Assign orders to drivers and accept recommendations": "إسناد الطلبات للسائقين وقبول الاقتراحات",
+  "Build and change batches and routes": "تكوين الدفعات والمسارات وتعديلها",
+  "Break locked batches and force reassignment": "فك الدفعات المقفلة وفرض إعادة الإسناد",
+  "Override critical dispatch warnings": "تجاوز تحذيرات التوصيل الحرجة",
+  "Book external couriers": "حجز شركات توصيل خارجية",
+  "Change dispatch, SLA, zone and fleet settings": "تغيير إعدادات التوصيل ومواعيد الخدمة والمناطق والأسطول",
+  "Change drivers' cash-on-delivery limits": "تغيير حدود الدفع عند الاستلام للسائقين",
+  "Close cash-on-delivery discrepancies": "إغلاق فروق الدفع عند الاستلام",
+  "See and use the fleet across branches": "عرض الأسطول واستخدامه عبر الفروع",
 
   // Notification kinds
   "Approval requested": "طلب موافقة",

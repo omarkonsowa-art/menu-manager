@@ -452,6 +452,7 @@ const CAPABILITY_GROUPS: { title: string; prefixes: string[] }[] = [
   { title: "Promotions and branding", prefixes: ["promotion.", "branding.", "banner."] },
   { title: "Approve and publish", prefixes: ["approve.", "publish", "menu.rollback", "qr."] },
   { title: "Insights|group", prefixes: ["analytics.", "audit."] },
+  { title: "Delivery dispatch", prefixes: ["dispatch."] },
 ];
 
 function Roles() {

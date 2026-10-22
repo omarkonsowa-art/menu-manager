@@ -1,3 +1,5 @@
+import type { CrumbModule } from "@crumb/core";
+
 /**
  * Capabilities and starter roles, as agreed in the permissions plan
  * (project files: permissions/roles-and-approvals.md, sections 3 and 4).
@@ -54,6 +56,17 @@ export const CAPABILITIES = {
   "analytics.export": "Download analytics",
   "analytics.ip.view": "See raw IP records",
   "audit.view": "See the audit log",
+  // Crumb Dispatch (offered only to organizations that have it; Dispatch PRD section 61)
+  "dispatch.view": "See live dispatch: orders, drivers and runs",
+  "dispatch.assign": "Assign orders to drivers and accept recommendations",
+  "dispatch.batch": "Build and change batches and routes",
+  "dispatch.batch.break": "Break locked batches and force reassignment",
+  "dispatch.warning.override": "Override critical dispatch warnings",
+  "dispatch.courier.book": "Book external couriers",
+  "dispatch.policy.edit": "Change dispatch, SLA, zone and fleet settings",
+  "dispatch.cod.limit": "Change drivers' cash-on-delivery limits",
+  "dispatch.cod.close": "Close cash-on-delivery discrepancies",
+  "dispatch.fleet.multi_branch": "See and use the fleet across branches",
 } as const;
 
 export type Capability = keyof typeof CAPABILITIES;
@@ -65,6 +78,8 @@ const APPROVE_ALL = ALL.filter((c) => c.startsWith("approve."));
 
 export interface StarterRole {
   key: string;
+  /** The Crumb module the role belongs to; it is created once the organization has that module. Default: menu. */
+  module?: CrumbModule;
   name: string;
   description: string;
   capabilities: Capability[];
@@ -116,5 +131,19 @@ export const STARTER_ROLES: StarterRole[] = [
     name: "Staff",
     description: "Marks items sold out or back in stock during service.",
     capabilities: ["availability.submit", "availability.publish"],
+  },
+  {
+    key: "dispatcher",
+    module: "dispatch",
+    name: "Dispatcher",
+    description: "Runs live delivery: assigns orders, builds batches and handles standard exceptions.",
+    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch"],
+  },
+  {
+    key: "dispatch_supervisor",
+    module: "dispatch",
+    name: "Dispatch supervisor",
+    description: "Dispatcher rights plus breaking batches, overriding warnings and booking couriers.",
+    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "dispatch.batch.break", "dispatch.warning.override", "dispatch.courier.book", "dispatch.fleet.multi_branch"],
   },
 ];

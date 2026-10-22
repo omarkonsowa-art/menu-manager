@@ -2,6 +2,7 @@ import { HTTPException } from "hono/http-exception";
 import { and, eq, inArray } from "drizzle-orm";
 import { schema, type Db } from "@menu/db";
 import type { Target } from "./auth/access";
+import { capabilitiesForModules, type CrumbModule } from "@crumb/core";
 import { STARTER_ROLES } from "./auth/capabilities";
 import { INVITE_DAYS, issueEmailToken, type UserRow } from "./auth/sessions";
 import { inviteEmail } from "./email/templates";
@@ -9,7 +10,7 @@ import { audit, type AuditActor } from "./audit";
 import type { ApiDeps } from "./env";
 import { newId } from "./ids";
 
-const { users, roles, grants, organizations, brands, branches } = schema;
+const { users, roles, grants, organizations, brands, branches, coreModuleActivations } = schema;
 
 export const normalizeEmail = (email: unknown): string => {
   const e = typeof email === "string" ? email.trim().toLowerCase() : "";
@@ -17,11 +18,24 @@ export const normalizeEmail = (email: unknown): string => {
   return e;
 };
 
-/** Creates any starter roles the organization does not have yet, and returns them all by key. */
+/**
+ * The Crumb modules an organization has switched on. Organizations made before module
+ * switches existed have no rows and count as having Crumb Menu only.
+ */
+export async function activeModules(db: Db, orgId: string): Promise<CrumbModule[]> {
+  const rows = await db.select().from(coreModuleActivations).where(eq(coreModuleActivations.organizationId, orgId));
+  return rows.length ? rows.filter((r) => r.active).map((r) => r.module as CrumbModule) : ["menu"];
+}
+
+/** A starter role's capabilities, limited to the modules the organization has. */
+const starterCapabilities = (r: (typeof STARTER_ROLES)[number], modules: CrumbModule[]) => capabilitiesForModules(r.capabilities, modules);
+
+/** Creates any starter roles the organization does not have yet (for its modules), and returns them all by key. */
 export async function ensureStarterRoles(db: Db, orgId: string) {
+  const modules = await activeModules(db, orgId);
   const existing = await db.select().from(roles).where(eq(roles.organizationId, orgId));
   const byKey = new Map(existing.filter((r) => r.starterKey).map((r) => [r.starterKey!, r]));
-  const missing = STARTER_ROLES.filter((r) => !byKey.has(r.key));
+  const missing = STARTER_ROLES.filter((r) => !byKey.has(r.key) && (r.key === "owner" || modules.includes(r.module ?? "menu")));
   if (missing.length) {
     const rows = missing.map((r) => ({
       id: newId("rol"),
@@ -29,13 +43,31 @@ export async function ensureStarterRoles(db: Db, orgId: string) {
       starterKey: r.key,
       name: r.name,
       description: r.description,
-      capabilities: r.capabilities,
+      capabilities: starterCapabilities(r, modules),
       locked: !!r.locked,
     }));
     await db.insert(roles).values(rows).onConflictDoNothing();
     for (const r of await db.select().from(roles).where(and(eq(roles.organizationId, orgId), inArray(roles.starterKey, missing.map((m) => m.key))))) byKey.set(r.starterKey!, r);
   }
   return byKey;
+}
+
+/**
+ * Switches a Crumb module on or off for an organization (platform console). Switching one on
+ * adds its starter roles and gives the locked Owner role its capabilities; switching it off takes
+ * them off the Owner role. Custom roles keep what they had, and the module's own API checks the
+ * switch, so nothing of a switched-off module can be used.
+ */
+export async function setModuleActive(db: Db, orgId: string, module: CrumbModule, active: boolean): Promise<CrumbModule[]> {
+  await db
+    .insert(coreModuleActivations)
+    .values({ organizationId: orgId, module, active })
+    .onConflictDoUpdate({ target: [coreModuleActivations.organizationId, coreModuleActivations.module], set: { active, changedAt: new Date() } });
+  const modules = await activeModules(db, orgId);
+  const owner = (await ensureStarterRoles(db, orgId)).get("owner");
+  const ownerStarter = STARTER_ROLES.find((r) => r.key === "owner")!;
+  if (owner) await db.update(roles).set({ capabilities: starterCapabilities(ownerStarter, modules), updatedAt: new Date() }).where(eq(roles.id, owner.id));
+  return modules;
 }
 
 export interface GrantInput {
