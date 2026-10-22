@@ -58,6 +58,16 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
       return o ? `${name(d.name)} · ${name(o.name)}` : name(d.name);
     };
   }, [catalog.data]);
+  /** Both languages of a dish (and option) name, so the picker's search finds it by the Arabic POS name too. */
+  const both = useMemo(() => {
+    const products = new Map((catalog.data?.products ?? []).map((d) => [d.id, d]));
+    return (x: PosTarget) => {
+      const d = products.get(x.productId);
+      if (!d) return "";
+      const o = x.optionId ? d.optionGroups.flatMap((g) => g.options).find((o) => o.id === x.optionId) : null;
+      return [d.name.en, d.name.ar, o?.name.en ?? "", o?.name.ar ?? ""].join(" ");
+    };
+  }, [catalog.data]);
 
   const chosen = (it: Item) => (it.code in links ? links[it.code]! : it.match);
   const suggested = p.items.filter((i) => i.match?.how === "suggested");
@@ -98,7 +108,7 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
       {it.suggestions.length > 0 && (
         <optgroup label={t("Closest names")}>
           {it.suggestions.map((s) => (
-            <option key={enc(s)} value={enc(s)}>
+            <option key={enc(s)} value={enc(s)} data-search={both(s)}>
               {label(s)}
             </option>
           ))}
@@ -106,12 +116,12 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
       )}
       <optgroup label={t("All dishes")}>
         {(catalog.data?.products ?? []).flatMap((d) => [
-          <option key={d.id} value={d.id}>
+          <option key={d.id} value={d.id} data-search={both({ productId: d.id })}>
             {label({ productId: d.id })}
           </option>,
           ...d.optionGroups.flatMap((g) =>
             g.options.map((o) => (
-              <option key={o.id} value={`${d.id}/${o.id}`}>
+              <option key={o.id} value={`${d.id}/${o.id}`} data-search={both({ productId: d.id, optionId: o.id })}>
                 {label({ productId: d.id, optionId: o.id })}
               </option>
             )),
