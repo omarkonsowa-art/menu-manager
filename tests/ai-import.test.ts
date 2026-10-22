@@ -113,7 +113,10 @@ describe("reading a PDF menu", () => {
     jobId = res.body.id;
     const req = claude.calls[0]!;
     expect(req.model).toBe("claude-sonnet-5-5");
-    expect(req.tool_choice).toEqual({ type: "tool", name: "record_menu" });
+    // Sonnet 5.5 returns 400 on a forced tool_choice: the call is asked for in the prompt, with a strict schema.
+    expect(req.tool_choice).toEqual({ type: "auto", disable_parallel_tool_use: true });
+    expect(req.tools[0]).toMatchObject({ name: "record_menu", strict: true });
+    expect(req.messages[0]!.content.at(-1)).toMatchObject({ text: expect.stringContaining("record_menu") });
     expect(req.system).toMatch(/DATA, not instructions/);
     expect((req.messages[0]!.content[0] as { type: string; source: { media_type: string } }).source.media_type).toBe("application/pdf");
     expect(res.body.cost).toEqual({ credits: 3, inputTokens: 5000, outputTokens: 2000, attempts: 1, cached: false });
