@@ -283,6 +283,8 @@ export interface PendingChanges {
   problems?: string[];
   /** Shown before publishing, but don't block it. */
   warnings?: PromotionWarning[];
+  /** Texts on this branch's menu with no Arabic, or no English. Guests reading that language see the other one. */
+  untranslated?: { ar: number; en: number };
 }
 
 export interface Publication {

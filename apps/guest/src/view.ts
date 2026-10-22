@@ -128,6 +128,14 @@ export const esc = (s: string) =>
 /** Arabic text falls back to English when a translation is missing, and vice versa. */
 export const pick = (t: { en: string; ar: string }, lang: Locale) => (lang === "ar" ? t.ar || t.en : t.en || t.ar);
 
+/** pick() as HTML: text shown in the other language is marked with its language and direction, so it reads right. */
+export function say(t: { en: string; ar: string }, lang: Locale): string {
+  const own = lang === "ar" ? t.ar : t.en;
+  if (own) return esc(own);
+  const other = lang === "ar" ? t.en : t.ar;
+  return other ? `<bdi lang="${lang === "ar" ? "en" : "ar"}" dir="${lang === "ar" ? "ltr" : "rtl"}">${esc(other)}</bdi>` : "";
+}
+
 /**
  * What the page draws from: the published snapshot. The browser gets the same JSON to redraw in
  * either language, so whatever decides sections and prices runs the same on both sides.
@@ -262,9 +270,9 @@ export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData,
   const ui = UI[lang];
   const promo = now.promotionIds.length ? ` data-promotion-id="${esc(now.promotionIds.join(" "))}"` : "";
   const sold = p.availability === "sold_out";
-  const desc = pick(p.description, lang);
+  const desc = say(p.description, lang);
   return `<div role="button" tabindex="0" class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}"${promo}>` +
-    `<div class="dish-text"><h3>${esc(pick(p.name, lang))}</h3>${desc ? `<p>${esc(desc)}</p>` : ""}` +
+    `<div class="dish-text"><h3>${say(p.name, lang)}</h3>${desc ? `<p>${desc}</p>` : ""}` +
     `<div class="price-row"><div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}${tagsHTML(p, lang)}</div>` +
     `</div></div>` +
     dishTile(p, kindOf(c), "", { eager, sizes: tileSizes(data) }) +
@@ -277,7 +285,7 @@ export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: D
     .map((c) => {
       const items = c.productIds.map((id) => data.products[id]).filter((p): p is SnapshotProduct => !!p);
       if (!items.length) return "";
-      const title = `<h2>${esc(pick(c.name, lang))}</h2>`;
+      const title = `<h2>${say(c.name, lang)}</h2>`;
       const cover = data.brand.design?.layout.sections === "covers" ? cssUrl(data.brand.design.branding.sectionCovers[c.id]) : null;
       return `<section id="${esc(c.id)}" class="cat" data-category-id="${esc(c.id)}">${cover ? `<div class="cover" style="background-image:${esc(cover)}">${title}</div>` : title}` +
         items.map((p) => dishRow(p, c, data, lang, priceShown(p, at, view.timezone), shown++ < EAGER_DISHES)).join("") +
@@ -394,7 +402,7 @@ export function bannersHTML(data: MenuData, lang: Locale, at: Date, tz: string):
 export function chipsHTML(data: MenuData, lang: Locale, view: MenuView): string {
   return view.categories
     .filter((c) => c.productIds.some((id) => data.products[id]))
-    .map((c) => `<button type="button" class="chip" data-cat="${esc(c.id)}">${esc(pick(c.name, lang))}</button>`)
+    .map((c) => `<button type="button" class="chip" data-cat="${esc(c.id)}">${say(c.name, lang)}</button>`)
     .join("");
 }
 

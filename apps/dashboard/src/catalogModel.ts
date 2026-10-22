@@ -1,4 +1,4 @@
-import { BADGE_LABELS, DIETARY_LABELS, type Badge, type Dietary } from "@menu/core";
+import { BADGE_LABELS, DIETARY_LABELS, missingTextsOf, type Badge, type Dietary } from "@menu/core";
 import type { EditorCatalog, EditorProduct, Product } from "./api";
 import { lang } from "./i18n";
 
@@ -79,8 +79,10 @@ const tagLabelEn = (key: string) => BADGE_LABELS[key as Badge]?.en ?? DIETARY_LA
 
 export function issuesOf(p: EditorProduct, placed: boolean): Issue[] {
   const out: Issue[] = [];
-  if (!p.name.ar.trim() || (p.description.en.trim() && !p.description.ar.trim())) out.push("missing_ar");
-  if (!p.name.en.trim() || (p.description.ar.trim() && !p.description.en.trim())) out.push("missing_en");
+  // Sizes, choices and extras count too: a guest reading Arabic sees their English names otherwise.
+  const texts = missingTextsOf(p);
+  if (!p.name.ar.trim() || texts.some((m) => m.missing === "ar")) out.push("missing_ar");
+  if (!p.name.en.trim() || texts.some((m) => m.missing === "en")) out.push("missing_en");
   if (!p.description.en.trim() && !p.description.ar.trim()) out.push("missing_desc");
   if (!p.photo && !p.imageUrl) out.push("missing_photo");
   if (basePrice(p).amount == null) out.push("missing_price");

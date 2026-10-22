@@ -28,6 +28,7 @@ import {
   quickAddHTML,
   reconcileLine,
   sameLine,
+  say,
   sectionsHTML,
   tagsHTML,
   slidesHTML,
@@ -545,7 +546,7 @@ function openDish(pid: string, placementId: string | undefined, tapped: boolean)
             const out = o.availability === "sold_out";
             const price = out ? ui.soldOut : g.kind === "size" || cur > 0 || lowered ? fmt(cur) : "";
             const on = draft.sel[g.id]?.includes(o.id);
-            return `<button type="button" class="opt" data-g="${esc(g.id)}" data-o="${esc(o.id)}" aria-pressed="${!!on}"${out && !on ? " disabled" : ""}>${esc(pick(o.name, lang))}${price ? ` <small>${lowered && !out ? `<s>${esc(fmt(o.price))}</s> ` : ""}${esc(price)}</small>` : ""}</button>`;
+            return `<button type="button" class="opt" data-g="${esc(g.id)}" data-o="${esc(o.id)}" aria-pressed="${!!on}"${out && !on ? " disabled" : ""}>${say(o.name, lang)}${price ? ` <small>${lowered && !out ? `<s>${esc(fmt(o.price))}</s> ` : ""}${esc(price)}</small>` : ""}</button>`;
           })
           .join("");
         return `<div class="group"><h4>${esc(title)}${note ? ` <small>${esc(note)}</small>` : ""}</h4><div class="opts">${opts}</div></div>`;
@@ -555,7 +556,7 @@ function openDish(pid: string, placementId: string | undefined, tapped: boolean)
     const desc = pick(p.description, lang);
     const sheet = openSheet(
       `<div class="grab"></div>
-<div class="sheet-head"><h2>${esc(pick(p.name, lang))}</h2><button type="button" class="x" data-close aria-label="${ui.close}">✕</button></div>
+<div class="sheet-head"><h2>${say(p.name, lang)}</h2><button type="button" class="x" data-close aria-label="${ui.close}">✕</button></div>
 ${dishTile(p, cat ? kindOf(cat) : "glass", " hero-tile", { eager: true, sizes: TILE_SIZES.hero })}
 <div class="price" style="font-size:17px">${now.displayPrice === null ? "" : `<span>${esc(money(unitPrice(p, draft.sel, now)))}</span>`}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}${tagsHTML(p, lang)}</div>
 ${desc ? `<p class="desc">${esc(desc)}</p>` : ""}
@@ -683,7 +684,7 @@ function openOrder(confirming = false, again = false) {
       const det = selectionNames(p, l.sel, lang);
       return `<div class="line${sold ? " gone" : ""}">
 <span class="q">${l.qty}×</span>
-<div style="min-width:0"><h3>${esc(pick(p.name, lang))}</h3>${det.length ? `<div class="det">${det.map(esc).join(" · ")}</div>` : ""}${sold ? `<div class="det"><span class="tag sold">${p.availability === "sold_out" ? ui.notToday : ui.notNow}</span></div>` : ""}</div>
+<div style="min-width:0"><h3>${say(p.name, lang)}</h3>${det.length ? `<div class="det">${det.map(esc).join(" · ")}</div>` : ""}${sold ? `<div class="det"><span class="tag sold">${p.availability === "sold_out" ? ui.notToday : ui.notNow}</span></div>` : ""}</div>
 <span class="amt">${p.displayPrice === null ? "" : esc(money(unitPrice(p, l.sel, priceNow(p)) * l.qty))}</span>
 <div class="ctrls"><div class="stepper"><button type="button" data-i="${i}" data-d="-1" aria-label="${ui.less}">−</button><span>${l.qty}</span><button type="button" data-i="${i}" data-d="1" aria-label="${ui.more}">+</button></div><button type="button" class="rm" data-rm="${i}" aria-label="${ui.remove}">${TORN}<span>${ui.remove}</span></button></div>
 </div>`;
