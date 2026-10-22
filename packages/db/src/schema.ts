@@ -1,8 +1,10 @@
 import {
   boolean,
+  doublePrecision,
   index,
   integer,
   jsonb,
+  pgSchema,
   pgTable,
   primaryKey,
   text,
@@ -795,4 +797,133 @@ export const channelPrices = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.branchId, t.channel, t.productId, t.optionId] })],
+);
+
+/*
+ * Crumb Core (vault: platform/Crumb Core build plan, step 2). Shared tables every Crumb module
+ * reads, in their own Postgres schema. Only new tables so far: the menu doesn't read them yet,
+ * and the organization, brand and branch tables above stay where they are until a later step.
+ */
+export const core = pgSchema("core");
+
+/** Optional operating group inside an organization, holding shared resources (fleet, warehouse, central kitchen). */
+export const coreGroups = core.table("groups", {
+  id: id(),
+  organizationId: text("organization_id").notNull().references(() => organizations.id),
+  nameEn: text("name_en").notNull(),
+  nameAr: text("name_ar").notNull(),
+  createdAt: createdAt(),
+});
+
+/** Which group a brand belongs to. Brands without a row belong to no group. */
+export const coreBrandGroups = core.table("brand_groups", {
+  brandId: text("brand_id").primaryKey().references(() => brands.id, { onDelete: "cascade" }),
+  groupId: text("group_id").notNull().references(() => coreGroups.id, { onDelete: "cascade" }),
+});
+
+/** A physical site. Several brands' branches can share one (multi-brand and cloud kitchens). */
+export const coreLocations = core.table("locations", {
+  id: id(),
+  organizationId: text("organization_id").notNull().references(() => organizations.id),
+  groupId: text("group_id").references(() => coreGroups.id),
+  nameEn: text("name_en").notNull(),
+  nameAr: text("name_ar").notNull(),
+  address: text("address"),
+  lat: doublePrecision("lat"),
+  lng: doublePrecision("lng"),
+  timezone: text("timezone").notNull().default("Africa/Cairo"),
+  createdAt: createdAt(),
+});
+
+/** Which location a branch operates at. */
+export const coreBranchLocations = core.table("branch_locations", {
+  branchId: text("branch_id").primaryKey().references(() => branches.id, { onDelete: "cascade" }),
+  locationId: text("location_id").notNull().references(() => coreLocations.id, { onDelete: "cascade" }),
+});
+
+/** Anyone who works for the organization. A dashboard account is optional: drivers and cooks may only use devices. */
+export const coreStaff = core.table(
+  "staff",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    phone: text("phone"),
+    status: text("status", { enum: ["active", "inactive"] }).notNull().default("active"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("staff_org").on(t.organizationId), uniqueIndex("staff_user").on(t.userId)],
+);
+
+export const coreStaffBranches = core.table(
+  "staff_branches",
+  {
+    staffId: text("staff_id").notNull().references(() => coreStaff.id, { onDelete: "cascade" }),
+    branchId: text("branch_id").notNull().references(() => branches.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.staffId, t.branchId] })],
+);
+
+/** Crumb modules an organization has switched on (see MODULES in @crumb/core). Core is always on and has no row. */
+export const coreModuleActivations = core.table(
+  "module_activations",
+  {
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    module: text("module").notNull(),
+    active: boolean("active").notNull().default(true),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.module] })],
+);
+
+/**
+ * Inherited settings: a value set at organization, group, brand or branch level, read with
+ * resolveSetting() from @crumb/core. A value with `until` is a temporary override.
+ */
+export const coreSettings = core.table(
+  "settings",
+  {
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    key: text("key").notNull(),
+    level: text("level", { enum: ["organization", "group", "brand", "branch"] }).notNull(),
+    /** Id of the organization, group, brand or branch, matching level. */
+    scopeId: text("scope_id").notNull(),
+    value: jsonb("value").notNull(),
+    until: timestamp("until", { withTimezone: true }),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.level, t.scopeId] }), index("settings_org_key").on(t.organizationId, t.key)],
+);
+
+/**
+ * The Crumb event log (CrumbEvent in @crumb/core): append-only, written in the same transaction
+ * as the change it records, then relayed to subscribers. relayedAt stays null until it is.
+ */
+export const coreEvents = core.table(
+  "events",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull(),
+    brandId: text("brand_id"),
+    branchId: text("branch_id"),
+    type: text("type").notNull(),
+    entityId: text("entity_id").notNull(),
+    source: text("source").notNull(),
+    actorKind: text("actor_kind", { enum: ["user", "staff", "system", "integration"] }).notNull(),
+    actorId: text("actor_id").notNull(),
+    before: jsonb("before"),
+    after: jsonb("after"),
+    metadata: jsonb("metadata").notNull().default({}),
+    reason: text("reason"),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    relayedAt: timestamp("relayed_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("events_org_time").on(t.organizationId, t.occurredAt),
+    index("events_entity_time").on(t.entityId, t.occurredAt),
+    index("events_unrelayed").on(t.occurredAt).where(sql`${t.relayedAt} is null`),
+  ],
 );

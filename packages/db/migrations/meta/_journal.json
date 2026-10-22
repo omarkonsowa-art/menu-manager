@@ -190,6 +190,13 @@
       "when": 1792590086105,
       "tag": "0026_pos_menus",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1792709276630,
+      "tag": "0027_crumb_core",
+      "breakpoints": true
     }
   ]
 }
