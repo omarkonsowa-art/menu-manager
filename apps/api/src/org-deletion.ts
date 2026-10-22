@@ -10,6 +10,7 @@ const {
   branchProducts, branchOptionPrices, qrCodes, placeCodes, publications, importJobs, aiExtractions, auditLog, users, roles, grants, sessions,
   emailTokens, approvalPolicies, approvalRequests, notifications, notificationPreferences, featureSuggestions, supportGrants, scheduledReleases, designVersions,
   designSchedules, brandMedia, posFiles, posPriceLists, channelPrices,
+  coreGroups, coreLocations, coreStaff, coreModuleActivations, coreSettings, coreEvents,
 } = schema;
 
 /** How long a scheduled deletion waits before the purge, so it can still be cancelled. */
@@ -99,6 +100,13 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     await wipe("designSchedules", designSchedules, designSchedules.id, any(designSchedules.brandId, brandIds));
     await wipe("brandMedia", brandMedia, brandMedia.id, any(brandMedia.brandId, brandIds));
     await wipe("importJobs", importJobs, importJobs.id, any(importJobs.brandId, brandIds));
+    // Crumb Core (staff branch links, branch locations and brand groups go with their rows by cascade).
+    await wipe("coreStaff", coreStaff, coreStaff.id, eq(coreStaff.organizationId, orgId));
+    await wipe("coreLocations", coreLocations, coreLocations.id, eq(coreLocations.organizationId, orgId));
+    await wipe("coreGroups", coreGroups, coreGroups.id, eq(coreGroups.organizationId, orgId));
+    await wipe("coreSettings", coreSettings, coreSettings.key, eq(coreSettings.organizationId, orgId));
+    await wipe("coreModuleActivations", coreModuleActivations, coreModuleActivations.module, eq(coreModuleActivations.organizationId, orgId));
+    await wipe("coreEvents", coreEvents, coreEvents.id, eq(coreEvents.organizationId, orgId));
     await wipe("branches", branches, branches.id, any(branches.id, branchIds));
     await wipe("brands", brands, brands.id, eq(brands.organizationId, orgId));
     await wipe("posFiles", posFiles, posFiles.id, eq(posFiles.organizationId, orgId));

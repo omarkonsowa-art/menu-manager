@@ -14,7 +14,7 @@ import { notifyDeletionScheduled, notifyOwnerChange } from "../notify";
 import { DELETION_DELAY_MS, runDueDeletions } from "../org-deletion";
 import { buildOrganizationExport, exportDownload } from "./export";
 
-const { organizations, brands, branches, users, grants } = schema;
+const { organizations, brands, branches, users, grants, coreModuleActivations } = schema;
 
 /**
  * Platform console (super admin and platform admins). It sets up organizations and Owner accounts and
@@ -150,6 +150,8 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (!name?.trim()) throw new HTTPException(400, { message: "Give the organization a name" });
     const org = { id: newId("org"), name: name.trim() };
     await db.insert(organizations).values(org);
+    // Every organization has Crumb Menu for now; other Crumb modules are switched on per organization.
+    await db.insert(coreModuleActivations).values({ organizationId: org.id, module: "menu" });
     await ensureStarterRoles(db, org.id);
     await audit(db, { ...actorOf(p), organizationId: org.id, action: "create", entity: "organization", entityId: org.id, after: org });
     return c.json(org, 201);
