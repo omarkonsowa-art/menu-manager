@@ -7,6 +7,7 @@ import { newId, sha256 } from "./ids";
 import { audit, type AuditActor } from "./audit";
 import type { MenuStore } from "./store";
 import { syncPicker } from "./picker";
+import { recordPublishEvents } from "./events";
 
 /** Build the branch menu from current draft data without publishing it (for previews). */
 export async function draftSnapshot(db: Db, branchId: string): Promise<MenuSnapshot | null> {
@@ -112,6 +113,9 @@ export async function publishBranch(db: Db, store: MenuStore, branchId: string, 
     entityId: branchId,
     after: { publicationId, ...(opts.restoredFrom ? { restoredFrom: opts.restoredFrom } : {}), approvalRequestId: opts.approvalRequestId ?? null, selfApproved: opts.selfApproved ?? false, ...(opts.scheduledReleaseId ? { scheduledReleaseId: opts.scheduledReleaseId } : {}) },
   });
+  // For the Crumb event log: what guests saw before this publication (the first one starts from nothing).
+  const previous = live?.source ? buildSnapshot({ ...live.source, publicationId: live.id, publishedAt: live.createdAt.toISOString() }) : null;
+  await recordPublishEvents(db, { brandId: source.brand.id, branchId, by, kind: opts.kind ?? "full", previous, next: snapshot });
   return { publicationId, snapshotKey, unchanged: false };
 }
 
