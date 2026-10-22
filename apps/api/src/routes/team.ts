@@ -4,7 +4,8 @@ import { and, asc, eq } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { can, canAnywhere, demand, type Principal, type Target } from "../auth/access";
 import { CAPABILITIES, isCapability } from "../auth/capabilities";
-import { findOrCreateMember, insertGrants, normalizeEmail, publicUser, resolveGrantInput, sendInvite, turnOffTwoStep, type GrantInput } from "../accounts";
+import { capabilitiesForModules } from "@crumb/core";
+import { activeModules, findOrCreateMember, insertGrants, normalizeEmail, publicUser, resolveGrantInput, sendInvite, turnOffTwoStep, type GrantInput } from "../accounts";
 import { revokeAllSessions } from "../auth/sessions";
 import { audit } from "../audit";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
@@ -53,9 +54,13 @@ export function registerTeamRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
 
   /* ----- capabilities and roles ----- */
 
-  app.get("/team/capabilities", (c) => {
-    merchant(c);
-    return c.json(Object.entries(CAPABILITIES).map(([key, label]) => ({ key, label })));
+  /** The capabilities of the Crumb modules this organization has. */
+  const offered = async (orgId: string) => new Set(capabilitiesForModules(Object.keys(CAPABILITIES), await activeModules(db, orgId)));
+
+  app.get("/team/capabilities", async (c) => {
+    const p = merchant(c);
+    const on = await offered(p.user.organizationId!);
+    return c.json(Object.entries(CAPABILITIES).filter(([key]) => on.has(key)).map(([key, label]) => ({ key, label })));
   });
 
   app.get("/team/roles", async (c) => {
@@ -66,7 +71,7 @@ export function registerTeamRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return c.json(rows.map((r) => ({ ...r, assigned: counts.filter((g) => g.roleId === r.id).length })));
   });
 
-  const roleBody = (body: { name?: string; description?: string; capabilities?: unknown }, partial: boolean) => {
+  const roleBody = (body: { name?: string; description?: string; capabilities?: unknown }, partial: boolean, on: Set<string>) => {
     const out: { name?: string; description?: string; capabilities?: string[] } = {};
     if (body.name !== undefined || !partial) {
       if (!body.name?.trim()) throw new HTTPException(400, { message: "Give the role a name" });
@@ -77,6 +82,8 @@ export function registerTeamRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       if (!Array.isArray(body.capabilities)) throw new HTTPException(400, { message: "capabilities must be a list" });
       const unknown = body.capabilities.filter((x) => !isCapability(x));
       if (unknown.length) throw new HTTPException(400, { message: `Unknown capabilities: ${unknown.join(", ")}` });
+      const off = (body.capabilities as string[]).filter((x) => !on.has(x));
+      if (off.length) throw new HTTPException(400, { message: `Not part of this organization's modules: ${off.join(", ")}` });
       out.capabilities = [...new Set(body.capabilities as string[])];
     }
     return out;
@@ -86,7 +93,7 @@ export function registerTeamRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const p = merchant(c);
     const orgId = p.user.organizationId!;
     demand(p, "roles.manage", { orgId });
-    const body = roleBody(await c.req.json(), false);
+    const body = roleBody(await c.req.json(), false, await offered(orgId));
     const [clash] = await db.select().from(roles).where(and(eq(roles.organizationId, orgId), eq(roles.name, body.name!)));
     if (clash) throw new HTTPException(409, { message: "A role with this name already exists" });
     const row = { id: newId("rol"), organizationId: orgId, name: body.name!, description: body.description ?? "", capabilities: body.capabilities! };
@@ -103,7 +110,7 @@ export function registerTeamRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const [role] = await db.select().from(roles).where(and(eq(roles.id, c.req.param("roleId")), eq(roles.organizationId, orgId)));
     if (!role) throw new HTTPException(404, { message: "Role not found" });
     if (role.locked) throw new HTTPException(403, { message: `The ${role.name} role can't be changed` });
-    const set = roleBody(await c.req.json(), true);
+    const set = roleBody(await c.req.json(), true, await offered(orgId));
     if (set.name && set.name !== role.name) {
       const [clash] = await db.select().from(roles).where(and(eq(roles.organizationId, orgId), eq(roles.name, set.name)));
       if (clash) throw new HTTPException(409, { message: "A role with this name already exists" });

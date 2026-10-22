@@ -254,6 +254,7 @@ export const TEAM: Dictionary = {
   "Promotions and branding": "العروض والهوية",
   "Approve and publish": "الموافقة والنشر",
   "Insights|group": "التحليلات والسجلات",
+  "Delivery dispatch": "إدارة التوصيل",
   Other: "أخرى",
   Everywhere: "في كل مكان",
   "A brand": "براند",

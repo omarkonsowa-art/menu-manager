@@ -4,7 +4,8 @@ import { and, asc, eq, gt, inArray, isNull, ne, or } from "drizzle-orm";
 import { schema, type Db } from "@menu/db";
 import { keys } from "@menu/core";
 import { issueEmailToken, RESET_MINUTES, revokeAllSessions } from "../auth/sessions";
-import { ensureStarterRoles, findOrCreateMember, insertGrants, linkUnlessEmailed, normalizeEmail, publicUser, resolveGrantInput, sendInvite, turnOffTwoStep } from "../accounts";
+import { MODULES, type CrumbModule } from "@crumb/core";
+import { ensureStarterRoles, setModuleActive, activeModules, findOrCreateMember, insertGrants, linkUnlessEmailed, normalizeEmail, publicUser, resolveGrantInput, sendInvite, turnOffTwoStep } from "../accounts";
 import { resetEmail } from "../email/templates";
 import { createBrand, type BrandInput } from "../brands";
 import { audit } from "../audit";
@@ -155,6 +156,25 @@ export function registerPlatformRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await ensureStarterRoles(db, org.id);
     await audit(db, { ...actorOf(p), organizationId: org.id, action: "create", entity: "organization", entityId: org.id, after: org });
     return c.json(org, 201);
+  });
+
+  /** Crumb modules an organization has. Core is always on and isn't listed. */
+  app.get("/platform/organizations/:orgId/modules", async (c) => {
+    platform(c);
+    const org = await orgOr404(c.req.param("orgId"));
+    return c.json({ modules: await activeModules(db, org.id) });
+  });
+
+  app.put("/platform/organizations/:orgId/modules/:module", async (c) => {
+    const p = platform(c);
+    const org = await liveOrg(c.req.param("orgId"));
+    const module = c.req.param("module") as CrumbModule;
+    if (!MODULES.includes(module) || module === "core") throw new HTTPException(400, { message: "Unknown module" });
+    const { active } = await c.req.json<{ active?: unknown }>();
+    if (typeof active !== "boolean") throw new HTTPException(400, { message: "active must be true or false" });
+    const modules = await setModuleActive(db, org.id, module, active);
+    await audit(db, { ...actorOf(p), organizationId: org.id, action: active ? "module.on" : "module.off", entity: "organization", entityId: org.id, after: { module, modules } });
+    return c.json({ modules });
   });
 
   app.get("/platform/organizations/:orgId", async (c) => {
