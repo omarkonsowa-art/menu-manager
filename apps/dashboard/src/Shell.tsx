@@ -48,6 +48,7 @@ const BRAND_SCOPE: Record<string, string> = {
   export: "Master Catalog",
   bulk: "Master Catalog",
   "delivery-prices": "Master Catalog",
+  translations: "Master Catalog",
   history: "Master Catalog",
   menus: "All branches",
   offers: "All branches",
@@ -223,6 +224,7 @@ export function RestaurantShell() {
               )}
               {mayBulk && <NavLink to={`/brands/${brand.id}/bulk`}><NavIcon name="bulk" /><span className="nav-label">{t("Bulk edit")}</span></NavLink>}
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/delivery-prices`}><NavIcon name="delivery" /><span className="nav-label">{t("Delivery prices")}</span></NavLink>}
+              {can("catalog.view") && <NavLink to={`/brands/${brand.id}/translations`}><NavIcon name="translate" /><span className="nav-label">{t("Translations")}</span></NavLink>}
               {can("import.run") && <NavLink to={`/brands/${brand.id}/import`}><NavIcon name="import" /><span className="nav-label">{t("Import")}</span></NavLink>}
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/export`}><NavIcon name="export" /><span className="nav-label">{t("Export")}</span></NavLink>}
               {can("publish") && <NavLink to={`/brands/${brand.id}/publish`}><NavIcon name="publish" /><span className="nav-label">{t("Multi-branch Publishing")}</span></NavLink>}
@@ -387,6 +389,7 @@ const ICONS: Record<string, string> = {
   bulk: "M4 5h12M4 10h12M4 15h12M4 5h.01",
   import: "M10 3.5v9M6.5 9l3.5 3.5L13.5 9M4 16.5h12",
   export: "M10 12.5v-9M6.5 7L10 3.5 13.5 7M4 16.5h12",
+  translate: "M2.5 4.5h7M6 3v1.5M4 4.5c.5 2.5 2 4.5 4.5 5.5M8 4.5c-.5 2.5-2 4.5-4.5 5.5M10 16.5l3-7.5 3 7.5M11 14h4",
   delivery: "M2.5 6h9v7h-9zM11.5 8.5h3l2.5 2.5V13h-5.5M5.5 15.5a1.5 1.5 0 1 0 0-.01M14 15.5a1.5 1.5 0 1 0 0-.01",
   publish: "M3.5 10l13-6-4.5 13-2.5-5.5zM10 11.5l6.5-7.5",
   history: "M10 5.5V10l3 2M3.5 10a6.5 6.5 0 106.5-6.5c-2.2 0-4 1.1-5.2 2.7M4.8 3.5v2.7h2.7",

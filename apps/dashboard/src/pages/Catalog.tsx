@@ -195,6 +195,9 @@ export function Catalog() {
                 <Link className="menu-item" to={`/brands/${brandId}/bulk`} onClick={close}>
                   {t("Open Bulk edit")}
                 </Link>
+                <Link className="menu-item" to={`/brands/${brandId}/translations`} onClick={close}>
+                  {t("Translations")}
+                </Link>
                 <Link className="menu-item" to={`/brands/${brandId}/history`} onClick={close}>
                   {t("Catalog History")}
                 </Link>
@@ -207,7 +210,7 @@ export function Catalog() {
         </div>
       </div>
 
-      <HealthLine health={health} attention={attention} counts={(["missing_ar", "missing_en", "missing_price", "unplaced", "missing_photo", "missing_desc"] as Issue[]).map((i) => [i, issueCount(i)] as const)} onPick={(i) => setFilters({ ...NO_FILTERS, issues: [i] })} />
+      <HealthLine health={health} attention={attention} counts={(["missing_ar", "missing_en", "missing_price", "unplaced", "missing_photo", "missing_desc"] as Issue[]).map((i) => [i, issueCount(i)] as const)} onPick={(i) => setFilters({ ...NO_FILTERS, issues: [i] })} fill={can("catalog.edit") && (issueCount("missing_ar") || issueCount("missing_en")) ? `/brands/${brandId}/translations` : undefined} />
 
       {arranging ? (
         <div className="arrange-hint">
@@ -317,7 +320,7 @@ export function Catalog() {
 }
 
 /** One quiet line: how much of the catalog is guest-ready, and shortcuts to what isn't. */
-function HealthLine({ health, attention, counts, onPick }: { health: number; attention: number; counts: (readonly [Issue, number])[]; onPick: (i: IssueFilter) => void }) {
+function HealthLine({ health, attention, counts, onPick, fill }: { health: number; attention: number; counts: (readonly [Issue, number])[]; onPick: (i: IssueFilter) => void; fill?: string }) {
   const shown = counts.filter(([, n]) => n > 0);
   return (
     <div className="health-line">
@@ -335,6 +338,7 @@ function HealthLine({ health, attention, counts, onPick }: { health: number; att
           {t(ISSUE_COUNT[i], { n })}
         </button>
       ))}
+      {fill && <Link to={fill}>{t("Fill in translations")}</Link>}
     </div>
   );
 }

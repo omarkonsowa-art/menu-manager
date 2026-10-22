@@ -170,6 +170,13 @@ export function Publish() {
                 </ul>
               </Notice>
             )}
+            {c?.untranslated && c.untranslated.ar + c.untranslated.en > 0 && (
+              <Notice kind="info">
+                {c.untranslated.ar > 0 && tn(c.untranslated.ar, "{n} name or description has no Arabic, so guests reading Arabic see the English.", "{n} names or descriptions have no Arabic, so guests reading Arabic see the English.")}{" "}
+                {c.untranslated.en > 0 && tn(c.untranslated.en, "{n} name or description has no English, so guests reading English see the Arabic.", "{n} names or descriptions have no English, so guests reading English see the Arabic.")}{" "}
+                {branch && can("catalog.edit") && <Link to={`/brands/${branch.brandId}/translations`}>{t("Fill in translations")}</Link>}
+              </Notice>
+            )}
             {!c ? (
               <Loading />
             ) : c.changes.length === 0 ? (

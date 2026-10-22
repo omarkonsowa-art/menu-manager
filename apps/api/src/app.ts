@@ -40,6 +40,7 @@ import { registerMenuSheetRoutes } from "./routes/menu-sheet";
 import { registerPickerRoutes } from "./picker";
 import { registerPlaceRoutes } from "./places";
 import { registerOptionRoutes } from "./routes/options";
+import { registerTranslationRoutes } from "./routes/translations";
 import { registerMediaRoutes } from "./routes/media";
 import { registerCatalogRoutes, internalRef } from "./routes/catalog";
 import { BADGES, DIETARY, cleanTags, menuAt, priceAt } from "@menu/core";
@@ -140,6 +141,7 @@ export function createApi(deps: ApiDeps) {
   registerPickerRoutes(app, deps);
   registerPlaceRoutes(app, deps);
   registerOptionRoutes(app, deps);
+  registerTranslationRoutes(app, deps);
   registerMediaRoutes(app, deps);
   registerCatalogRoutes(app, deps);
 

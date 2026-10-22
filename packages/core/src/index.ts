@@ -9,3 +9,4 @@ export * from "./snapshot";
 export * from "./options";
 export * from "./media";
 export * from "./contact";
+export * from "./translations";

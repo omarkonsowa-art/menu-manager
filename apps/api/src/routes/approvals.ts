@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { and, asc, desc, eq, inArray, ne, notInArray } from "drizzle-orm";
+import { missingTexts } from "@menu/core";
 import { schema } from "@menu/db";
 import { branchTarget, brandTarget, can, demand, loadGrants, reaches, type Principal } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
@@ -170,7 +171,14 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { swee
     const p = merchant(c);
     const t = (await branchTarget(db, p, c.req.param("branchId"))) as BranchTarget;
     demand(p, "catalog.view", t);
-    const { changes, categories, needsApproval, problems, warnings, hash, live, rules } = await pendingFor(t);
+    const { source, changes, categories, needsApproval, problems, warnings, hash, live, rules } = await pendingFor(t);
+    // Texts on this branch's menu written in one language only: shown as a note, never blocking.
+    const offered = new Set(source.branchStates.map((s) => s.productId));
+    const missing = missingTexts(
+      source.products.filter((x) => offered.has(x.id)),
+      source.categories.filter((x) => x.productIds.some((id) => offered.has(id))),
+    );
+    const untranslated = { ar: missing.filter((m) => m.missing === "ar").length, en: missing.filter((m) => m.missing === "en").length };
     // Whether this person's own publish would count as the approval (Owners, or a rule that allows it),
     // so the page can offer one clear action instead of "Ask for approval" beside a Publish that fails.
     const selfApproves = needsApproval.length > 0 && mayApprove(p, t, needsApproval, rules, await authorsOf(t, live, [p.user.id])).ok;
@@ -180,7 +188,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { swee
       .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "publish"), eq(approvalRequests.changeHash, hash), inArray(approvalRequests.status, ["pending", "approved"])))
       .orderBy(desc(approvalRequests.createdAt))
       .limit(1);
-    return c.json({ livePublicationId: live?.id ?? null, changes, categories, needsApproval, selfApproves, problems, warnings, changeHash: hash, approvalRequest: request ?? null });
+    return c.json({ livePublicationId: live?.id ?? null, changes, categories, needsApproval, selfApproves, problems, warnings, untranslated, changeHash: hash, approvalRequest: request ?? null });
   });
 
   /**
