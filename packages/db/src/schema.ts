@@ -429,8 +429,11 @@ export const importJobs = pgTable("import_jobs", {
   /** failed: the AI extraction gave up (the attempts it made are still costed here). */
   status: text("status", { enum: ["previewed", "accepted", "discarded", "failed"] }).notNull(),
   preview: jsonb("preview").notNull(),
-  /** xlsx, ai for PDFs and photos read by Claude, or deyafa for a Deyafa POS menu export (.xls). */
-  kind: text("kind", { enum: ["xlsx", "ai", "deyafa"] }).notNull().default("xlsx"),
+  /**
+   * xlsx, ai for PDFs and photos read by Claude, deyafa for a Deyafa POS menu export (.xls), or
+   * translate for missing translations suggested by Claude (no file: kept here so its cost counts).
+   */
+  kind: text("kind", { enum: ["xlsx", "ai", "deyafa", "translate"] }).notNull().default("xlsx"),
   /** SHA-256 of the uploaded file. */
   fileHash: text("file_hash"),
   aiModel: text("ai_model"),

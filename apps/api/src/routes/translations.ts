@@ -4,6 +4,7 @@ import { eq, inArray } from "drizzle-orm";
 import type { Locale, TextKind } from "@menu/core";
 import { schema } from "@menu/db";
 import { audit } from "../audit";
+import { estimateTranslations, suggestTranslations, type TranslateAsk } from "../ai-translate";
 import { brandTarget, demand } from "../auth/access";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
 
@@ -20,6 +21,15 @@ interface Fill {
 }
 
 const KINDS: TextKind[] = ["name", "description", "section", "group", "option"];
+
+function checkAsks(v: unknown): TranslateAsk[] {
+  if (!Array.isArray(v) || !v.length) throw bad("items must be a list of texts");
+  return v.map((raw, i) => {
+    const f = (raw ?? {}) as Record<string, unknown>;
+    if (!KINDS.includes(f.kind as TextKind) || typeof f.id !== "string" || (f.missing !== "en" && f.missing !== "ar")) throw bad(`Text ${i + 1}: give its kind, id and the missing language`);
+    return { kind: f.kind as TextKind, id: f.id, missing: f.missing };
+  });
+}
 
 function checkFills(v: unknown): Fill[] {
   if (!Array.isArray(v) || !v.length) throw bad("fills must be a list of texts");
@@ -43,6 +53,22 @@ function checkFills(v: unknown): Fill[] {
  */
 export function registerTranslationRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   const { db } = deps;
+
+  /**
+   * Translations suggested by Claude for texts still missing one language: { items, estimate? }.
+   * With estimate, only what it would cost. Paid from the organization's monthly AI credits, so it
+   * needs import.run as well as catalog.edit; nothing is saved until someone saves the suggestions.
+   */
+  app.post("/brands/:brandId/translations/suggest", async (c) => {
+    const p = merchant(c);
+    const t = await brandTarget(db, p, c.req.param("brandId"));
+    demand(p, ["catalog.edit", "import.run"], t);
+    if (!deps.ai) throw new HTTPException(503, { message: "AI suggestions aren't set up yet. Type the translations instead." });
+    const body = await c.req.json<{ items?: unknown; estimate?: unknown }>();
+    const asks = checkAsks(body.items);
+    if (body.estimate === true) return c.json(await estimateTranslations(db, deps.ai, t.orgId, t.brandId!, asks));
+    return c.json(await suggestTranslations(db, deps.ai, t.orgId, t.brandId!, asks, actorOf(p)));
+  });
 
   app.put("/brands/:brandId/translations", async (c) => {
     const p = merchant(c);

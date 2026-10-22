@@ -35,4 +35,27 @@ export const TRANSLATIONS: Dictionary = {
     few: "{n} أسماء أو أوصاف بدون إنجليزي، فيراها الضيوف بالعربي.",
     other: "{n} اسمًا أو وصفًا بدون إنجليزي، فيراها الضيوف بالعربي.",
   },
+  "These texts could use more credits than one request may. Filter the list down, then try again.": "قد تستهلك هذه النصوص رصيدًا أكثر مما يسمح به طلب واحد. قلّل القائمة بالفلتر ثم حاول مرة أخرى.",
+  "Only {left} left this month, and these texts could use up to {max}.": "المتبقي هذا الشهر {left} فقط، وقد تستهلك هذه النصوص حتى {max}.",
+  "These texts were translated before. Using that result uses no credits.": "تُرجمت هذه النصوص من قبل. استخدام تلك النتيجة لا يستهلك أي رصيد.",
+  "Claude writes a suggestion for each one. Nothing is saved until you check them and press Save. Usually up to {likely}, never more than {max}. {left} left this month.":
+    "يكتب Claude اقتراحًا لكل نص. لا يُحفظ شيء حتى تراجعها وتضغط حفظ. عادةً حتى {likely}، ولا يزيد أبدًا عن {max}. المتبقي هذا الشهر {left}.",
+  "Suggest translations": "اقترح الترجمات",
+  "Paid from this month's AI credits. Up to {n} texts at a time.": "يُخصم من رصيد الذكاء الاصطناعي لهذا الشهر. حتى {n} نص في كل مرة.",
+  "Suggest the first {n} with AI": "اقترح أول {n} بالذكاء الاصطناعي",
+  "AI suggestion: check it": "اقتراح من الذكاء الاصطناعي: راجعه",
+  "Suggest {n} translations?": { one: "اقتراح ترجمة واحدة؟", two: "اقتراح ترجمتين؟", few: "اقتراح {n} ترجمات؟", other: "اقتراح {n} ترجمة؟" },
+  "Filled in {n} suggestions from an earlier request, no credits used. Check each one, change what's wrong, then save.": {
+    one: "تمت إضافة اقتراح واحد من طلب سابق دون استهلاك رصيد. راجعه وعدّل الخطأ ثم احفظ.",
+    two: "تمت إضافة اقتراحين من طلب سابق دون استهلاك رصيد. راجع كلًا منهما وعدّل الخطأ ثم احفظ.",
+    few: "تمت إضافة {n} اقتراحات من طلب سابق دون استهلاك رصيد. راجع كل واحد وعدّل الخطأ ثم احفظ.",
+    other: "تمت إضافة {n} اقتراحًا من طلب سابق دون استهلاك رصيد. راجع كل واحد وعدّل الخطأ ثم احفظ.",
+  },
+  "Claude suggested {n} translations for {cost}. Check each one, change what's wrong, then save.": {
+    one: "اقترح Claude ترجمة واحدة مقابل {cost}. راجعها وعدّل الخطأ ثم احفظ.",
+    two: "اقترح Claude ترجمتين مقابل {cost}. راجع كلًا منهما وعدّل الخطأ ثم احفظ.",
+    few: "اقترح Claude {n} ترجمات مقابل {cost}. راجع كل واحدة وعدّل الخطأ ثم احفظ.",
+    other: "اقترح Claude {n} ترجمة مقابل {cost}. راجع كل واحدة وعدّل الخطأ ثم احفظ.",
+  },
+  "Suggest {n} with AI": { one: "اقترح نصًا واحدًا بالذكاء الاصطناعي", two: "اقترح نصين بالذكاء الاصطناعي", few: "اقترح {n} نصوص بالذكاء الاصطناعي", other: "اقترح {n} نصًا بالذكاء الاصطناعي" },
 };
