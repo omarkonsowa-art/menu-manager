@@ -314,7 +314,7 @@ describe("deleted organizations", () => {
     await h.db.execute(sql`INSERT INTO analytics_daily_search VALUES (${DAY}, 'b1', 'kofta', 1, 1, 0, 0), (${DAY}, 'b2', 'tacos', 1, 1, 0, 0)`);
     expect(await count("analytics_quarantine")).toBe(1);
     // The tombstone org-deletion.ts leaves: Latino (brand latino, branch b2) is gone.
-    await h.db.execute(sql`INSERT INTO organizations (id, name, status, purged_at, purged_scope)
+    await h.db.execute(sql`INSERT INTO core.organizations (id, name, status, purged_at, purged_scope)
       VALUES ('org-latino', 'Latino', 'deleted', now(), ${JSON.stringify({ brandIds: ["latino"], branchIds: ["b2"] })}::jsonb)`);
 
     const [done] = await purgeDeletedOrganizations(h.db);

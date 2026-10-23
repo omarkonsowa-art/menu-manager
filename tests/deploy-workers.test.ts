@@ -173,7 +173,7 @@ describe("the Workers as deployed", () => {
   it("the API Worker's daily cron purges an organization whose deletion is due, and the every-minute one doesn't", async () => {
     const { db, close } = await connectPostgres(url);
     try {
-      await db.execute(sql`UPDATE organizations SET status = 'suspended', deletion_scheduled_for = now() - interval '1 minute'`);
+      await db.execute(sql`UPDATE core.organizations SET status = 'suspended', deletion_scheduled_for = now() - interval '1 minute'`);
       const api = await mf.getWorker("menu-api");
       await api.scheduled({ scheduledTime: new Date(), cron: "* * * * *" });
       expect((await db.select().from(schema.organizations))[0]!.status).toBe("suspended");
