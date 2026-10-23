@@ -380,10 +380,10 @@ describe("purge runner", () => {
 
 describe("audit log outside the purge", () => {
   it("still refuses deleting, changing or truncating entries", async () => {
-    expect(await refusal(db().execute(sql`delete from audit_log where organization_id = ${other.orgId}`))).toMatch(/append-only/);
-    expect(await refusal(db().execute(sql`update audit_log set action = 'x' where organization_id = ${other.orgId}`))).toMatch(/append-only/);
-    expect(await refusal(db().execute(sql`delete from audit_log where action = 'org.purged'`))).toMatch(/append-only/);
-    expect(await refusal(db().execute(sql`truncate audit_log`))).toMatch(/append-only/);
+    expect(await refusal(db().execute(sql`delete from core.audit_log where organization_id = ${other.orgId}`))).toMatch(/append-only/);
+    expect(await refusal(db().execute(sql`update core.audit_log set action = 'x' where organization_id = ${other.orgId}`))).toMatch(/append-only/);
+    expect(await refusal(db().execute(sql`delete from core.audit_log where action = 'org.purged'`))).toMatch(/append-only/);
+    expect(await refusal(db().execute(sql`truncate core.audit_log`))).toMatch(/append-only/);
   });
 
   it("only lets the purge setting delete the named organization's rows, never update them, and only in its transaction", async () => {
@@ -392,7 +392,7 @@ describe("audit log outside the purge", () => {
       await refusal(
         db().transaction(async (tx) => {
           await tx.execute(sql`select set_config('menu.audit_purge_org', ${"org_does_not_exist"}, true)`);
-          await tx.execute(sql`delete from audit_log where organization_id = ${other.orgId}`);
+          await tx.execute(sql`delete from core.audit_log where organization_id = ${other.orgId}`);
         }),
       ),
     ).toMatch(/append-only/);
@@ -400,7 +400,7 @@ describe("audit log outside the purge", () => {
       await refusal(
         db().transaction(async (tx) => {
           await tx.execute(sql`select set_config('menu.audit_purge_org', ${other.orgId}, true)`);
-          await tx.execute(sql`delete from audit_log where organization_id is null`);
+          await tx.execute(sql`delete from core.audit_log where organization_id is null`);
         }),
       ),
     ).toMatch(/append-only/);
@@ -409,7 +409,7 @@ describe("audit log outside the purge", () => {
       await refusal(
         db().transaction(async (tx) => {
           await tx.execute(sql`select set_config('menu.audit_purge_org', ${other.orgId}, true)`);
-          await tx.execute(sql`update audit_log set action = 'x' where organization_id = ${other.orgId}`);
+          await tx.execute(sql`update core.audit_log set action = 'x' where organization_id = ${other.orgId}`);
         }),
       ),
     ).toMatch(/append-only/);
@@ -417,7 +417,7 @@ describe("audit log outside the purge", () => {
     await db().transaction(async (tx) => {
       await tx.execute(sql`select set_config('menu.audit_purge_org', ${other.orgId}, true)`);
     });
-    expect(await refusal(db().execute(sql`delete from audit_log where organization_id = ${other.orgId}`))).toMatch(/append-only/);
+    expect(await refusal(db().execute(sql`delete from core.audit_log where organization_id = ${other.orgId}`))).toMatch(/append-only/);
     expect((await db().select().from(schema.auditLog).where(eq(schema.auditLog.organizationId, other.orgId))).length).toBeGreaterThan(0);
     expect((await db().select().from(schema.auditLog).where(isNull(schema.auditLog.organizationId))).length).toBeGreaterThan(0);
   });

@@ -70,7 +70,7 @@ describe("what is recorded", () => {
   });
 
   it("never stores passwords or one-time tokens", async () => {
-    const rows = await dbHandle.db.execute(sql`select before::text || ' ' || after::text as v from audit_log`);
+    const rows = await dbHandle.db.execute(sql`select before::text || ' ' || after::text as v from core.audit_log`);
     const text = JSON.stringify(rows);
     expect(text).not.toMatch(/pbkdf2|passwordHash|tokenHash/);
   });
@@ -137,8 +137,8 @@ describe("reading it", () => {
 describe("permanence", () => {
   it("refuses to change or delete entries, even directly in the database", async () => {
     const refusal = (q: Promise<unknown>) => q.then(() => "allowed", (e: Error & { cause?: Error }) => e.cause?.message ?? e.message);
-    expect(await refusal(dbHandle.db.execute(sql`update audit_log set action = 'edited'`))).toMatch(/append-only/);
-    expect(await refusal(dbHandle.db.execute(sql`delete from audit_log`))).toMatch(/append-only/);
-    expect(await refusal(dbHandle.db.execute(sql`truncate audit_log`))).toMatch(/append-only/);
+    expect(await refusal(dbHandle.db.execute(sql`update core.audit_log set action = 'edited'`))).toMatch(/append-only/);
+    expect(await refusal(dbHandle.db.execute(sql`delete from core.audit_log`))).toMatch(/append-only/);
+    expect(await refusal(dbHandle.db.execute(sql`truncate core.audit_log`))).toMatch(/append-only/);
   });
 });

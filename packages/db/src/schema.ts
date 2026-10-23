@@ -14,12 +14,19 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
+/*
+ * Crumb Core's own Postgres schema (vault: platform/Crumb Core build plan). The tenant tree,
+ * people, access and audit tables moved here in step 6 (migration 0030); public keeps a view of
+ * each under its old name for one release, so a Worker still on the previous code keeps working.
+ */
+export const core = pgSchema("core");
+
 const id = () => text("id").primaryKey();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
 
 /** A customer account on the platform. TFG and Mabroom are one organization. */
-export const organizations = pgTable("organizations", {
+export const organizations = core.table("organizations", {
   id: id(),
   name: text("name").notNull(),
   /** Suspended by the platform (PRD 18): every merchant user of the organization is refused until reactivated. */
@@ -53,7 +60,7 @@ export const organizations = pgTable("organizations", {
   createdAt: createdAt(),
 });
 
-export const brands = pgTable("brands", {
+export const brands = core.table("brands", {
   id: id(),
   organizationId: text("organization_id").notNull().references(() => organizations.id),
   slug: text("slug").notNull().unique(),
@@ -176,7 +183,7 @@ export const banners = pgTable("banners", {
   updatedAt: updatedAt(),
 });
 
-export const branches = pgTable(
+export const branches = core.table(
   "branches",
   {
     id: id(),
@@ -475,7 +482,7 @@ export const aiExtractions = pgTable(
  * the organization purge, which deletes that organization's rows in a transaction that sets
  * `menu.audit_purge_org` to its id (migration 0013).
  */
-export const auditLog = pgTable("audit_log", {
+export const auditLog = core.table("audit_log", {
   id: id(),
   /** Null for platform-level actions (creating organizations or admins). */
   organizationId: text("organization_id"),
@@ -501,7 +508,7 @@ export const auditLog = pgTable("audit_log", {
  * can only use the platform console; merchant accounts belong to exactly one organization and get
  * their access from grants.
  */
-export const users = pgTable("users", {
+export const users = core.table("users", {
   id: id(),
   /** Stored lower-case. */
   email: text("email").notNull().unique(),
@@ -524,7 +531,7 @@ export const users = pgTable("users", {
 });
 
 /** A named bundle of capabilities, defined per organization. Starter roles are created with the organization. */
-export const roles = pgTable(
+export const roles = core.table(
   "roles",
   {
     id: id(),
@@ -544,7 +551,7 @@ export const roles = pgTable(
 );
 
 /** One role applied to one scope for one person. */
-export const grants = pgTable("grants", {
+export const grants = core.table("grants", {
   id: id(),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   organizationId: text("organization_id").notNull().references(() => organizations.id),
@@ -558,7 +565,7 @@ export const grants = pgTable("grants", {
 });
 
 /** Signed-in sessions. Only a hash of the token is stored. */
-export const sessions = pgTable("sessions", {
+export const sessions = core.table("sessions", {
   tokenHash: text("token_hash").primaryKey(),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -805,7 +812,6 @@ export const channelPrices = pgTable(
  * reads, in their own Postgres schema. Only new tables so far: the menu doesn't read them yet,
  * and the organization, brand and branch tables above stay where they are until a later step.
  */
-export const core = pgSchema("core");
 
 /** Optional operating group inside an organization, holding shared resources (fleet, warehouse, central kitchen). */
 export const coreGroups = core.table("groups", {
