@@ -1,0 +1,333 @@
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { makeEvent, newId, type Actor, type CrumbEvent } from "@crumb/core";
+import { ASSIGNMENT, DELIVERY, KITCHEN, RUN, SHIFT, TransitionError, canTransition, isTerminal, transition, type DeliveryAction, type DeliveryState, type KitchenAction, type RunAction, type ShiftAction } from "@crumb/dispatch";
+import { schema, type Db } from "@menu/db";
+import { recordEvents } from "./events";
+
+const { branches, brands, coreStaff, coreOrders, dispatchDrivers, dispatchDriverBranches, dispatchShifts, dispatchDriverLocations, dispatchDeliveryTasks, dispatchRuns, dispatchStops, dispatchAssignments } = schema;
+
+/*
+ * Crumb Dispatch phase 1 (vault: specs/Crumb Dispatch PRD, section 92): drivers, shifts, GPS,
+ * delivery tasks, runs and stops. Callers send actions; each one is checked against the state
+ * machines in @crumb/dispatch and a version number, so two dispatchers can't both win.
+ */
+
+const fail = (status: 400 | 404 | 409, message: string) => Object.assign(new Error(message), { status });
+type Tx = Db;
+
+function step<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof TransitionError) throw fail(409, (err as Error).message);
+    throw err;
+  }
+}
+
+async function branchOf(tx: Tx, organizationId: string, branchId: string) {
+  const [b] = await tx.select({ id: branches.id, brandId: branches.brandId }).from(branches).innerJoin(brands, eq(brands.id, branches.brandId)).where(and(eq(branches.id, branchId), eq(brands.organizationId, organizationId)));
+  if (!b) throw fail(404, "Branch not found in this organization");
+  return b;
+}
+
+// ---------------------------------------------------------------- drivers and shifts
+
+export interface DriverInput {
+  staffId: string;
+  homeBranchId: string;
+  /** Extra branches the driver may pick up from. */
+  branchIds?: string[];
+  capacityUnits?: number;
+  codLimit?: number | null;
+  vehicle?: "motorbike" | "car" | "bicycle" | "on_foot";
+  employment?: "employee" | "freelancer";
+}
+
+export async function createDriver(db: Db, organizationId: string, input: DriverInput): Promise<string> {
+  return db.transaction(async (tx) => {
+    const [staff] = await tx.select().from(coreStaff).where(and(eq(coreStaff.id, input.staffId), eq(coreStaff.organizationId, organizationId)));
+    if (!staff) throw fail(404, "Staff member not found in this organization");
+    if (input.capacityUnits !== undefined && (!Number.isInteger(input.capacityUnits) || input.capacityUnits < 1)) throw fail(400, "Capacity must be a whole number of at least 1");
+    if (input.codLimit != null && (!Number.isInteger(input.codLimit) || input.codLimit < 0)) throw fail(400, "Cash limit must be whole, non-negative minor units");
+    const extra = [...new Set((input.branchIds ?? []).filter((b) => b !== input.homeBranchId))];
+    for (const b of [input.homeBranchId, ...extra]) await branchOf(tx as Tx, organizationId, b);
+    const id = newId("driver");
+    await tx.insert(dispatchDrivers).values({ id, organizationId, staffId: staff.id, homeBranchId: input.homeBranchId, capacityUnits: input.capacityUnits ?? 4, codLimit: input.codLimit ?? null, vehicle: input.vehicle ?? "motorbike", employment: input.employment ?? "employee" });
+    if (extra.length) await tx.insert(dispatchDriverBranches).values(extra.map((branchId) => ({ driverId: id, branchId })));
+    return id;
+  });
+}
+
+async function driverOf(tx: Tx, organizationId: string, driverId: string) {
+  const [d] = await tx.select().from(dispatchDrivers).where(and(eq(dispatchDrivers.id, driverId), eq(dispatchDrivers.organizationId, organizationId)));
+  if (!d) throw fail(404, "Driver not found in this organization");
+  return d;
+}
+
+/** Branches the driver may pick up from: the home branch plus any extra ones. */
+async function driverBranches(tx: Tx, driver: { id: string; homeBranchId: string }): Promise<Set<string>> {
+  const rows = await tx.select({ branchId: dispatchDriverBranches.branchId }).from(dispatchDriverBranches).where(eq(dispatchDriverBranches.driverId, driver.id));
+  return new Set([driver.homeBranchId, ...rows.map((r) => r.branchId)]);
+}
+
+export async function startShift(db: Db, organizationId: string, driverId: string, branchId: string): Promise<string> {
+  return db.transaction(async (tx) => {
+    const driver = await driverOf(tx as Tx, organizationId, driverId);
+    if (!driver.active) throw fail(409, "Driver is inactive");
+    if (!(await driverBranches(tx as Tx, driver)).has(branchId)) throw fail(409, "Driver isn't authorized for this branch");
+    const [open] = await tx.select({ id: dispatchShifts.id }).from(dispatchShifts).where(and(eq(dispatchShifts.driverId, driverId), ne(dispatchShifts.state, "ended")));
+    if (open) throw fail(409, "Driver already has an open shift");
+    const id = newId("shift");
+    await tx.insert(dispatchShifts).values({ id, organizationId, driverId, branchId });
+    return id;
+  });
+}
+
+export async function shiftAction(db: Db, organizationId: string, shiftId: string, action: ShiftAction): Promise<string> {
+  return db.transaction(async (tx) => {
+    const [shift] = await tx.select().from(dispatchShifts).where(and(eq(dispatchShifts.id, shiftId), eq(dispatchShifts.organizationId, organizationId)));
+    if (!shift) throw fail(404, "Shift not found");
+    const next = step(() => transition(SHIFT, shift.state, action));
+    if (next === "ended") {
+      const [busy] = await tx.select({ id: dispatchRuns.id }).from(dispatchRuns).where(and(eq(dispatchRuns.driverId, shift.driverId), inArray(dispatchRuns.state, ["locked", "active"])));
+      if (busy) throw fail(409, "Driver still has a committed run");
+    }
+    await tx.update(dispatchShifts).set({ state: next, endedAt: next === "ended" ? new Date() : null, updatedAt: new Date() }).where(eq(dispatchShifts.id, shiftId));
+    return next;
+  });
+}
+
+export interface LocationPoint {
+  lat: number;
+  lng: number;
+  accuracyM?: number | null;
+  heading?: number | null;
+  speedKmh?: number | null;
+  recordedAt: string;
+}
+
+/** Stores GPS points against the driver's open shift. Without an open shift nothing is kept (PRD section 81). */
+export async function recordLocations(db: Db, organizationId: string, driverId: string, points: LocationPoint[]): Promise<number> {
+  const valid = points.filter((p) => Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 && !Number.isNaN(Date.parse(p.recordedAt)));
+  if (!valid.length) return 0;
+  await driverOf(db, organizationId, driverId);
+  const [shift] = await db.select({ id: dispatchShifts.id }).from(dispatchShifts).where(and(eq(dispatchShifts.driverId, driverId), ne(dispatchShifts.state, "ended")));
+  if (!shift) throw fail(409, "No open shift: location isn't recorded off shift");
+  await db.insert(dispatchDriverLocations).values(valid.map((p) => ({ driverId, shiftId: shift.id, lat: p.lat, lng: p.lng, accuracyM: p.accuracyM ?? null, heading: p.heading ?? null, speedKmh: p.speedKmh ?? null, recordedAt: new Date(p.recordedAt) })));
+  return valid.length;
+}
+
+// ---------------------------------------------------------------- delivery tasks
+
+/**
+ * Keeps a delivery order's task in step with the order: creates it the first time (cash orders
+ * collect the total at the door) and cancels it when the order is cancelled before pickup.
+ * Called inside the order's own transaction when the organization has Crumb Dispatch on.
+ */
+export async function syncDeliveryTask(tx: Tx, order: { id: string; organizationId: string; branchId: string; channel: string; commercialState: string; total: number; paymentType: string | null }): Promise<void> {
+  const [task] = await tx.select().from(dispatchDeliveryTasks).where(eq(dispatchDeliveryTasks.orderId, order.id));
+  if (!task) {
+    if (order.channel !== "delivery" || order.commercialState === "cancelled") return;
+    await tx.insert(dispatchDeliveryTasks).values({ id: newId("deliveryTask"), organizationId: order.organizationId, branchId: order.branchId, orderId: order.id, codAmount: order.paymentType === "cash" ? order.total : 0 });
+    return;
+  }
+  // Once the food has left the branch, the driver resolves the task as delivered or failed.
+  if (order.commercialState === "cancelled" && canTransition(DELIVERY, task.deliveryState, "CANCEL")) {
+    await tx.update(dispatchDeliveryTasks).set({ deliveryState: "cancelled", kitchenState: isTerminal(KITCHEN, task.kitchenState) ? task.kitchenState : "cancelled", version: sql`${dispatchDeliveryTasks.version} + 1`, updatedAt: new Date() }).where(eq(dispatchDeliveryTasks.id, task.id));
+    await tx.update(dispatchAssignments).set({ state: "cancelled", reason: "Order cancelled", updatedAt: new Date() }).where(and(eq(dispatchAssignments.deliveryTaskId, task.id), inArray(dispatchAssignments.state, ["proposed", "soft", "locked", "active"])));
+  }
+}
+
+async function taskOf(tx: Tx, organizationId: string, taskId: string) {
+  const [t] = await tx.select().from(dispatchDeliveryTasks).where(and(eq(dispatchDeliveryTasks.id, taskId), eq(dispatchDeliveryTasks.organizationId, organizationId)));
+  if (!t) throw fail(404, "Delivery task not found");
+  return t;
+}
+
+/** Saves a task change only if nobody changed the task since the caller read it. */
+async function saveTask(tx: Tx, taskId: string, expectedVersion: number, set: Partial<typeof dispatchDeliveryTasks.$inferInsert>) {
+  const done = await tx
+    .update(dispatchDeliveryTasks)
+    .set({ ...set, version: sql`${dispatchDeliveryTasks.version} + 1`, updatedAt: new Date() })
+    .where(and(eq(dispatchDeliveryTasks.id, taskId), eq(dispatchDeliveryTasks.version, expectedVersion)))
+    .returning({ version: dispatchDeliveryTasks.version });
+  if (!done.length) throw fail(409, "Someone else changed this order first. Refresh and try again.");
+  return done[0]!.version;
+}
+
+export async function kitchenAction(db: Db, organizationId: string, taskId: string, action: KitchenAction, expectedVersion: number): Promise<number> {
+  return db.transaction(async (tx) => {
+    const task = await taskOf(tx as Tx, organizationId, taskId);
+    const next = step(() => transition(KITCHEN, task.kitchenState, action));
+    return saveTask(tx as Tx, taskId, expectedVersion, { kitchenState: next, readyAt: next === "ready" ? new Date() : task.readyAt });
+  });
+}
+
+// ---------------------------------------------------------------- runs
+
+async function eventBase(tx: Tx, organizationId: string, branchId: string, actor: Actor) {
+  const b = await branchOf(tx, organizationId, branchId);
+  return { organizationId, brandId: b.brandId, branchId, source: "dispatch" as const, actor };
+}
+
+/**
+ * Plans a run for one driver: a pickup at each branch, then a drop-off per task, all as soft
+ * assignments. Nothing is committed until the run is locked.
+ */
+export async function createRun(db: Db, organizationId: string, input: { driverId: string; taskIds: string[] }, actor: Actor): Promise<string> {
+  const taskIds = [...new Set(input.taskIds)];
+  if (!taskIds.length) throw fail(400, "A run needs at least one order");
+  return db.transaction(async (tx) => {
+    const driver = await driverOf(tx as Tx, organizationId, input.driverId);
+    if (!driver.active) throw fail(409, "Driver is inactive");
+    const tasks = await tx.select().from(dispatchDeliveryTasks).where(and(inArray(dispatchDeliveryTasks.id, taskIds), eq(dispatchDeliveryTasks.organizationId, organizationId)));
+    if (tasks.length !== taskIds.length) throw fail(404, "Delivery task not found");
+    const notPlanning = tasks.find((t) => t.deliveryState !== "planning");
+    if (notPlanning) throw fail(409, `Order ${notPlanning.orderId} is already ${notPlanning.deliveryState}`);
+    const allowed = await driverBranches(tx as Tx, driver);
+    if (tasks.some((t) => !allowed.has(t.branchId))) throw fail(409, "Driver isn't authorized for one of these branches");
+    if (tasks.reduce((n, t) => n + t.capacityUnits, 0) > driver.capacityUnits) throw fail(409, "These orders are more than the driver can carry");
+
+    const runId = newId("run");
+    await tx.insert(dispatchRuns).values({ id: runId, organizationId, driverId: driver.id, createdBy: actor.id });
+    const ordered = taskIds.map((id) => tasks.find((t) => t.id === id)!);
+    const pickups = [...new Set(ordered.map((t) => t.branchId))];
+    await tx.insert(dispatchStops).values([
+      ...pickups.map((branchId, i) => ({ id: newId("stop"), runId, sequence: i + 1, kind: "pickup" as const, branchId })),
+      ...ordered.map((t, i) => ({ id: newId("stop"), runId, sequence: pickups.length + i + 1, kind: "dropoff" as const, deliveryTaskId: t.id })),
+    ]);
+    try {
+      await tx.insert(dispatchAssignments).values(ordered.map((t) => ({ id: newId("assignment"), organizationId, deliveryTaskId: t.id, runId, driverId: driver.id, state: "soft" as const, createdBy: actor.id })));
+    } catch {
+      throw fail(409, "One of these orders was just planned on another run. Refresh and try again.");
+    }
+    return runId;
+  });
+}
+
+async function runOf(tx: Tx, organizationId: string, runId: string) {
+  const [r] = await tx.select().from(dispatchRuns).where(and(eq(dispatchRuns.id, runId), eq(dispatchRuns.organizationId, organizationId)));
+  if (!r) throw fail(404, "Run not found");
+  return r;
+}
+
+async function saveRun(tx: Tx, runId: string, expectedVersion: number, set: Partial<typeof dispatchRuns.$inferInsert>) {
+  const done = await tx
+    .update(dispatchRuns)
+    .set({ ...set, version: sql`${dispatchRuns.version} + 1`, updatedAt: new Date() })
+    .where(and(eq(dispatchRuns.id, runId), eq(dispatchRuns.version, expectedVersion)))
+    .returning({ version: dispatchRuns.version });
+  if (!done.length) throw fail(409, "Someone else changed this run first. Refresh and try again.");
+  return done[0]!.version;
+}
+
+/** The run's live assignments with their tasks, in stop order. */
+async function runTasks(tx: Tx, runId: string) {
+  return tx
+    .select({ assignment: dispatchAssignments, task: dispatchDeliveryTasks })
+    .from(dispatchAssignments)
+    .innerJoin(dispatchDeliveryTasks, eq(dispatchDeliveryTasks.id, dispatchAssignments.deliveryTaskId))
+    .innerJoin(dispatchStops, and(eq(dispatchStops.runId, runId), eq(dispatchStops.deliveryTaskId, dispatchAssignments.deliveryTaskId)))
+    .where(and(eq(dispatchAssignments.runId, runId), inArray(dispatchAssignments.state, ["proposed", "soft", "locked", "active"])))
+    .orderBy(asc(dispatchStops.sequence));
+}
+
+/**
+ * LOCK commits the run: its assignments lock and its orders count as assigned (DRIVER_ASSIGNED).
+ * CANCEL releases its orders back to planning. START happens by itself at the first pickup.
+ */
+export async function runAction(db: Db, organizationId: string, runId: string, action: Extract<RunAction, "LOCK" | "CANCEL">, expectedVersion: number, actor: Actor, reason?: string): Promise<number> {
+  return db.transaction(async (tx) => {
+    const run = await runOf(tx as Tx, organizationId, runId);
+    const next = step(() => transition(RUN, run.state, action));
+    const rows = await runTasks(tx as Tx, runId);
+    const events: CrumbEvent[] = [];
+    for (const { assignment, task } of rows) {
+      if (action === "LOCK") {
+        const state = step(() => transition(ASSIGNMENT, assignment.state, "LOCK"));
+        const delivery = step(() => transition(DELIVERY, task.deliveryState, "ASSIGN"));
+        await tx.update(dispatchAssignments).set({ state, reason: reason ?? null, updatedAt: new Date() }).where(eq(dispatchAssignments.id, assignment.id));
+        await saveTask(tx as Tx, task.id, task.version, { deliveryState: delivery });
+        events.push(makeEvent({ ...(await eventBase(tx as Tx, organizationId, task.branchId, actor)), type: "DRIVER_ASSIGNED", entityId: task.orderId, after: { driverId: run.driverId, runId }, metadata: { deliveryTaskId: task.id }, reason: reason ?? null }));
+      } else {
+        await tx.update(dispatchAssignments).set({ state: step(() => transition(ASSIGNMENT, assignment.state, "CANCEL")), reason: reason ?? null, updatedAt: new Date() }).where(eq(dispatchAssignments.id, assignment.id));
+        if (task.deliveryState === "assigned") await saveTask(tx as Tx, task.id, task.version, { deliveryState: step(() => transition(DELIVERY, task.deliveryState, "UNASSIGN")) });
+      }
+    }
+    const version = await saveRun(tx as Tx, runId, expectedVersion, { state: next });
+    await recordEvents(tx as unknown as Db, events);
+    return version;
+  });
+}
+
+/**
+ * A driver or dispatcher action on one delivery task, from pickup to the door. Picking up the
+ * first order starts the run; resolving the last one completes it.
+ */
+export async function taskAction(db: Db, organizationId: string, taskId: string, action: Exclude<DeliveryAction, "ASSIGN" | "UNASSIGN">, expectedVersion: number, actor: Actor, reason?: string): Promise<{ state: DeliveryState; version: number }> {
+  return db.transaction(async (tx) => {
+    const task = await taskOf(tx as Tx, organizationId, taskId);
+    const next = step(() => transition(DELIVERY, task.deliveryState, action));
+    const [assignment] = await tx.select().from(dispatchAssignments).where(and(eq(dispatchAssignments.deliveryTaskId, taskId), inArray(dispatchAssignments.state, ["locked", "active"])));
+    const run = assignment ? await runOf(tx as Tx, organizationId, assignment.runId) : null;
+    const now = new Date();
+    const events: CrumbEvent[] = [];
+    const base = await eventBase(tx as Tx, organizationId, task.branchId, actor);
+    const meta = { deliveryTaskId: task.id, runId: run?.id ?? null, driverId: run?.driverId ?? null };
+
+    if (action === "CANCEL") {
+      const version = await saveTask(tx as Tx, taskId, expectedVersion, { deliveryState: next, kitchenState: isTerminal(KITCHEN, task.kitchenState) ? task.kitchenState : "cancelled" });
+      await tx.update(dispatchAssignments).set({ state: "cancelled", reason: reason ?? null, updatedAt: now }).where(and(eq(dispatchAssignments.deliveryTaskId, taskId), inArray(dispatchAssignments.state, ["proposed", "soft", "locked", "active"])));
+      if (run) await finishRunIfDone(tx as Tx, run.id);
+      return { state: next, version };
+    }
+
+    if (!assignment || !run) throw fail(409, "This order isn't on a committed run");
+    const set: Partial<typeof dispatchDeliveryTasks.$inferInsert> = { deliveryState: next };
+    if (action === "PICK_UP") {
+      set.pickedUpAt = now;
+      if (!isTerminal(KITCHEN, task.kitchenState)) set.kitchenState = "handed_off";
+      if (run.state === "locked") await saveRun(tx as Tx, run.id, run.version, { state: step(() => transition(RUN, run.state, "START")), startedAt: now });
+      if (assignment.state === "locked") await tx.update(dispatchAssignments).set({ state: step(() => transition(ASSIGNMENT, assignment.state, "START")), updatedAt: now }).where(eq(dispatchAssignments.id, assignment.id));
+      events.push(makeEvent({ ...base, type: "ORDER_PICKED_UP", entityId: task.orderId, metadata: meta }));
+    }
+    if (action === "ARRIVE_CUSTOMER") await tx.update(dispatchStops).set({ arrivedAt: now }).where(and(eq(dispatchStops.runId, run.id), eq(dispatchStops.deliveryTaskId, taskId)));
+    if (action === "COMPLETE_DELIVERY" || action === "FAIL_DELIVERY") {
+      if (action === "COMPLETE_DELIVERY") set.deliveredAt = now;
+      await tx.update(dispatchAssignments).set({ state: step(() => transition(ASSIGNMENT, assignment.state, "COMPLETE")), reason: reason ?? null, updatedAt: now }).where(eq(dispatchAssignments.id, assignment.id));
+      await tx.update(dispatchStops).set({ completedAt: now }).where(and(eq(dispatchStops.runId, run.id), eq(dispatchStops.deliveryTaskId, taskId)));
+      events.push(makeEvent({ ...base, type: "DELIVERY_COMPLETED", entityId: task.orderId, after: { outcome: action === "COMPLETE_DELIVERY" ? "delivered" : "failed" }, metadata: meta, reason: reason ?? null }));
+    }
+    const version = await saveTask(tx as Tx, taskId, expectedVersion, set);
+    if (action === "COMPLETE_DELIVERY" || action === "FAIL_DELIVERY") await finishRunIfDone(tx as Tx, run.id);
+    await recordEvents(tx as unknown as Db, events);
+    return { state: next, version };
+  });
+}
+
+/** Completes an active run once none of its orders is still on the way. */
+async function finishRunIfDone(tx: Tx, runId: string) {
+  const [run] = await tx.select().from(dispatchRuns).where(eq(dispatchRuns.id, runId));
+  if (!run || run.state !== "active") return;
+  const left = await runTasks(tx, runId);
+  if (left.length) return;
+  await saveRun(tx, runId, run.version, { state: step(() => transition(RUN, run.state, "COMPLETE")), completedAt: new Date() });
+}
+
+/** A run with its stops in order, for the console and the driver. */
+export async function getRun(db: Db, organizationId: string, runId: string) {
+  const run = await runOf(db, organizationId, runId);
+  const stops = await db.select().from(dispatchStops).where(eq(dispatchStops.runId, runId)).orderBy(asc(dispatchStops.sequence));
+  const assignments = await db.select().from(dispatchAssignments).where(eq(dispatchAssignments.runId, runId));
+  return { run, stops, assignments };
+}
+
+/** Delivery tasks of a branch that aren't finished, with their order, oldest first. */
+export async function openTasks(db: Db, organizationId: string, branchId: string) {
+  return db
+    .select({ task: dispatchDeliveryTasks, order: { id: coreOrders.id, externalRef: coreOrders.externalRef, total: coreOrders.total, placedAt: coreOrders.placedAt, addressId: coreOrders.addressId } })
+    .from(dispatchDeliveryTasks)
+    .innerJoin(coreOrders, eq(coreOrders.id, dispatchDeliveryTasks.orderId))
+    .where(and(eq(dispatchDeliveryTasks.organizationId, organizationId), eq(dispatchDeliveryTasks.branchId, branchId), inArray(dispatchDeliveryTasks.deliveryState, ["planning", "assigned", "at_pickup", "picked_up", "at_customer"])))
+    .orderBy(asc(coreOrders.placedAt));
+}
