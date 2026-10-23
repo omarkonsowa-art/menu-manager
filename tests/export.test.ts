@@ -163,7 +163,7 @@ describe("organization export", () => {
     const sessionTokens = [...accounts.owners.map((o) => o.token), brandMgrToken, branchMgrToken, accounts.adminToken];
     for (const t of [...sessionTokens, ...emailedTokens]) expect(text).not.toContain(t);
     // And none of what is stored for them either.
-    const stored = await dbHandle.db.execute(sql`select password_hash as v from users where password_hash is not null union all select token_hash from sessions union all select token_hash from email_tokens`);
+    const stored = await dbHandle.db.execute(sql`select password_hash as v from core.users where password_hash is not null union all select token_hash from core.sessions union all select token_hash from email_tokens`);
     const values = ((stored as unknown as { rows?: { v: string }[] }).rows ?? (stored as unknown as { v: string }[])).map((r) => r.v);
     expect(values.length).toBeGreaterThan(0);
     for (const v of values) expect(text).not.toContain(v);

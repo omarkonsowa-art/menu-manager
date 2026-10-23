@@ -170,8 +170,8 @@ export function registerOpsRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const r = rows<{ m: number | string }>(
       await db.execute(sql`SELECT DISTINCT (floor(extract(epoch from t) / 60))::bigint m FROM (
         SELECT received_at t FROM analytics_event WHERE received_at >= ${s} AND received_at < ${e}
-        UNION ALL SELECT created_at FROM audit_log WHERE created_at >= ${s} AND created_at < ${e}
-        UNION ALL SELECT created_at FROM sessions WHERE created_at >= ${s} AND created_at < ${e}
+        UNION ALL SELECT created_at FROM core.audit_log WHERE created_at >= ${s} AND created_at < ${e}
+        UNION ALL SELECT created_at FROM core.sessions WHERE created_at >= ${s} AND created_at < ${e}
         UNION ALL SELECT created_at FROM import_jobs WHERE created_at >= ${s} AND created_at < ${e}
         UNION ALL SELECT created_at FROM publications WHERE created_at >= ${s} AND created_at < ${e}
         UNION ALL SELECT checked_at FROM ops_uptime_check WHERE checked_at >= ${s} AND checked_at < ${e}

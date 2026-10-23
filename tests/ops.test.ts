@@ -128,7 +128,7 @@ describe("running cost", () => {
     const put = await call("/platform/ops/prices", { method: "PUT", body: { fixedMonthlyMicroUsd: { "Workers plan": 5_000_000, Postgres: 25_000_000 } } });
     expect(put.status).toBe(200);
     expect((await call("/platform/ops/prices")).body.prices.fixedMonthlyMicroUsd).toEqual({ "Workers plan": 5_000_000, Postgres: 25_000_000 });
-    const [entry] = ((await dbHandle.db.execute(sql`SELECT action FROM audit_log WHERE entity = 'ops_prices'`)) as unknown as { rows: { action: string }[] }).rows;
+    const [entry] = ((await dbHandle.db.execute(sql`SELECT action FROM core.audit_log WHERE entity = 'ops_prices'`)) as unknown as { rows: { action: string }[] }).rows;
     expect(entry?.action).toBe("update");
   });
 

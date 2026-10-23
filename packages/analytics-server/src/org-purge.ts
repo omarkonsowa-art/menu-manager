@@ -16,18 +16,18 @@ export interface OrgAnalyticsPurge {
  * When the platform deletes an organization (apps/api/src/org-deletion.ts), its raw analytics go
  * too (PRD section 16): events, IPs, quarantined payloads naming its brands or branches, and the
  * daily search terms, which are text guests typed. The other daily rollups are counts by id only
- * and stay. Reads the tombstones (organizations.purged_at and purged_scope) and records each one
+ * and stay. Reads the tombstones (core.organizations.purged_at and purged_scope) and records each one
  * done in analytics_purged_org, so later runs skip it. Safe to run every few minutes.
  */
 export async function purgeDeletedOrganizations(db: Db): Promise<OrgAnalyticsPurge[]> {
   // The analytics tables can live without the catalog (tests, a separate database): nothing to do.
   const [{ exists } = { exists: false }] = rowsOf<{ exists: boolean }>(
-    await db.execute(sql`SELECT to_regclass('organizations') IS NOT NULL AS exists`),
+    await db.execute(sql`SELECT to_regclass('core.organizations') IS NOT NULL AS exists`),
   );
   if (!exists) return [];
   const due = rowsOf<{ id: string; scope: { brandIds?: string[]; branchIds?: string[] } | null }>(
     await db.execute(sql`
-      SELECT o.id, o.purged_scope AS scope FROM organizations o
+      SELECT o.id, o.purged_scope AS scope FROM core.organizations o
       WHERE o.purged_at IS NOT NULL AND o.purged_scope IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM analytics_purged_org p WHERE p.organization_id = o.id)`),
   );
