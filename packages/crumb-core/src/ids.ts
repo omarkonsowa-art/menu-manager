@@ -41,6 +41,7 @@ export const ID_PREFIXES = {
   shift: "shf",
   vehicle: "veh",
   fleetPool: "flt",
+  assignment: "asg",
 } as const;
 
 export type EntityKind = keyof typeof ID_PREFIXES;

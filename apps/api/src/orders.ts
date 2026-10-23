@@ -1,6 +1,8 @@
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { makeEvent, newId, type Actor, type CrumbEvent, type OrderChannel, type OrderSource } from "@crumb/core";
 import { schema, type Db } from "@menu/db";
+import { activeModules } from "./accounts";
+import { syncDeliveryTask } from "./dispatch";
 import { recordEvents } from "./events";
 
 const { coreOrders, coreOrderItems, coreCustomers, coreAddresses, branches, brands, products, optionGroups, options } = schema;
@@ -155,6 +157,7 @@ export async function ingestOrder(db: Db, organizationId: string, input: OrderIn
       ? [makeEvent({ type, organizationId, brandId: branch.brandId, branchId: branch.id, entityId: orderId, source: "core", actor, before: existing ? summary(existing) : null, after: summary(values), metadata: { source: input.source, externalRef: values.externalRef, items: lines.length, unmatched: unmatched.length } })]
       : [];
     await recordEvents(tx as unknown as Db, events);
+    if ((await activeModules(tx as unknown as Db, organizationId)).includes("dispatch")) await syncDeliveryTask(tx as unknown as Db, { id: orderId, ...values });
     return { orderId, created: !existing, unmatched };
   });
 }

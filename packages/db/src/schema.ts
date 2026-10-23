@@ -1,4 +1,5 @@
 import {
+  bigint,
   boolean,
   doublePrecision,
   index,
@@ -1001,3 +1002,157 @@ export const coreOrderItems = core.table("order_items", {
   notes: text("notes"),
   sort: integer("sort").notNull().default(0),
 });
+
+/*
+ * Crumb Dispatch (vault: specs/Crumb Dispatch PRD, phase 1). Its own Postgres schema, written only
+ * by Dispatch code. Orders, customers, branches and staff come from Core; Dispatch keeps the delivery
+ * side: drivers, shifts, GPS, delivery tasks, runs, stops and assignments. Each state machine is in
+ * @crumb/dispatch, and every state lives in its own column (PRD section 74).
+ */
+export const dispatch = pgSchema("dispatch");
+
+/** A staff member who drives. Settings per driver from PRD section 59. */
+export const dispatchDrivers = dispatch.table(
+  "drivers",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    staffId: text("staff_id").notNull().references(() => coreStaff.id, { onDelete: "cascade" }),
+    homeBranchId: text("home_branch_id").notNull().references(() => branches.id),
+    /** How much one trip can carry, in capacity units (an ordinary order is 1). */
+    capacityUnits: integer("capacity_units").notNull().default(4),
+    /** Most cash the driver may carry, in minor units. Null means no limit set. */
+    codLimit: integer("cod_limit"),
+    vehicle: text("vehicle", { enum: ["motorbike", "car", "bicycle", "on_foot"] }).notNull().default("motorbike"),
+    employment: text("employment", { enum: ["employee", "freelancer"] }).notNull().default("employee"),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("drivers_staff").on(t.staffId), index("drivers_org").on(t.organizationId)],
+);
+
+/** Branches a driver may pick up from, besides the home branch. */
+export const dispatchDriverBranches = dispatch.table(
+  "driver_branches",
+  {
+    driverId: text("driver_id").notNull().references(() => dispatchDrivers.id, { onDelete: "cascade" }),
+    branchId: text("branch_id").notNull().references(() => branches.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.driverId, t.branchId] })],
+);
+
+/** A driver's working period. One open shift per driver at a time. */
+export const dispatchShifts = dispatch.table(
+  "shifts",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    driverId: text("driver_id").notNull().references(() => dispatchDrivers.id, { onDelete: "cascade" }),
+    branchId: text("branch_id").notNull().references(() => branches.id),
+    state: text("state", { enum: ["on_shift", "on_break", "ended"] }).notNull().default("on_shift"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("shifts_one_open").on(t.driverId).where(sql`${t.state} <> 'ended'`), index("shifts_org_time").on(t.organizationId, t.startedAt)],
+);
+
+/** GPS points, recorded only during an open shift (PRD section 81). Raw points are kept for a limited time. */
+export const dispatchDriverLocations = dispatch.table(
+  "driver_locations",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    driverId: text("driver_id").notNull().references(() => dispatchDrivers.id, { onDelete: "cascade" }),
+    shiftId: text("shift_id").notNull().references(() => dispatchShifts.id, { onDelete: "cascade" }),
+    lat: doublePrecision("lat").notNull(),
+    lng: doublePrecision("lng").notNull(),
+    accuracyM: doublePrecision("accuracy_m"),
+    heading: doublePrecision("heading"),
+    speedKmh: doublePrecision("speed_kmh"),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("driver_locations_driver_time").on(t.driverId, t.recordedAt), index("driver_locations_time").on(t.recordedAt)],
+);
+
+/** The delivery side of one Core order. Kitchen and delivery state are separate columns; version guards concurrent dispatchers. */
+export const dispatchDeliveryTasks = dispatch.table(
+  "delivery_tasks",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    branchId: text("branch_id").notNull().references(() => branches.id),
+    orderId: text("order_id").notNull().references(() => coreOrders.id, { onDelete: "cascade" }),
+    deliveryState: text("delivery_state", { enum: ["planning", "assigned", "at_pickup", "picked_up", "at_customer", "delivered", "failed", "cancelled"] }).notNull().default("planning"),
+    kitchenState: text("kitchen_state", { enum: ["queued", "preparing", "ready", "handed_off", "cancelled"] }).notNull().default("queued"),
+    predictedReadyAt: timestamp("predicted_ready_at", { withTimezone: true }),
+    readyAt: timestamp("ready_at", { withTimezone: true }),
+    pickedUpAt: timestamp("picked_up_at", { withTimezone: true }),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    /** Cash to collect at the door, in minor units (0 when prepaid). */
+    codAmount: integer("cod_amount").notNull().default(0),
+    capacityUnits: integer("capacity_units").notNull().default(1),
+    version: integer("version").notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("delivery_tasks_order").on(t.orderId), index("delivery_tasks_branch_state").on(t.branchId, t.deliveryState)],
+);
+
+/** One driver's trip. Tasks belong to runs and runs belong to drivers (PRD section 73); a batch is a run with several tasks. */
+export const dispatchRuns = dispatch.table(
+  "runs",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    driverId: text("driver_id").notNull().references(() => dispatchDrivers.id),
+    state: text("state", { enum: ["draft", "locked", "active", "completed", "cancelled"] }).notNull().default("draft"),
+    version: integer("version").notNull().default(1),
+    createdBy: text("created_by").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("runs_driver_state").on(t.driverId, t.state), index("runs_org_time").on(t.organizationId, t.createdAt)],
+);
+
+/** A run's stops in order: a pickup at a branch, or a drop-off of one delivery task. */
+export const dispatchStops = dispatch.table(
+  "stops",
+  {
+    id: id(),
+    runId: text("run_id").notNull().references(() => dispatchRuns.id, { onDelete: "cascade" }),
+    sequence: integer("sequence").notNull(),
+    kind: text("kind", { enum: ["pickup", "dropoff"] }).notNull(),
+    branchId: text("branch_id").references(() => branches.id),
+    deliveryTaskId: text("delivery_task_id").references(() => dispatchDeliveryTasks.id, { onDelete: "cascade" }),
+    arrivedAt: timestamp("arrived_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => [index("stops_run").on(t.runId, t.sequence)],
+);
+
+/**
+ * Which run a task is on and how committed that is (PRD section 28). A task has at most one live
+ * (soft, locked or active) assignment; the unique index makes two dispatchers' clashing assignments fail.
+ */
+export const dispatchAssignments = dispatch.table(
+  "assignments",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    deliveryTaskId: text("delivery_task_id").notNull().references(() => dispatchDeliveryTasks.id, { onDelete: "cascade" }),
+    runId: text("run_id").notNull().references(() => dispatchRuns.id, { onDelete: "cascade" }),
+    driverId: text("driver_id").notNull().references(() => dispatchDrivers.id),
+    state: text("state", { enum: ["proposed", "soft", "locked", "active", "completed", "rejected", "superseded", "cancelled"] }).notNull(),
+    createdBy: text("created_by").notNull(),
+    reason: text("reason"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("assignments_one_live").on(t.deliveryTaskId).where(sql`${t.state} in ('soft', 'locked', 'active')`),
+    index("assignments_run").on(t.runId),
+  ],
+);
