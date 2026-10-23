@@ -10,7 +10,7 @@ const {
   branchProducts, branchOptionPrices, qrCodes, placeCodes, publications, importJobs, aiExtractions, auditLog, users, roles, grants, sessions,
   emailTokens, approvalPolicies, approvalRequests, notifications, notificationPreferences, featureSuggestions, supportGrants, scheduledReleases, designVersions,
   designSchedules, brandMedia, posFiles, posPriceLists, channelPrices,
-  coreGroups, coreLocations, coreStaff, coreModuleActivations, coreSettings, coreEvents,
+  coreGroups, coreLocations, coreStaff, coreModuleActivations, coreSettings, coreEvents, coreOrders, coreCustomers,
 } = schema;
 
 /** How long a scheduled deletion waits before the purge, so it can still be cancelled. */
@@ -101,6 +101,9 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     await wipe("brandMedia", brandMedia, brandMedia.id, any(brandMedia.brandId, brandIds));
     await wipe("importJobs", importJobs, importJobs.id, any(importJobs.brandId, brandIds));
     // Crumb Core (staff branch links, branch locations and brand groups go with their rows by cascade).
+    // Orders first (their items go by cascade), then customers (their addresses go by cascade).
+    await wipe("coreOrders", coreOrders, coreOrders.id, eq(coreOrders.organizationId, orgId));
+    await wipe("coreCustomers", coreCustomers, coreCustomers.id, eq(coreCustomers.organizationId, orgId));
     await wipe("coreStaff", coreStaff, coreStaff.id, eq(coreStaff.organizationId, orgId));
     await wipe("coreLocations", coreLocations, coreLocations.id, eq(coreLocations.organizationId, orgId));
     await wipe("coreGroups", coreGroups, coreGroups.id, eq(coreGroups.organizationId, orgId));
