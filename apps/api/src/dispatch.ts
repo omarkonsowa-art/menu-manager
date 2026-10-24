@@ -3,6 +3,7 @@ import { makeEvent, newId, type Actor, type CrumbEvent } from "@crumb/core";
 import { ASSIGNMENT, DELIVERY, KITCHEN, RUN, SHIFT, TransitionError, canTransition, driverStatus, isTerminal, transition, type DeliveryAction, type DeliveryState, type KitchenAction, type RunAction, type ShiftAction } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
 import { recordEvents } from "./events";
+import { assertInternalFleet, driverBranches, pooledDriverIds, protectionWarning } from "./dispatch-fleet";
 
 const { branches, brands, coreStaff, coreOrders, dispatchDrivers, dispatchDriverBranches, dispatchShifts, dispatchDriverLocations, dispatchDeliveryTasks, dispatchRuns, dispatchStops, dispatchAssignments, dispatchRouteVersions } = schema;
 
@@ -64,10 +65,11 @@ async function driverOf(tx: Tx, organizationId: string, driverId: string) {
   return d;
 }
 
-/** Branches the driver may pick up from: the home branch plus any extra ones. */
-async function driverBranches(tx: Tx, driver: { id: string; homeBranchId: string }): Promise<Set<string>> {
-  const rows = await tx.select({ branchId: dispatchDriverBranches.branchId }).from(dispatchDriverBranches).where(eq(dispatchDriverBranches.driverId, driver.id));
-  return new Set([driver.homeBranchId, ...rows.map((r) => r.branchId)]);
+/** Refuses a driver whose home branch would drop below its protected drivers, unless overridden (PRD section 45). */
+async function guardProtection(tx: Tx, organizationId: string, driver: { id: string; homeBranchId: string }, branchIds: string[], override?: boolean) {
+  if (override) return;
+  const warning = await protectionWarning(tx, organizationId, driver, branchIds);
+  if (warning) throw fail(409, `${warning}. Overriding needs dispatch.warning.override and a reason.`);
 }
 
 export async function startShift(db: Db, organizationId: string, driverId: string, branchId: string): Promise<string> {
@@ -174,7 +176,7 @@ async function eventBase(tx: Tx, organizationId: string, branchId: string, actor
  * Plans a run for one driver: a pickup at each branch, then a drop-off per task, all as soft
  * assignments. Nothing is committed until the run is locked.
  */
-export async function createRun(db: Db, organizationId: string, input: { driverId: string; taskIds: string[] }, actor: Actor): Promise<string> {
+export async function createRun(db: Db, organizationId: string, input: { driverId: string; taskIds: string[]; overrideProtection?: boolean }, actor: Actor): Promise<string> {
   const taskIds = [...new Set(input.taskIds)];
   if (!taskIds.length) throw fail(400, "A run needs at least one order");
   return db.transaction(async (tx) => {
@@ -187,6 +189,8 @@ export async function createRun(db: Db, organizationId: string, input: { driverI
     const allowed = await driverBranches(tx as Tx, driver);
     if (tasks.some((t) => !allowed.has(t.branchId))) throw fail(409, "Driver isn't authorized for one of these branches");
     if (tasks.reduce((n, t) => n + t.capacityUnits, 0) > driver.capacityUnits) throw fail(409, "These orders are more than the driver can carry");
+    await assertInternalFleet(tx as Tx, organizationId, tasks.map((t) => t.branchId));
+    await guardProtection(tx as Tx, organizationId, driver, tasks.map((t) => t.branchId), input.overrideProtection);
 
     const runId = newId("run");
     await tx.insert(dispatchRuns).values({ id: runId, organizationId, driverId: driver.id, createdBy: actor.id });
@@ -363,13 +367,15 @@ async function editableRun(tx: Tx, organizationId: string, runId: string) {
 }
 
 /** Puts a planning task on a run: a pickup at its branch if the run has none yet, its drop-off last. */
-async function placeTask(tx: Tx, organizationId: string, run: typeof dispatchRuns.$inferSelect, taskId: string, actor: Actor, events: CrumbEvent[], reason?: string) {
+async function placeTask(tx: Tx, organizationId: string, run: typeof dispatchRuns.$inferSelect, taskId: string, actor: Actor, events: CrumbEvent[], reason?: string, overrideProtection?: boolean) {
   const task = await taskOf(tx, organizationId, taskId);
   if (task.deliveryState !== "planning") throw fail(409, `Order ${task.orderId} is already ${task.deliveryState}`);
   const driver = await driverOf(tx, organizationId, run.driverId);
   if (!(await driverBranches(tx, driver)).has(task.branchId)) throw fail(409, "Driver isn't authorized for this order's branch");
   const carried = await runTasks(tx, run.id);
   if (carried.reduce((n, r) => n + r.task.capacityUnits, 0) + task.capacityUnits > driver.capacityUnits) throw fail(409, "That's more than the driver can carry");
+  await assertInternalFleet(tx, organizationId, [task.branchId]);
+  await guardProtection(tx, organizationId, driver, [task.branchId], overrideProtection);
 
   const stops = await tx.select().from(dispatchStops).where(eq(dispatchStops.runId, run.id)).orderBy(asc(dispatchStops.sequence));
   const order = stops.map((s) => s.id);
@@ -416,11 +422,11 @@ async function liftTask(tx: Tx, organizationId: string, run: typeof dispatchRuns
 }
 
 /** Adds a planning order to a draft or locked run. On a locked run it's assigned straight away. */
-export async function addTaskToRun(db: Db, organizationId: string, runId: string, taskId: string, expectedVersion: number, actor: Actor, reason?: string): Promise<number> {
+export async function addTaskToRun(db: Db, organizationId: string, runId: string, taskId: string, expectedVersion: number, actor: Actor, reason?: string, overrideProtection?: boolean): Promise<number> {
   return db.transaction(async (tx) => {
     const run = await editableRun(tx as Tx, organizationId, runId);
     const events: CrumbEvent[] = [];
-    await placeTask(tx as Tx, organizationId, run, taskId, actor, events, reason);
+    await placeTask(tx as Tx, organizationId, run, taskId, actor, events, reason, overrideProtection);
     const version = await saveRun(tx as Tx, runId, expectedVersion, {});
     await saveRoute(tx as Tx, runId, "added order", actor, reason);
     await recordEvents(tx as unknown as Db, events);
@@ -444,7 +450,7 @@ export async function removeTaskFromRun(db: Db, organizationId: string, runId: s
  * Moves an order from one run to another in one step, so it's never on two runs or on none.
  * The target is an existing draft or locked run, or a driver, who gets a new draft run.
  */
-export async function moveTask(db: Db, organizationId: string, input: { taskId: string; fromRunId: string; fromVersion: number; to: { runId: string; version: number } | { driverId: string } }, actor: Actor, reason?: string): Promise<{ runId: string; fromVersion: number; version: number }> {
+export async function moveTask(db: Db, organizationId: string, input: { taskId: string; fromRunId: string; fromVersion: number; to: { runId: string; version: number } | { driverId: string }; overrideProtection?: boolean }, actor: Actor, reason?: string): Promise<{ runId: string; fromVersion: number; version: number }> {
   return db.transaction(async (tx) => {
     const from = await editableRun(tx as Tx, organizationId, input.fromRunId);
     let target: typeof dispatchRuns.$inferSelect;
@@ -463,7 +469,7 @@ export async function moveTask(db: Db, organizationId: string, input: { taskId: 
     const fromVersion = await saveRun(tx as Tx, from.id, input.fromVersion, { state: empty ? step(() => transition(RUN, from.state, "CANCEL")) : from.state });
     await saveRoute(tx as Tx, from.id, "moved order out", actor, reason);
     const events: CrumbEvent[] = [];
-    await placeTask(tx as Tx, organizationId, target, input.taskId, actor, events, reason);
+    await placeTask(tx as Tx, organizationId, target, input.taskId, actor, events, reason, input.overrideProtection);
     const version = "runId" in input.to ? await saveRun(tx as Tx, target.id, input.to.version, {}) : target.version;
     await saveRoute(tx as Tx, target.id, "runId" in input.to ? "moved order in" : "planned", actor, reason);
     await recordEvents(tx as unknown as Db, events);
@@ -499,6 +505,8 @@ export async function routeVersions(db: Db, organizationId: string, runId: strin
 
 // ---------------------------------------------------------------- scope lookups for the HTTP routes
 
+export const getDriver = (db: Db, organizationId: string, driverId: string) => driverOf(db, organizationId, driverId);
+
 /** The branch a delivery task belongs to, so routes can check permissions there. */
 export async function taskBranchId(db: Db, organizationId: string, taskId: string): Promise<string> {
   return (await taskOf(db, organizationId, taskId)).branchId;
@@ -525,17 +533,18 @@ export async function driverBranchId(db: Db, organizationId: string, driverId: s
 }
 
 /**
- * Active drivers who may pick up from a branch, with their open shift, committed run, last GPS
+ * Active drivers who may pick up from a branch (home, extra branch or sharing pool), with their open shift, committed run, last GPS
  * point and the map status derived from them.
  */
 export async function branchDrivers(db: Db, organizationId: string, branchId: string, now = new Date()) {
   await branchOf(db, organizationId, branchId);
   const extra = db.select({ driverId: dispatchDriverBranches.driverId }).from(dispatchDriverBranches).where(eq(dispatchDriverBranches.branchId, branchId));
+  const pooled = await pooledDriverIds(db, organizationId, branchId);
   const drivers = await db
     .select({ driver: dispatchDrivers, name: coreStaff.name, phone: coreStaff.phone })
     .from(dispatchDrivers)
     .innerJoin(coreStaff, eq(coreStaff.id, dispatchDrivers.staffId))
-    .where(and(eq(dispatchDrivers.organizationId, organizationId), eq(dispatchDrivers.active, true), or(eq(dispatchDrivers.homeBranchId, branchId), inArray(dispatchDrivers.id, extra))))
+    .where(and(eq(dispatchDrivers.organizationId, organizationId), eq(dispatchDrivers.active, true), or(eq(dispatchDrivers.homeBranchId, branchId), inArray(dispatchDrivers.id, extra), ...(pooled.length ? [inArray(dispatchDrivers.id, pooled)] : []))))
     .orderBy(asc(coreStaff.name));
   const ids = drivers.map((d) => d.driver.id);
   if (!ids.length) return [];

@@ -11,7 +11,7 @@ const {
   emailTokens, approvalPolicies, approvalRequests, notifications, notificationPreferences, featureSuggestions, supportGrants, scheduledReleases, designVersions,
   designSchedules, brandMedia, posFiles, posPriceLists, channelPrices,
   coreGroups, coreLocations, coreStaff, coreModuleActivations, coreSettings, coreEvents, coreOrders, coreCustomers,
-  dispatchDrivers, dispatchRuns, dispatchDeliveryTasks,
+  dispatchDrivers, dispatchRuns, dispatchDeliveryTasks, dispatchFleetPools,
 } = schema;
 
 /** How long a scheduled deletion waits before the purge, so it can still be cancelled. */
@@ -102,9 +102,10 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     await wipe("brandMedia", brandMedia, brandMedia.id, any(brandMedia.brandId, brandIds));
     await wipe("importJobs", importJobs, importJobs.id, any(importJobs.brandId, brandIds));
     // Crumb Dispatch first, since it points at Core orders and staff. Stops and assignments go with
-    // their runs, shifts, GPS points and branch links with their drivers, all by cascade.
+    // their runs, shifts, GPS points and branch links with their drivers, pool members with their pools, all by cascade.
     await wipe("dispatchRuns", dispatchRuns, dispatchRuns.id, eq(dispatchRuns.organizationId, orgId));
     await wipe("dispatchDeliveryTasks", dispatchDeliveryTasks, dispatchDeliveryTasks.id, eq(dispatchDeliveryTasks.organizationId, orgId));
+    await wipe("dispatchFleetPools", dispatchFleetPools, dispatchFleetPools.id, eq(dispatchFleetPools.organizationId, orgId));
     await wipe("dispatchDrivers", dispatchDrivers, dispatchDrivers.id, eq(dispatchDrivers.organizationId, orgId));
     // Crumb Core (staff branch links, branch locations and brand groups go with their rows by cascade).
     // Orders first (their items go by cascade), then customers (their addresses go by cascade).
