@@ -18,7 +18,9 @@ interface Definition<T> {
   valid: (v: unknown) => v is T;
 }
 
-const oneOf = <T extends string>(values: readonly T[]) => (v: unknown): v is T => typeof v === "string" && (values as readonly string[]).includes(v);
+const wholeIn = (min: number, max: number) => (v: unknown): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+
+const oneOf =<T extends string>(values: readonly T[]) => (v: unknown): v is T => typeof v === "string" && (values as readonly string[]).includes(v);
 
 export const DISPATCH_SETTINGS = {
   "dispatch.fleet_mode": { fallback: "owned", valid: oneOf(FLEET_MODES) } as Definition<FleetMode>,
@@ -26,6 +28,14 @@ export const DISPATCH_SETTINGS = {
   "dispatch.automation_mode": { fallback: "assisted", valid: oneOf(AUTOMATION_MODES) } as Definition<(typeof AUTOMATION_MODES)[number]>,
   /** Drivers a branch keeps for itself: a shared driver isn't sent away if that would leave fewer (section 45). */
   "dispatch.protected_drivers": { fallback: 0, valid: (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 50 } as Definition<number>,
+  /** Batching (section 56). Most orders Crumb puts on one run; dispatchers may build bigger ones up to capacity. */
+  "dispatch.batch_max": { fallback: 2, valid: wholeIn(1, 3) } as Definition<number>,
+  /** Longest ready food may wait at the branch for the other order in its batch. */
+  "dispatch.batch_max_ready_hold_minutes": { fallback: 5, valid: wholeIn(0, 30) } as Definition<number>,
+  /** Most one customer's delivery may slip because their order is batched. */
+  "dispatch.batch_max_detour_minutes": { fallback: 7, valid: wholeIn(0, 60) } as Definition<number>,
+  /** Most a batch may add to the longer of its orders' solo trips, in percent. */
+  "dispatch.batch_max_detour_percent": { fallback: 25, valid: wholeIn(0, 200) } as Definition<number>,
 } as const;
 
 export type DispatchSettingKey = keyof typeof DISPATCH_SETTINGS;
