@@ -62,7 +62,7 @@ const taskFor = async (ref: string, o: Partial<OrderInput> = {}) => {
 
 const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status: number }) => e.status);
 
-type Run = { run: { id: string; state: string; version: number }; stops: { kind: string }[]; assignments: { state: string }[] };
+type Run = { run: { id: string; state: string; version: number }; stops: { id: string; kind: string; deliveryTaskId: string | null }[]; assignments: { state: string }[]; routeVersion: number };
 
 describe("Dispatch routes", () => {
   it("don't exist for organizations without Dispatch", async () => {
@@ -154,5 +154,67 @@ describe("Dispatch routes", () => {
     const here = await taskFor("R-4");
     const there = await taskFor("R-5", { branchId: seed.branchB.id });
     expect(await status(dispatcher("POST", "/dispatch/runs", { driverId, taskIds: [here.id, there.id] }))).toBe(403);
+  });
+
+  it("add, reorder, remove and move orders with versioned routes, auditing changes to locked runs", async () => {
+    const staffId = newId("staff");
+    await dbHandle.db.insert(schema.coreStaff).values({ id: staffId, organizationId: accounts.orgId, name: "Karim" });
+    const otherDriver = (await accounts.owner<{ id: string }>("POST", "/dispatch/drivers", { staffId, homeBranchId: seed.branchA.id })).id;
+    const audited = async (action: string, runId: string) => dbHandle.db.select().from(schema.auditLog).where(and(eq(schema.auditLog.action, action), eq(schema.auditLog.entityId, runId)));
+    const stateOf = async (taskId: string) => (await dbHandle.db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.id, taskId)))[0]!.deliveryState;
+
+    const a = await taskFor("M-1");
+    const b = await taskFor("M-2");
+    const { id: runId } = await dispatcher<{ id: string }>("POST", "/dispatch/runs", { driverId, taskIds: [a.id] });
+    let run = await dispatcher<Run>("GET", `/dispatch/runs/${runId}`);
+    expect(run.routeVersion).toBe(1);
+
+    // Adding to the same branch reuses its pickup.
+    let v = (await dispatcher<{ version: number }>("POST", `/dispatch/runs/${runId}/tasks`, { taskId: b.id, version: run.run.version })).version;
+    run = await dispatcher<Run>("GET", `/dispatch/runs/${runId}`);
+    expect(run.stops.map((s) => s.kind)).toEqual(["pickup", "dropoff", "dropoff"]);
+    expect(run.routeVersion).toBe(2);
+    expect(await status(dispatcher("POST", `/dispatch/runs/${runId}/tasks`, { taskId: b.id, version: v }))).toBe(409);
+
+    const [pickup, first, second] = run.stops;
+    expect(await status(dispatcher("PUT", `/dispatch/runs/${runId}/stops`, { stopIds: [first!.id, pickup!.id, second!.id], version: v }))).toBe(409);
+    expect(await status(dispatcher("PUT", `/dispatch/runs/${runId}/stops`, { stopIds: [pickup!.id, second!.id], version: v }))).toBe(400);
+    v = (await dispatcher<{ version: number }>("PUT", `/dispatch/runs/${runId}/stops`, { stopIds: [pickup!.id, second!.id, first!.id], version: v })).version;
+    expect(await status(dispatcher("PUT", `/dispatch/runs/${runId}/stops`, { stopIds: [pickup!.id, first!.id, second!.id], version: v - 1 }))).toBe(409);
+    run = await dispatcher<Run>("GET", `/dispatch/runs/${runId}`);
+    expect(run.stops.map((s) => s.deliveryTaskId)).toEqual([null, b.id, a.id]);
+
+    // On a locked run, an added order is assigned at once and the change is audited.
+    v = (await dispatcher<{ version: number }>("POST", `/dispatch/runs/${runId}/actions`, { action: "LOCK", version: v })).version;
+    const c = await taskFor("M-3");
+    v = (await dispatcher<{ version: number }>("POST", `/dispatch/runs/${runId}/tasks`, { taskId: c.id, version: v })).version;
+    expect(await stateOf(c.id)).toBe("assigned");
+    expect(await audited("dispatch.run.add_task", runId)).toHaveLength(1);
+    const d = await taskFor("M-4");
+    expect(await status(dispatcher("POST", `/dispatch/runs/${runId}/tasks`, { taskId: d.id, version: v }))).toBe(409);
+
+    // Taking an order off a locked run needs a reason and dispatch.batch.break.
+    expect(await status(supervisor("POST", `/dispatch/runs/${runId}/tasks/${c.id}/remove`, { version: v }))).toBe(400);
+    expect(await status(dispatcher("POST", `/dispatch/runs/${runId}/tasks/${c.id}/remove`, { version: v, reason: "Customer asked to wait" }))).toBe(403);
+    v = (await supervisor<{ version: number }>("POST", `/dispatch/runs/${runId}/tasks/${c.id}/remove`, { version: v, reason: "Customer asked to wait" })).version;
+    expect(await stateOf(c.id)).toBe("planning");
+    expect(await audited("dispatch.run.remove_task", runId)).toHaveLength(1);
+
+    // Move one order to another driver's new run, then the last one onto that run: the emptied run is cancelled.
+    const moved = await supervisor<{ runId: string; fromVersion: number; version: number }>("POST", `/dispatch/runs/${runId}/tasks/${b.id}/move`, { version: v, toDriverId: otherDriver, reason: "Driver running late" });
+    expect(await stateOf(b.id)).toBe("planning");
+    expect(await audited("dispatch.task.move", runId)).toHaveLength(1);
+    expect(await status(dispatcher("POST", `/dispatch/runs/${runId}/tasks/${a.id}/move`, { version: moved.fromVersion, toRunId: moved.runId, toVersion: moved.version, reason: "Same area" }))).toBe(403);
+    await supervisor("POST", `/dispatch/runs/${runId}/tasks/${a.id}/move`, { version: moved.fromVersion, toRunId: moved.runId, toVersion: moved.version, reason: "Same area" });
+    expect((await dispatcher<Run>("GET", `/dispatch/runs/${runId}`)).run.state).toBe("cancelled");
+    const target = await dispatcher<Run>("GET", `/dispatch/runs/${moved.runId}`);
+    expect(target.stops.map((s) => s.deliveryTaskId)).toEqual([null, b.id, a.id]);
+    expect(target.assignments.filter((x) => x.state === "soft")).toHaveLength(2);
+
+    // The old shapes are all still there.
+    const routes = await dispatcher<{ version: number; change: string; stops: unknown[] }[]>("GET", `/dispatch/runs/${runId}/routes`);
+    expect(routes.map((r) => r.change)).toEqual(["planned", "added order", "reordered", "added order", "removed order", "moved order out", "moved order out"]);
+    expect(routes[2]!.stops).toHaveLength(3);
+    expect(routes.at(-1)!.stops).toHaveLength(0);
   });
 });
