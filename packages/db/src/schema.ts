@@ -1162,3 +1162,30 @@ export const dispatchAssignments = dispatch.table(
     index("assignments_run").on(t.runId),
   ],
 );
+
+/** One stop in a saved route, as it stood when that route version was saved. */
+export interface RouteStop {
+  stopId: string;
+  kind: "pickup" | "dropoff";
+  branchId: string | null;
+  deliveryTaskId: string | null;
+}
+
+/**
+ * Every shape a run's route has had (PRD section 73: routes are versioned, not overwritten).
+ * Version 1 is the planned route; each add, removal, move or reorder saves the next one.
+ */
+export const dispatchRouteVersions = dispatch.table(
+  "route_versions",
+  {
+    runId: text("run_id").notNull().references(() => dispatchRuns.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    stops: jsonb("stops").$type<RouteStop[]>().notNull(),
+    /** What changed, e.g. "planned", "added order", "reordered". */
+    change: text("change").notNull(),
+    reason: text("reason"),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.version] })],
+);

@@ -4,7 +4,7 @@ import { ASSIGNMENT, DELIVERY, KITCHEN, RUN, SHIFT, TransitionError, canTransiti
 import { schema, type Db } from "@menu/db";
 import { recordEvents } from "./events";
 
-const { branches, brands, coreStaff, coreOrders, dispatchDrivers, dispatchDriverBranches, dispatchShifts, dispatchDriverLocations, dispatchDeliveryTasks, dispatchRuns, dispatchStops, dispatchAssignments } = schema;
+const { branches, brands, coreStaff, coreOrders, dispatchDrivers, dispatchDriverBranches, dispatchShifts, dispatchDriverLocations, dispatchDeliveryTasks, dispatchRuns, dispatchStops, dispatchAssignments, dispatchRouteVersions } = schema;
 
 /*
  * Crumb Dispatch phase 1 (vault: specs/Crumb Dispatch PRD, section 92): drivers, shifts, GPS,
@@ -201,6 +201,7 @@ export async function createRun(db: Db, organizationId: string, input: { driverI
     } catch {
       throw fail(409, "One of these orders was just planned on another run. Refresh and try again.");
     }
+    await saveRoute(tx as Tx, runId, "planned", actor);
     return runId;
   });
 }
@@ -319,7 +320,8 @@ export async function getRun(db: Db, organizationId: string, runId: string) {
   const run = await runOf(db, organizationId, runId);
   const stops = await db.select().from(dispatchStops).where(eq(dispatchStops.runId, runId)).orderBy(asc(dispatchStops.sequence));
   const assignments = await db.select().from(dispatchAssignments).where(eq(dispatchAssignments.runId, runId));
-  return { run, stops, assignments };
+  const [route] = await db.select({ version: dispatchRouteVersions.version }).from(dispatchRouteVersions).where(eq(dispatchRouteVersions.runId, runId)).orderBy(desc(dispatchRouteVersions.version)).limit(1);
+  return { run, stops, assignments, routeVersion: route?.version ?? null };
 }
 
 /** Delivery tasks of a branch that aren't finished, with their order, oldest first. */
@@ -330,6 +332,169 @@ export async function openTasks(db: Db, organizationId: string, branchId: string
     .innerJoin(coreOrders, eq(coreOrders.id, dispatchDeliveryTasks.orderId))
     .where(and(eq(dispatchDeliveryTasks.organizationId, organizationId), eq(dispatchDeliveryTasks.branchId, branchId), inArray(dispatchDeliveryTasks.deliveryState, ["planning", "assigned", "at_pickup", "picked_up", "at_customer"])))
     .orderBy(asc(coreOrders.placedAt));
+}
+
+// ---------------------------------------------------------------- run edits and route versions
+
+/** Saves the run's current stops as its next route version. */
+async function saveRoute(tx: Tx, runId: string, change: string, actor: Actor, reason?: string) {
+  const stops = await tx.select().from(dispatchStops).where(eq(dispatchStops.runId, runId)).orderBy(asc(dispatchStops.sequence));
+  const [last] = await tx.select({ version: dispatchRouteVersions.version }).from(dispatchRouteVersions).where(eq(dispatchRouteVersions.runId, runId)).orderBy(desc(dispatchRouteVersions.version)).limit(1);
+  await tx.insert(dispatchRouteVersions).values({
+    runId,
+    version: (last?.version ?? 0) + 1,
+    stops: stops.map((s) => ({ stopId: s.id, kind: s.kind, branchId: s.branchId, deliveryTaskId: s.deliveryTaskId })),
+    change,
+    reason: reason ?? null,
+    createdBy: actor.id,
+  });
+}
+
+/** Writes stop sequences 1..n in the given order. */
+async function renumber(tx: Tx, stopIds: string[]) {
+  for (const [i, id] of stopIds.entries()) await tx.update(dispatchStops).set({ sequence: i + 1 }).where(eq(dispatchStops.id, id));
+}
+
+/** Only planned or locked runs change shape; once the driver is on the road, exceptions handle it. */
+async function editableRun(tx: Tx, organizationId: string, runId: string) {
+  const run = await runOf(tx, organizationId, runId);
+  if (run.state !== "draft" && run.state !== "locked") throw fail(409, `This run is ${run.state} and can't be changed`);
+  return run;
+}
+
+/** Puts a planning task on a run: a pickup at its branch if the run has none yet, its drop-off last. */
+async function placeTask(tx: Tx, organizationId: string, run: typeof dispatchRuns.$inferSelect, taskId: string, actor: Actor, events: CrumbEvent[], reason?: string) {
+  const task = await taskOf(tx, organizationId, taskId);
+  if (task.deliveryState !== "planning") throw fail(409, `Order ${task.orderId} is already ${task.deliveryState}`);
+  const driver = await driverOf(tx, organizationId, run.driverId);
+  if (!(await driverBranches(tx, driver)).has(task.branchId)) throw fail(409, "Driver isn't authorized for this order's branch");
+  const carried = await runTasks(tx, run.id);
+  if (carried.reduce((n, r) => n + r.task.capacityUnits, 0) + task.capacityUnits > driver.capacityUnits) throw fail(409, "That's more than the driver can carry");
+
+  const stops = await tx.select().from(dispatchStops).where(eq(dispatchStops.runId, run.id)).orderBy(asc(dispatchStops.sequence));
+  const order = stops.map((s) => s.id);
+  if (!stops.some((s) => s.kind === "pickup" && s.branchId === task.branchId)) {
+    const pickupId = newId("stop");
+    await tx.insert(dispatchStops).values({ id: pickupId, runId: run.id, sequence: 0, kind: "pickup", branchId: task.branchId });
+    const lastPickup = stops.map((s) => s.kind).lastIndexOf("pickup");
+    order.splice(lastPickup + 1, 0, pickupId);
+  }
+  const dropoffId = newId("stop");
+  await tx.insert(dispatchStops).values({ id: dropoffId, runId: run.id, sequence: 0, kind: "dropoff", deliveryTaskId: task.id });
+  order.push(dropoffId);
+  await renumber(tx, order);
+
+  const locked = run.state === "locked";
+  try {
+    await tx.insert(dispatchAssignments).values({ id: newId("assignment"), organizationId, deliveryTaskId: task.id, runId: run.id, driverId: run.driverId, state: locked ? "locked" : "soft", createdBy: actor.id, reason: reason ?? null });
+  } catch {
+    throw fail(409, "This order was just planned on another run. Refresh and try again.");
+  }
+  if (locked) {
+    await saveTask(tx, task.id, task.version, { deliveryState: step(() => transition(DELIVERY, task.deliveryState, "ASSIGN")) });
+    events.push(makeEvent({ ...(await eventBase(tx, organizationId, task.branchId, actor)), type: "DRIVER_ASSIGNED", entityId: task.orderId, after: { driverId: run.driverId, runId: run.id }, metadata: { deliveryTaskId: task.id }, reason: reason ?? null }));
+  }
+}
+
+/**
+ * Takes a task off a run before pickup. Its assignment ends (superseded when it moves to another
+ * run, cancelled otherwise), its stops go, and an emptied run is cancelled.
+ */
+async function liftTask(tx: Tx, organizationId: string, run: typeof dispatchRuns.$inferSelect, taskId: string, ending: "SUPERSEDE" | "CANCEL", reason?: string) {
+  const row = (await runTasks(tx, run.id)).find((r) => r.task.id === taskId);
+  if (!row) throw fail(404, "This order isn't on that run");
+  const { assignment, task } = row;
+  if (task.deliveryState !== "planning" && task.deliveryState !== "assigned") throw fail(409, `Order ${task.orderId} is already ${task.deliveryState}`);
+  await tx.update(dispatchAssignments).set({ state: step(() => transition(ASSIGNMENT, assignment.state, ending)), reason: reason ?? null, updatedAt: new Date() }).where(eq(dispatchAssignments.id, assignment.id));
+  if (task.deliveryState === "assigned") await saveTask(tx, task.id, task.version, { deliveryState: step(() => transition(DELIVERY, task.deliveryState, "UNASSIGN")) });
+  await tx.delete(dispatchStops).where(and(eq(dispatchStops.runId, run.id), eq(dispatchStops.deliveryTaskId, taskId)));
+  const left = await runTasks(tx, run.id);
+  if (!left.some((r) => r.task.branchId === task.branchId)) await tx.delete(dispatchStops).where(and(eq(dispatchStops.runId, run.id), eq(dispatchStops.kind, "pickup"), eq(dispatchStops.branchId, task.branchId)));
+  const stops = await tx.select({ id: dispatchStops.id }).from(dispatchStops).where(eq(dispatchStops.runId, run.id)).orderBy(asc(dispatchStops.sequence));
+  await renumber(tx, stops.map((s) => s.id));
+  return left.length === 0;
+}
+
+/** Adds a planning order to a draft or locked run. On a locked run it's assigned straight away. */
+export async function addTaskToRun(db: Db, organizationId: string, runId: string, taskId: string, expectedVersion: number, actor: Actor, reason?: string): Promise<number> {
+  return db.transaction(async (tx) => {
+    const run = await editableRun(tx as Tx, organizationId, runId);
+    const events: CrumbEvent[] = [];
+    await placeTask(tx as Tx, organizationId, run, taskId, actor, events, reason);
+    const version = await saveRun(tx as Tx, runId, expectedVersion, {});
+    await saveRoute(tx as Tx, runId, "added order", actor, reason);
+    await recordEvents(tx as unknown as Db, events);
+    return version;
+  });
+}
+
+/** Takes an order off a draft or locked run and returns it to the queue. A run left empty is cancelled. */
+export async function removeTaskFromRun(db: Db, organizationId: string, runId: string, taskId: string, expectedVersion: number, actor: Actor, reason?: string): Promise<{ version: number; runState: string }> {
+  return db.transaction(async (tx) => {
+    const run = await editableRun(tx as Tx, organizationId, runId);
+    const empty = await liftTask(tx as Tx, organizationId, run, taskId, "CANCEL", reason);
+    const runState = empty ? step(() => transition(RUN, run.state, "CANCEL")) : run.state;
+    const version = await saveRun(tx as Tx, runId, expectedVersion, { state: runState });
+    await saveRoute(tx as Tx, runId, "removed order", actor, reason);
+    return { version, runState };
+  });
+}
+
+/**
+ * Moves an order from one run to another in one step, so it's never on two runs or on none.
+ * The target is an existing draft or locked run, or a driver, who gets a new draft run.
+ */
+export async function moveTask(db: Db, organizationId: string, input: { taskId: string; fromRunId: string; fromVersion: number; to: { runId: string; version: number } | { driverId: string } }, actor: Actor, reason?: string): Promise<{ runId: string; fromVersion: number; version: number }> {
+  return db.transaction(async (tx) => {
+    const from = await editableRun(tx as Tx, organizationId, input.fromRunId);
+    let target: typeof dispatchRuns.$inferSelect;
+    if ("runId" in input.to) {
+      if (input.to.runId === from.id) throw fail(400, "Pick a different run");
+      target = await editableRun(tx as Tx, organizationId, input.to.runId);
+    } else {
+      const driver = await driverOf(tx as Tx, organizationId, input.to.driverId);
+      if (!driver.active) throw fail(409, "Driver is inactive");
+      const id = newId("run");
+      await tx.insert(dispatchRuns).values({ id, organizationId, driverId: driver.id, createdBy: actor.id });
+      target = await runOf(tx as Tx, organizationId, id);
+    }
+    if (target.driverId === from.driverId && !("runId" in input.to)) throw fail(400, "The order is already with this driver");
+    const empty = await liftTask(tx as Tx, organizationId, from, input.taskId, "SUPERSEDE", reason);
+    const fromVersion = await saveRun(tx as Tx, from.id, input.fromVersion, { state: empty ? step(() => transition(RUN, from.state, "CANCEL")) : from.state });
+    await saveRoute(tx as Tx, from.id, "moved order out", actor, reason);
+    const events: CrumbEvent[] = [];
+    await placeTask(tx as Tx, organizationId, target, input.taskId, actor, events, reason);
+    const version = "runId" in input.to ? await saveRun(tx as Tx, target.id, input.to.version, {}) : target.version;
+    await saveRoute(tx as Tx, target.id, "runId" in input.to ? "moved order in" : "planned", actor, reason);
+    await recordEvents(tx as unknown as Db, events);
+    return { runId: target.id, fromVersion, version };
+  });
+}
+
+/** Changes the stop order of a draft or locked run. Each branch's pickup must come before its drop-offs. */
+export async function reorderStops(db: Db, organizationId: string, runId: string, stopIds: string[], expectedVersion: number, actor: Actor, reason?: string): Promise<number> {
+  return db.transaction(async (tx) => {
+    await editableRun(tx as Tx, organizationId, runId);
+    const stops = await tx.select().from(dispatchStops).where(eq(dispatchStops.runId, runId));
+    if (stopIds.length !== stops.length || new Set(stopIds).size !== stops.length || stopIds.some((id) => !stops.find((s) => s.id === id))) throw fail(400, "Send every stop of the run exactly once");
+    const tasks = await runTasks(tx as Tx, runId);
+    const at = (id: string) => stopIds.indexOf(id);
+    for (const stop of stops.filter((s) => s.kind === "dropoff")) {
+      const branchId = tasks.find((r) => r.task.id === stop.deliveryTaskId)?.task.branchId;
+      const pickup = stops.find((s) => s.kind === "pickup" && s.branchId === branchId);
+      if (pickup && at(pickup.id) > at(stop.id)) throw fail(409, "A drop-off can't come before its pickup");
+    }
+    await renumber(tx as Tx, stopIds);
+    const version = await saveRun(tx as Tx, runId, expectedVersion, {});
+    await saveRoute(tx as Tx, runId, "reordered", actor, reason);
+    return version;
+  });
+}
+
+/** Every saved shape of a run's route, oldest first. */
+export async function routeVersions(db: Db, organizationId: string, runId: string) {
+  await runOf(db, organizationId, runId);
+  return db.select().from(dispatchRouteVersions).where(eq(dispatchRouteVersions.runId, runId)).orderBy(asc(dispatchRouteVersions.version));
 }
 
 // ---------------------------------------------------------------- scope lookups for the HTTP routes

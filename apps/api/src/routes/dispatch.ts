@@ -6,7 +6,7 @@ import { activeModules } from "../accounts";
 import { audit } from "../audit";
 import { branchTarget, demand, type Principal } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
-import { branchDrivers, createDriver, createRun, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, runAction, runBranchIds, shiftAction, shiftBranchId, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
+import { addTaskToRun, branchDrivers, createDriver, createRun, moveTask, removeTaskFromRun, reorderStops, routeVersions, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, runAction, runBranchIds, shiftAction, shiftBranchId, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 
 /** Most GPS points one request may carry (a driver app flushing its offline queue). */
@@ -205,6 +205,97 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await demandOn(p, breaking ? ["dispatch.assign", "dispatch.batch.break"] : "dispatch.assign", branchIds);
     const next = await service(() => runAction(db, orgId, runId, action, v, actor, reason));
     if (breaking) await audit(db, { ...actorOf(p), action: "dispatch.run.break", entity: "run", entityId: runId, branchId: branchIds[0] ?? null, before: { state: run.state, driverId: run.driverId }, after: { state: "cancelled", reason } });
+    return c.json({ version: next });
+  });
+
+  /* ----- changing runs (PRD sections 30-33). Changes to a locked run are commitments changing, so they're audited. ----- */
+
+  const lockedChange = async (p: Principal, action: string, runId: string, branchIds: string[], after: Record<string, unknown>) =>
+    audit(db, { ...actorOf(p), action, entity: "run", entityId: runId, branchId: branchIds[0] ?? null, after });
+
+  app.get("/dispatch/runs/:runId/routes", async (c) => {
+    const { p, orgId } = ctx(c);
+    const runId = c.req.param("runId");
+    await demandOn(p, "dispatch.view", await service(() => runBranchIds(db, orgId, runId)));
+    return c.json(await service(() => routeVersions(db, orgId, runId)));
+  });
+
+  /** Adds an order to a run: building a batch, so dispatch.batch (and multi_branch across branches). */
+  app.post("/dispatch/runs/:runId/tasks", async (c) => {
+    const { p, orgId, actor } = ctx(c);
+    const runId = c.req.param("runId");
+    const b = await body<{ taskId: string; version: number; reason: string }>(c);
+    if (typeof b.taskId !== "string") throw new HTTPException(400, { message: "taskId is required" });
+    const v = version(b.version);
+    const reason = reasonOf(b.reason);
+    const { run } = await service(() => getRun(db, orgId, runId));
+    const branchIds = [...new Set([...(await service(() => runBranchIds(db, orgId, runId))), await service(() => taskBranchId(db, orgId, b.taskId!))])];
+    await demandOn(p, branchIds.length > 1 ? ["dispatch.batch", "dispatch.fleet.multi_branch"] : "dispatch.batch", branchIds);
+    const next = await service(() => addTaskToRun(db, orgId, runId, b.taskId!, v, actor, reason));
+    if (run.state === "locked") await lockedChange(p, "dispatch.run.add_task", runId, branchIds, { taskId: b.taskId, reason: reason ?? null });
+    return c.json({ version: next });
+  });
+
+  /** Takes an order off a run. Off a locked run that breaks a commitment: dispatch.batch.break and a reason. */
+  app.post("/dispatch/runs/:runId/tasks/:taskId/remove", async (c) => {
+    const { p, orgId, actor } = ctx(c);
+    const { runId, taskId } = c.req.param();
+    const b = await body<{ version: number; reason: string }>(c);
+    const v = version(b.version);
+    const reason = reasonOf(b.reason);
+    const { run } = await service(() => getRun(db, orgId, runId));
+    const breaking = run.state === "locked";
+    if (breaking && !reason) throw new HTTPException(400, { message: "Say why you're taking an order off a locked run" });
+    const branchIds = await service(() => runBranchIds(db, orgId, runId));
+    await demandOn(p, breaking ? ["dispatch.assign", "dispatch.batch.break"] : "dispatch.assign", branchIds);
+    const result = await service(() => removeTaskFromRun(db, orgId, runId, taskId, v, actor, reason));
+    if (breaking) await lockedChange(p, "dispatch.run.remove_task", runId, branchIds, { taskId, reason, runState: result.runState });
+    return c.json(result);
+  });
+
+  /**
+   * Moves an order to another run ({ toRunId, toVersion }) or to a driver's new run ({ toDriverId }).
+   * Joining an existing run is batching (dispatch.batch); leaving a locked run is breaking it.
+   */
+  app.post("/dispatch/runs/:runId/tasks/:taskId/move", async (c) => {
+    const { p, orgId, actor } = ctx(c);
+    const { runId, taskId } = c.req.param();
+    const b = await body<{ version: number; toRunId: string; toVersion: number; toDriverId: string; reason: string }>(c);
+    const v = version(b.version);
+    const reason = reasonOf(b.reason);
+    let to: { runId: string; version: number } | { driverId: string };
+    if (typeof b.toRunId === "string") to = { runId: b.toRunId, version: version(b.toVersion) };
+    else if (typeof b.toDriverId === "string") to = { driverId: b.toDriverId };
+    else throw new HTTPException(400, { message: "Send toRunId and toVersion, or toDriverId" });
+    const { run } = await service(() => getRun(db, orgId, runId));
+    const target = "runId" in to ? (await service(() => getRun(db, orgId, (to as { runId: string }).runId))).run : null;
+    const breaking = run.state === "locked";
+    if (breaking && !reason) throw new HTTPException(400, { message: "Say why you're moving an order off a locked run" });
+    const taskBranch = await service(() => taskBranchId(db, orgId, taskId));
+    const targetBranches = target ? await service(() => runBranchIds(db, orgId, target.id)) : [];
+    const caps: Capability[] = ["dispatch.assign"];
+    if (target) caps.push("dispatch.batch");
+    if (breaking) caps.push("dispatch.batch.break");
+    if (new Set([taskBranch, ...targetBranches]).size > 1) caps.push("dispatch.fleet.multi_branch");
+    const branchIds = [...new Set([...(await service(() => runBranchIds(db, orgId, runId))), ...targetBranches, taskBranch])];
+    await demandOn(p, caps, branchIds);
+    const result = await service(() => moveTask(db, orgId, { taskId, fromRunId: runId, fromVersion: v, to }, actor, reason));
+    if (breaking || target?.state === "locked") await lockedChange(p, "dispatch.task.move", runId, branchIds, { taskId, toRunId: result.runId, reason: reason ?? null });
+    return c.json(result);
+  });
+
+  app.put("/dispatch/runs/:runId/stops", async (c) => {
+    const { p, orgId, actor } = ctx(c);
+    const runId = c.req.param("runId");
+    const b = await body<{ stopIds: string[]; version: number; reason: string }>(c);
+    if (!Array.isArray(b.stopIds) || b.stopIds.some((x) => typeof x !== "string")) throw new HTTPException(400, { message: "stopIds must be the run's stops in the new order" });
+    const v = version(b.version);
+    const reason = reasonOf(b.reason);
+    const { run } = await service(() => getRun(db, orgId, runId));
+    const branchIds = await service(() => runBranchIds(db, orgId, runId));
+    await demandOn(p, "dispatch.batch", branchIds);
+    const next = await service(() => reorderStops(db, orgId, runId, b.stopIds!, v, actor, reason));
+    if (run.state === "locked") await lockedChange(p, "dispatch.run.reorder", runId, branchIds, { stopIds: b.stopIds, reason: reason ?? null });
     return c.json({ version: next });
   });
 }
