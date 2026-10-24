@@ -1189,3 +1189,40 @@ export const dispatchRouteVersions = dispatch.table(
   },
   (t) => [primaryKey({ columns: [t.runId, t.version] })],
 );
+
+/**
+ * A shared fleet (PRD section 44): branches that may use each other's eligible drivers. Each
+ * driver's home branch stays theirs; sharing can be switched off without losing the setup.
+ */
+export const dispatchFleetPools = dispatch.table(
+  "fleet_pools",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    name: text("name").notNull(),
+    sharingEnabled: boolean("sharing_enabled").notNull().default(true),
+    version: integer("version").notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("fleet_pools_org").on(t.organizationId)],
+);
+
+export const dispatchFleetPoolBranches = dispatch.table(
+  "fleet_pool_branches",
+  {
+    poolId: text("pool_id").notNull().references(() => dispatchFleetPools.id, { onDelete: "cascade" }),
+    branchId: text("branch_id").notNull().references(() => branches.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.poolId, t.branchId] }), index("fleet_pool_branches_branch").on(t.branchId)],
+);
+
+/** Drivers a pool may share. Their home branch must be one of the pool's branches. */
+export const dispatchFleetPoolDrivers = dispatch.table(
+  "fleet_pool_drivers",
+  {
+    poolId: text("pool_id").notNull().references(() => dispatchFleetPools.id, { onDelete: "cascade" }),
+    driverId: text("driver_id").notNull().references(() => dispatchDrivers.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.poolId, t.driverId] }), index("fleet_pool_drivers_driver").on(t.driverId)],
+);

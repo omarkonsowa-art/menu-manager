@@ -1,12 +1,13 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import type { Actor } from "@crumb/core";
-import { DELIVERY, KITCHEN, SHIFT, type DeliveryAction, type KitchenAction, type ShiftAction } from "@crumb/dispatch";
+import { SETTING_LEVELS, type Actor, type SettingLevel } from "@crumb/core";
+import { DELIVERY, KITCHEN, SHIFT, isDispatchSetting, type DeliveryAction, type KitchenAction, type ShiftAction } from "@crumb/dispatch";
 import { activeModules } from "../accounts";
 import { audit } from "../audit";
-import { branchTarget, demand, type Principal } from "../auth/access";
+import { brandTarget, branchTarget, can, demand, type Principal, type Target } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
-import { addTaskToRun, branchDrivers, createDriver, createRun, moveTask, removeTaskFromRun, reorderStops, routeVersions, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, runAction, runBranchIds, shiftAction, shiftBranchId, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
+import { addTaskToRun, branchDrivers, createDriver, createRun, getDriver, moveTask, removeTaskFromRun, reorderStops, routeVersions, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, runAction, runBranchIds, shiftAction, shiftBranchId, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
+import { assertGroup, branchSettings, createPool, getPool, listPools, protectionWarning, putSetting, updatePool, type PoolInput } from "../dispatch-fleet";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 
 /** Most GPS points one request may carry (a driver app flushing its offline queue). */
@@ -66,6 +67,23 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (typeof v !== "string" || !allowed.includes(v as A)) throw new HTTPException(400, { message: `${what} must be one of ${allowed.join(", ")}` });
     return v as A;
   };
+
+  /**
+   * Sending a driver away from a branch that would drop below its protected drivers is refused,
+   * unless the caller asks to override: that needs dispatch.warning.override and a reason, and is audited.
+   */
+  const protection = async (p: Principal, orgId: string, b: { override?: unknown; reason?: unknown }, driverId: string, branchIds: string[]) => {
+    if (b.override !== true) return null;
+    const reason = reasonOf(b.reason);
+    if (!reason) throw new HTTPException(400, { message: "Say why you're overriding the warning" });
+    const driver = await service(() => getDriver(db, orgId, driverId));
+    const warning = await protectionWarning(db, orgId, driver, branchIds);
+    if (!warning) return null;
+    await demandOn(p, "dispatch.warning.override", [...branchIds, driver.homeBranchId]);
+    return { warning, reason, driver };
+  };
+  const overridden = async (p: Principal, o: NonNullable<Awaited<ReturnType<typeof protection>>>, after: Record<string, unknown>) =>
+    audit(db, { ...actorOf(p), action: "dispatch.warning.override", entity: "driver", entityId: o.driver.id, branchId: o.driver.homeBranchId, after: { warning: o.warning, reason: o.reason, ...after } });
 
   /* ----- live queue and drivers ----- */
 
@@ -172,7 +190,7 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
    */
   app.post("/dispatch/runs", async (c) => {
     const { p, orgId, actor } = ctx(c);
-    const b = await body<{ driverId: string; taskIds: string[] }>(c);
+    const b = await body<{ driverId: string; taskIds: string[]; override: boolean; reason: string }>(c);
     if (typeof b.driverId !== "string" || !Array.isArray(b.taskIds) || b.taskIds.some((t) => typeof t !== "string")) throw new HTTPException(400, { message: "driverId and taskIds are required" });
     const taskIds = [...new Set(b.taskIds)];
     const branchIds = [...new Set(await service(() => Promise.all(taskIds.map((t) => taskBranchId(db, orgId, t)))))];
@@ -180,7 +198,10 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (taskIds.length > 1) caps.push("dispatch.batch");
     if (branchIds.length > 1) caps.push("dispatch.fleet.multi_branch");
     await demandOn(p, caps, branchIds);
-    return c.json({ id: await service(() => createRun(db, orgId, { driverId: b.driverId!, taskIds }, actor)) }, 201);
+    const o = await protection(p, orgId, b, b.driverId, branchIds);
+    const id = await service(() => createRun(db, orgId, { driverId: b.driverId!, taskIds, overrideProtection: !!o }, actor));
+    if (o) await overridden(p, o, { runId: id });
+    return c.json({ id }, 201);
   });
 
   app.get("/dispatch/runs/:runId", async (c) => {
@@ -224,14 +245,16 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.post("/dispatch/runs/:runId/tasks", async (c) => {
     const { p, orgId, actor } = ctx(c);
     const runId = c.req.param("runId");
-    const b = await body<{ taskId: string; version: number; reason: string }>(c);
+    const b = await body<{ taskId: string; version: number; reason: string; override: boolean }>(c);
     if (typeof b.taskId !== "string") throw new HTTPException(400, { message: "taskId is required" });
     const v = version(b.version);
     const reason = reasonOf(b.reason);
     const { run } = await service(() => getRun(db, orgId, runId));
     const branchIds = [...new Set([...(await service(() => runBranchIds(db, orgId, runId))), await service(() => taskBranchId(db, orgId, b.taskId!))])];
     await demandOn(p, branchIds.length > 1 ? ["dispatch.batch", "dispatch.fleet.multi_branch"] : "dispatch.batch", branchIds);
-    const next = await service(() => addTaskToRun(db, orgId, runId, b.taskId!, v, actor, reason));
+    const o = await protection(p, orgId, b, run.driverId, branchIds);
+    const next = await service(() => addTaskToRun(db, orgId, runId, b.taskId!, v, actor, reason, !!o));
+    if (o) await overridden(p, o, { runId, taskId: b.taskId });
     if (run.state === "locked") await lockedChange(p, "dispatch.run.add_task", runId, branchIds, { taskId: b.taskId, reason: reason ?? null });
     return c.json({ version: next });
   });
@@ -260,7 +283,7 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.post("/dispatch/runs/:runId/tasks/:taskId/move", async (c) => {
     const { p, orgId, actor } = ctx(c);
     const { runId, taskId } = c.req.param();
-    const b = await body<{ version: number; toRunId: string; toVersion: number; toDriverId: string; reason: string }>(c);
+    const b = await body<{ version: number; toRunId: string; toVersion: number; toDriverId: string; reason: string; override: boolean }>(c);
     const v = version(b.version);
     const reason = reasonOf(b.reason);
     let to: { runId: string; version: number } | { driverId: string };
@@ -279,7 +302,9 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (new Set([taskBranch, ...targetBranches]).size > 1) caps.push("dispatch.fleet.multi_branch");
     const branchIds = [...new Set([...(await service(() => runBranchIds(db, orgId, runId))), ...targetBranches, taskBranch])];
     await demandOn(p, caps, branchIds);
-    const result = await service(() => moveTask(db, orgId, { taskId, fromRunId: runId, fromVersion: v, to }, actor, reason));
+    const o = await protection(p, orgId, b, target ? target.driverId : (to as { driverId: string }).driverId, [taskBranch]);
+    const result = await service(() => moveTask(db, orgId, { taskId, fromRunId: runId, fromVersion: v, to, overrideProtection: !!o }, actor, reason));
+    if (o) await overridden(p, o, { runId: result.runId, taskId });
     if (breaking || target?.state === "locked") await lockedChange(p, "dispatch.task.move", runId, branchIds, { taskId, toRunId: result.runId, reason: reason ?? null });
     return c.json(result);
   });
@@ -296,6 +321,95 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await demandOn(p, "dispatch.batch", branchIds);
     const next = await service(() => reorderStops(db, orgId, runId, b.stopIds!, v, actor, reason));
     if (run.state === "locked") await lockedChange(p, "dispatch.run.reorder", runId, branchIds, { stopIds: b.stopIds, reason: reason ?? null });
+    return c.json({ version: next });
+  });
+
+  /* ----- fleet configuration (PRD sections 6, 30, 44, 45) ----- */
+
+  /** Dispatch settings as they apply at a branch, each with where its value comes from. */
+  app.get("/dispatch/branches/:branchId/settings", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    await demandOn(p, "dispatch.view", [branchId]);
+    return c.json(await service(() => branchSettings(db, orgId, branchId)));
+  });
+
+  /**
+   * Sets a Dispatch setting at the organization, a group, a brand or a branch, optionally until a
+   * time; { clear: true } removes it there so the level above applies again.
+   */
+  app.put("/dispatch/settings", async (c) => {
+    const { p, orgId } = ctx(c);
+    const b = await body<{ key: string; level: SettingLevel; scopeId: string; value: unknown; until: string | null; clear: boolean }>(c);
+    if (!isDispatchSetting(b.key)) throw new HTTPException(400, { message: "Unknown Dispatch setting" });
+    const level = oneOf(b.level, SETTING_LEVELS, "level");
+    if (typeof b.scopeId !== "string") throw new HTTPException(400, { message: "scopeId is required" });
+    const scopeId = b.scopeId;
+    let target: Target;
+    if (level === "organization") {
+      if (scopeId !== orgId) throw new HTTPException(404, { message: "Organization not found" });
+      target = { orgId };
+    } else if (level === "group") {
+      await service(() => assertGroup(db, orgId, scopeId));
+      target = { orgId };
+    } else target = level === "brand" ? await brandTarget(db, p, scopeId) : await branchTarget(db, p, scopeId);
+    demand(p, "dispatch.policy.edit", target);
+    if (!b.clear && b.value === undefined) throw new HTTPException(400, { message: "Send a value, or clear: true" });
+    await service(() => putSetting(db, orgId, { key: b.key as never, level, scopeId, value: b.clear ? undefined : b.value, until: b.until ?? null }, p.user.id));
+    await audit(db, { ...actorOf(p), action: b.clear ? "dispatch.setting.clear" : "dispatch.setting.set", entity: "setting", entityId: `${b.key}@${level}:${scopeId}`, brandId: target.brandId ?? null, branchId: target.branchId ?? null, after: b.clear ? null : { value: b.value, until: b.until ?? null } });
+    return c.json({ ok: true });
+  });
+
+  /** Fleet pools that include at least one branch the person can see. */
+  app.get("/dispatch/fleet-pools", async (c) => {
+    const { p, orgId } = ctx(c);
+    const pools = await listPools(db, orgId);
+    const visible = [];
+    for (const pool of pools) {
+      for (const branchId of pool.branchIds) {
+        if (can(p, "dispatch.view", await branchTarget(db, p, branchId))) {
+          visible.push(pool);
+          break;
+        }
+      }
+    }
+    return c.json(visible);
+  });
+
+  const poolBody = async (c: Ctx) => {
+    const b = await body<PoolInput & { version: number }>(c);
+    if (typeof b.name !== "string" || !Array.isArray(b.branchIds) || b.branchIds.some((x) => typeof x !== "string")) throw new HTTPException(400, { message: "name and branchIds are required" });
+    if (b.driverIds !== undefined && (!Array.isArray(b.driverIds) || b.driverIds.some((x) => typeof x !== "string"))) throw new HTTPException(400, { message: "driverIds must be a list of driver ids" });
+    if (b.sharingEnabled !== undefined && typeof b.sharingEnabled !== "boolean") throw new HTTPException(400, { message: "sharingEnabled must be true or false" });
+    return { input: { name: b.name, branchIds: b.branchIds, driverIds: b.driverIds ?? [], sharingEnabled: b.sharingEnabled } as PoolInput, version: b.version };
+  };
+
+  /** Setting up a shared fleet is fleet policy: dispatch.policy.edit on every branch in it. */
+  app.post("/dispatch/fleet-pools", async (c) => {
+    const { p, orgId } = ctx(c);
+    const { input } = await poolBody(c);
+    await demandOn(p, "dispatch.policy.edit", input.branchIds);
+    const id = await service(() => createPool(db, orgId, input));
+    await audit(db, { ...actorOf(p), action: "dispatch.pool.create", entity: "fleet_pool", entityId: id, branchId: input.branchIds[0] ?? null, after: input });
+    return c.json({ id }, 201);
+  });
+
+  app.get("/dispatch/fleet-pools/:poolId", async (c) => {
+    const { p, orgId } = ctx(c);
+    const pool = await service(() => getPool(db, orgId, c.req.param("poolId")));
+    for (const branchId of pool.branchIds) if (can(p, "dispatch.view", await branchTarget(db, p, branchId))) return c.json(pool);
+    throw new HTTPException(403, { message: "You don't have permission for this (dispatch.view)" });
+  });
+
+  /** Replaces the pool's setup. Needs dispatch.policy.edit on the branches it had and the ones it gets. */
+  app.put("/dispatch/fleet-pools/:poolId", async (c) => {
+    const { p, orgId } = ctx(c);
+    const poolId = c.req.param("poolId");
+    const { input, version: v } = await poolBody(c);
+    const before = await service(() => getPool(db, orgId, poolId));
+    await demandOn(p, "dispatch.policy.edit", [...before.branchIds, ...input.branchIds]);
+    const next = await service(() => updatePool(db, orgId, poolId, input, version(v)));
+    await audit(db, { ...actorOf(p), action: "dispatch.pool.update", entity: "fleet_pool", entityId: poolId, branchId: input.branchIds[0] ?? null, before: { name: before.name, branchIds: before.branchIds, driverIds: before.driverIds, sharingEnabled: before.sharingEnabled }, after: input });
     return c.json({ version: next });
   });
 }
