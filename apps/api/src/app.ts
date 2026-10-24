@@ -43,6 +43,7 @@ import { registerOptionRoutes } from "./routes/options";
 import { registerTranslationRoutes } from "./routes/translations";
 import { registerMediaRoutes } from "./routes/media";
 import { registerCatalogRoutes, internalRef } from "./routes/catalog";
+import { registerDispatchRoutes } from "./routes/dispatch";
 import { BADGES, DIETARY, cleanTags, menuAt, priceAt } from "@menu/core";
 
 export { DEFAULT_THEME } from "./brands";
@@ -99,12 +100,13 @@ export function createApi(deps: ApiDeps) {
   /**
    * After any change a restaurant person makes, look for approvals it made stale and tell the
    * author and approver (permissions plan, section 8). A failure here never fails the change itself.
+   * Dispatch actions (and GPS) never touch menu approvals, so they skip it.
    */
   let sweepStale: ((orgId: string, actor: string | null) => Promise<void>) | null = null;
   app.use(async (c, next) => {
     await next();
     const p = c.get("principal");
-    if (c.req.method === "GET" || c.req.path.startsWith("/api/notifications") || c.res.status >= 400 || !sweepStale || p?.user.kind !== "merchant" || !p.user.organizationId) return;
+    if (c.req.method === "GET" || c.req.path.startsWith("/api/notifications") || c.req.path.startsWith("/api/dispatch") || c.res.status >= 400 || !sweepStale || p?.user.kind !== "merchant" || !p.user.organizationId) return;
     try {
       await sweepStale(p.user.organizationId, p.user.id);
     } catch (e) {
@@ -144,6 +146,7 @@ export function createApi(deps: ApiDeps) {
   registerTranslationRoutes(app, deps);
   registerMediaRoutes(app, deps);
   registerCatalogRoutes(app, deps);
+  registerDispatchRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 

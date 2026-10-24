@@ -1,6 +1,6 @@
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { makeEvent, newId, type Actor, type CrumbEvent } from "@crumb/core";
-import { ASSIGNMENT, DELIVERY, KITCHEN, RUN, SHIFT, TransitionError, canTransition, isTerminal, transition, type DeliveryAction, type DeliveryState, type KitchenAction, type RunAction, type ShiftAction } from "@crumb/dispatch";
+import { ASSIGNMENT, DELIVERY, KITCHEN, RUN, SHIFT, TransitionError, canTransition, driverStatus, isTerminal, transition, type DeliveryAction, type DeliveryState, type KitchenAction, type RunAction, type ShiftAction } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
 import { recordEvents } from "./events";
 
@@ -330,4 +330,71 @@ export async function openTasks(db: Db, organizationId: string, branchId: string
     .innerJoin(coreOrders, eq(coreOrders.id, dispatchDeliveryTasks.orderId))
     .where(and(eq(dispatchDeliveryTasks.organizationId, organizationId), eq(dispatchDeliveryTasks.branchId, branchId), inArray(dispatchDeliveryTasks.deliveryState, ["planning", "assigned", "at_pickup", "picked_up", "at_customer"])))
     .orderBy(asc(coreOrders.placedAt));
+}
+
+// ---------------------------------------------------------------- scope lookups for the HTTP routes
+
+/** The branch a delivery task belongs to, so routes can check permissions there. */
+export async function taskBranchId(db: Db, organizationId: string, taskId: string): Promise<string> {
+  return (await taskOf(db, organizationId, taskId)).branchId;
+}
+
+/** The branches a run picks up from. */
+export async function runBranchIds(db: Db, organizationId: string, runId: string): Promise<string[]> {
+  await runOf(db, organizationId, runId);
+  const rows = await db.select({ branchId: dispatchStops.branchId }).from(dispatchStops).where(and(eq(dispatchStops.runId, runId), eq(dispatchStops.kind, "pickup")));
+  return [...new Set(rows.map((r) => r.branchId!).filter(Boolean))];
+}
+
+export async function shiftBranchId(db: Db, organizationId: string, shiftId: string): Promise<string> {
+  const [shift] = await db.select({ branchId: dispatchShifts.branchId }).from(dispatchShifts).where(and(eq(dispatchShifts.id, shiftId), eq(dispatchShifts.organizationId, organizationId)));
+  if (!shift) throw fail(404, "Shift not found");
+  return shift.branchId;
+}
+
+/** Where the driver is working now: the open shift's branch, otherwise the home branch. */
+export async function driverBranchId(db: Db, organizationId: string, driverId: string): Promise<string> {
+  const driver = await driverOf(db, organizationId, driverId);
+  const [shift] = await db.select({ branchId: dispatchShifts.branchId }).from(dispatchShifts).where(and(eq(dispatchShifts.driverId, driverId), ne(dispatchShifts.state, "ended")));
+  return shift?.branchId ?? driver.homeBranchId;
+}
+
+/**
+ * Active drivers who may pick up from a branch, with their open shift, committed run, last GPS
+ * point and the map status derived from them.
+ */
+export async function branchDrivers(db: Db, organizationId: string, branchId: string, now = new Date()) {
+  await branchOf(db, organizationId, branchId);
+  const extra = db.select({ driverId: dispatchDriverBranches.driverId }).from(dispatchDriverBranches).where(eq(dispatchDriverBranches.branchId, branchId));
+  const drivers = await db
+    .select({ driver: dispatchDrivers, name: coreStaff.name, phone: coreStaff.phone })
+    .from(dispatchDrivers)
+    .innerJoin(coreStaff, eq(coreStaff.id, dispatchDrivers.staffId))
+    .where(and(eq(dispatchDrivers.organizationId, organizationId), eq(dispatchDrivers.active, true), or(eq(dispatchDrivers.homeBranchId, branchId), inArray(dispatchDrivers.id, extra))))
+    .orderBy(asc(coreStaff.name));
+  const ids = drivers.map((d) => d.driver.id);
+  if (!ids.length) return [];
+  const shifts = await db.select().from(dispatchShifts).where(and(inArray(dispatchShifts.driverId, ids), ne(dispatchShifts.state, "ended")));
+  const runs = await db.select().from(dispatchRuns).where(and(inArray(dispatchRuns.driverId, ids), inArray(dispatchRuns.state, ["locked", "active"])));
+  const atPickup = runs.length
+    ? await db
+        .select({ runId: dispatchAssignments.runId })
+        .from(dispatchAssignments)
+        .innerJoin(dispatchDeliveryTasks, eq(dispatchDeliveryTasks.id, dispatchAssignments.deliveryTaskId))
+        .where(and(inArray(dispatchAssignments.runId, runs.map((r) => r.id)), inArray(dispatchAssignments.state, ["locked", "active"]), eq(dispatchDeliveryTasks.deliveryState, "at_pickup")))
+    : [];
+  const locations = await db
+    .selectDistinctOn([dispatchDriverLocations.driverId])
+    .from(dispatchDriverLocations)
+    .where(inArray(dispatchDriverLocations.driverId, ids))
+    .orderBy(dispatchDriverLocations.driverId, desc(dispatchDriverLocations.recordedAt));
+  return drivers.map(({ driver, name, phone }) => {
+    const shift = shifts.find((s) => s.driverId === driver.id) ?? null;
+    // An active run outranks one that's only locked.
+    const mine = runs.filter((r) => r.driverId === driver.id);
+    const run = mine.find((r) => r.state === "active") ?? mine[0] ?? null;
+    const location = locations.find((l) => l.driverId === driver.id) ?? null;
+    const status = driverStatus({ shift: shift?.state ?? null, run: run?.state ?? null, atPickup: !!run && atPickup.some((a) => a.runId === run.id), lastLocationAt: location?.recordedAt ?? null }, now);
+    return { driver, name, phone, status, shift, run, location: location && { lat: location.lat, lng: location.lng, heading: location.heading, recordedAt: location.recordedAt } };
+  });
 }
