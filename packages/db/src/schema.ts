@@ -1093,6 +1093,10 @@ export const dispatchDeliveryTasks = dispatch.table(
     kitchenState: text("kitchen_state", { enum: ["queued", "preparing", "ready", "handed_off", "cancelled"] }).notNull().default("queued"),
     predictedReadyAt: timestamp("predicted_ready_at", { withTimezone: true }),
     readyAt: timestamp("ready_at", { withTimezone: true }),
+    /** SLA times snapshotted when the task was created (PRD section 13); null on tasks from before SLAs. */
+    slaTargetAt: timestamp("sla_target_at", { withTimezone: true }),
+    slaWarningAt: timestamp("sla_warning_at", { withTimezone: true }),
+    slaCriticalAt: timestamp("sla_critical_at", { withTimezone: true }),
     pickedUpAt: timestamp("picked_up_at", { withTimezone: true }),
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
     /** Cash to collect at the door, in minor units (0 when prepaid). */

@@ -6,7 +6,7 @@ import { activeModules } from "../accounts";
 import { audit } from "../audit";
 import { brandTarget, branchTarget, can, demand, type Principal, type Target } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
-import { addTaskToRun, branchDrivers, createDriver, createRun, getDriver, moveTask, removeTaskFromRun, reorderStops, routeVersions, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, runAction, runBranchIds, shiftAction, shiftBranchId, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
+import { addTaskToRun, branchDrivers, createDriver, createRun, getDriver, moveTask, removeTaskFromRun, reorderStops, routeVersions, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, setPredictedReady, runAction, runBranchIds, shiftAction, shiftBranchId, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
 import { assertGroup, branchSettings, createPool, getPool, listPools, protectionWarning, putSetting, updatePool, type PoolInput } from "../dispatch-fleet";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 
@@ -166,6 +166,18 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const v = version(b.version);
     await demandOn(p, "dispatch.assign", [await service(() => taskBranchId(db, orgId, taskId))]);
     return c.json({ version: await service(() => kitchenAction(db, orgId, taskId, action, v)) });
+  });
+
+  /** The kitchen's (or dispatcher's) estimate of when the food will be ready. */
+  app.post("/dispatch/tasks/:taskId/predicted-ready", async (c) => {
+    const { p, orgId } = ctx(c);
+    const taskId = c.req.param("taskId");
+    const b = await body<{ at: string; version: number }>(c);
+    const at = typeof b.at === "string" ? new Date(b.at) : null;
+    if (!at || Number.isNaN(at.getTime())) throw new HTTPException(400, { message: "at must be a time" });
+    const v = version(b.version);
+    await demandOn(p, "dispatch.assign", [await service(() => taskBranchId(db, orgId, taskId))]);
+    return c.json({ version: await service(() => setPredictedReady(db, orgId, taskId, at, v)) });
   });
 
   type TaskStep = Exclude<DeliveryAction, "ASSIGN" | "UNASSIGN">;
