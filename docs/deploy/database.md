@@ -5,6 +5,26 @@ The schema lives in `packages/db/src/schema.ts`; migrations are SQL files in
 `npm run db:migrate`, which records each one in `drizzle.__drizzle_migrations` and skips those
 already applied. The same migrations run on the local database (PGlite) and in every test.
 
+### Several projects adding migrations (Menu, Core, Dispatch…)
+
+All Crumb modules share one migration sequence (one database, a schema per module). Two PRs that
+each add a migration always touch the same `meta/_journal.json`, so the second one to merge
+conflicts. Separate number ranges per project wouldn't help: drizzle applies migrations in journal
+order and only runs one whose time (`when`) is later than the last one applied, so a migration
+merged with an older time than one already deployed would be **skipped silently**.
+
+The rule, for whoever merges second:
+
+1. Rebase (or reset) the branch on the latest `main`.
+2. Delete your migration's `.sql`, its `meta/NNNN_snapshot.json` and its journal entry.
+3. Regenerate it: `npm run db:generate -- --name <name>` (or `npx drizzle-kit generate --custom
+   --name <name>` and paste your SQL back in for a hand-written one). It gets the next number and a
+   fresh time.
+4. Run the tests and push.
+
+`tests/migrations-order.test.ts` fails CI when a migration's number, time or snapshot chain is out
+of order. Keep each migration in a small PR of its own, so the rebase is quick.
+
 ## 1. Create the project
 
 - Neon console → New project. Name `menu-manager`, Postgres 17, region **AWS Europe Central 1
