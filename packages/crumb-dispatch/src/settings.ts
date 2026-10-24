@@ -18,6 +18,8 @@ interface Definition<T> {
   valid: (v: unknown) => v is T;
 }
 
+const minutes = (lo: number, hi: number) => (v: unknown): v is number => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+
 const oneOf = <T extends string>(values: readonly T[]) => (v: unknown): v is T => typeof v === "string" && (values as readonly string[]).includes(v);
 
 export const DISPATCH_SETTINGS = {
@@ -26,6 +28,16 @@ export const DISPATCH_SETTINGS = {
   "dispatch.automation_mode": { fallback: "assisted", valid: oneOf(AUTOMATION_MODES) } as Definition<(typeof AUTOMATION_MODES)[number]>,
   /** Drivers a branch keeps for itself: a shared driver isn't sent away if that would leave fewer (section 45). */
   "dispatch.protected_drivers": { fallback: 0, valid: (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 50 } as Definition<number>,
+  /** SLA policy (section 57). Each order keeps the times it was given when it arrived. */
+  "dispatch.sla_target_minutes": { fallback: 40, valid: minutes(5, 240) } as Definition<number>,
+  "dispatch.sla_warning_minutes": { fallback: 10, valid: minutes(0, 120) } as Definition<number>,
+  "dispatch.sla_critical_minutes": { fallback: 5, valid: minutes(0, 120) } as Definition<number>,
+  /** Longest cooked food should wait for a driver before the order counts as at risk. */
+  "dispatch.max_ready_wait_minutes": { fallback: 10, valid: minutes(0, 120) } as Definition<number>,
+  /** Static preparation time for the predicted-ready estimate, until Crumb Kitchen predicts it (section 14). */
+  "dispatch.prep_minutes": { fallback: 15, valid: minutes(0, 240) } as Definition<number>,
+  /** Flat travel estimate until a routing provider gives real times. */
+  "dispatch.travel_minutes": { fallback: 15, valid: minutes(1, 240) } as Definition<number>,
 } as const;
 
 export type DispatchSettingKey = keyof typeof DISPATCH_SETTINGS;

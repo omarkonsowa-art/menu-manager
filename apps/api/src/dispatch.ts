@@ -1,9 +1,9 @@
 import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { makeEvent, newId, type Actor, type CrumbEvent } from "@crumb/core";
-import { ASSIGNMENT, DELIVERY, KITCHEN, RUN, SHIFT, TransitionError, canTransition, driverStatus, isTerminal, transition, type DeliveryAction, type DeliveryState, type KitchenAction, type RunAction, type ShiftAction } from "@crumb/dispatch";
+import { ASSIGNMENT, DELIVERY, KITCHEN, RUN, SHIFT, TransitionError, canTransition, driverStatus, isTerminal, predictedDeliveryAt, queueOf, readyWaitMinutes, rescueCause, slaSnapshot, slaStatus, transition, type DeliveryAction, type DeliveryState, type KitchenAction, type RunAction, type ShiftAction } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
 import { recordEvents } from "./events";
-import { assertInternalFleet, driverBranches, pooledDriverIds, protectionWarning } from "./dispatch-fleet";
+import { assertInternalFleet, driverBranches, pooledDriverIds, protectionWarning, settingValues } from "./dispatch-fleet";
 
 const { branches, brands, coreStaff, coreOrders, dispatchDrivers, dispatchDriverBranches, dispatchShifts, dispatchDriverLocations, dispatchDeliveryTasks, dispatchRuns, dispatchStops, dispatchAssignments, dispatchRouteVersions } = schema;
 
@@ -126,11 +126,24 @@ export async function recordLocations(db: Db, organizationId: string, driverId: 
  * collect the total at the door) and cancels it when the order is cancelled before pickup.
  * Called inside the order's own transaction when the organization has Crumb Dispatch on.
  */
-export async function syncDeliveryTask(tx: Tx, order: { id: string; organizationId: string; branchId: string; channel: string; commercialState: string; total: number; paymentType: string | null }): Promise<void> {
+export async function syncDeliveryTask(tx: Tx, order: { id: string; organizationId: string; branchId: string; channel: string; commercialState: string; total: number; paymentType: string | null; placedAt: Date }): Promise<void> {
   const [task] = await tx.select().from(dispatchDeliveryTasks).where(eq(dispatchDeliveryTasks.orderId, order.id));
   if (!task) {
     if (order.channel !== "delivery" || order.commercialState === "cancelled") return;
-    await tx.insert(dispatchDeliveryTasks).values({ id: newId("deliveryTask"), organizationId: order.organizationId, branchId: order.branchId, orderId: order.id, codAmount: order.paymentType === "cash" ? order.total : 0 });
+    // The SLA is fixed now, from the branch's policy at this moment (PRD section 13).
+    const settings = await settingValues(tx, order.organizationId, order.branchId);
+    const sla = slaSnapshot(order.placedAt, { targetMinutes: settings["dispatch.sla_target_minutes"], warningMinutes: settings["dispatch.sla_warning_minutes"], criticalMinutes: settings["dispatch.sla_critical_minutes"] });
+    await tx.insert(dispatchDeliveryTasks).values({
+      id: newId("deliveryTask"),
+      organizationId: order.organizationId,
+      branchId: order.branchId,
+      orderId: order.id,
+      codAmount: order.paymentType === "cash" ? order.total : 0,
+      predictedReadyAt: new Date(order.placedAt.getTime() + settings["dispatch.prep_minutes"] * 60_000),
+      slaTargetAt: sla.targetAt,
+      slaWarningAt: sla.warningAt,
+      slaCriticalAt: sla.criticalAt,
+    });
     return;
   }
   // Once the food has left the branch, the driver resolves the task as delivered or failed.
@@ -155,6 +168,15 @@ async function saveTask(tx: Tx, taskId: string, expectedVersion: number, set: Pa
     .returning({ version: dispatchDeliveryTasks.version });
   if (!done.length) throw fail(409, "Someone else changed this order first. Refresh and try again.");
   return done[0]!.version;
+}
+
+/** A kitchen's estimate of when the food will be ready, while it's still queued or preparing (PRD section 14). */
+export async function setPredictedReady(db: Db, organizationId: string, taskId: string, at: Date, expectedVersion: number): Promise<number> {
+  return db.transaction(async (tx) => {
+    const task = await taskOf(tx as Tx, organizationId, taskId);
+    if (task.kitchenState !== "queued" && task.kitchenState !== "preparing") throw fail(409, `The order is already ${task.kitchenState}`);
+    return saveTask(tx as Tx, taskId, expectedVersion, { predictedReadyAt: at });
+  });
 }
 
 export async function kitchenAction(db: Db, organizationId: string, taskId: string, action: KitchenAction, expectedVersion: number): Promise<number> {
@@ -328,14 +350,28 @@ export async function getRun(db: Db, organizationId: string, runId: string) {
   return { run, stops, assignments, routeVersion: route?.version ?? null };
 }
 
-/** Delivery tasks of a branch that aren't finished, with their order, oldest first. */
-export async function openTasks(db: Db, organizationId: string, branchId: string) {
-  return db
+/**
+ * Delivery tasks of a branch that aren't finished, with their order, oldest first. Each carries
+ * its SLA state, predicted delivery, ready wait, rescue cause and console queue (PRD section 11).
+ */
+export async function openTasks(db: Db, organizationId: string, branchId: string, now = new Date()) {
+  const settings = await settingValues(db, organizationId, branchId);
+  const rows = await db
     .select({ task: dispatchDeliveryTasks, order: { id: coreOrders.id, externalRef: coreOrders.externalRef, total: coreOrders.total, placedAt: coreOrders.placedAt, addressId: coreOrders.addressId } })
     .from(dispatchDeliveryTasks)
     .innerJoin(coreOrders, eq(coreOrders.id, dispatchDeliveryTasks.orderId))
     .where(and(eq(dispatchDeliveryTasks.organizationId, organizationId), eq(dispatchDeliveryTasks.branchId, branchId), inArray(dispatchDeliveryTasks.deliveryState, ["planning", "assigned", "at_pickup", "picked_up", "at_customer"])))
     .orderBy(asc(coreOrders.placedAt));
+  return rows.map((r) => {
+    const t = r.task;
+    const predicted = predictedDeliveryAt(t, now, settings["dispatch.travel_minutes"]);
+    const readyWait = readyWaitMinutes(t, now);
+    if (!t.slaTargetAt || !t.slaWarningAt || !t.slaCriticalAt) return { ...r, sla: null, predictedDeliveryAt: predicted, readyWaitMinutes: readyWait, rescue: null, queue: queueOf(t, null) };
+    const snapshot = { targetAt: t.slaTargetAt, warningAt: t.slaWarningAt, criticalAt: t.slaCriticalAt };
+    const sla = slaStatus(snapshot, now);
+    const rescue = rescueCause(sla, predicted, snapshot, readyWait, settings["dispatch.max_ready_wait_minutes"]);
+    return { ...r, sla, predictedDeliveryAt: predicted, readyWaitMinutes: readyWait, rescue, queue: queueOf(t, rescue) };
+  });
 }
 
 // ---------------------------------------------------------------- run edits and route versions
