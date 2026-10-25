@@ -11,6 +11,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/guest/tsconfig.client.json --noEmit && tsc -p apps/dashboard/tsconfig.json --noEmit",
     "build:guest": "npm run build -w @menu/guest",
     "db:generate": "drizzle-kit generate",
+    "db:generate:dispatch": "drizzle-kit generate --config drizzle.dispatch.config.ts",
     "seed": "tsx scripts/seed.ts",
     "dev": "tsx scripts/dev.ts",
     "guest": "tsx scripts/guest-only.ts",
