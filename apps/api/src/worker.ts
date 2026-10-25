@@ -10,6 +10,7 @@ import { runDueDeletions } from "./org-deletion";
 import { mailerFromEnv } from "./email/mailer";
 import { aiImportFromEnv } from "./ai-import";
 import { usageSourcesFromEnv } from "./ops-usage";
+import { mapsFromEnv } from "./dispatch-maps";
 import { liveUpdatesFrom } from "./live";
 import { runUptimeCheck, UPTIME_EVERY_MINUTES } from "./uptime";
 import type { MenuStore } from "./store";
@@ -18,8 +19,8 @@ import type { MenuStore } from "./store";
  * Cloudflare Workers entry for the management API (apps/api/wrangler.toml).
  * Postgres is Neon in Frankfurt, reached through Hyperdrive, which keeps the connections warm,
  * so each request opens a cheap client and closes it when the response is done.
- * Secrets (RESEND_API_KEY, ANTHROPIC_API_KEY, OPS_TOKEN, INTERNAL_TOKEN, and the optional CF_ANALYTICS_TOKEN
- * and NEON_API_KEY read by the cost page) are set with `wrangler secret put`, never in the file.
+ * Secrets (RESEND_API_KEY, ANTHROPIC_API_KEY, OPS_TOKEN, INTERNAL_TOKEN, GOOGLE_MAPS_API_KEY,
+ * GOOGLE_MAPS_BROWSER_KEY, and the optional CF_ANALYTICS_TOKEN and NEON_API_KEY read by the cost page) are set with `wrangler secret put`, never in the file.
  */
 export interface Env {
   HYPERDRIVE: Hyperdrive;
@@ -72,6 +73,7 @@ export default {
         opsToken: env.OPS_TOKEN,
         internalToken: env.INTERNAL_TOKEN,
         usage: usageSourcesFromEnv(strings(env)),
+        maps: mapsFromEnv(strings(env)),
         live: env.DISPATCH_LIVE ? liveUpdatesFrom(env.DISPATCH_LIVE) : undefined,
       });
       return Promise.resolve(api.fetch(request, env, ctx));

@@ -1,0 +1,65 @@
+import type { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { straightLineMaps, validLatLng, type LatLng, type Vehicle } from "@crumb/dispatch";
+import { branchTarget, demand } from "../auth/access";
+import { MAX_MATRIX_ELEMENTS } from "../dispatch-maps";
+import { merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
+
+const VEHICLES: readonly Vehicle[] = ["motorbike", "car", "bicycle", "on_foot"];
+
+/**
+ * The map and travel times for the Dispatcher Console. Registered after registerDispatchRoutes, so
+ * its module gate applies. Calls that Google bills need dispatch.assign; the map setup needs only
+ * dispatch.view. Without a maps key every answer is a straight-line estimate.
+ */
+export function registerDispatchMapRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
+  const maps = deps.maps ?? { provider: straightLineMaps, browserKey: null };
+
+  const onBranch = async (c: Ctx, cap: "dispatch.view" | "dispatch.assign") => {
+    const p = merchant(c);
+    demand(p, cap, await branchTarget(deps.db, p, c.req.param("branchId")!));
+  };
+
+  const body = async <T>(c: Ctx): Promise<Partial<T>> => {
+    const b = await c.req.json<Partial<T>>().catch(() => null);
+    if (!b || typeof b !== "object") throw new HTTPException(400, { message: "Send a JSON body" });
+    return b;
+  };
+
+  const points = (v: unknown, what: string): LatLng[] => {
+    if (!Array.isArray(v) || !v.length || !v.every(validLatLng)) throw new HTTPException(400, { message: `${what} must be a list of { lat, lng }` });
+    return v.map((p: LatLng) => ({ lat: p.lat, lng: p.lng }));
+  };
+
+  const vehicleOf = (v: unknown): Vehicle => {
+    if (v === undefined) return "motorbike";
+    if (typeof v !== "string" || !VEHICLES.includes(v as Vehicle)) throw new HTTPException(400, { message: `vehicle must be one of ${VEHICLES.join(", ")}` });
+    return v as Vehicle;
+  };
+
+  /** What the console needs to draw its map. */
+  app.get("/dispatch/branches/:branchId/map", async (c) => {
+    await onBranch(c, "dispatch.view");
+    return c.json({ provider: maps.provider.name, browserKey: maps.browserKey });
+  });
+
+  /** Travel times from each origin to each destination, with live traffic when Google is on. */
+  app.post("/dispatch/branches/:branchId/travel-times", async (c) => {
+    await onBranch(c, "dispatch.assign");
+    const b = await body<{ origins: LatLng[]; destinations: LatLng[]; vehicle: Vehicle }>(c);
+    const origins = points(b.origins, "origins");
+    const destinations = points(b.destinations, "destinations");
+    if (origins.length * destinations.length > MAX_MATRIX_ELEMENTS) throw new HTTPException(400, { message: `Ask for at most ${MAX_MATRIX_ELEMENTS} origin and destination pairs at a time` });
+    return c.json({ times: await maps.provider.travelMatrix(origins, destinations, vehicleOf(b.vehicle)) });
+  });
+
+  /** An address typed by a dispatcher (customer location correction) to a point on the map. */
+  app.post("/dispatch/branches/:branchId/geocode", async (c) => {
+    await onBranch(c, "dispatch.assign");
+    const b = await body<{ address: string; region: string; language: string }>(c);
+    const address = typeof b.address === "string" ? b.address.trim().slice(0, 300) : "";
+    if (!address) throw new HTTPException(400, { message: "address is required" });
+    const opt = (v: unknown) => (typeof v === "string" && /^[a-z]{2}(-[A-Za-z]{2})?$/.test(v) ? v : undefined);
+    return c.json({ result: await maps.provider.geocode(address, { region: opt(b.region), language: opt(b.language) }) });
+  });
+}

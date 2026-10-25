@@ -12,6 +12,8 @@ the value. Staging and production get different values.
 | `ANTHROPIC_API_KEY` | API | Claude API key for reading menu PDFs and photos | Omar | PDF and photo imports are refused; spreadsheet imports still work |
 | `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN` | API | Cloudflare account id and an API token with only **Account Analytics: Read**, so the cost page counts menus served per branch | Omar, in Cloudflare > My Profile > API Tokens | With guest analytics off, the cost page can't count visits and splits plans evenly |
 | `NEON_API_KEY`, `NEON_PROJECT_ID` | API | A Neon API key and the project id (`menu-production`'s on production), so the cost page shows Neon's own compute and storage for the billing period | Omar, in Neon > Account settings > API keys | The database line is estimated from activity only |
+| `GOOGLE_MAPS_API_KEY` | API | Google Maps server key for Crumb Dispatch travel times and addresses, restricted to the **Routes API** and **Geocoding API** | Omar, in Google Cloud > APIs & Services > Credentials (billing must be on) | Dispatch uses straight-line estimates for travel times and can't look up typed addresses |
+| `GOOGLE_MAPS_BROWSER_KEY` | API | Google Maps JavaScript key for the Dispatcher Console map, restricted to the **Maps JavaScript API** and by HTTP referrer to the dashboard host (`admin-test.crumblabs.app/*` on staging, `admin.crumblabs.app/*` on production). It reaches the browser by design | Omar, same place | The console shows no basemap |
 
 ## Worker settings (not secret, in `wrangler.toml` under `[env.*.vars]`)
 
