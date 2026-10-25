@@ -5,6 +5,7 @@
  */
 
 import { haversineMeters, type LatLng } from "./maps";
+import type { PinRule } from "./settings";
 import type { DeliveryState, KitchenState } from "./states";
 
 /** What the customer is told (section 9). Soft assignments never show: only a locked run is "driver assigned". */
@@ -120,3 +121,29 @@ export function locationChange(deliveryState: DeliveryState, current: LatLng | n
 
 /** Floor, apartment and landmark change only before the driver has the food (section 22). */
 export const instructionsEditable = (deliveryState: DeliveryState) => deliveryState === "planning" || deliveryState === "assigned" || deliveryState === "at_pickup";
+
+/** Wrong PINs a driver may enter before the order needs a dispatcher to finish it (section 80). */
+export const PIN_MAX_ATTEMPTS = 5;
+
+/** Whether the branch's rule asks this order for a delivery PIN (section 85). Amounts are in piasters. */
+export function pinRuleApplies(rule: PinRule, threshold: number, order: { total: number; codAmount: number }): boolean {
+  if (rule === "always") return true;
+  if (rule === "order_above") return order.total >= threshold;
+  if (rule === "cod_above") return order.codAmount > 0 && order.codAmount >= threshold;
+  return false;
+}
+
+/** The customer sees their PIN only once the food is on its way, and never after (section 29). */
+export const pinVisible = (deliveryState: DeliveryState) => deliveryState === "picked_up" || deliveryState === "at_customer";
+
+/** Four digits from any random source; the default is the platform's crypto. */
+export function newDeliveryPin(random: () => number = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32): string {
+  return String(Math.floor(random() * 10_000)).padStart(4, "0");
+}
+
+/** The PIN a driver typed, with spaces dropped and Arabic-Indic digits read as Western ones. */
+export function pinMatches(expected: string, typed: unknown): boolean {
+  if (typeof typed !== "string") return false;
+  const western = typed.replace(/\s/g, "").replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+  return western === expected;
+}

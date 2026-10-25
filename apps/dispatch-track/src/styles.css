@@ -266,3 +266,15 @@ button.button {
   font-weight: 600;
   cursor: pointer;
 }
+.pin {
+  text-align: center;
+  border: 2px solid var(--brand);
+}
+.pin .pin-value {
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  padding-left: 0.3em;
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}

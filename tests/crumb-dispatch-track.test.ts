@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { newId } from "@crumb/core";
-import { customerDriverPosition, customerStatus, driverFirstName, etaRange, instructionsEditable, isDelayed, locationChange, timelineStep } from "@crumb/dispatch";
+import { customerDriverPosition, customerStatus, driverFirstName, etaRange, instructionsEditable, isDelayed, locationChange, newDeliveryPin, pinMatches, pinRuleApplies, pinVisible, timelineStep } from "@crumb/dispatch";
 import { schema } from "@menu/db";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
@@ -345,5 +345,106 @@ describe("Customer corrections", () => {
     expect((await customer(other)).json.can).toEqual({ shareLocation: false, editInstructions: false, sayComing: false });
     expect((await customerSends(other, "PUT", "instructions", { floor: "1" })).status).toBe(409);
     await accounts.owner("PUT", "/dispatch/settings", { key: "dispatch.track_location_editing", level: "branch", scopeId: seed.branchA.id, value: true });
+  });
+});
+
+describe("Delivery PIN", () => {
+  let pinDriver: string;
+  const setting = (key: string, value: unknown) => accounts.owner("PUT", "/dispatch/settings", { key, level: "branch", scopeId: seed.branchA.id, value });
+  const pickUp = async (taskId: string) => {
+    const { id: runId } = await dispatcher<{ id: string }>("POST", "/dispatch/runs", { driverId: pinDriver, taskIds: [taskId] });
+    const run = await dispatcher<{ run: { version: number } }>("GET", `/dispatch/runs/${runId}`);
+    await dispatcher("POST", `/dispatch/runs/${runId}/actions`, { action: "LOCK", version: run.run.version });
+    await dispatcher("POST", `/dispatch/tasks/${taskId}/kitchen`, { action: "MARK_READY", version: await versionOf(taskId) });
+    await dispatcher("POST", `/dispatch/tasks/${taskId}/actions`, { action: "PICK_UP", version: await versionOf(taskId) });
+  };
+  const complete = async (taskId: string, pin?: string) => status(dispatcher("POST", `/dispatch/tasks/${taskId}/actions`, { action: "COMPLETE_DELIVERY", version: await versionOf(taskId), ...(pin === undefined ? {} : { pin }) }));
+  const queueRow = async (taskId: string) => (await dispatcher<{ task: Record<string, unknown> & { id: string } }[]>("GET", `/dispatch/branches/${seed.branchA.id}/tasks`)).find((x) => x.task.id === taskId)!;
+  const completedEvent = async (orderId: string) => (await dbHandle.db.select().from(schema.coreEvents).where(and(eq(schema.coreEvents.type, "DELIVERY_COMPLETED"), eq(schema.coreEvents.entityId, orderId))))[0]!;
+
+  beforeAll(async () => {
+    const staffId = newId("staff");
+    await dbHandle.db.insert(schema.coreStaff).values({ id: staffId, organizationId: accounts.orgId, name: "Karim Adel", phone: "01007654321" });
+    pinDriver = (await accounts.owner<{ id: string }>("POST", "/dispatch/drivers", { staffId, homeBranchId: seed.branchA.id, capacityUnits: 3 })).id;
+    await dispatcher("POST", `/dispatch/drivers/${pinDriver}/shifts`, { branchId: seed.branchA.id });
+  });
+
+  it("follows the branch's rule, and reads the PIN however the driver types it", () => {
+    const order = { total: 50_000, codAmount: 0 };
+    expect(pinRuleApplies("never", 0, order)).toBe(false);
+    expect(pinRuleApplies("always", 0, order)).toBe(true);
+    expect(pinRuleApplies("order_above", 50_000, order)).toBe(true);
+    expect(pinRuleApplies("order_above", 50_001, order)).toBe(false);
+    expect(pinRuleApplies("cod_above", 0, order)).toBe(false);
+    expect(pinRuleApplies("cod_above", 30_000, { total: 50_000, codAmount: 50_000 })).toBe(true);
+    expect(newDeliveryPin(() => 0.0042)).toBe("0042");
+    expect(newDeliveryPin()).toMatch(/^\d{4}$/);
+    expect(pinMatches("4182", "4182")).toBe(true);
+    expect(pinMatches("4182", " 41 82 ")).toBe(true);
+    expect(pinMatches("4182", "٤١٨٢")).toBe(true);
+    expect(pinMatches("4182", "4183")).toBe(false);
+    expect(pinMatches("4182", 4182)).toBe(false);
+    expect([pinVisible("assigned"), pinVisible("picked_up"), pinVisible("at_customer"), pinVisible("delivered")]).toEqual([false, true, true, false]);
+  });
+
+  it("gives big orders a PIN at pickup, shows it only to the customer, and completes with it", async () => {
+    await setting("dispatch.pin_rule", "order_above");
+    await setting("dispatch.pin_threshold", 20_000);
+    const big = await taskFor("P-1");
+    const small = await taskFor("P-2", { subtotal: 8500, total: 10_000 });
+    const url = await linkFor(big.id);
+    expect((await customer(url)).json.pin).toBeNull();
+
+    await pickUp(big.id);
+    await pickUp(small.id);
+    const pin = (await customer(url)).json.pin as string;
+    expect(pin).toMatch(/^\d{4}$/);
+    expect((await customer(await linkFor(small.id))).json.pin).toBeNull();
+
+    // Staff see that a PIN is needed, never the PIN.
+    const row = await queueRow(big.id);
+    expect(row.task.pin).toEqual({ needed: true, waived: false, verified: false, attempts: 0 });
+    expect(Object.keys(row.task)).not.toContain("deliveryPin");
+    expect((await queueRow(small.id)).task.pin).toBeNull();
+
+    expect(await complete(big.id)).toBe(422);
+    expect(await complete(big.id, pin === "0000" ? "1111" : "0000")).toBe(422);
+    expect((await queueRow(big.id)).task.pin).toMatchObject({ attempts: 1 });
+    expect(await complete(big.id, pin.replace(/\d/g, (d) => "٠١٢٣٤٥٦٧٨٩"[Number(d)]!))).toBe(200);
+    expect((await completedEvent(big.orderId)).after).toMatchObject({ outcome: "delivered", proof: "pin" });
+    const done = await customer(url);
+    expect(done.json.status).toBe("delivered");
+    expect(done.json.pin).toBeNull();
+
+    expect(await complete(small.id)).toBe(200);
+    expect((await completedEvent(small.orderId)).after).toMatchObject({ proof: null });
+    await setting("dispatch.pin_rule", "never");
+  });
+
+  it("lets a dispatcher ask for a PIN, and skip it with a reason when the customer can't find it", async () => {
+    const t = await taskFor("P-3");
+    expect(await status(branchMgr("POST", `/dispatch/tasks/${t.id}/pin`, { action: "REQUIRE" }))).toBe(403);
+    expect(await dispatcher("POST", `/dispatch/tasks/${t.id}/pin`, { action: "REQUIRE" })).toEqual({ required: true });
+    const url = await linkFor(t.id);
+    expect((await customer(url)).json.pin).toBeNull();
+    await pickUp(t.id);
+    const pin = (await customer(url)).json.pin as string;
+    expect(pin).toMatch(/^\d{4}$/);
+
+    const wrong = pin === "0000" ? "1111" : "0000";
+    for (let i = 0; i < 5; i++) expect(await complete(t.id, wrong)).toBe(422);
+    expect(await complete(t.id, pin)).toBe(409);
+    expect((await queueRow(t.id)).task.pin).toMatchObject({ needed: true, attempts: 5 });
+
+    expect(await status(dispatcher("POST", `/dispatch/tasks/${t.id}/pin`, { action: "WAIVE" }))).toBe(400);
+    expect(await dispatcher("POST", `/dispatch/tasks/${t.id}/pin`, { action: "WAIVE", reason: "Customer's phone died" })).toEqual({ required: false });
+    const [audited] = await dbHandle.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "dispatch.pin.waive"));
+    expect(audited).toMatchObject({ entityId: t.id });
+    expect((await customer(url)).json.pin).toBeNull();
+    expect((await queueRow(t.id)).task.pin).toMatchObject({ needed: false, waived: true });
+
+    expect(await complete(t.id)).toBe(200);
+    expect((await completedEvent(t.orderId)).after).toMatchObject({ outcome: "delivered", proof: "pin_waived" });
+    expect(await status(dispatcher("POST", `/dispatch/tasks/${t.id}/pin`, { action: "REQUIRE" }))).toBe(409);
   });
 });

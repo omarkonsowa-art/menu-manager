@@ -12,6 +12,9 @@ export const HYBRID_PREFERENCES = ["internal_first", "fastest", "lowest_cost", "
 
 /** Section 30. V1 is assisted dispatch; automatic execution isn't offered yet. */
 export const AUTOMATION_MODES = ["manual", "assisted"] as const;
+/** Which orders need the customer's delivery PIN at the door (Customer PRD section 85). A dispatcher can also ask for one on any order. */
+export const PIN_RULES = ["never", "always", "order_above", "cod_above"] as const;
+export type PinRule = (typeof PIN_RULES)[number];
 
 interface Definition<T> {
   fallback: T;
@@ -60,6 +63,9 @@ export const DISPATCH_SETTINGS = {
   "dispatch.track_auto_approve_meters": { fallback: 150, valid: minutes(0, 2000) } as Definition<number>,
   /** Customers may correct their location and add delivery instructions on the tracking page (section 84). */
   "dispatch.track_location_editing": { fallback: true, valid: yesNo } as Definition<boolean>,
+  /** Delivery PIN (sections 28, 29 and 85): which orders need one, and the amount for the "above" rules, in piasters. */
+  "dispatch.pin_rule": { fallback: "never", valid: oneOf(PIN_RULES) } as Definition<PinRule>,
+  "dispatch.pin_threshold": { fallback: 100_000, valid: (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 100_000_000 } as Definition<number>,
 } as const;
 
 export type DispatchSettingKey = keyof typeof DISPATCH_SETTINGS;
