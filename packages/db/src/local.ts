@@ -3,11 +3,9 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import * as schema from "./schema";
+import * as schema from "./all-schema";
 import type { Db } from "./index";
-
-const migrationsFolder = fileURLToPath(new URL("../migrations", import.meta.url));
+import { migrationSets } from "./migration-sets";
 
 /** Local Postgres (PGlite) for development and tests. dataDir undefined = in memory. */
 export async function createLocalDb(dataDir?: string): Promise<{ db: Db; close: () => Promise<void> }> {
@@ -15,6 +13,6 @@ export async function createLocalDb(dataDir?: string): Promise<{ db: Db; close: 
   if (dataDir) mkdirSync(dirname(dataDir), { recursive: true });
   const client = new PGlite(dataDir);
   const db = drizzle(client, { schema });
-  await migrate(db, { migrationsFolder });
+  for (const { migrationsFolder, migrationsTable } of migrationSets) await migrate(db, { migrationsFolder, migrationsTable });
   return { db: db as unknown as Db, close: () => client.close() };
 }

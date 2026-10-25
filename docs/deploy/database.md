@@ -1,29 +1,45 @@
 # Database runbook (Neon, Frankfurt)
 
-The schema lives in `packages/db/src/schema.ts`; migrations are SQL files in
-`packages/db/migrations`, generated with `npm run db:generate` and applied in order by
-`npm run db:migrate`, which records each one in `drizzle.__drizzle_migrations` and skips those
+The database has one migration sequence per project, each in its own folder with its own
+bookkeeping table (list: `packages/db/src/migration-sets.ts`):
+
+| Project | Tables in | Migrations in | Generate with | Recorded in |
+| --- | --- | --- | --- | --- |
+| Menu and Core | `packages/db/src/schema.ts` | `packages/db/migrations` | `npm run db:generate` | `drizzle.__drizzle_migrations` |
+| Dispatch | `packages/db/src/dispatch-schema.ts` | `packages/db/migrations-dispatch` | `npm run db:generate:dispatch` | `drizzle.__drizzle_migrations_dispatch` |
+
+`npm run db:migrate` applies every sequence in that order, Menu/Core first, and skips what is
 already applied. The same migrations run on the local database (PGlite) and in every test.
+Dispatch's first migrations (0029, 0031–0033) are in the Menu/Core folder from before the split;
+0035 there and 0000 in the Dispatch folder handed its tables over without changing the database.
 
-### Several projects adding migrations (Menu, Core, Dispatch…)
+### Several projects adding migrations at once
 
-All Crumb modules share one migration sequence (one database, a schema per module). Two PRs that
-each add a migration always touch the same `meta/_journal.json`, so the second one to merge
-conflicts. Separate number ranges per project wouldn't help: drizzle applies migrations in journal
-order and only runs one whose time (`when`) is later than the last one applied, so a migration
-merged with an older time than one already deployed would be **skipped silently**.
+Each project only adds files to its own folder, so Menu/Core and Dispatch can merge migrations in
+any order without touching each other's. Two rules keep that true:
 
-The rule, for whoever merges second:
+- A project's tables live only in its own schema file. Module tables may reference Core tables;
+  Core and Menu tables never reference a module's (Core migrations run first).
+- A change to Core that a module needs (a new Core column, say) is a Menu/Core migration, made in a
+  Core PR. The module's PR then uses it once that has merged.
 
-1. Rebase (or reset) the branch on the latest `main`.
-2. Delete your migration's `.sql`, its `meta/NNNN_snapshot.json` and its journal entry.
-3. Regenerate it: `npm run db:generate -- --name <name>` (or `npx drizzle-kit generate --custom
-   --name <name>` and paste your SQL back in for a hand-written one). It gets the next number and a
-   fresh time.
-4. Run the tests and push.
+Inside one folder, two PRs that each add a migration still touch the same `meta/_journal.json`,
+and drizzle only runs a migration whose time (`when`) is later than the last one applied in that
+folder, so one merged with an older time than one already deployed would be **skipped silently**.
+So when two branches of the same project both add one, whoever merges second:
+
+1. Rebases (or resets) the branch on the latest `main`.
+2. Deletes their migration's `.sql`, its `meta/NNNN_snapshot.json` and its journal entry.
+3. Regenerates it with the project's command (`-- --name <name>`; add `--custom` and paste the SQL
+   back in for a hand-written one). It gets the next number and a fresh time.
+4. Runs the tests and pushes.
 
 `tests/migrations-order.test.ts` fails CI when a migration's number, time or snapshot chain is out
-of order. Keep each migration in a small PR of its own, so the rebase is quick.
+of order in any folder, or when a table sits in the wrong project's schema file.
+
+A new module (Pack, POS…) gets the same setup: a `<module>-schema.ts`, a
+`migrations-<module>` folder with an empty baseline, a `drizzle.<module>.config.ts`, an npm script
+and a line in `migration-sets.ts`.
 
 ## 1. Create the project
 
