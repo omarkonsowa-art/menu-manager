@@ -3,6 +3,7 @@ import { makeEvent, newId, type Actor, type CrumbEvent } from "@crumb/core";
 import { ASSIGNMENT, DELIVERY, KITCHEN, RUN, SHIFT, TransitionError, canTransition, driverStatus, isTerminal, predictedDeliveryAt, queueOf, readyWaitMinutes, rescueCause, slaSnapshot, slaStatus, transition, type DeliveryAction, type DeliveryState, type KitchenAction, type RunAction, type ShiftAction } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
 import { recordEvents } from "./events";
+import { assertCashSettled, recordCollection } from "./dispatch-cod";
 import { assertInternalFleet, driverBranches, pooledDriverIds, protectionWarning, settingValues } from "./dispatch-fleet";
 
 const { branches, brands, coreStaff, coreOrders, dispatchDrivers, dispatchDriverBranches, dispatchShifts, dispatchDriverLocations, dispatchDeliveryTasks, dispatchRuns, dispatchStops, dispatchAssignments, dispatchRouteVersions } = schema;
@@ -93,6 +94,7 @@ export async function shiftAction(db: Db, organizationId: string, shiftId: strin
     if (next === "ended") {
       const [busy] = await tx.select({ id: dispatchRuns.id }).from(dispatchRuns).where(and(eq(dispatchRuns.driverId, shift.driverId), inArray(dispatchRuns.state, ["locked", "active"])));
       if (busy) throw fail(409, "Driver still has a committed run");
+      await assertCashSettled(tx as Tx, shiftId);
     }
     await tx.update(dispatchShifts).set({ state: next, endedAt: next === "ended" ? new Date() : null, updatedAt: new Date() }).where(eq(dispatchShifts.id, shiftId));
     return next;
@@ -320,7 +322,10 @@ export async function taskAction(db: Db, organizationId: string, taskId: string,
     }
     if (action === "ARRIVE_CUSTOMER") await tx.update(dispatchStops).set({ arrivedAt: now }).where(and(eq(dispatchStops.runId, run.id), eq(dispatchStops.deliveryTaskId, taskId)));
     if (action === "COMPLETE_DELIVERY" || action === "FAIL_DELIVERY") {
-      if (action === "COMPLETE_DELIVERY") set.deliveredAt = now;
+      if (action === "COMPLETE_DELIVERY") {
+        set.deliveredAt = now;
+        await recordCollection(tx as Tx, task, run.driverId, actor);
+      }
       await tx.update(dispatchAssignments).set({ state: step(() => transition(ASSIGNMENT, assignment.state, "COMPLETE")), reason: reason ?? null, updatedAt: now }).where(eq(dispatchAssignments.id, assignment.id));
       await tx.update(dispatchStops).set({ completedAt: now }).where(and(eq(dispatchStops.runId, run.id), eq(dispatchStops.deliveryTaskId, taskId)));
       events.push(makeEvent({ ...base, type: "DELIVERY_COMPLETED", entityId: task.orderId, after: { outcome: action === "COMPLETE_DELIVERY" ? "delivered" : "failed" }, metadata: meta, reason: reason ?? null }));

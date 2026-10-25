@@ -1,12 +1,14 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { SETTING_LEVELS, type Actor, type SettingLevel } from "@crumb/core";
-import { DELIVERY, KITCHEN, SHIFT, isDispatchSetting, type DeliveryAction, type KitchenAction, type ShiftAction } from "@crumb/dispatch";
+import { DELIVERY, EXCEPTION_ACTIONS, KITCHEN, SEVERITIES, SHIFT, isDispatchSetting, isExceptionCategory, type DeliveryAction, type ExceptionAction, type KitchenAction, type ShiftAction } from "@crumb/dispatch";
 import { activeModules } from "../accounts";
 import { audit } from "../audit";
 import { brandTarget, branchTarget, can, demand, type Principal, type Target } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
 import { addTaskToRun, branchDrivers, createDriver, createRun, getDriver, moveTask, removeTaskFromRun, reorderStops, routeVersions, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, setPredictedReady, runAction, runBranchIds, shiftAction, shiftBranchId, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
+import { approveDiscrepancy, branchCod, codExposure, codWarning, recordCashMovement, recordReconciliation, setCodLimit, shiftCod, type CashMovement } from "../dispatch-cod";
+import { branchExceptions, exceptionAction, exceptionSubject, getException, openException, type ExceptionInput } from "../dispatch-exceptions";
 import { assertGroup, branchSettings, createPool, getPool, listPools, protectionWarning, putSetting, updatePool, type PoolInput } from "../dispatch-fleet";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 
@@ -84,6 +86,21 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   };
   const overridden = async (p: Principal, o: NonNullable<Awaited<ReturnType<typeof protection>>>, after: Record<string, unknown>) =>
     audit(db, { ...actorOf(p), action: "dispatch.warning.override", entity: "driver", entityId: o.driver.id, branchId: o.driver.homeBranchId, after: { warning: o.warning, reason: o.reason, ...after } });
+
+  /**
+   * Committing COD orders that would take a driver over their hard cash limit is refused (PRD
+   * section 52) unless the caller overrides: dispatch.warning.override and a reason. Returns the
+   * audit to write once the change has gone through, or null when the cash fits.
+   */
+  const codGuard = async (p: Principal, orgId: string, b: { override?: unknown; reason?: unknown }, driverId: string, taskIds: string[], branchIds: string[]) => {
+    const warning = await service(() => codWarning(db, orgId, driverId, taskIds));
+    if (!warning) return null;
+    if (b.override !== true) throw new HTTPException(409, { message: `${warning}. Overriding needs dispatch.warning.override and a reason.` });
+    const reason = reasonOf(b.reason);
+    if (!reason) throw new HTTPException(400, { message: "Say why you're overriding the cash limit" });
+    await demandOn(p, "dispatch.warning.override", branchIds);
+    return (after: Record<string, unknown>) => audit(db, { ...actorOf(p), action: "dispatch.cod.override", entity: "driver", entityId: driverId, branchId: branchIds[0] ?? null, after: { warning, reason, ...after } });
+  };
 
   /* ----- live queue and drivers ----- */
 
@@ -227,16 +244,20 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.post("/dispatch/runs/:runId/actions", async (c) => {
     const { p, orgId, actor } = ctx(c);
     const runId = c.req.param("runId");
-    const b = await body<{ action: "LOCK" | "CANCEL"; version: number; reason: string }>(c);
+    const b = await body<{ action: "LOCK" | "CANCEL"; version: number; reason: string; override: boolean }>(c);
     const action = oneOf(b.action, ["LOCK", "CANCEL"] as const, "action");
     const v = version(b.version);
     const reason = reasonOf(b.reason);
-    const { run } = await service(() => getRun(db, orgId, runId));
+    const { run, assignments } = await service(() => getRun(db, orgId, runId));
     const breaking = action === "CANCEL" && run.state === "locked";
     if (breaking && !reason) throw new HTTPException(400, { message: "Say why you're breaking a locked run" });
     const branchIds = await service(() => runBranchIds(db, orgId, runId));
     await demandOn(p, breaking ? ["dispatch.assign", "dispatch.batch.break"] : "dispatch.assign", branchIds);
+    // Locking commits the run's orders, and their cash, to the driver.
+    const planned = assignments.filter((a) => a.state === "proposed" || a.state === "soft").map((a) => a.deliveryTaskId);
+    const cod = action === "LOCK" ? await codGuard(p, orgId, b, run.driverId, planned, branchIds) : null;
     const next = await service(() => runAction(db, orgId, runId, action, v, actor, reason));
+    if (cod) await cod({ runId });
     if (breaking) await audit(db, { ...actorOf(p), action: "dispatch.run.break", entity: "run", entityId: runId, branchId: branchIds[0] ?? null, before: { state: run.state, driverId: run.driverId }, after: { state: "cancelled", reason } });
     return c.json({ version: next });
   });
@@ -265,8 +286,10 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const branchIds = [...new Set([...(await service(() => runBranchIds(db, orgId, runId))), await service(() => taskBranchId(db, orgId, b.taskId!))])];
     await demandOn(p, branchIds.length > 1 ? ["dispatch.batch", "dispatch.fleet.multi_branch"] : "dispatch.batch", branchIds);
     const o = await protection(p, orgId, b, run.driverId, branchIds);
+    const cod = run.state === "locked" || run.state === "active" ? await codGuard(p, orgId, b, run.driverId, [b.taskId], branchIds) : null;
     const next = await service(() => addTaskToRun(db, orgId, runId, b.taskId!, v, actor, reason, !!o));
     if (o) await overridden(p, o, { runId, taskId: b.taskId });
+    if (cod) await cod({ runId, taskId: b.taskId });
     if (run.state === "locked") await lockedChange(p, "dispatch.run.add_task", runId, branchIds, { taskId: b.taskId, reason: reason ?? null });
     return c.json({ version: next });
   });
@@ -315,8 +338,10 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const branchIds = [...new Set([...(await service(() => runBranchIds(db, orgId, runId))), ...targetBranches, taskBranch])];
     await demandOn(p, caps, branchIds);
     const o = await protection(p, orgId, b, target ? target.driverId : (to as { driverId: string }).driverId, [taskBranch]);
+    const cod = target && (target.state === "locked" || target.state === "active") ? await codGuard(p, orgId, b, target.driverId, [taskId], branchIds) : null;
     const result = await service(() => moveTask(db, orgId, { taskId, fromRunId: runId, fromVersion: v, to, overrideProtection: !!o }, actor, reason));
     if (o) await overridden(p, o, { runId: result.runId, taskId });
+    if (cod) await cod({ runId: result.runId, taskId });
     if (breaking || target?.state === "locked") await lockedChange(p, "dispatch.task.move", runId, branchIds, { taskId, toRunId: result.runId, reason: reason ?? null });
     return c.json(result);
   });
@@ -334,6 +359,147 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const next = await service(() => reorderStops(db, orgId, runId, b.stopIds!, v, actor, reason));
     if (run.state === "locked") await lockedChange(p, "dispatch.run.reorder", runId, branchIds, { stopIds: b.stopIds, reason: reason ?? null });
     return c.json({ version: next });
+  });
+
+  /* ----- cash on delivery (PRD sections 52 and 53) ----- */
+
+  const amountOf = (v: unknown, what: string) => {
+    if (!Number.isInteger(v) || (v as number) < 0) throw new HTTPException(400, { message: `${what} must be a whole, non-negative number of minor units` });
+    return v as number;
+  };
+
+  app.get("/dispatch/branches/:branchId/cod", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    await demandOn(p, "dispatch.view", [branchId]);
+    return c.json(await service(() => branchCod(db, orgId, branchId)));
+  });
+
+  app.get("/dispatch/drivers/:driverId/cod", async (c) => {
+    const { p, orgId } = ctx(c);
+    const driverId = c.req.param("driverId");
+    await demandOn(p, "dispatch.view", [await service(() => driverBranchId(db, orgId, driverId))]);
+    return c.json(await service(() => codExposure(db, orgId, driverId)));
+  });
+
+  /** Changing a driver's hard cash limit needs dispatch.cod.limit at their home branch, and is audited. */
+  app.put("/dispatch/drivers/:driverId/cod-limit", async (c) => {
+    const { p, orgId } = ctx(c);
+    const driverId = c.req.param("driverId");
+    const b = await body<{ codLimit: number | null }>(c);
+    if (b.codLimit === undefined) throw new HTTPException(400, { message: "Send codLimit, or null for no limit" });
+    const limit = b.codLimit === null ? null : amountOf(b.codLimit, "codLimit");
+    const driver = await service(() => getDriver(db, orgId, driverId));
+    await demandOn(p, "dispatch.cod.limit", [driver.homeBranchId]);
+    const before = await service(() => setCodLimit(db, orgId, driverId, limit));
+    await audit(db, { ...actorOf(p), action: "dispatch.cod.limit", entity: "driver", entityId: driverId, branchId: driver.homeBranchId, before: { codLimit: before }, after: { codLimit: limit } });
+    return c.json({ codLimit: limit });
+  });
+
+  /** Cash handed back to a customer or dropped at a branch during the shift. Collection itself is recorded on delivery. */
+  app.post("/dispatch/drivers/:driverId/cod/entries", async (c) => {
+    const { p, orgId, actor } = ctx(c);
+    const driverId = c.req.param("driverId");
+    const b = await body<CashMovement>(c);
+    const m: CashMovement = { kind: oneOf(b.kind, ["returned", "deposited"] as const, "kind"), amount: b.amount as number, deliveryTaskId: typeof b.deliveryTaskId === "string" ? b.deliveryTaskId : undefined, reason: reasonOf(b.reason) };
+    const branchId = await service(() => driverBranchId(db, orgId, driverId));
+    await demandOn(p, "dispatch.assign", [branchId]);
+    const result = await service(() => recordCashMovement(db, orgId, driverId, m, actor));
+    await audit(db, { ...actorOf(p), action: `dispatch.cod.${m.kind}`, entity: "driver", entityId: driverId, branchId, after: { ...m, shiftId: result.shiftId } });
+    return c.json(result, 201);
+  });
+
+  app.get("/dispatch/shifts/:shiftId/cod", async (c) => {
+    const { p, orgId } = ctx(c);
+    const shiftId = c.req.param("shiftId");
+    await demandOn(p, "dispatch.view", [await service(() => shiftBranchId(db, orgId, shiftId))]);
+    return c.json(await service(() => shiftCod(db, orgId, shiftId)));
+  });
+
+  /** The cash count at shift close. A difference needs notes, then approval with dispatch.cod.close. */
+  app.post("/dispatch/shifts/:shiftId/reconciliation", async (c) => {
+    const { p, orgId, actor } = ctx(c);
+    const shiftId = c.req.param("shiftId");
+    const b = await body<{ submitted: number; notes: string }>(c);
+    const submitted = amountOf(b.submitted, "submitted");
+    const branchId = await service(() => shiftBranchId(db, orgId, shiftId));
+    await demandOn(p, "dispatch.assign", [branchId]);
+    const { before, after } = await service(() => recordReconciliation(db, orgId, shiftId, { submitted, notes: reasonOf(b.notes) }, actor));
+    await audit(db, { ...actorOf(p), action: "dispatch.cod.reconcile", entity: "shift", entityId: shiftId, branchId, before, after });
+    return c.json(after);
+  });
+
+  app.post("/dispatch/shifts/:shiftId/reconciliation/approve", async (c) => {
+    const { p, orgId, actor } = ctx(c);
+    const shiftId = c.req.param("shiftId");
+    const b = await body<{ version: number; notes: string }>(c);
+    const v = version(b.version);
+    const notes = reasonOf(b.notes);
+    if (!notes) throw new HTTPException(400, { message: "Say why the difference is accepted" });
+    const branchId = await service(() => shiftBranchId(db, orgId, shiftId));
+    await demandOn(p, "dispatch.cod.close", [branchId]);
+    const after = await service(() => approveDiscrepancy(db, orgId, shiftId, v, notes, actor));
+    await audit(db, { ...actorOf(p), action: "dispatch.cod.close", entity: "shift", entityId: shiftId, branchId, after });
+    return c.json(after);
+  });
+
+  /* ----- delivery exceptions (PRD sections 34-38). Each step is audited, which is the exception's history. ----- */
+
+  const exceptionId = (c: Ctx) => {
+    const id = Number(c.req.param("exceptionId"));
+    if (!Number.isInteger(id) || id < 1) throw new HTTPException(404, { message: "Exception not found" });
+    return id;
+  };
+
+  /** Opens an exception against an order, a run, a driver or a branch. The same one already open is returned instead (200). */
+  app.post("/dispatch/exceptions", async (c) => {
+    const { p, orgId, actor } = ctx(c);
+    const b = await body<ExceptionInput>(c);
+    if (!isExceptionCategory(b.category)) throw new HTTPException(400, { message: "Unknown exception category" });
+    const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+    const input: ExceptionInput = {
+      category: b.category,
+      deliveryTaskId: str(b.deliveryTaskId),
+      runId: str(b.runId),
+      driverId: str(b.driverId),
+      branchId: str(b.branchId),
+      severity: b.severity === undefined ? undefined : oneOf(b.severity, SEVERITIES, "severity"),
+      details: typeof b.details === "string" && b.details.trim() ? b.details.trim().slice(0, 2000) : undefined,
+    };
+    const subject = await service(() => exceptionSubject(db, orgId, input));
+    await demandOn(p, "dispatch.assign", [subject.branchId]);
+    const { exception, existing } = await service(() => openException(db, orgId, input, subject, actor));
+    if (!existing) await audit(db, { ...actorOf(p), action: "dispatch.exception.open", entity: "dispatch_exception", entityId: String(exception.id), branchId: exception.branchId, after: exception });
+    return c.json(exception, existing ? 200 : 201);
+  });
+
+  /** A branch's open exceptions, most severe first; ?all=1 includes resolved ones. */
+  app.get("/dispatch/branches/:branchId/exceptions", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    await demandOn(p, "dispatch.view", [branchId]);
+    return c.json(await service(() => branchExceptions(db, orgId, branchId, c.req.query("all") === "1")));
+  });
+
+  app.get("/dispatch/exceptions/:exceptionId", async (c) => {
+    const { p, orgId } = ctx(c);
+    const e = await service(() => getException(db, orgId, exceptionId(c)));
+    await demandOn(p, "dispatch.view", [e.branchId]);
+    return c.json(e);
+  });
+
+  /** ACKNOWLEDGE or RESOLVE. Resolving a critical exception is escalated work: it also needs dispatch.warning.override. */
+  app.post("/dispatch/exceptions/:exceptionId/actions", async (c) => {
+    const { p, orgId, actor } = ctx(c);
+    const id = exceptionId(c);
+    const b = await body<{ action: ExceptionAction; version: number; resolution: string; note: string }>(c);
+    const action = oneOf(b.action, Object.keys(EXCEPTION_ACTIONS) as ExceptionAction[], "action");
+    const v = version(b.version);
+    const e = await service(() => getException(db, orgId, id));
+    await demandOn(p, action === "RESOLVE" && e.severity === "critical" ? ["dispatch.assign", "dispatch.warning.override"] : "dispatch.assign", [e.branchId]);
+    const after = await service(() => exceptionAction(db, orgId, id, action, v, actor, { resolution: typeof b.resolution === "string" ? b.resolution : undefined, note: reasonOf(b.note) }));
+    await audit(db, { ...actorOf(p), action: `dispatch.exception.${action.toLowerCase()}`, entity: "dispatch_exception", entityId: String(id), branchId: e.branchId, before: { state: e.state }, after });
+    return c.json(after);
   });
 
   /* ----- fleet configuration (PRD sections 6, 30, 44, 45) ----- */
