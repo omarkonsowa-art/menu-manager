@@ -14,8 +14,16 @@ export interface LatLng {
 
 export type Vehicle = "motorbike" | "car" | "bicycle" | "on_foot";
 
-/** "traffic": the provider's live-traffic answer. "estimate": straight-line distance at a typical speed. */
-export type TravelSource = "traffic" | "estimate";
+/**
+ * "traffic": the provider's answer with live traffic. "road": the provider's road network without
+ * traffic (billed at a lower rate). "estimate": straight-line distance at a typical speed.
+ */
+export type TravelSource = "traffic" | "road" | "estimate";
+
+export interface MatrixOptions {
+  /** Ask for live traffic (default true). Google bills traffic-aware answers at a higher rate. */
+  traffic?: boolean;
+}
 
 export interface Travel {
   seconds: number;
@@ -43,7 +51,7 @@ export interface Geocode extends LatLng {
 export interface MapsProvider {
   readonly name: string;
   /** Travel time from every origin to every destination: result[origin][destination]; null where no route exists. */
-  travelMatrix(origins: LatLng[], destinations: LatLng[], vehicle: Vehicle): Promise<(Travel | null)[][]>;
+  travelMatrix(origins: LatLng[], destinations: LatLng[], vehicle: Vehicle, opts?: MatrixOptions): Promise<(Travel | null)[][]>;
   /** One route through the stops in the order given (never reordered here). */
   route(stops: LatLng[], vehicle: Vehicle): Promise<Route | null>;
   /** Address text to a point; null when nothing matches. */
@@ -97,10 +105,10 @@ export const straightLineMaps: MapsProvider = {
 export function withFallback(primary: MapsProvider, onError: (err: unknown) => void = () => {}): MapsProvider {
   return {
     name: primary.name,
-    async travelMatrix(origins, destinations, vehicle) {
+    async travelMatrix(origins, destinations, vehicle, opts) {
       const fallback = await straightLineMaps.travelMatrix(origins, destinations, vehicle);
       try {
-        const got = await primary.travelMatrix(origins, destinations, vehicle);
+        const got = await primary.travelMatrix(origins, destinations, vehicle, opts);
         return fallback.map((row, i) => row.map((est, j) => got[i]?.[j] ?? est));
       } catch (err) {
         onError(err);

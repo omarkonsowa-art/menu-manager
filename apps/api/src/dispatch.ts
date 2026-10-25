@@ -4,6 +4,7 @@ import { ASSIGNMENT, DELIVERY, KITCHEN, RUN, SHIFT, TransitionError, canTransiti
 import { schema, type Db } from "@menu/db";
 import { recordEvents } from "./events";
 import { assertCashSettled, recordCollection } from "./dispatch-cod";
+import { travelMinutes } from "./dispatch-travel";
 import { assertInternalFleet, driverBranches, pooledDriverIds, protectionWarning, settingValues } from "./dispatch-fleet";
 
 const { branches, brands, coreStaff, coreOrders, dispatchDrivers, dispatchDriverBranches, dispatchShifts, dispatchDriverLocations, dispatchDeliveryTasks, dispatchRuns, dispatchStops, dispatchAssignments, dispatchRouteVersions } = schema;
@@ -369,7 +370,7 @@ export async function openTasks(db: Db, organizationId: string, branchId: string
     .orderBy(asc(coreOrders.placedAt));
   return rows.map((r) => {
     const t = r.task;
-    const predicted = predictedDeliveryAt(t, now, settings["dispatch.travel_minutes"]);
+    const predicted = predictedDeliveryAt(t, now, travelMinutes(t, settings["dispatch.travel_minutes"]));
     const readyWait = readyWaitMinutes(t, now);
     if (!t.slaTargetAt || !t.slaWarningAt || !t.slaCriticalAt) return { ...r, sla: null, predictedDeliveryAt: predicted, readyWaitMinutes: readyWait, rescue: null, queue: queueOf(t, null) };
     const snapshot = { targetAt: t.slaTargetAt, warningAt: t.slaWarningAt, criticalAt: t.slaCriticalAt };
