@@ -3,7 +3,9 @@ import { HTTPException } from "hono/http-exception";
 import { audit } from "../audit";
 import { branchTarget, demand } from "../auth/access";
 import { taskBranchId } from "../dispatch";
-import { issueTrackingLink, noteOpened, revokeTrackingLinks, taskForToken, trackingView } from "../dispatch-track";
+import { customerComing, customerInstructions, customerLocation, decideLocationUpdate, getLocationUpdate, issueTrackingLink, noteOpened, pendingLocationUpdates, revokeTrackingLinks, taskForToken, trackingView } from "../dispatch-track";
+import { liveChanges, noteBranches, noteTasks } from "../live";
+import { validLatLng } from "@crumb/dispatch";
 import { activeModules } from "../accounts";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 
@@ -54,7 +56,38 @@ export function registerTrackRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return c.json({ revoked });
   });
 
+  /**
+   * A moved drop-off point waiting for a dispatcher (Customer PRD section 24). Approving makes it
+   * the point the driver, the ETA and the optimizer use. Either way it's audited.
+   */
+  app.get("/dispatch/branches/:branchId/location-updates", async (c) => {
+    const p = merchant(c);
+    const branchId = c.req.param("branchId");
+    demand(p, "dispatch.view", await branchTarget(db, p, branchId));
+    return c.json(await pendingLocationUpdates(db, p.user.organizationId!, branchId));
+  });
+
+  app.post("/dispatch/location-updates/:id/actions", async (c) => {
+    const p = merchant(c);
+    const orgId = p.user.organizationId!;
+    const id = Number(c.req.param("id"));
+    if (!Number.isInteger(id) || id < 1) throw new HTTPException(404, { message: "Location change not found" });
+    const b = await c.req.json<{ action?: unknown; reason?: unknown }>().catch(() => ({}) as { action?: unknown; reason?: unknown });
+    if (b.action !== "APPROVE" && b.action !== "REJECT") throw new HTTPException(400, { message: "action must be APPROVE or REJECT" });
+    const { update, branchId } = await service(() => getLocationUpdate(db, orgId, id));
+    demand(p, "dispatch.assign", await branchTarget(db, p, branchId));
+    const reason = typeof b.reason === "string" && b.reason.trim() ? b.reason.trim().slice(0, 500) : undefined;
+    const after = await service(() => decideLocationUpdate(db, orgId, id, b.action === "APPROVE", p.user.id, reason));
+    noteBranches([branchId]);
+    noteTasks([update.deliveryTaskId]);
+    await audit(db, { ...actorOf(p), action: `dispatch.location.${b.action === "APPROVE" ? "approve" : "reject"}`, entity: "delivery_task", entityId: update.deliveryTaskId, branchId, before: { lat: update.lat, lng: update.lng, metersMoved: update.metersMoved }, after: { state: after.state, reason: reason ?? null } });
+    return c.json(after);
+  });
+
   /* ----- customer side ----- */
+
+  /** A customer's change reaches the dispatcher's console and their own page live. */
+  app.use("/track/*", liveChanges(deps.live));
 
   const noStore = (c: Ctx) => {
     c.header("cache-control", "no-store");
@@ -68,6 +101,40 @@ export function registerTrackRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     // Reloads after a live "changed" aren't new opens.
     if (c.req.query("reload") !== "1") await noteOpened(db, tokenHash).catch((e) => console.error(`Counting a tracking open failed: ${(e as Error).message}`));
     return c.json(view);
+  });
+
+  /** The customer's corrected location (Share my location). Small moves apply; big ones wait for the dispatcher. */
+  app.post("/track/:token/location", async (c) => {
+    noStore(c);
+    const { task } = await service(() => taskForToken(db, c.req.param("token")));
+    const b = await c.req.json<{ lat?: unknown; lng?: unknown; accuracyM?: unknown }>().catch(() => ({}) as Record<string, unknown>);
+    const accuracyM = typeof b.accuracyM === "number" && Number.isFinite(b.accuracyM) && b.accuracyM >= 0 ? b.accuracyM : null;
+    const point = { lat: b.lat, lng: b.lng };
+    if (!validLatLng(point)) throw new HTTPException(400, { message: "Send a location (lat, lng)" });
+    const outcome = await service(() => customerLocation(db, task, { ...point, accuracyM }));
+    noteBranches([task.branchId]);
+    noteTasks([task.id]);
+    return c.json({ outcome, view: await trackingView(db, (await taskForToken(db, c.req.param("token"))).task) });
+  });
+
+  app.put("/track/:token/instructions", async (c) => {
+    noStore(c);
+    const { task } = await service(() => taskForToken(db, c.req.param("token")));
+    const b = await c.req.json<Record<string, unknown>>().catch(() => null);
+    if (!b || typeof b !== "object") throw new HTTPException(400, { message: "Send a JSON body" });
+    await service(() => customerInstructions(db, task, b));
+    noteBranches([task.branchId]);
+    noteTasks([task.id]);
+    return c.json(await trackingView(db, (await taskForToken(db, c.req.param("token"))).task));
+  });
+
+  app.post("/track/:token/coming", async (c) => {
+    noStore(c);
+    const { task } = await service(() => taskForToken(db, c.req.param("token")));
+    await service(() => customerComing(db, task));
+    noteBranches([task.branchId]);
+    noteTasks([task.id]);
+    return c.json(await trackingView(db, (await taskForToken(db, c.req.param("token"))).task));
   });
 
   /**

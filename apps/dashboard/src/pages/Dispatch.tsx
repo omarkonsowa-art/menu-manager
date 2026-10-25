@@ -13,13 +13,31 @@ type SlaState = "healthy" | "warning" | "critical" | "late";
 type Rescue = "predicted_late" | "sla_critical" | "ready_wait";
 
 export interface DispatchTask {
-  task: { id: string; deliveryState: string; kitchenState: string; predictedReadyAt: string | null; readyAt: string | null; codAmount: number; version: number };
+  task: {
+    id: string;
+    deliveryState: string;
+    kitchenState: string;
+    predictedReadyAt: string | null;
+    readyAt: string | null;
+    codAmount: number;
+    version: number;
+    instructions: { floor?: string; apartment?: string; landmark?: string; callOnArrival?: boolean } | null;
+    customerComingAt: string | null;
+  };
   order: { id: string; externalRef: string | null; total: number; placedAt: string };
   sla: { state: SlaState; remainingMinutes: number } | null;
   predictedDeliveryAt: string;
   readyWaitMinutes: number | null;
   rescue: Rescue | null;
   queue: Queue;
+}
+
+/** A drop-off point a customer moved too far to apply by itself (apps/api/src/dispatch-track.ts). */
+interface LocationUpdate {
+  id: number;
+  deliveryTaskId: string;
+  metersMoved: number | null;
+  createdAt: string;
 }
 
 type DriverStatus = "available" | "reserved" | "at_pickup" | "on_run" | "on_break" | "unavailable" | "gps_stale";
@@ -137,14 +155,28 @@ const isProtection = (e: unknown) => e instanceof ApiError && e.status === 409 &
  * and the drivers who can take them. Pick orders, then a driver, to assign and lock a run.
  * Shown only when the organization has Crumb Dispatch (the API answers 404 otherwise).
  */
+/** What the customer added on the tracking page, in one line. */
+function instructionsLine(x: DispatchTask): string {
+  const i = x.task.instructions;
+  if (!i) return "";
+  const parts = [i.floor && t("Floor {v}", { v: i.floor }), i.apartment && t("Apt {v}", { v: i.apartment }), i.landmark, i.callOnArrival && t("Call on arrival")].filter(Boolean);
+  return parts.join(" · ");
+}
+
+const distance = (m: number) => (m < 1000 ? t("{n} m", { n: Math.round(m / 10) * 10 }) : t("{n} km", { n: Math.round(m / 100) / 10 }));
+
 export function Dispatch() {
   const { branchId = "" } = useParams();
   const { branches } = useOrg();
   const { can } = useSession();
   const branch = branches.find((b) => b.id === branchId);
   const { data, error, reload } = useLoad(async () => {
-    const [tasks, drivers] = await Promise.all([get<DispatchTask[]>(`/dispatch/branches/${branchId}/tasks`), get<DispatchDriver[]>(`/dispatch/branches/${branchId}/drivers`)]);
-    return { tasks, drivers, at: new Date() };
+    const [tasks, drivers, moves] = await Promise.all([
+      get<DispatchTask[]>(`/dispatch/branches/${branchId}/tasks`),
+      get<DispatchDriver[]>(`/dispatch/branches/${branchId}/drivers`),
+      get<LocationUpdate[]>(`/dispatch/branches/${branchId}/location-updates`),
+    ]);
+    return { tasks, drivers, moves, at: new Date() };
   }, [branchId]);
   const [picked, setPicked] = useState<string[]>([]);
   const [blocked, setBlocked] = useState<{ driverId: string; taskIds: string[] } | null>(null);
@@ -195,6 +227,7 @@ export function Dispatch() {
     else await reload();
   };
   const kitchen = (x: DispatchTask, act: "START_PREPARATION" | "MARK_READY") => action.run(() => api("POST", `/dispatch/tasks/${x.task.id}/kitchen`, { action: act, version: x.task.version })).then(reload);
+  const decideMove = (m: LocationUpdate, act: "APPROVE" | "REJECT") => action.run(() => api("POST", `/dispatch/location-updates/${m.id}/actions`, { action: act })).then(reload);
   const startShift = (d: DispatchDriver) => action.run(() => api("POST", `/dispatch/drivers/${d.driver.id}/shifts`, { branchId })).then(reload);
   const shiftAction = (d: DispatchDriver, act: "START_BREAK" | "END_BREAK" | "END_SHIFT") => action.run(() => api("POST", `/dispatch/shifts/${d.shift!.id}/actions`, { action: act })).then(reload);
 
@@ -275,6 +308,25 @@ export function Dispatch() {
                       {t("Ready {time}", { time: clock(x.task.readyAt ?? x.task.predictedReadyAt) })} · {t("Arrives about {time}", { time: clock(x.predictedDeliveryAt) })}
                       {x.task.codAmount > 0 && <> · {t("Collect {amount}", { amount: money(x.task.codAmount) })}</>}
                     </p>
+                    {instructionsLine(x) && <p className="small">{instructionsLine(x)}</p>}
+                    {x.task.customerComingAt && <p className="small"><span className="pill ok">{t("Customer is coming")}</span></p>}
+                    {data.moves
+                      .filter((m) => m.deliveryTaskId === x.task.id)
+                      .map((m) => (
+                        <div key={m.id} className="dispatch-rescue small stack">
+                          <span>{m.metersMoved != null ? t("The customer moved the drop-off point {distance} away.", { distance: distance(m.metersMoved) }) : t("The customer sent a new drop-off point.")}</span>
+                          {mayAssign && (
+                            <div className="row-end inline">
+                              <button className="primary small-button" disabled={action.busy} onClick={() => void decideMove(m, "APPROVE")}>
+                                {t("Use new point")}
+                              </button>
+                              <button className="ghost small-button" disabled={action.busy} onClick={() => void decideMove(m, "REJECT")}>
+                                {t("Keep the old one")}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
                     {x.rescue && <p className="dispatch-rescue small">{t(RESCUE_LABEL[x.rescue])}{x.rescue === "ready_wait" && x.readyWaitMinutes != null ? ` · ${tn(x.readyWaitMinutes, "{n} minute", "{n} minutes")}` : ""}</p>}
                     {mayAssign && (x.task.kitchenState === "queued" || x.task.kitchenState === "preparing") && (
                       <div className="row-end inline">

@@ -102,3 +102,21 @@ export function customerDriverPosition(driver: LatLng, destination: LatLng | nul
 
 /** First name only (section 18): never the full name, and nothing at all when the name is empty. */
 export const driverFirstName = (name: string | null | undefined): string | null => name?.trim().split(/\s+/)[0] || null;
+
+/** Most drop-off points one order may receive from its tracking page. */
+export const MAX_LOCATION_UPDATES = 10;
+
+/**
+ * What happens to a drop-off point the customer sends (sections 24, 25 and 86): with no point in use,
+ * or within the auto-approve distance, it applies at once; farther, a dispatcher decides. Finished
+ * orders take none.
+ */
+export function locationChange(deliveryState: DeliveryState, current: LatLng | null, next: LatLng, autoApproveMeters: number): { outcome: "applied" | "pending" | "refused"; metersMoved: number | null } {
+  if (deliveryState === "delivered" || deliveryState === "failed" || deliveryState === "cancelled") return { outcome: "refused", metersMoved: null };
+  if (!current) return { outcome: "applied", metersMoved: null };
+  const metersMoved = Math.round(haversineMeters(current, next));
+  return { outcome: metersMoved <= autoApproveMeters ? "applied" : "pending", metersMoved };
+}
+
+/** Floor, apartment and landmark change only before the driver has the food (section 22). */
+export const instructionsEditable = (deliveryState: DeliveryState) => deliveryState === "planning" || deliveryState === "assigned" || deliveryState === "at_pickup";

@@ -36,6 +36,13 @@
       "when": 1792932035349,
       "tag": "0004_dispatch_travel_snapshot",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1792943696050,
+      "tag": "0005_dispatch_location_updates",
+      "breakpoints": true
     }
   ]
 }

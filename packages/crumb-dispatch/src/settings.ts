@@ -56,6 +56,10 @@ export const DISPATCH_SETTINGS = {
   "dispatch.track_driver_calls": { fallback: false, valid: yesNo } as Definition<boolean>,
   /** Minutes past the promised arrival before the page says the order is delayed (section 14). */
   "dispatch.track_delay_minutes": { fallback: 8, valid: minutes(1, 60) } as Definition<number>,
+  /** A corrected drop-off point within this many meters applies without a dispatcher (section 86). */
+  "dispatch.track_auto_approve_meters": { fallback: 150, valid: minutes(0, 2000) } as Definition<number>,
+  /** Customers may correct their location and add delivery instructions on the tracking page (section 84). */
+  "dispatch.track_location_editing": { fallback: true, valid: yesNo } as Definition<boolean>,
 } as const;
 
 export type DispatchSettingKey = keyof typeof DISPATCH_SETTINGS;

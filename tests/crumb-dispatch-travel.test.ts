@@ -39,7 +39,7 @@ const fakeMaps: MapsProvider = {
 beforeAll(async () => {
   dbHandle = await createLocalDb();
   mailer = new MemoryMailer();
-  api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", maps: { provider: fakeMaps, browserKey: null } });
+  api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", trackBaseUrl: "http://track.local", maps: { provider: fakeMaps, browserKey: null } });
   accounts = await seedAccounts(api, dbHandle.db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
   await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
@@ -113,5 +113,23 @@ describe("Travel snapshot", () => {
     expect((await queue()).some((r) => r.task.id === t.id)).toBe(true);
     expect((await taskRow(t.id)).travelSource).toBeNull();
     failing = false;
+  });
+
+  it("looks a corrected customer location up again, to the new point", async () => {
+    const t = await taskFor("T-6");
+    await queue();
+    expect((await taskRow(t.id)).travelSource).toBe("road");
+
+    const { url } = await dispatcher<{ url: string }>("POST", `/dispatch/tasks/${t.id}/tracking-links`);
+    const moved = { lat: home.lat + 0.0005, lng: home.lng };
+    const res = await api.request(`/api/track/${url.split("/").pop()}/location`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(moved) });
+    expect(((await res.json()) as { outcome: string }).outcome).toBe("applied");
+    expect(await taskRow(t.id)).toMatchObject({ travelSeconds: null, travelSource: null });
+
+    const before = calls.length;
+    await queue();
+    expect(calls).toHaveLength(before + 1);
+    expect(calls.at(-1)!.destinations).toEqual([moved]);
+    expect((await taskRow(t.id)).travelSource).toBe("road");
   });
 });

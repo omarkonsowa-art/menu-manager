@@ -1,6 +1,6 @@
-import { StrictMode, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { StrictMode, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { ApiError, followLive, loadTracking, tokenFromPath, type LatLng, type Tracking } from "./api";
+import { ApiError, followLive, loadTracking, saveInstructions, sayComing, sendLocation, tokenFromPath, type Instructions, type LatLng, type Tracking } from "./api";
 import { applyLang, hasSavedLang, initialLang, translate, type Lang, type Phrase } from "./i18n";
 import "./styles.css";
 
@@ -120,7 +120,7 @@ function App({ token }: { token: string }) {
         </button>
       </header>
       <main>
-        {view ? <Order view={view} t={t} lang={lang} now={now} /> : error ? <p className="card message">{t(error)}</p> : <p className="card message muted">{t("updating")}</p>}
+        {view ? <Order view={view} t={t} lang={lang} now={now} token={token} onView={setView} /> : error ? <p className="card message">{t(error)}</p> : <p className="card message muted">{t("updating")}</p>}
         {view && error && error !== "expired" && error !== "notFound" ? <p className="muted small" role="status">{t(error)}</p> : null}
         {view && !error && now - loadedAt > STALE_MS ? (
           <p className="muted small" role="status">
@@ -133,7 +133,7 @@ function App({ token }: { token: string }) {
   );
 }
 
-function Order({ view, t, lang, now }: { view: Tracking; t: T; lang: Lang; now: number }) {
+function Order({ view, t, lang, now, token, onView }: { view: Tracking; t: T; lang: Lang; now: number; token: string; onView: (v: Tracking) => void }) {
   const { status, eta, driver, map, order, branch } = view;
   const ended = status === "delivered" || status === "failed" || status === "cancelled";
   const onTheWay = status === "on_the_way" || status === "arriving" || status === "arrived";
@@ -148,9 +148,11 @@ function Order({ view, t, lang, now }: { view: Tracking; t: T; lang: Lang; now: 
       </section>
 
       {view.notices.filter((n) => n !== "location_unavailable" || !!map).map((n) => (
-        <p key={n} className={`card notice ${n === "other_delivery_first" || n === "location_unavailable" ? "" : "warn"}`} role="status">
-          {t(n)}
-        </p>
+        <div key={n} className={`card notice ${CALM_NOTICES.has(n) ? "" : "warn"}`} role="status">
+          <p>{t(n)}</p>
+          {n === "driver_trying_to_reach_you" && view.can.sayComing ? <ComingButton token={token} t={t} onView={onView} /> : null}
+          {(n === "driver_cant_find_you" || n === "share_location") && view.can.shareLocation ? <ShareLocation token={token} t={t} onView={onView} /> : null}
+        </div>
       ))}
 
       {status !== "cancelled" && status !== "failed" ? <Timeline view={view} t={t} /> : null}
@@ -169,6 +171,8 @@ function Order({ view, t, lang, now }: { view: Tracking; t: T; lang: Lang; now: 
       ) : null}
 
       {order.payment && !ended ? <Payment payment={order.payment} t={t} lang={lang} currency={view.brand.currency} near={status === "arriving" || status === "arrived"} /> : null}
+
+      {view.can.shareLocation && !view.notices.some((n) => n === "driver_cant_find_you" || n === "share_location") ? <LocationCard view={view} token={token} t={t} onView={onView} /> : null}
 
       <details className="card">
         <summary>{t("details")}</summary>
@@ -206,6 +210,112 @@ function Order({ view, t, lang, now }: { view: Tracking; t: T; lang: Lang; now: 
         </section>
       ) : null}
     </>
+  );
+}
+
+const CALM_NOTICES = new Set(["other_delivery_first", "location_unavailable", "confirming_location", "coming"]);
+
+/** Tells the driver the customer is on their way down (section 33). */
+function ComingButton({ token, t, onView }: { token: string; t: T; onView: (v: Tracking) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const press = async () => {
+    setBusy(true);
+    try {
+      onView(await sayComing(token));
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button className="button" disabled={busy} onClick={() => void press()}>
+        {t("imComing")}
+      </button>
+      {failed ? <p className="small">{t("failedLoad")}</p> : null}
+    </>
+  );
+}
+
+/** Sends the phone's position as the drop-off point (section 23). */
+function ShareLocation({ token, t, onView }: { token: string; t: T; onView: (v: Tracking) => void }) {
+  const [state, setState] = useState<"idle" | "busy" | "saved" | "denied" | "failed">("idle");
+  const share = () => {
+    if (!("geolocation" in navigator)) return setState("denied");
+    setState("busy");
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const r = await sendLocation(token, { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracyM: Math.round(pos.coords.accuracy) });
+          onView(r.view);
+          setState("saved");
+        } catch (err) {
+          setState(err instanceof ApiError && err.status === 409 ? "denied" : "failed");
+        }
+      },
+      () => setState("denied"),
+      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 30_000 },
+    );
+  };
+  return (
+    <>
+      <button className="button" disabled={state === "busy"} onClick={share}>
+        {state === "busy" ? t("sharing") : t("shareLocation")}
+      </button>
+      {state === "saved" ? <p className="small">{t("locationSaved")}</p> : null}
+      {state === "denied" ? <p className="small">{t("locationDenied")}</p> : null}
+      {state === "failed" ? <p className="small">{t("failedLoad")}</p> : null}
+    </>
+  );
+}
+
+/** Location and floor/apartment/landmark, folded away until needed (sections 22 and 23). */
+function LocationCard({ view, token, t, onView }: { view: Tracking; token: string; t: T; onView: (v: Tracking) => void }) {
+  const [form, setForm] = useState<Instructions>(view.instructions);
+  const [state, setState] = useState<"idle" | "busy" | "saved" | "tooLate" | "failed">("idle");
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setState("busy");
+    try {
+      onView(await saveInstructions(token, form));
+      setState("saved");
+    } catch (err) {
+      setState(err instanceof ApiError && err.status === 409 ? "tooLate" : "failed");
+    }
+  };
+  const field = (key: "floor" | "apartment" | "landmark", max: number) => (
+    <label className="field">
+      <span>{t(key)}</span>
+      <input value={form[key] ?? ""} maxLength={max} onChange={(e) => setForm({ ...form, [key]: e.target.value })} autoComplete="off" />
+    </label>
+  );
+  return (
+    <details className="card">
+      <summary>{t("fixLocation")}</summary>
+      <p className="muted small">{t("fixLocationHint")}</p>
+      <ShareLocation token={token} t={t} onView={onView} />
+      {view.can.editInstructions ? (
+        <form className="instructions" onSubmit={(e) => void save(e)}>
+          <div className="pair">
+            {field("floor", 40)}
+            {field("apartment", 40)}
+          </div>
+          {field("landmark", 200)}
+          <label className="check">
+            <input type="checkbox" checked={!!form.callOnArrival} onChange={(e) => setForm({ ...form, callOnArrival: e.target.checked })} />
+            <span>{t("callOnArrival")}</span>
+          </label>
+          <button className="button secondary" disabled={state === "busy"}>
+            {t("save")}
+          </button>
+          {state === "saved" ? <p className="small">{t("saved")}</p> : null}
+          {state === "tooLate" ? <p className="small">{t("tooLate")}</p> : null}
+          {state === "failed" ? <p className="small">{t("failedLoad")}</p> : null}
+        </form>
+      ) : null}
+    </details>
   );
 }
 

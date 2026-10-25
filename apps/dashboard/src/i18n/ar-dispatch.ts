@@ -54,6 +54,18 @@ export const DISPATCH: Dictionary = {
   "Start preparing": "بدء التحضير",
   "Mark ready": "أصبح جاهزًا",
 
+  // From the customer's tracking page
+  "Floor {v}": "الدور {v}",
+  "Apt {v}": "شقة {v}",
+  "Call on arrival": "اتصل عند الوصول",
+  "Customer is coming": "العميل في الطريق للطيار",
+  "The customer moved the drop-off point {distance} away.": "العميل غيّر مكان التسليم لمسافة {distance}.",
+  "The customer sent a new drop-off point.": "العميل أرسل مكان تسليم جديد.",
+  "Use new point": "اعتماد المكان الجديد",
+  "Keep the old one": "الإبقاء على القديم",
+  "{n} m": "{n} متر",
+  "{n} km": "{n} كم",
+
   // Drivers
   Available: "متاح",
   Reserved: "محجوز",
