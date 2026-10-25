@@ -9,6 +9,7 @@ import type { Capability } from "../auth/capabilities";
 import { addTaskToRun, branchDrivers, createDriver, createRun, getDriver, moveTask, removeTaskFromRun, reorderStops, routeVersions, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, setPredictedReady, runAction, runBranchIds, shiftAction, shiftBranchId, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
 import { approveDiscrepancy, branchCod, codExposure, codWarning, recordCashMovement, recordReconciliation, setCodLimit, shiftCod, type CashMovement } from "../dispatch-cod";
 import { branchExceptions, exceptionAction, exceptionSubject, getException, openException, type ExceptionInput } from "../dispatch-exceptions";
+import { branchBatches, recommendForTask, runSequence } from "../dispatch-recommend";
 import { assertGroup, branchSettings, createPool, getPool, listPools, protectionWarning, putSetting, updatePool, type PoolInput } from "../dispatch-fleet";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { liveChanges, noteBranches, noteLocation } from "../live";
@@ -610,5 +611,31 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const next = await service(() => updatePool(db, orgId, poolId, input, version(v)));
     await audit(db, { ...actorOf(p), action: "dispatch.pool.update", entity: "fleet_pool", entityId: poolId, branchId: input.branchIds[0] ?? null, before: { name: before.name, branchIds: before.branchIds, driverIds: before.driverIds, sharingEnabled: before.sharingEnabled }, after: input });
     return c.json({ version: next });
+  });
+
+  /* ----- recommendations (PRD sections 19-25, 67). Read-only: accepting one goes through the run routes. ----- */
+
+  /** Drivers ranked for one waiting order, with why, and who was left out. */
+  app.get("/dispatch/tasks/:taskId/recommendations", async (c) => {
+    const { p, orgId } = ctx(c);
+    const taskId = c.req.param("taskId");
+    await demandOn(p, "dispatch.view", [await service(() => taskBranchId(db, orgId, taskId))]);
+    return c.json(await service(() => recommendForTask(db, orgId, taskId)));
+  });
+
+  /** Two-order batch proposals among the branch's waiting orders. */
+  app.get("/dispatch/branches/:branchId/batches", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    await demandOn(p, "dispatch.view", [branchId]);
+    return c.json(await service(() => branchBatches(db, orgId, branchId)));
+  });
+
+  /** The recommended stop order for a draft or locked run, next to its current one. */
+  app.get("/dispatch/runs/:runId/sequence", async (c) => {
+    const { p, orgId } = ctx(c);
+    const runId = c.req.param("runId");
+    await demandOn(p, "dispatch.view", await service(() => runBranchIds(db, orgId, runId)));
+    return c.json(await service(() => runSequence(db, orgId, runId)));
   });
 }

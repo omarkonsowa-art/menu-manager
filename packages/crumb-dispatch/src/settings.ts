@@ -38,6 +38,14 @@ export const DISPATCH_SETTINGS = {
   "dispatch.prep_minutes": { fallback: 15, valid: minutes(0, 240) } as Definition<number>,
   /** Flat travel estimate until a routing provider gives real times. */
   "dispatch.travel_minutes": { fallback: 15, valid: minutes(1, 240) } as Definition<number>,
+  /** Batching (section 56). Most orders Crumb puts on one run; dispatchers may build bigger ones up to capacity. */
+  "dispatch.batch_max": { fallback: 2, valid: minutes(1, 3) } as Definition<number>,
+  /** Longest ready food may wait at the branch for the other order in its batch. */
+  "dispatch.batch_max_ready_hold_minutes": { fallback: 5, valid: minutes(0, 30) } as Definition<number>,
+  /** Most one customer's delivery may slip because their order is batched. */
+  "dispatch.batch_max_detour_minutes": { fallback: 7, valid: minutes(0, 60) } as Definition<number>,
+  /** Most a batch may add to the longer of its orders' solo trips, in percent. */
+  "dispatch.batch_max_detour_percent": { fallback: 25, valid: minutes(0, 200) } as Definition<number>,
 } as const;
 
 export type DispatchSettingKey = keyof typeof DISPATCH_SETTINGS;
