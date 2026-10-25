@@ -20,6 +20,8 @@ interface Definition<T> {
 
 const minutes = (lo: number, hi: number) => (v: unknown): v is number => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 
+const yesNo = (v: unknown): v is boolean => typeof v === "boolean";
+
 const oneOf = <T extends string>(values: readonly T[]) => (v: unknown): v is T => typeof v === "string" && (values as readonly string[]).includes(v);
 
 export const DISPATCH_SETTINGS = {
@@ -46,6 +48,14 @@ export const DISPATCH_SETTINGS = {
   "dispatch.batch_max_detour_minutes": { fallback: 7, valid: minutes(0, 60) } as Definition<number>,
   /** Most a batch may add to the longer of its orders' solo trips, in percent. */
   "dispatch.batch_max_detour_percent": { fallback: 25, valid: minutes(0, 200) } as Definition<number>,
+  /** Customer tracking (Customer PRD section 84). Days the link keeps working after the order ends (section 60). */
+  "dispatch.track_days": { fallback: 7, valid: minutes(1, 30) } as Definition<number>,
+  /** The driver's position on the tracking page once the order is on the way (section 15). */
+  "dispatch.track_live_map": { fallback: true, valid: yesNo } as Definition<boolean>,
+  /** The customer may call the driver once the order is picked up (section 19). Off until number masking exists. */
+  "dispatch.track_driver_calls": { fallback: false, valid: yesNo } as Definition<boolean>,
+  /** Minutes past the promised arrival before the page says the order is delayed (section 14). */
+  "dispatch.track_delay_minutes": { fallback: 8, valid: minutes(1, 60) } as Definition<number>,
 } as const;
 
 export type DispatchSettingKey = keyof typeof DISPATCH_SETTINGS;

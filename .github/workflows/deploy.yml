@@ -19,7 +19,7 @@ on:
       workers:
         description: Which Workers
         type: choice
-        options: [all, api-and-dashboard, guest, analytics, dispatch-driver]  # analytics is never part of "all": it ships the analytics service and the guest menu, when analytics is switched on for that environment. dispatch-driver (the Crumb Dispatch driver app) isn't either, until Dispatch goes live
+        options: [all, api-and-dashboard, guest, analytics, dispatch-driver, dispatch-track]  # analytics is never part of "all": it ships the analytics service and the guest menu, when analytics is switched on for that environment. dispatch-driver and dispatch-track (the Crumb Dispatch driver app and customer tracking) aren't either, until Dispatch goes live
         default: all
 
 concurrency:
@@ -48,11 +48,12 @@ jobs:
       - name: Refuse placeholder ids
         run: |
           case "${{ inputs.workers }}" in
-            analytics) apps="analytics guest" ;; guest) apps="guest" ;; api-and-dashboard) apps="dispatch-live api dashboard" ;; dispatch-driver) apps="dispatch-driver" ;; *) apps="guest dispatch-live api dashboard" ;;
+            analytics) apps="analytics guest" ;; guest) apps="guest" ;; api-and-dashboard) apps="dispatch-live api dashboard" ;; dispatch-driver) apps="dispatch-driver" ;; dispatch-track) apps="dispatch-track" ;; *) apps="guest dispatch-live api dashboard" ;;
           esac
           # The dashboard's dry run needs its built files.
           case " $apps " in *" dashboard "*) npm run build:dashboard ;; esac
           case " $apps " in *" dispatch-driver "*) npm run build:driver ;; esac
+          case " $apps " in *" dispatch-track "*) npm run build:track ;; esac
           for app in $apps; do
             out=$(npx wrangler deploy --dry-run -c apps/$app/wrangler.toml --env "$TARGET" 2>&1) \
               || { echo "$out"; echo "::error::wrangler could not read apps/$app/wrangler.toml for $TARGET"; exit 1; }
@@ -84,6 +85,11 @@ jobs:
         run: |
           npm run build:driver
           npx wrangler deploy -c apps/dispatch-driver/wrangler.toml --env "$TARGET"
+      - name: Deploy customer tracking
+        if: inputs.workers == 'dispatch-track'
+        run: |
+          npm run build:track
+          npx wrangler deploy -c apps/dispatch-track/wrangler.toml --env "$TARGET"
       - name: Deploy the guest menu
         if: inputs.workers == 'all' || inputs.workers == 'guest'
         run: npx wrangler deploy -c apps/guest/wrangler.toml --env "$TARGET"
@@ -118,6 +124,11 @@ jobs:
           if [ "${{ inputs.workers }}" = dispatch-driver ]; then
             driver=$([ "$TARGET" = production ] && echo https://driver.crumblabs.app || echo https://driver-test.crumblabs.app)
             check "$driver/" 200 "Driver app" && check "$driver/api/driver/me" 401 "API, through the driver app"
+            exit $?
+          fi
+          if [ "${{ inputs.workers }}" = dispatch-track ]; then
+            track=$(var TRACK_BASE_URL)
+            check "$track/" 200 "Customer tracking" && check "$track/api/track/not-a-real-tracking-token-000" 404 "API, through customer tracking"
             exit $?
           fi
           case "${{ inputs.workers }}" in guest|analytics) ;; *)

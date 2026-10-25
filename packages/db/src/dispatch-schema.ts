@@ -349,3 +349,26 @@ export const dispatchDriverSessions = dispatch.table(
   },
   (t) => [index("driver_sessions_driver").on(t.driverId)],
 );
+
+/**
+ * A customer's tracking link (Customer PRD sections 5 and 59): a random token in the URL, of which
+ * only the SHA-256 is kept. A task may have several (a link resent on another channel); revoking
+ * ends them all. Opens are counted for the tracking analytics (section 62).
+ */
+export const dispatchTrackingLinks = dispatch.table(
+  "tracking_links",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    deliveryTaskId: text("delivery_task_id").notNull().references(() => dispatchDeliveryTasks.id, { onDelete: "cascade" }),
+    /** Hard end; the link also stops working dispatch.track_days after the order ends. */
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    opens: integer("opens").notNull().default(0),
+    firstOpenedAt: timestamp("first_opened_at", { withTimezone: true }),
+    lastOpenedAt: timestamp("last_opened_at", { withTimezone: true }),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("tracking_links_task").on(t.deliveryTaskId)],
+);

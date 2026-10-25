@@ -23,3 +23,4 @@ jobs:
       - run: npm run test:perf
       - run: npm run build:dashboard
       - run: npm run build:driver
+      - run: npm run build:track
