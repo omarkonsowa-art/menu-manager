@@ -239,6 +239,13 @@
       "when": 1792879583786,
       "tag": "0033_dispatch_task_sla",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1792880928077,
+      "tag": "0034_drop_core_compat_views",
+      "breakpoints": true
     }
   ]
 }
