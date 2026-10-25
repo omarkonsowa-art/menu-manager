@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { SETTING_LEVELS, type Actor, type SettingLevel } from "@crumb/core";
-import { DELIVERY, EXCEPTION_ACTIONS, KITCHEN, SEVERITIES, SHIFT, isDispatchSetting, isExceptionCategory, type DeliveryAction, type ExceptionAction, type KitchenAction, type ShiftAction } from "@crumb/dispatch";
+import { DELIVERY, EXCEPTION_ACTIONS, KITCHEN, SEVERITIES, SHIFT, isDispatchSetting, isExceptionCategory, straightLineMaps, type DeliveryAction, type ExceptionAction, type KitchenAction, type ShiftAction } from "@crumb/dispatch";
 import { activeModules } from "../accounts";
 import { audit } from "../audit";
 import { brandTarget, branchTarget, can, demand, type Principal, type Target } from "../auth/access";
@@ -11,6 +11,7 @@ import { approveDiscrepancy, branchCod, codExposure, codWarning, recordCashMovem
 import { branchExceptions, exceptionAction, exceptionSubject, getException, openException, type ExceptionInput } from "../dispatch-exceptions";
 import { branchBatches, recommendForTask, runSequence } from "../dispatch-recommend";
 import { assertGroup, branchSettings, createPool, getPool, listPools, protectionWarning, putSetting, updatePool, type PoolInput } from "../dispatch-fleet";
+import { snapshotTravel } from "../dispatch-travel";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { liveChanges, noteBranches, noteLocation, noteTasks } from "../live";
 import { driverTasksOnTheWay } from "../dispatch-track";
@@ -115,6 +116,8 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const { p, orgId } = ctx(c);
     const branchId = c.req.param("branchId");
     await demandOn(p, "dispatch.view", [branchId]);
+    // New orders get their one maps lookup here; a failure only means the flat travel setting for now.
+    await snapshotTravel(db, deps.maps?.provider ?? straightLineMaps, orgId, branchId).catch((err) => console.warn("travel snapshot failed:", (err as Error).message));
     return c.json(await service(() => openTasks(db, orgId, branchId)));
   });
 

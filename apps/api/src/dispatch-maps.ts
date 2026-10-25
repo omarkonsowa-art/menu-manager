@@ -49,14 +49,15 @@ export function googleMaps(apiKey: string, fetchImpl: typeof fetch = (input, ini
   return {
     name: "google",
 
-    async travelMatrix(origins, destinations, vehicle) {
+    async travelMatrix(origins, destinations, vehicle, opts = {}) {
+      const traffic = opts.traffic !== false && trafficAware(vehicle);
       if (!origins.length || !destinations.length) return origins.map(() => []);
       if (origins.length * destinations.length > MAX_MATRIX_ELEMENTS) throw new MapsError(`Ask for at most ${MAX_MATRIX_ELEMENTS} pairs at a time`, 400);
       const elements = (await post("/distanceMatrix/v2:computeRouteMatrix", "originIndex,destinationIndex,duration,distanceMeters,condition", {
         origins: origins.map((p) => ({ waypoint: waypoint(p) })),
         destinations: destinations.map((p) => ({ waypoint: waypoint(p) })),
         travelMode: MODE[vehicle],
-        ...(trafficAware(vehicle) ? { routingPreference: "TRAFFIC_AWARE" } : {}),
+        ...(traffic ? { routingPreference: "TRAFFIC_AWARE" } : {}),
       })) as { originIndex?: number; destinationIndex?: number; duration?: string; distanceMeters?: number; condition?: string }[];
       const out: (Travel | null)[][] = origins.map(() => destinations.map(() => null));
       for (const e of Array.isArray(elements) ? elements : []) {
@@ -64,7 +65,7 @@ export function googleMaps(apiKey: string, fetchImpl: typeof fetch = (input, ini
         const j = e.destinationIndex ?? 0;
         const seconds = secondsOf(e.duration);
         if (e.condition !== "ROUTE_EXISTS" || seconds === null || !out[i] || j >= destinations.length) continue;
-        out[i]![j] = { seconds, meters: e.distanceMeters ?? 0, source: "traffic" };
+        out[i]![j] = { seconds, meters: e.distanceMeters ?? 0, source: traffic ? "traffic" : "road" };
       }
       return out;
     },

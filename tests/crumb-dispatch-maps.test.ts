@@ -55,6 +55,13 @@ describe("Google provider", () => {
     expect(sent.origins[0].waypoint.location.latLng).toEqual({ latitude: roushdy.lat, longitude: roushdy.lng });
   });
 
+  it("leaves out live traffic when asked, which Google bills at its lower rate", async () => {
+    const f = fakeFetch(() => [{ originIndex: 0, destinationIndex: 0, duration: "600s", distanceMeters: 3000, condition: "ROUTE_EXISTS" }]);
+    const times = await googleMaps("k", f.impl).travelMatrix([roushdy], [smouha], "motorbike", { traffic: false });
+    expect(times).toEqual([[{ seconds: 600, meters: 3000, source: "road" }]]);
+    expect(JSON.parse(f.calls[0]!.init!.body as string).routingPreference).toBeUndefined();
+  });
+
   it("never lets Google reorder a run's stops", async () => {
     const f = fakeFetch(() => ({ routes: [{ duration: "900s", distanceMeters: 5000, polyline: { encodedPolyline: "abc" }, legs: [{ duration: "400s", distanceMeters: 2000 }, { duration: "500s", distanceMeters: 3000 }] }] }));
     const r = await googleMaps("k", f.impl).route([roushdy, smouha, roushdy], "car");

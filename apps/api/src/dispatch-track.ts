@@ -22,6 +22,7 @@ import { schema, type Db } from "@menu/db";
 import { activeModules } from "./accounts";
 import { newSecret } from "./auth/sessions";
 import { settingValues } from "./dispatch-fleet";
+import { travelMinutes } from "./dispatch-travel";
 import { sha256 } from "./ids";
 
 const {
@@ -205,7 +206,8 @@ export async function trackingView(db: Db, task: Task, now = new Date()): Promis
   }
   const othersFirst = before.length;
 
-  // The estimate: straight-line travel, so opening the page never costs a maps request.
+  // Opening the page never costs a maps request: the branch-to-customer leg uses the order's maps
+  // snapshot when it has one, and everything else (the driver's GPS, other stops) straight lines.
   const minutes = (a: LatLng, b: LatLng) => estimateTravel(a, b, vehicle).seconds / 60;
   let estimate: Date | null = null;
   let stage: EtaStage = "before_assignment";
@@ -221,10 +223,10 @@ export async function trackingView(db: Db, task: Task, now = new Date()): Promis
         if (p) at = p;
       }
       estimate = new Date(now.getTime() + (total + minutes(at, destination)) * 60_000);
-    } else estimate = predictedDeliveryAt(task, now, settings["dispatch.travel_minutes"]);
+    } else estimate = predictedDeliveryAt(task, now, travelMinutes(task, settings["dispatch.travel_minutes"]));
   } else if (task.deliveryState === "planning" || task.deliveryState === "assigned" || task.deliveryState === "at_pickup") {
     stage = task.deliveryState === "planning" ? "before_assignment" : "assigned";
-    const travel = pickupPoint && destination ? minutes(pickupPoint, destination) : settings["dispatch.travel_minutes"];
+    const travel = task.travelSeconds != null ? task.travelSeconds / 60 : pickupPoint && destination ? minutes(pickupPoint, destination) : settings["dispatch.travel_minutes"];
     estimate = predictedDeliveryAt(task, now, travel);
     // An assigned driver still has to reach the branch.
     if (stage === "assigned" && gps && pickupPoint && task.deliveryState === "assigned") {

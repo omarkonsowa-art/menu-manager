@@ -104,6 +104,12 @@ export const dispatchDeliveryTasks = dispatch.table(
     slaCriticalAt: timestamp("sla_critical_at", { withTimezone: true }),
     pickedUpAt: timestamp("picked_up_at", { withTimezone: true }),
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    /**
+     * Branch-to-customer travel time, looked up once per order (the maps "snapshot") and used for
+     * the predicted delivery until pickup. Null until looked up, or while either point is unknown.
+     */
+    travelSeconds: integer("travel_seconds"),
+    travelSource: text("travel_source", { enum: ["traffic", "road", "estimate"] }),
     /** Cash to collect at the door, in minor units (0 when prepaid). */
     codAmount: integer("cod_amount").notNull().default(0),
     capacityUnits: integer("capacity_units").notNull().default(1),
