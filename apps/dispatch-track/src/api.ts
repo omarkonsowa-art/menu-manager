@@ -34,6 +34,7 @@ export interface Tracking {
   map: { driver: (LatLng & { approximate: boolean; recordedAt: string }) | null; destination: LatLng | null } | null;
   can: { shareLocation: boolean; editInstructions: boolean; sayComing: boolean };
   instructions: Instructions;
+  pin: string | null;
   updatedAt: string;
 }
 

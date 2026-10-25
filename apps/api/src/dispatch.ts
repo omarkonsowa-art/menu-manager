@@ -4,6 +4,7 @@ import { ASSIGNMENT, DELIVERY, KITCHEN, RUN, SHIFT, TransitionError, canTransiti
 import { schema, type Db } from "@menu/db";
 import { recordEvents } from "./events";
 import { assertCashSettled, recordCollection } from "./dispatch-cod";
+import { checkDeliveryPin, pinAtPickup, withoutPin } from "./dispatch-pin";
 import { travelMinutes } from "./dispatch-travel";
 import { assertInternalFleet, driverBranches, pooledDriverIds, protectionWarning, settingValues } from "./dispatch-fleet";
 
@@ -292,9 +293,12 @@ export async function runAction(db: Db, organizationId: string, runId: string, a
 
 /**
  * A driver or dispatcher action on one delivery task, from pickup to the door. Picking up the
- * first order starts the run; resolving the last one completes it.
+ * first order starts the run; resolving the last one completes it. Completing an order that has a
+ * delivery PIN needs the customer's PIN (see dispatch-pin.ts).
  */
-export async function taskAction(db: Db, organizationId: string, taskId: string, action: Exclude<DeliveryAction, "ASSIGN" | "UNASSIGN">, expectedVersion: number, actor: Actor, reason?: string): Promise<{ state: DeliveryState; version: number }> {
+export async function taskAction(db: Db, organizationId: string, taskId: string, action: Exclude<DeliveryAction, "ASSIGN" | "UNASSIGN">, expectedVersion: number, actor: Actor, reason?: string, pin?: unknown): Promise<{ state: DeliveryState; version: number }> {
+  // Before the transaction, so a wrong PIN still counts when the completion fails.
+  const proof = action === "COMPLETE_DELIVERY" ? await checkDeliveryPin(db, organizationId, taskId, pin) : null;
   return db.transaction(async (tx) => {
     const task = await taskOf(tx as Tx, organizationId, taskId);
     const next = step(() => transition(DELIVERY, task.deliveryState, action));
@@ -316,6 +320,7 @@ export async function taskAction(db: Db, organizationId: string, taskId: string,
     const set: Partial<typeof dispatchDeliveryTasks.$inferInsert> = { deliveryState: next };
     if (action === "PICK_UP") {
       set.pickedUpAt = now;
+      set.deliveryPin = await pinAtPickup(tx as unknown as Db, task);
       if (!isTerminal(KITCHEN, task.kitchenState)) set.kitchenState = "handed_off";
       if (run.state === "locked") await saveRun(tx as Tx, run.id, run.version, { state: step(() => transition(RUN, run.state, "START")), startedAt: now });
       if (assignment.state === "locked") await tx.update(dispatchAssignments).set({ state: step(() => transition(ASSIGNMENT, assignment.state, "START")), updatedAt: now }).where(eq(dispatchAssignments.id, assignment.id));
@@ -325,11 +330,12 @@ export async function taskAction(db: Db, organizationId: string, taskId: string,
     if (action === "COMPLETE_DELIVERY" || action === "FAIL_DELIVERY") {
       if (action === "COMPLETE_DELIVERY") {
         set.deliveredAt = now;
+        if (proof === "pin") set.pinVerifiedAt = now;
         await recordCollection(tx as Tx, task, run.driverId, actor);
       }
       await tx.update(dispatchAssignments).set({ state: step(() => transition(ASSIGNMENT, assignment.state, "COMPLETE")), reason: reason ?? null, updatedAt: now }).where(eq(dispatchAssignments.id, assignment.id));
       await tx.update(dispatchStops).set({ completedAt: now }).where(and(eq(dispatchStops.runId, run.id), eq(dispatchStops.deliveryTaskId, taskId)));
-      events.push(makeEvent({ ...base, type: "DELIVERY_COMPLETED", entityId: task.orderId, after: { outcome: action === "COMPLETE_DELIVERY" ? "delivered" : "failed" }, metadata: meta, reason: reason ?? null }));
+      events.push(makeEvent({ ...base, type: "DELIVERY_COMPLETED", entityId: task.orderId, after: { outcome: action === "COMPLETE_DELIVERY" ? "delivered" : "failed", proof }, metadata: meta, reason: reason ?? null }));
     }
     const version = await saveTask(tx as Tx, taskId, expectedVersion, set);
     if (action === "COMPLETE_DELIVERY" || action === "FAIL_DELIVERY") await finishRunIfDone(tx as Tx, run.id);
@@ -372,11 +378,12 @@ export async function openTasks(db: Db, organizationId: string, branchId: string
     const t = r.task;
     const predicted = predictedDeliveryAt(t, now, travelMinutes(t, settings["dispatch.travel_minutes"]));
     const readyWait = readyWaitMinutes(t, now);
-    if (!t.slaTargetAt || !t.slaWarningAt || !t.slaCriticalAt) return { ...r, sla: null, predictedDeliveryAt: predicted, readyWaitMinutes: readyWait, rescue: null, queue: queueOf(t, null) };
+    const out = { ...r, task: withoutPin(t) };
+    if (!t.slaTargetAt || !t.slaWarningAt || !t.slaCriticalAt) return { ...out, sla: null, predictedDeliveryAt: predicted, readyWaitMinutes: readyWait, rescue: null, queue: queueOf(t, null) };
     const snapshot = { targetAt: t.slaTargetAt, warningAt: t.slaWarningAt, criticalAt: t.slaCriticalAt };
     const sla = slaStatus(snapshot, now);
     const rescue = rescueCause(sla, predicted, snapshot, readyWait, settings["dispatch.max_ready_wait_minutes"]);
-    return { ...r, sla, predictedDeliveryAt: predicted, readyWaitMinutes: readyWait, rescue, queue: queueOf(t, rescue) };
+    return { ...out, sla, predictedDeliveryAt: predicted, readyWaitMinutes: readyWait, rescue, queue: queueOf(t, rescue) };
   });
 }
 

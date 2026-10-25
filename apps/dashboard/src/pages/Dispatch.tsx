@@ -12,6 +12,9 @@ type Queue = "at_risk" | "ready_unassigned" | "preparing" | "assigned" | "on_rou
 type SlaState = "healthy" | "warning" | "critical" | "late";
 type Rescue = "predicted_late" | "sla_critical" | "ready_wait";
 
+/** Mirrors PIN_MAX_ATTEMPTS in @crumb/dispatch: past it, only a dispatcher can finish the order. */
+const PIN_MAX_ATTEMPTS = 5;
+
 export interface DispatchTask {
   task: {
     id: string;
@@ -23,6 +26,8 @@ export interface DispatchTask {
     version: number;
     instructions: { floor?: string; apartment?: string; landmark?: string; callOnArrival?: boolean } | null;
     customerComingAt: string | null;
+    /** Whether the order needs the customer's delivery PIN; staff never see the PIN itself. */
+    pin: { needed: boolean; waived: boolean; verified: boolean; attempts: number } | null;
   };
   order: { id: string; externalRef: string | null; total: number; placedAt: string };
   sla: { state: SlaState; remainingMinutes: number } | null;
@@ -181,6 +186,7 @@ export function Dispatch() {
   const [picked, setPicked] = useState<string[]>([]);
   const [blocked, setBlocked] = useState<{ driverId: string; taskIds: string[] } | null>(null);
   const [reason, setReason] = useState("");
+  const [skipPin, setSkipPin] = useState<{ taskId: string; reason: string } | null>(null);
   const action = useAction();
   const mayAssign = can("dispatch.assign");
   const mayBatch = can("dispatch.batch");
@@ -227,6 +233,11 @@ export function Dispatch() {
     else await reload();
   };
   const kitchen = (x: DispatchTask, act: "START_PREPARATION" | "MARK_READY") => action.run(() => api("POST", `/dispatch/tasks/${x.task.id}/kitchen`, { action: act, version: x.task.version })).then(reload);
+  const pinAction = (taskId: string, act: "REQUIRE" | "WAIVE", why?: string) =>
+    action.run(() => api("POST", `/dispatch/tasks/${taskId}/pin`, { action: act, ...(why ? { reason: why } : {}) })).then(() => {
+      setSkipPin(null);
+      return reload();
+    });
   const decideMove = (m: LocationUpdate, act: "APPROVE" | "REJECT") => action.run(() => api("POST", `/dispatch/location-updates/${m.id}/actions`, { action: act })).then(reload);
   const startShift = (d: DispatchDriver) => action.run(() => api("POST", `/dispatch/drivers/${d.driver.id}/shifts`, { branchId })).then(reload);
   const shiftAction = (d: DispatchDriver, act: "START_BREAK" | "END_BREAK" | "END_SHIFT") => action.run(() => api("POST", `/dispatch/shifts/${d.shift!.id}/actions`, { action: act })).then(reload);
@@ -310,6 +321,41 @@ export function Dispatch() {
                     </p>
                     {instructionsLine(x) && <p className="small">{instructionsLine(x)}</p>}
                     {x.task.customerComingAt && <p className="small"><span className="pill ok">{t("Customer is coming")}</span></p>}
+                    {x.task.pin?.needed && (
+                      <p className="small">
+                        <span className={x.task.pin.attempts >= PIN_MAX_ATTEMPTS ? "pill danger" : "pill"}>{x.task.pin.attempts >= PIN_MAX_ATTEMPTS ? t("Too many wrong PINs") : t("Delivery PIN needed")}</span>
+                      </p>
+                    )}
+                    {x.task.pin?.waived && <p className="small"><span className="pill">{t("PIN skipped")}</span></p>}
+                    {mayAssign && skipPin?.taskId === x.task.id ? (
+                      <form
+                        className="row-end inline"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void pinAction(x.task.id, "WAIVE", skipPin.reason.trim());
+                        }}
+                      >
+                        <input value={skipPin.reason} onChange={(e) => setSkipPin({ taskId: x.task.id, reason: e.target.value })} placeholder={t("Why skip the PIN")} aria-label={t("Why skip the PIN")} required />
+                        <button className="primary small-button" disabled={action.busy || !skipPin.reason.trim()}>
+                          {t("Skip PIN")}
+                        </button>
+                        <button type="button" className="ghost small-button" onClick={() => setSkipPin(null)}>
+                          {t("Cancel")}
+                        </button>
+                      </form>
+                    ) : mayAssign ? (
+                      <div className="row-end inline">
+                        {x.task.pin?.needed ? (
+                          <button className="ghost small-button" disabled={action.busy} onClick={() => setSkipPin({ taskId: x.task.id, reason: "" })}>
+                            {t("Skip PIN")}
+                          </button>
+                        ) : (
+                          <button className="ghost small-button" disabled={action.busy} onClick={() => void pinAction(x.task.id, "REQUIRE")}>
+                            {t("Ask for a PIN")}
+                          </button>
+                        )}
+                      </div>
+                    ) : null}
                     {data.moves
                       .filter((m) => m.deliveryTaskId === x.task.id)
                       .map((m) => (

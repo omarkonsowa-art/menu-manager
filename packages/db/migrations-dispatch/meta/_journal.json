@@ -43,6 +43,13 @@
       "when": 1792943696050,
       "tag": "0005_dispatch_location_updates",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1792956786680,
+      "tag": "0006_dispatch_delivery_pin",
+      "breakpoints": true
     }
   ]
 }

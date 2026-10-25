@@ -37,13 +37,13 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   /** After each change, tell the branches it touched (live updates). */
   app.use("/dispatch/*", liveChanges(deps.live));
 
-  /** Service errors carry an HTTP status (400, 404, 409); anything else is a bug and stays a 500. */
+  /** Service errors carry an HTTP status (400, 404, 409, 422); anything else is a bug and stays a 500. */
   const service = async <T>(fn: () => Promise<T>): Promise<T> => {
     try {
       return await fn();
     } catch (err) {
       const status = (err as { status?: number }).status;
-      if (status === 400 || status === 404 || status === 409) throw new HTTPException(status, { message: (err as Error).message });
+      if (status === 400 || status === 404 || status === 409 || status === 422) throw new HTTPException(status, { message: (err as Error).message });
       throw err;
     }
   };
@@ -233,12 +233,12 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.post("/dispatch/tasks/:taskId/actions", async (c) => {
     const { p, orgId, actor } = ctx(c);
     const taskId = c.req.param("taskId");
-    const b = await body<{ action: TaskStep; version: number; reason: string }>(c);
+    const b = await body<{ action: TaskStep; version: number; reason: string; pin: string }>(c);
     const action = oneOf(b.action, TASK_STEPS, "action");
     const v = version(b.version);
     await demandOn(p, "dispatch.assign", [await service(() => taskBranchId(db, orgId, taskId))]);
     noteTasks([taskId]);
-    return c.json(await service(() => taskAction(db, orgId, taskId, action, v, actor, reasonOf(b.reason))));
+    return c.json(await service(() => taskAction(db, orgId, taskId, action, v, actor, reasonOf(b.reason), b.pin)));
   });
 
   /* ----- runs ----- */

@@ -16,6 +16,7 @@ import {
   instructionsEditable,
   locationChange,
   MAX_LOCATION_UPDATES,
+  pinVisible,
   type CustomerStatus,
   type EtaStage,
   type LatLng,
@@ -163,6 +164,8 @@ export interface TrackingView {
   /** What the customer may change now (sections 22, 23 and 33). */
   can: { shareLocation: boolean; editInstructions: boolean; sayComing: boolean };
   instructions: DeliveryInstructions;
+  /** The delivery PIN to give the driver, only while the food is on its way (sections 28 and 29). */
+  pin: string | null;
   updatedAt: string;
 }
 
@@ -322,6 +325,7 @@ export async function trackingView(db: Db, task: Task, now = new Date()): Promis
       sayComing: notices.includes("driver_trying_to_reach_you"),
     },
     instructions: task.instructions ?? {},
+    pin: task.deliveryPin && !task.pinWaivedAt && pinVisible(task.deliveryState) ? task.deliveryPin : null,
     updatedAt: now.toISOString(),
   };
 }

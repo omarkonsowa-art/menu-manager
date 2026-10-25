@@ -130,6 +130,15 @@ export const dispatchDeliveryTasks = dispatch.table(
     instructions: jsonb("instructions").$type<DeliveryInstructions>(),
     /** When the customer answered "I'm coming" to a driver who couldn't reach them (section 33). */
     customerComingAt: timestamp("customer_coming_at", { withTimezone: true }),
+    /**
+     * Delivery PIN (Customer PRD sections 28, 29 and 80): four digits the customer gives the driver,
+     * set at pickup by the branch's rule or earlier by a dispatcher. Null when the order needs none.
+     * A dispatcher can waive it (the fallback when the customer can't find it).
+     */
+    deliveryPin: text("delivery_pin"),
+    pinAttempts: integer("pin_attempts").notNull().default(0),
+    pinVerifiedAt: timestamp("pin_verified_at", { withTimezone: true }),
+    pinWaivedAt: timestamp("pin_waived_at", { withTimezone: true }),
     capacityUnits: integer("capacity_units").notNull().default(1),
     version: integer("version").notNull().default(1),
     createdAt: createdAt(),

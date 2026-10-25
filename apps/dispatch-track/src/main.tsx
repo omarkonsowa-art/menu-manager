@@ -147,6 +147,14 @@ function Order({ view, t, lang, now, token, onView }: { view: Tracking; t: T; la
         {status === "delivered" && view.deliveredAt ? <p className="muted">{t("deliveredAt", { time: time(lang, view.deliveredAt) })}</p> : null}
       </section>
 
+      {view.pin ? (
+        <section className="card pin" aria-labelledby="pin-title">
+          <p id="pin-title" className="muted">{t("pinTitle")}</p>
+          <p className="pin-value" dir="ltr">{view.pin}</p>
+          <p>{t("pinHint")}</p>
+        </section>
+      ) : null}
+
       {view.notices.filter((n) => n !== "location_unavailable" || !!map).map((n) => (
         <div key={n} className={`card notice ${CALM_NOTICES.has(n) ? "" : "warn"}`} role="status">
           <p>{t(n)}</p>

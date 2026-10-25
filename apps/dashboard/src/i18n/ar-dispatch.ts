@@ -63,6 +63,12 @@ export const DISPATCH: Dictionary = {
   "The customer sent a new drop-off point.": "العميل أرسل مكان تسليم جديد.",
   "Use new point": "اعتماد المكان الجديد",
   "Keep the old one": "الإبقاء على القديم",
+  "Delivery PIN needed": "يحتاج رمز التوصيل",
+  "Too many wrong PINs": "محاولات رمز خاطئة كثيرة",
+  "PIN skipped": "تم تخطي الرمز",
+  "Ask for a PIN": "طلب رمز توصيل",
+  "Skip PIN": "تخطي الرمز",
+  "Why skip the PIN": "سبب تخطي الرمز",
   "{n} m": "{n} متر",
   "{n} km": "{n} كم",
 

@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { audit } from "../audit";
 import { branchTarget, demand } from "../auth/access";
 import { taskBranchId } from "../dispatch";
+import { pinAction } from "../dispatch-pin";
 import { customerComing, customerInstructions, customerLocation, decideLocationUpdate, getLocationUpdate, issueTrackingLink, noteOpened, pendingLocationUpdates, revokeTrackingLinks, taskForToken, trackingView } from "../dispatch-track";
 import { liveChanges, noteBranches, noteTasks } from "../live";
 import { validLatLng } from "@crumb/dispatch";
@@ -60,6 +61,27 @@ export function registerTrackRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
    * A moved drop-off point waiting for a dispatcher (Customer PRD section 24). Approving makes it
    * the point the driver, the ETA and the optimizer use. Either way it's audited.
    */
+  /**
+   * A dispatcher asks for a delivery PIN on an open order, or waives it when the customer can't find
+   * theirs (Customer PRD sections 80 and 85). Waiving needs a reason. Needs dispatch.assign; audited.
+   */
+  app.post("/dispatch/tasks/:taskId/pin", async (c) => {
+    const p = merchant(c);
+    const orgId = p.user.organizationId!;
+    const taskId = c.req.param("taskId");
+    const b = await c.req.json<{ action?: unknown; reason?: unknown }>().catch(() => ({}) as { action?: unknown; reason?: unknown });
+    if (b.action !== "REQUIRE" && b.action !== "WAIVE") throw new HTTPException(400, { message: "action must be REQUIRE or WAIVE" });
+    const branchId = await service(() => taskBranchId(db, orgId, taskId));
+    demand(p, "dispatch.assign", await branchTarget(db, p, branchId));
+    const reason = typeof b.reason === "string" && b.reason.trim() ? b.reason.trim().slice(0, 500) : undefined;
+    if (b.action === "WAIVE" && !reason) throw new HTTPException(400, { message: "Say why the PIN is being skipped" });
+    const { before, after } = await service(() => pinAction(db, orgId, taskId, b.action as "REQUIRE" | "WAIVE"));
+    noteBranches([branchId]);
+    noteTasks([taskId]);
+    await audit(db, { ...actorOf(p), action: `dispatch.pin.${b.action === "REQUIRE" ? "require" : "waive"}`, entity: "delivery_task", entityId: taskId, branchId, before, after: { ...after, reason: reason ?? null } });
+    return c.json(after);
+  });
+
   app.get("/dispatch/branches/:branchId/location-updates", async (c) => {
     const p = merchant(c);
     const branchId = c.req.param("branchId");

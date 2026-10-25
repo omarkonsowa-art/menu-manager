@@ -57,6 +57,9 @@ const S = {
   save: { en: "Save", ar: "حفظ" },
   saved: { en: "Saved", ar: "تم الحفظ" },
   tooLate: { en: "Your order is already on its way. Please call the restaurant.", ar: "طلبك في الطريق بالفعل. يرجى الاتصال بالمطعم." },
+  // Delivery PIN (section 28).
+  pinTitle: { en: "Delivery PIN", ar: "رمز التوصيل" },
+  pinHint: { en: "Give this PIN to your driver when your order arrives.", ar: "أعطِ هذا الرمز للسائق عند وصول طلبك." },
   // Driver (sections 18 and 19).
   driverIs: { en: "{name} is delivering your order", ar: "{name} يوصّل طلبك" },
   driverAnon: { en: "Your driver is delivering your order", ar: "السائق يوصّل طلبك" },
