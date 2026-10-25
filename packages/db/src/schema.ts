@@ -16,8 +16,8 @@ import { sql } from "drizzle-orm";
 
 /*
  * Crumb Core's own Postgres schema (vault: platform/Crumb Core build plan). The tenant tree,
- * people, access and audit tables moved here in step 6 (migration 0030); public keeps a view of
- * each under its old name for one release, so a Worker still on the previous code keeps working.
+ * people, access and audit tables moved here in step 6 (migration 0030). The views left under
+ * their old names in public for that deploy were dropped in migration 0034.
  */
 export const core = pgSchema("core");
 
