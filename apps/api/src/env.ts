@@ -31,6 +31,8 @@ export interface ApiDeps {
   usage?: UsageSources;
   /** Crumb Dispatch maps and travel times. Missing: straight-line estimates and no basemap. */
   maps?: DispatchMaps;
+  /** Base URL of Crumb Dispatch customer tracking (apps/dispatch-track), for links. Missing: links can't be issued. */
+  trackBaseUrl?: string;
   /** Crumb Dispatch live updates (apps/dispatch-live). Missing: nothing is pushed and sockets answer 503. */
   live?: LiveUpdates;
 }

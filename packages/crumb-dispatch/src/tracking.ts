@@ -1,0 +1,104 @@
+/**
+ * Customer tracking (vault: specs/Crumb Dispatch Customer PRD). Pure rules: how the internal
+ * kitchen, delivery and exception states read to the customer, the ETA range they see, and how
+ * precisely they see the driver. The API loads the data; nothing here knows about other customers.
+ */
+
+import { haversineMeters, type LatLng } from "./maps";
+import type { DeliveryState, KitchenState } from "./states";
+
+/** What the customer is told (section 9). Soft assignments never show: only a locked run is "driver assigned". */
+export const CUSTOMER_STATUSES = ["confirmed", "preparing", "ready", "driver_assigned", "on_the_way", "arriving", "arrived", "delivered", "failed", "cancelled"] as const;
+export type CustomerStatus = (typeof CUSTOMER_STATUSES)[number];
+
+/** The steps on the page's timeline (section 8). */
+export const TIMELINE = ["confirmed", "preparing", "driver_assigned", "on_the_way", "delivered"] as const;
+
+/** "Arriving" once the driver is this close in time (section 9). */
+export const ARRIVING_MINUTES = 5;
+/** Farther than this the driver's position is rounded to about 100 m (section 17). */
+export const EXACT_WITHIN_METERS = 1000;
+
+export function customerStatus(t: { deliveryState: DeliveryState; kitchenState: KitchenState }, minutesAway: number | null): CustomerStatus {
+  switch (t.deliveryState) {
+    case "cancelled":
+    case "failed":
+    case "delivered":
+      return t.deliveryState;
+    case "at_customer":
+      return "arrived";
+    case "picked_up":
+      return minutesAway !== null && minutesAway <= ARRIVING_MINUTES ? "arriving" : "on_the_way";
+    case "assigned":
+    case "at_pickup":
+      return "driver_assigned";
+    case "planning":
+      return t.kitchenState === "queued" ? "confirmed" : t.kitchenState === "preparing" ? "preparing" : "ready";
+  }
+}
+
+/** How far along the timeline a status is (0-based); ended orders that weren't delivered stay where they stopped. */
+export function timelineStep(s: CustomerStatus): number {
+  switch (s) {
+    case "confirmed":
+    case "cancelled":
+      return 0;
+    case "preparing":
+    case "ready":
+      return 1;
+    case "driver_assigned":
+      return 2;
+    case "on_the_way":
+    case "arriving":
+    case "arrived":
+    case "failed":
+      return 3;
+    case "delivered":
+      return 4;
+  }
+}
+
+/** Where the order is for the ETA (section 11): each stage knows more, so its range is narrower. */
+export type EtaStage = "before_assignment" | "assigned" | "picked_up";
+
+const MIN = 60_000;
+const WIDTH: Record<EtaStage, number> = { before_assignment: 10, assigned: 8, picked_up: 4 };
+
+/**
+ * The arrival window shown to the customer (sections 10 to 12): a range around the estimate, wider
+ * when less is known or the driver's GPS is stale. Far out its middle snaps to 5-minute marks, so it
+ * doesn't jump with every minute of noise; within 10 minutes it moves by the minute.
+ */
+export function etaRange(stage: EtaStage, estimate: Date, now: Date, gpsStale = false): { earliest: Date; latest: Date } {
+  const remaining = Math.max(0, (estimate.getTime() - now.getTime()) / MIN);
+  let width = WIDTH[stage];
+  if (stage === "picked_up") width = Math.min(8, Math.max(2, Math.round(remaining / 4)));
+  if (gpsStale) width += 4;
+  const step = (remaining > 10 ? 5 : 1) * MIN;
+  const center = Math.round(estimate.getTime() / step) * step;
+  const half = Math.ceil(((width / 2) * MIN) / step) * step;
+  const earliest = Math.max(now.getTime(), center - half);
+  const latest = Math.max(earliest + step, center + half);
+  return { earliest: new Date(earliest), latest: new Date(latest) };
+}
+
+/**
+ * Late enough to tell the customer (sections 9 and 14): the estimate is past the promise made at
+ * acceptance (the SLA target) by the threshold. The internal SLA itself never moves (section 13).
+ */
+export function isDelayed(estimate: Date, promisedAt: Date | null, thresholdMinutes: number): boolean {
+  return !!promisedAt && estimate.getTime() - promisedAt.getTime() > thresholdMinutes * MIN;
+}
+
+/**
+ * The driver's position as the customer may see it (section 17): about 100 m precision until the
+ * driver is within EXACT_WITHIN_METERS, then exact.
+ */
+export function customerDriverPosition(driver: LatLng, destination: LatLng | null): LatLng & { approximate: boolean } {
+  if (destination && haversineMeters(driver, destination) <= EXACT_WITHIN_METERS) return { lat: driver.lat, lng: driver.lng, approximate: false };
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  return { lat: round(driver.lat), lng: round(driver.lng), approximate: true };
+}
+
+/** First name only (section 18): never the full name, and nothing at all when the name is empty. */
+export const driverFirstName = (name: string | null | undefined): string | null => name?.trim().split(/\s+/)[0] || null;

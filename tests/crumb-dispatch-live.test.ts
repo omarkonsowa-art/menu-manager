@@ -261,10 +261,20 @@ describe("Dispatch live updates in the API", () => {
     const run = await dispatcher<{ run: { version: number } }>("GET", `/dispatch/runs/${runId}`);
     published.length = 0;
     await dispatcher("POST", `/dispatch/runs/${runId}/actions`, { action: "LOCK", version: run.run.version });
-    expect(published).toHaveLength(1);
+    expect(published.map((p) => p.topic)).toEqual([`branch:${seed.branchA.id}`, `track:${task.id}`]);
     const [changed] = published[0]!.messages;
     expect(changed).toMatchObject({ type: "changed", branchId: seed.branchA.id });
     expect((changed!.events as { type: string; entityId: string }[]).map((e) => [e.type, e.entityId])).toEqual([["DRIVER_ASSIGNED", orderId]]);
+    // The customer's page hears only that something changed, never the events.
+    expect(published[1]!.messages).toEqual([{ type: "changed" }]);
+
+    // Once the order is on the way, the driver moving reloads the customer's map, without a replay.
+    await dispatcher("POST", `/dispatch/tasks/${task.id}/kitchen`, { action: "MARK_READY", version: task.version + 1 });
+    const fresh = (await dbHandle.db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.id, task.id)))[0]!;
+    await dispatcher("POST", `/dispatch/tasks/${task.id}/actions`, { action: "PICK_UP", version: fresh.version });
+    published.length = 0;
+    await dispatcher("POST", `/dispatch/drivers/${driverId}/locations`, { points: [{ lat: 31.22, lng: 29.92, recordedAt: new Date().toISOString() }] });
+    expect(published.find((p) => p.topic === `track:${task.id}`)?.messages).toEqual([{ type: "changed", ephemeral: true }]);
   });
 
   it("stays quiet about refused changes and reads", async () => {

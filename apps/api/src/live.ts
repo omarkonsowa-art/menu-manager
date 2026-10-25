@@ -7,7 +7,8 @@ import type { AppEnv } from "./env";
  * Crumb Dispatch live updates (milestone step 5). The apps/dispatch-live Worker keeps one Durable
  * Object per topic with its open WebSockets; this side decides who may listen and publishes
  * after each committed change. Topics: `branch:<id>` (dispatcher console), `driver:<id>` (driver
- * app) and `track:<id>` (customer tracking); only branch topics are served so far.
+ * app) and `track:<taskId>` (customer tracking); driver topics aren't served yet. A track topic only
+ * ever hears "changed": the page reloads its own filtered view, so nothing internal goes out on it.
  */
 
 /** One update. `ephemeral` ones (GPS) reach whoever listens now and are never replayed. */
@@ -43,6 +44,8 @@ export function liveUpdatesFrom(service: Fetcher): LiveUpdates {
 
 interface Scope {
   branches: Set<string>;
+  /** Delivery tasks whose customer tracking page should reload; `gps` when only the driver moved. */
+  tasks: Map<string, "changed" | "gps">;
   events: CrumbEvent[];
   locations: Map<string, LiveMessage>;
 }
@@ -52,6 +55,12 @@ const scope = new AsyncLocalStorage<Scope>();
 export function noteBranches(ids: Iterable<string>) {
   const s = scope.getStore();
   if (s) for (const id of ids) s.branches.add(id);
+}
+
+/** Delivery tasks a change touched, for their tracking pages. `gps` ones only had their driver move. */
+export function noteTasks(ids: Iterable<string>, kind: "changed" | "gps" = "changed") {
+  const s = scope.getStore();
+  if (s) for (const id of ids) if (s.tasks.get(id) !== "changed") s.tasks.set(id, kind);
 }
 
 /** Events a dispatch change recorded; published to their branch once the change has committed. */
@@ -67,7 +76,7 @@ export function noteLocation(driverId: string, point: { lat: number; lng: number
   s.locations.set(driverId, { type: "driver.location", ephemeral: true, driverId, lat: point.lat, lng: point.lng, heading: point.heading ?? null, speedKmh: point.speedKmh ?? null, accuracyM: point.accuracyM ?? null, recordedAt: point.recordedAt });
 }
 
-/** What each branch topic hears about one request. */
+/** What each branch and tracking topic hears about one request. */
 export function messagesFor(s: Scope): Map<string, LiveMessage[]> {
   const out = new Map<string, LiveMessage[]>();
   const branches = new Set([...s.branches, ...s.events.flatMap((e) => (e.branchId ? [e.branchId] : []))]);
@@ -78,6 +87,13 @@ export function messagesFor(s: Scope): Map<string, LiveMessage[]> {
     if (!gpsOnly) messages.push({ type: "changed", branchId, events: s.events.filter((e) => !e.branchId || e.branchId === branchId) });
     if (messages.length) out.set(`branch:${branchId}`, messages);
   }
+  const tasks = new Map(s.tasks);
+  for (const e of s.events) {
+    const taskId = (e.metadata as { deliveryTaskId?: unknown } | undefined)?.deliveryTaskId;
+    if (typeof taskId === "string") tasks.set(taskId, "changed");
+  }
+  // A driver moving is worth a reload of the map, but not a replay to a page that reconnects later.
+  for (const [taskId, kind] of tasks) out.set(`track:${taskId}`, [kind === "gps" ? { type: "changed", ephemeral: true } : { type: "changed" }]);
   return out;
 }
 
@@ -89,7 +105,7 @@ export function messagesFor(s: Scope): Map<string, LiveMessage[]> {
 export function liveChanges(live: LiveUpdates | undefined): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (!live || c.req.method === "GET") return next();
-    const s: Scope = { branches: new Set(), events: [], locations: new Map() };
+    const s: Scope = { branches: new Set(), tasks: new Map(), events: [], locations: new Map() };
     await scope.run(s, next);
     if (c.res.status >= 400) return;
     const work = Promise.all(

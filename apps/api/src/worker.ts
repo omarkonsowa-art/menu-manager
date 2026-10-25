@@ -28,6 +28,8 @@ export interface Env {
   SNAPSHOTS: R2Bucket;
   APP_BASE_URL: string;
   GUEST_BASE_URL: string;
+  /** Crumb Dispatch customer tracking (apps/dispatch-track), for tracking links. */
+  TRACK_BASE_URL?: string;
   EMAIL_FROM?: string;
   RESEND_API_KEY?: string;
   ANTHROPIC_API_KEY?: string;
@@ -67,6 +69,7 @@ export default {
         store,
         guestBaseUrl: env.GUEST_BASE_URL,
         appBaseUrl: env.APP_BASE_URL,
+        trackBaseUrl: env.TRACK_BASE_URL,
         mailer: mailerFromEnv(env),
         ai: aiImportFromEnv(strings(env)),
         secureCookies: true,

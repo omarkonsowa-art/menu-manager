@@ -1,0 +1,24 @@
+# Crumb Dispatch customer tracking Worker: the built page (dist/, from `npm run build:track`) as
+# static assets, with unknown paths (the /t/<token> links) falling back to index.html. Only /api/*
+# runs the small Worker in worker.ts, which hands /api/track/* to the API Worker over a service binding.
+name = "crumb-dispatch-track"
+main = "worker.ts"
+compatibility_date = "2026-09-01"
+workers_dev = false
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[env.staging]
+name = "crumb-dispatch-track-staging"
+workers_dev = true
+routes = [{ pattern = "track-test.crumblabs.app", custom_domain = true }]
+services = [{ binding = "API", service = "menu-api-staging" }]
+
+[env.production]
+name = "crumb-dispatch-track"
+routes = [{ pattern = "track.crumblabs.app", custom_domain = true }]
+services = [{ binding = "API", service = "menu-api" }]

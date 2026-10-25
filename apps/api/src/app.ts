@@ -46,6 +46,7 @@ import { registerCatalogRoutes, internalRef } from "./routes/catalog";
 import { registerDispatchRoutes } from "./routes/dispatch";
 import { registerDispatchMapRoutes } from "./routes/dispatch-maps";
 import { registerDriverRoutes } from "./routes/dispatch-driver";
+import { registerTrackRoutes } from "./routes/dispatch-track";
 import { BADGES, DIETARY, cleanTags, menuAt, priceAt } from "@menu/core";
 
 export { DEFAULT_THEME } from "./brands";
@@ -151,6 +152,7 @@ export function createApi(deps: ApiDeps) {
   registerDispatchRoutes(app, deps);
   registerDispatchMapRoutes(app, deps);
   registerDriverRoutes(app, deps);
+  registerTrackRoutes(app, deps);
 
   /* ----- brands and branches ----- */
 

@@ -1,0 +1,5 @@
+# The page's address carries the customer's tracking token: never send it on, never index it.
+/*
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex
+  X-Content-Type-Options: nosniff
