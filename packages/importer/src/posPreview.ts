@@ -12,6 +12,8 @@ export interface PosListMapping {
   name: string;
   branchId: string | null;
   channel: string;
+  /** The file's one price, charged at every branch (Foodics): not assigned to a branch. */
+  allBranches?: boolean;
 }
 
 export interface CatalogOptionRef {
@@ -82,6 +84,7 @@ export interface PosImportPreview {
   stats: { items: number; matched: number; suggested: number; unmatched: number; lists: number };
 }
 
+const DINE_IN = "dine_in";
 const SUGGEST_AT = 0.75;
 const SHOW_AT = 0.34;
 const toMinor = (p: number) => Math.round(p * 100);
@@ -89,15 +92,20 @@ const toMinor = (p: number) => Math.round(p * 100);
 export function buildPosPreview(menu: PosMenu, lists: PosListMapping[], brandBranchIds: string[], dishes: CatalogDishRef[]): PosImportPreview {
   const brandBranches = new Set(brandBranchIds);
   const mapped = new Map(lists.filter((l) => l.branchId && brandBranches.has(l.branchId)).map((l) => [l.listId, l]));
+  const everywhere = new Map(lists.filter((l) => l.allBranches).map((l) => [l.listId, l.channel || DINE_IN]));
   const catName = new Map(menu.categories.map((c) => [c.code, c.name]));
 
   // Items sold at this brand's branches, with their prices by channel and branch.
   const prices = new Map<string, Record<string, Record<string, number>>>();
   for (const p of menu.prices) {
+    if (p.price === null) continue;
     const l = mapped.get(p.listId);
-    if (!l || p.price === null) continue;
+    // A price every branch charges counts as each branch's price on the list's channel.
+    const ch = everywhere.get(p.listId);
+    const at = ch ? brandBranchIds.map((b) => [b, ch] as const) : l ? [[l.branchId!, l.channel] as const] : [];
+    if (!at.length) continue;
     const byChannel = prices.get(p.itemCode) ?? {};
-    (byChannel[l.channel] ??= {})[l.branchId!] = toMinor(p.price);
+    for (const [branchId, channel] of at) (byChannel[channel] ??= {})[branchId] = toMinor(p.price);
     prices.set(p.itemCode, byChannel);
   }
   const items = menu.items.filter((i) => prices.has(i.code) && !i.placeholder);
@@ -227,7 +235,7 @@ export function buildPosPreview(menu: PosMenu, lists: PosListMapping[], brandBra
     items: out,
     newGroups,
     unmatchedProducts: dishes.filter((d) => !linked.has(d.id)).map((d) => ({ productId: d.id, nameEn: d.nameEn, nameAr: d.nameAr })),
-    stats: { items: out.length, matched, suggested, unmatched: out.length - matched - suggested, lists: mapped.size },
+    stats: { items: out.length, matched, suggested, unmatched: out.length - matched - suggested, lists: mapped.size + (brandBranchIds.length ? everywhere.size : 0) },
   };
 }
 

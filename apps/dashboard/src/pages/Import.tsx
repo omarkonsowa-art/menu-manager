@@ -10,15 +10,16 @@ import { PosImport } from "./PosImport";
 import { Select } from "../Select";
 
 const SEVERITY = { error: "Must fix", warning: "Check", info: "Note" } as const;
-/** Excel sheets, including old .xls files such as Deyafa POS menu exports. */
-const SHEET = /\.xlsx?$/i;
+/** Files read without AI: Excel sheets, Deyafa POS menu exports (.xls) and Foodics products exports (.csv). */
+const SHEET = /\.(xlsx?|csv)$/i;
 const AI_TYPES = "application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp";
 
 /** What the person is importing from; it picks which files the file box offers and the help shown. */
 type Source = "excel" | "deyafa" | "ai" | "foodics";
-const ACCEPT: Record<Exclude<Source, "foodics">, string> = {
+const ACCEPT: Record<Source, string> = {
   excel: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   deyafa: ".xls,application/vnd.ms-excel",
+  foodics: ".csv,text/csv",
   ai: AI_TYPES,
 };
 /** Why a file can't be read, in the reader's language; the server's English when the reason is new. */
@@ -58,7 +59,7 @@ export function Import() {
   const [estimate, setEstimate] = useState<AiEstimate | null>(null);
   const [job, setJob] = useState<ImportJob | null>(null);
   const [posJob, setPosJob] = useState<PosImportJob | null>(null);
-  const [posDone, setPosDone] = useState<PosAcceptResult | null>(null);
+  const [posDone, setPosDone] = useState<(PosAcceptResult & { provider: PosImportJob["preview"]["provider"] }) | null>(null);
   const [accepted, setAccepted] = useState<{ created: number; updated: number; unchanged: number; priceChanges: unknown[] } | null>(null);
   const { busy, error, setError, run } = useAction();
   const ai = budget.data?.enabled ? budget.data : null;
@@ -179,17 +180,13 @@ export function Import() {
             <option value="ai" disabled={budget.data !== null && !ai}>
               {ai || !budget.data ? t("PDF or photos of the printed menu") : t("PDF or photos (not switched on yet)")}
             </option>
-            <option value="foodics" disabled>
-              {t("Foodics (coming soon)")}
-            </option>
+            <option value="foodics">{t("Foodics POS (.csv)")}</option>
           </Select>
         </label>
-        {source !== "foodics" && (
-          <label>
-            {source === "excel" ? t("Excel sheet") : source === "deyafa" ? t("Deyafa menu export") : t("PDF or photo")}
-            <input key={inputKey} type="file" accept={ACCEPT[source]} onChange={(e) => pick(e.target.files?.[0] ?? null)} />
-          </label>
-        )}
+        <label>
+          {source === "excel" ? t("Excel sheet") : source === "deyafa" ? t("Deyafa menu export") : source === "foodics" ? t("Foodics products export") : t("PDF or photo")}
+          <input key={inputKey} type="file" accept={ACCEPT[source]} onChange={(e) => pick(e.target.files?.[0] ?? null)} />
+        </label>
         {source === "excel" && (
           <div className="template-row">
             <small className="muted">{t("Sheet columns: Category English/Arabic, Plate English/Arabic Name, English/Arabic Description, Price, then Addition name/Arabic/price groups.")}</small>
@@ -199,6 +196,7 @@ export function Import() {
           </div>
         )}
         {source === "deyafa" && <small className="muted">{t("The menu export from Deyafa, as it comes. You'll match its price lists to your branches, then review the dishes before anything changes.")}</small>}
+        {source === "foodics" && <small className="muted">{t("The products export from Foodics (Menu → Products → Export), as it comes. Its price is every branch's price, and products ending in \"- Breadfast\" are the Breadfast price of the same dish. You'll review the dishes before anything changes.")}</small>}
         {source === "ai" && <small className="muted">{t("Photos and PDFs are read by Claude and every dish must be checked against the original.")}</small>}
 
         {estimate && (
@@ -258,13 +256,9 @@ export function Import() {
 
       {posDone && (
         <Notice kind="success">
-          {t("Deyafa prices imported: {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.", {
-            linked: posDone.linked,
-            prices: posDone.priceChanges.length,
-            branch: posDone.branchPrices,
-            channel: posDone.channelPrices,
-            groups: posDone.groupsAdded,
-          })}{" "}
+          {posDone.provider === "foodics"
+            ? t("Foodics prices imported: {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.", { linked: posDone.linked, prices: posDone.priceChanges.length, branch: posDone.branchPrices, channel: posDone.channelPrices, groups: posDone.groupsAdded })
+            : t("Deyafa prices imported: {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.", { linked: posDone.linked, prices: posDone.priceChanges.length, branch: posDone.branchPrices, channel: posDone.channelPrices, groups: posDone.groupsAdded })}{" "}
           <PublishLink brandId={brandId!} />
         </Notice>
       )}
@@ -276,7 +270,7 @@ export function Import() {
           job={posJob}
           onDiscard={() => setPosJob(null)}
           onDone={(r) => {
-            setPosDone(r);
+            setPosDone({ ...r, provider: posJob.preview.provider });
             setPosJob(null);
             pick(null);
           }}
