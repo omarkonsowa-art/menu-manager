@@ -8,6 +8,10 @@ export const DISPATCH: Dictionary = {
   Dispatch: "توزيع الطلبات",
   "Delivery orders at {branch} and the drivers who can take them. Updated {time}.": "طلبات التوصيل في {branch} والطيارين المتاحين لها. آخر تحديث {time}.",
   Refresh: "تحديث",
+  Live: "مباشر",
+  "Not live": "غير مباشر",
+  "Changes show here as they happen.": "التغييرات تظهر هنا فور حدوثها.",
+  "Reloads every 15 seconds.": "يتم التحديث كل 15 ثانية.",
   Orders: "الطلبات",
   Drivers: "الطيارين",
 

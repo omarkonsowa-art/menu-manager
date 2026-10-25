@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { ApiError, api, get } from "../api";
 import { useOrg } from "../Shell";
@@ -61,8 +61,68 @@ const DRIVER_LABEL: Record<DriverStatus, string> = {
   gps_stale: "No recent location",
 };
 
-/** How often the console reloads until live updates arrive. */
+/** How often the console reloads while it has no live connection (support view, or live updates not set up). */
 const REFRESH_MS = 15_000;
+/** Keep-alive on the live socket; the topic answers "ping" with "pong". */
+const PING_MS = 30_000;
+
+/**
+ * The branch's live updates (apps/dispatch-live through GET /dispatch/branches/:id/live). Calls
+ * onChange after each change at the branch, and on "reset" when missed updates are gone. Reconnects
+ * with ?since=<last seq> so nothing is missed, backing off up to a minute. Returns whether it's connected.
+ */
+function useLive(branchId: string, onChange: () => void): boolean {
+  const [open, setOpen] = useState(false);
+  const changed = useRef(onChange);
+  changed.current = onChange;
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let seq: number | null = null;
+    let tries = 0;
+    let stopped = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let ping: ReturnType<typeof setInterval> | undefined;
+    const connect = () => {
+      const url = new URL(`/api/dispatch/branches/${encodeURIComponent(branchId)}/live`, window.location.href);
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      if (seq !== null) url.searchParams.set("since", String(seq));
+      ws = new WebSocket(url);
+      // A socket from before a cleanup (another branch, or React's double effect in development) closes late; it changes nothing.
+      ws.onopen = () => {
+        if (stopped) return;
+        tries = 0;
+        setOpen(true);
+        ping = setInterval(() => ws?.readyState === WebSocket.OPEN && ws.send("ping"), PING_MS);
+      };
+      ws.onmessage = (e) => {
+        if (stopped || e.data === "pong") return;
+        let m: { type?: string; seq?: number };
+        try {
+          m = JSON.parse(String(e.data));
+        } catch {
+          return;
+        }
+        if (typeof m.seq === "number") seq = m.seq;
+        if (m.type === "changed" || m.type === "reset") changed.current();
+      };
+      ws.onclose = () => {
+        if (stopped) return;
+        clearInterval(ping);
+        setOpen(false);
+        retry = setTimeout(connect, Math.min(60_000, 1000 * 2 ** tries++));
+      };
+    };
+    connect();
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      clearInterval(ping);
+      ws?.close();
+      setOpen(false);
+    };
+  }, [branchId]);
+  return open;
+}
 
 const clock = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) : "—");
 
@@ -93,10 +153,12 @@ export function Dispatch() {
   const mayAssign = can("dispatch.assign");
   const mayBatch = can("dispatch.batch");
 
+  const live = useLive(branchId, () => void reload());
   useEffect(() => {
+    if (live) return;
     const id = setInterval(() => void reload(), REFRESH_MS);
     return () => clearInterval(id);
-  }, [reload]);
+  }, [reload, live]);
   useEffect(() => {
     setPicked([]);
     setBlocked(null);
@@ -144,7 +206,12 @@ export function Dispatch() {
       <div className="page-head">
         <div>
           <h1>{t("Dispatch")}</h1>
-          <p className="muted">{t("Delivery orders at {branch} and the drivers who can take them. Updated {time}.", { branch: nm(branch), time: clock(data.at.toISOString()) })}</p>
+          <p className="muted">
+            {t("Delivery orders at {branch} and the drivers who can take them. Updated {time}.", { branch: nm(branch), time: clock(data.at.toISOString()) })}
+            <span className={live ? "pill ok" : "pill"} title={live ? t("Changes show here as they happen.") : t("Reloads every 15 seconds.")}>
+              {live ? t("Live") : t("Not live")}
+            </span>
+          </p>
         </div>
         <button className="ghost" onClick={() => void reload()}>
           {t("Refresh")}
