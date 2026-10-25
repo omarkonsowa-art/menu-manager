@@ -1,0 +1,34 @@
+# Crumb Dispatch live updates: one Durable Object per topic holds the open WebSockets and the last
+# messages, so a dispatcher console (and later the driver app and customer tracking) hears about a
+# change the moment the API commits it.
+# No public route and no workers.dev URL: only the API Worker reaches it, through its DISPATCH_LIVE
+# service binding. The API checks who may listen before it hands a socket over, and publishes
+# after each change. Deploy it before the API (the binding needs it to exist). No secrets.
+name = "dispatch-live"
+main = "src/worker.ts"
+compatibility_date = "2026-09-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+[observability]
+enabled = true
+
+# SQLite-backed Durable Objects (the kind the Free plan allows too). Sockets use the hibernation
+# API, so an idle console costs nothing while no message is sent.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LiveTopic"]
+
+[env.staging]
+name = "dispatch-live-staging"
+
+[[env.staging.durable_objects.bindings]]
+name = "TOPICS"
+class_name = "LiveTopic"
+
+[env.production]
+name = "dispatch-live"
+
+[[env.production.durable_objects.bindings]]
+name = "TOPICS"
+class_name = "LiveTopic"

@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, ne } from "drizzle-orm";
-import { batchCandidates, isTerminal, DELIVERY, recommendDrivers, sequenceStops, simulate, type BatchRules, type Exclusion, type PlanDriver, type PlanStop, type PlanTask, type Point, type Vehicle } from "@crumb/dispatch";
+import { batchCandidates, isTerminal, DELIVERY, recommendDrivers, sequenceStops, simulate, type BatchRules, type Exclusion, type PlanDriver, type PlanStop, type DispatchSettings, type PlanTask, type Point, type Vehicle } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
 import { branchDrivers } from "./dispatch";
 import { protectionWarning, settingValues } from "./dispatch-fleet";
@@ -15,18 +15,15 @@ const { coreBranchLocations, coreLocations, coreOrders, coreAddresses, dispatchD
 const fail = (status: 400 | 404 | 409, message: string) => Object.assign(new Error(message), { status });
 const MINUTE = 60_000;
 
-/**
- * Stand-ins until SLA and predicted-ready timing land in their own change: an order is due 45
- * minutes after it was placed and ready 15 minutes after, unless the kitchen said otherwise.
- */
-const DEFAULT_SLA_MINUTES = 45;
-const DEFAULT_PREP_MINUTES = 15;
-
 type TaskRow = typeof dispatchDeliveryTasks.$inferSelect;
 
-function timing(task: TaskRow, placedAt: Date, now: Date) {
-  const readyAt = task.readyAt ?? task.predictedReadyAt ?? (task.kitchenState === "ready" || task.kitchenState === "handed_off" ? now : new Date(placedAt.getTime() + DEFAULT_PREP_MINUTES * MINUTE));
-  return { readyAt, dueAt: new Date(placedAt.getTime() + DEFAULT_SLA_MINUTES * MINUTE) };
+/**
+ * When the food is ready and when it's due: the kitchen's time, else the predicted time and SLA
+ * target the task got when it arrived. Older tasks without them fall back to the branch settings.
+ */
+function timing(task: TaskRow, placedAt: Date, now: Date, s: DispatchSettings) {
+  const readyAt = task.readyAt ?? (task.kitchenState === "ready" || task.kitchenState === "handed_off" ? now : (task.predictedReadyAt ?? new Date(placedAt.getTime() + s["dispatch.prep_minutes"] * MINUTE)));
+  return { readyAt, dueAt: task.slaTargetAt ?? new Date(placedAt.getTime() + s["dispatch.sla_target_minutes"] * MINUTE) };
 }
 
 async function rules(db: Db, organizationId: string, branchId: string): Promise<BatchRules & { externalOnly: boolean }> {
@@ -52,7 +49,7 @@ async function branchPoints(db: Db, branchIds: string[]): Promise<Map<string, Po
 }
 
 /** Delivery tasks as the optimizer sees them, and the ids it can't plan (no branch or customer coordinates). */
-async function planTasks(db: Db, tasks: TaskRow[], now: Date): Promise<{ plan: PlanTask[]; unplaced: string[] }> {
+async function planTasks(db: Db, organizationId: string, tasks: TaskRow[], now: Date): Promise<{ plan: PlanTask[]; unplaced: string[] }> {
   if (!tasks.length) return { plan: [], unplaced: [] };
   const orders = await db
     .select({ id: coreOrders.id, placedAt: coreOrders.placedAt, lat: coreAddresses.lat, lng: coreAddresses.lng })
@@ -60,6 +57,8 @@ async function planTasks(db: Db, tasks: TaskRow[], now: Date): Promise<{ plan: P
     .leftJoin(coreAddresses, eq(coreAddresses.id, coreOrders.addressId))
     .where(inArray(coreOrders.id, tasks.map((t) => t.orderId)));
   const points = await branchPoints(db, tasks.map((t) => t.branchId));
+  const settings = new Map<string, DispatchSettings>();
+  for (const b of new Set(tasks.map((t) => t.branchId))) settings.set(b, await settingValues(db, organizationId, b));
   const plan: PlanTask[] = [];
   const unplaced: string[] = [];
   for (const t of tasks) {
@@ -69,7 +68,7 @@ async function planTasks(db: Db, tasks: TaskRow[], now: Date): Promise<{ plan: P
       unplaced.push(t.id);
       continue;
     }
-    plan.push({ id: t.id, branchId: t.branchId, pickup, dropoff: { lat: o.lat, lng: o.lng }, ...timing(t, o.placedAt, now), capacityUnits: t.capacityUnits, codAmount: t.codAmount, pickedUp: t.deliveryState === "picked_up" || t.deliveryState === "at_customer" });
+    plan.push({ id: t.id, branchId: t.branchId, pickup, dropoff: { lat: o.lat, lng: o.lng }, ...timing(t, o.placedAt, now, settings.get(t.branchId)!), capacityUnits: t.capacityUnits, codAmount: t.codAmount, pickedUp: t.deliveryState === "picked_up" || t.deliveryState === "at_customer" });
   }
   return { plan, unplaced };
 }
@@ -142,7 +141,7 @@ async function planDrivers(db: Db, organizationId: string, branchId: string, now
     const editable = runs.find((r) => r.state === "locked") ?? runs.find((r) => r.state === "draft") ?? null;
     const activeTasks = active ? await liveRunTasks(db, active.id) : [];
     if (active) {
-      const { plan } = await planTasks(db, activeTasks, now);
+      const { plan } = await planTasks(db, organizationId, activeTasks, now);
       const stops = await remainingStops(db, active.id, plan);
       if (stops.length) {
         const sim = simulate(from, now, stops, plan, vehicle);
@@ -150,7 +149,7 @@ async function planDrivers(db: Db, organizationId: string, branchId: string, now
         freeAt = sim.finishAt;
       }
     }
-    const editableTasks = editable ? (await planTasks(db, await liveRunTasks(db, editable.id), now)).plan : [];
+    const editableTasks = editable ? (await planTasks(db, organizationId, await liveRunTasks(db, editable.id), now)).plan : [];
     drivers.push({
       id: row.driver.id,
       vehicle,
@@ -177,7 +176,7 @@ export async function recommendForTask(db: Db, organizationId: string, taskId: s
   if (planned) throw fail(409, `Order ${task.orderId} is already planned on run ${planned.runId}`);
   const r = await rules(db, organizationId, task.branchId);
   if (r.externalOnly) return { taskId, externalOnly: true, candidates: [], excluded: [] };
-  const { plan } = await planTasks(db, [task], now);
+  const { plan } = await planTasks(db, organizationId, [task], now);
   if (!plan.length) throw fail(409, "This order has no customer or branch coordinates, so Crumb can't plan it");
   const { drivers, excluded, rows } = await planDrivers(db, organizationId, task.branchId, now);
   const result = recommendDrivers(plan[0]!, drivers, new Set(drivers.map((d) => d.id)), r);
@@ -200,7 +199,7 @@ export async function branchBatches(db: Db, organizationId: string, branchId: st
     ? await db.select({ id: dispatchAssignments.deliveryTaskId }).from(dispatchAssignments).where(and(inArray(dispatchAssignments.deliveryTaskId, waiting.map((t) => t.id)), inArray(dispatchAssignments.state, ["proposed", "soft", "locked", "active"])))
     : [];
   const free = waiting.filter((t) => !planned.some((p) => p.id === t.id));
-  const { plan, unplaced } = await planTasks(db, free, now);
+  const { plan, unplaced } = await planTasks(db, organizationId, free, now);
   const { drivers, rows } = await planDrivers(db, organizationId, branchId, now);
   const name = named(rows);
   return { externalOnly: false, proposals: batchCandidates(plan, drivers, r).map((p) => ({ ...p, name: name(p.driverId) })), unplaced };
@@ -214,7 +213,7 @@ export async function runSequence(db: Db, organizationId: string, runId: string,
   const [run] = await db.select().from(dispatchRuns).where(and(eq(dispatchRuns.id, runId), eq(dispatchRuns.organizationId, organizationId)));
   if (!run) throw fail(404, "Run not found");
   if (run.state !== "draft" && run.state !== "locked") throw fail(409, `This run is ${run.state} and can't be changed`);
-  const { plan, unplaced } = await planTasks(db, await liveRunTasks(db, runId), now);
+  const { plan, unplaced } = await planTasks(db, organizationId, await liveRunTasks(db, runId), now);
   if (unplaced.length) throw fail(409, "Some orders on this run have no customer or branch coordinates, so Crumb can't sequence it");
   const [driver] = await db.select({ vehicle: dispatchDrivers.vehicle }).from(dispatchDrivers).where(eq(dispatchDrivers.id, run.driverId));
   const [shift] = await db.select({ id: dispatchShifts.id }).from(dispatchShifts).where(and(eq(dispatchShifts.driverId, run.driverId), ne(dispatchShifts.state, "ended")));

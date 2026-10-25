@@ -232,6 +232,27 @@
       "when": 1792874513028,
       "tag": "0032_dispatch_fleet_pools",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1792879583786,
+      "tag": "0033_dispatch_task_sla",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1792880928077,
+      "tag": "0034_drop_core_compat_views",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1792893716126,
+      "tag": "0035_dispatch_handover",
+      "breakpoints": true
     }
   ]
 }

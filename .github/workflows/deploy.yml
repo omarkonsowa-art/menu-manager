@@ -48,7 +48,7 @@ jobs:
       - name: Refuse placeholder ids
         run: |
           case "${{ inputs.workers }}" in
-            analytics) apps="analytics guest" ;; guest) apps="guest" ;; api-and-dashboard) apps="api dashboard" ;; *) apps="guest api dashboard" ;;
+            analytics) apps="analytics guest" ;; guest) apps="guest" ;; api-and-dashboard) apps="dispatch-live api dashboard" ;; *) apps="guest dispatch-live api dashboard" ;;
           esac
           # The dashboard's dry run needs its built files.
           case " $apps " in *" dashboard "*) npm run build:dashboard ;; esac
@@ -64,7 +64,11 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: npm run db:migrate
-      # The API goes first: the dashboard's service binding needs it to exist.
+      # Dispatch live updates before the API (its DISPATCH_LIVE binding needs the Worker), then the
+      # API before the dashboard (the dashboard's API binding needs it).
+      - name: Deploy Dispatch live updates
+        if: inputs.workers == 'all' || inputs.workers == 'api-and-dashboard'
+        run: npx wrangler deploy -c apps/dispatch-live/wrangler.toml --env "$TARGET"
       - name: Deploy the API
         if: inputs.workers == 'all' || inputs.workers == 'api-and-dashboard'
         run: npx wrangler deploy -c apps/api/wrangler.toml --env "$TARGET"
