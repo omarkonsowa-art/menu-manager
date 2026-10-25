@@ -36,8 +36,8 @@ export function Export() {
               {t("Deyafa POS (.xls)")}
             </option>
             <option value="excel">{t("Excel sheet (.xlsx)")}</option>
-            <option value="foodics" disabled>
-              {t("Foodics (coming soon)")}
+            <option value="foodics" disabled={!pos}>
+              {t("Foodics POS (.csv)")}
             </option>
           </Select>
         </label>
@@ -51,6 +51,20 @@ export function Export() {
             <div className="row-end">
               <a className="button primary" href={`/api/pos/deyafa/export?brandId=${id}`} download>
                 {t("Download Deyafa file")}
+              </a>
+            </div>
+          </>
+        )}
+        {format === "foodics" && (
+          <>
+            <p className="muted">
+              {t(
+                "Downloads the last Foodics products file you imported with the current dish prices and Breadfast prices written in. Everything else in the file stays exactly as Foodics made it, so it can be imported straight back into Foodics. Prices are taken from the catalog, including changes not published yet.",
+              )}
+            </p>
+            <div className="row-end">
+              <a className="button primary" href={`/api/pos/foodics/export?brandId=${id}`} download>
+                {t("Download Foodics file")}
               </a>
             </div>
           </>

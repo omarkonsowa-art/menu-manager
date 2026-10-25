@@ -35,7 +35,7 @@ function priceRange(it: Item) {
 }
 
 /**
- * Review of a POS menu file (Deyafa): which branch and channel each price list is for, which POS item
+ * Review of a POS menu file (Deyafa or Foodics): which branch and channel each price list is for, which POS item
  * is which dish, and the choices to add. Accepting writes the POS prices into the draft.
  */
 export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandId: string; job: PosImportJob; onDone: (r: PosAcceptResult) => void; onDiscard: () => void }) {
@@ -131,7 +131,8 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
     </>
   );
 
-  const ours = (l: { branchId: string | null }) => !!l.branchId && branches.find((x) => x.id === l.branchId)?.brandId === brandId;
+  const foodics = p.provider === "foodics";
+  const ours = (l: (typeof p.lists)[number]) => !!l.allBranches || (!!l.branchId && branches.find((x) => x.id === l.branchId)?.brandId === brandId);
   const mine = p.lists.filter(ours);
   const others = p.lists.filter((l) => !ours(l));
   const listTable = (rows: typeof p.lists) => (
@@ -139,7 +140,7 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
       <table className="table">
         <thead>
           <tr>
-            <th>{t("Deyafa price list")}</th>
+            <th>{foodics ? t("Foodics price") : t("Deyafa price list")}</th>
             <th>{t("Branch")}</th>
             <th>{t("Channel")}</th>
           </tr>
@@ -148,35 +149,44 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
           {rows.map((l) => (
             <tr key={l.listId}>
               <td dir="rtl">{l.name}</td>
-              <td>
-                <Select value={l.branchId ?? ""} disabled={busy} onChange={(e) => void remap(l.listId, { branchId: e.target.value || null })} aria-label={t("Branch")}>
-                  <option value="">{t("Not used")}</option>
-                  {brands.map((b) => (
-                    <optgroup key={b.id} label={nm(b)}>
-                      {branches
-                        .filter((x) => x.brandId === b.id)
-                        .map((x) => (
-                          <option key={x.id} value={x.id}>
-                            {nm(x)}
-                          </option>
-                        ))}
-                    </optgroup>
-                  ))}
-                </Select>
-                {l.branchId && branches.find((x) => x.id === l.branchId)?.brandId !== brandId && <small className="muted"> {brandName(l.branchId)}</small>}
-              </td>
-              <td>
-                <Select value={l.channel} disabled={busy} onChange={(e) => void remap(l.listId, { channel: e.target.value })} aria-label={t("Channel")}>
-                  {Object.entries({
-                    ...CHANNELS,
-                    ...(CHANNELS[l.channel] ? {} : { [l.channel]: l.channel }),
-                  }).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {t(v)}
-                    </option>
-                  ))}
-                </Select>
-              </td>
+              {l.allBranches ? (
+                <>
+                  <td>{t("All branches")}</td>
+                  <td>{t(CHANNELS[l.channel] ?? l.channel)}</td>
+                </>
+              ) : (
+                <>
+                  <td>
+                    <Select value={l.branchId ?? ""} disabled={busy} onChange={(e) => void remap(l.listId, { branchId: e.target.value || null })} aria-label={t("Branch")}>
+                      <option value="">{t("Not used")}</option>
+                      {brands.map((b) => (
+                        <optgroup key={b.id} label={nm(b)}>
+                          {branches
+                            .filter((x) => x.brandId === b.id)
+                            .map((x) => (
+                              <option key={x.id} value={x.id}>
+                                {nm(x)}
+                              </option>
+                            ))}
+                        </optgroup>
+                      ))}
+                    </Select>
+                    {l.branchId && branches.find((x) => x.id === l.branchId)?.brandId !== brandId && <small className="muted"> {brandName(l.branchId)}</small>}
+                  </td>
+                  <td>
+                    <Select value={l.channel} disabled={busy} onChange={(e) => void remap(l.listId, { channel: e.target.value })} aria-label={t("Channel")}>
+                      {Object.entries({
+                        ...CHANNELS,
+                        ...(CHANNELS[l.channel] ? {} : { [l.channel]: l.channel }),
+                      }).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {t(v)}
+                        </option>
+                      ))}
+                    </Select>
+                  </td>
+                </>
+              )}
             </tr>
           ))}
         </tbody>
@@ -188,15 +198,21 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
 
   return (
     <section className="card stack">
-      <h2>{t("Deyafa menu file")}</h2>
+      <h2>{foodics ? t("Foodics products file") : t("Deyafa menu file")}</h2>
       <p className="muted">
-        {t(
-          "Prices in this file replace the dish prices: each dish gets the price most branches charge, and branches that charge differently get their own branch price. Talabat and Breadfast prices are kept for exporting back to Deyafa; guests always see the dine-in price.",
-        )}
+        {foodics
+          ? t("The price in this file becomes the dish price at every branch, and branch prices that were the same are cleared. Breadfast prices are kept for exporting back to Foodics; guests always see the dine-in price.")
+          : t(
+              "Prices in this file replace the dish prices: each dish gets the price most branches charge, and branches that charge differently get their own branch price. Talabat and Breadfast prices are kept for exporting back to Deyafa; guests always see the dine-in price.",
+            )}
       </p>
 
       <h3>{t("Price lists")}</h3>
-      <p className="muted small">{t("Say which branch and channel each Deyafa price list is for. Lists for other brands' branches are used when importing for that brand.")}</p>
+      <p className="muted small">
+        {foodics
+          ? t("Foodics exports one price for all branches, and products ending in \"- Breadfast\" as the Breadfast price of the same dish.")
+          : t("Say which branch and channel each Deyafa price list is for. Lists for other brands' branches are used when importing for that brand.")}
+      </p>
       {listTable(mine)}
       {others.length > 0 && (
         <details>
@@ -273,7 +289,7 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
       {p.newGroups.length > 0 && (
         <>
           <h3>{t("Choices to add")}</h3>
-          <p className="muted small">{t("Deyafa offers these choices with dishes that have none here yet. Their names are in Arabic only; add English names in the catalog.")}</p>
+          <p className="muted small">{t("The POS offers these choices with dishes that have none here yet. Their names are in Arabic only; add English names in the catalog.")}</p>
           <ul className="plain-list">
             {p.newGroups.map((g) => (
               <li key={groupKey(g)}>
@@ -303,7 +319,7 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
 
       {confident.length > 0 && (
         <details>
-          <summary>{tn(confident.length, "{n} item matched by name or by its Deyafa code", "{n} items matched by name or by their Deyafa code")}</summary>
+          <summary>{tn(confident.length, "{n} item matched by name or by its POS code", "{n} items matched by name or by their POS code")}</summary>
           <ul className="plain-list">
             {confident.map((it) => (
               <li key={it.code}>

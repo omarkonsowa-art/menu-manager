@@ -5,6 +5,7 @@ export * from "./ai";
 export * from "./deyafa/deyafa";
 export { decodeRk, encodeRk } from "./deyafa/biff";
 export * from "./pos";
+export { readFoodicsMenu, writeFoodicsPrices, FOODICS_PRICE_LIST, type FoodicsMenu, type FoodicsProduct } from "./foodics/foodics";
 export * from "./posPreview";
 export { normalizeArabic, nameTokens, nameScore } from "./deyafa/match";
 export * from "./translate";

@@ -433,7 +433,7 @@ export interface PosTarget {
   optionId?: string;
 }
 
-/** A POS menu export (Deyafa .xls) matched against the brand's catalog. See buildPosPreview in @menu/importer. */
+/** A POS menu export (Deyafa .xls or Foodics .csv) matched against the brand's catalog. See buildPosPreview in @menu/importer. */
 export interface PosImportJob {
   id: string;
   kind: "deyafa";
@@ -442,7 +442,7 @@ export interface PosImportJob {
   preview: {
     kind: "pos";
     provider: "deyafa" | "foodics";
-    lists: { listId: string; name: string; branchId: string | null; channel: string }[];
+    lists: { listId: string; name: string; branchId: string | null; channel: string; allBranches?: boolean }[];
     items: {
       code: string;
       name: string;

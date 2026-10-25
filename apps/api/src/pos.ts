@@ -67,7 +67,13 @@ async function syncLists(db: Db, orgId: string, provider: PosProvider, menu: Pos
     const k = known.get(l.id);
     if (k) {
       if (k.name !== l.name) await db.update(posPriceLists).set({ name: l.name, updatedAt: new Date() }).where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider), eq(posPriceLists.listId, l.id)));
-      out.push({ listId: l.id, name: l.name, branchId: k.branchId, channel: k.channel });
+      out.push({ listId: l.id, name: l.name, branchId: k.branchId, channel: k.channel, ...(l.allBranches ? { allBranches: true } : {}) });
+      continue;
+    }
+    if (l.allBranches) {
+      const channel = l.channel ?? DINE_IN;
+      await db.insert(posPriceLists).values({ organizationId: orgId, pos: provider, listId: l.id, name: l.name, branchId: null, channel });
+      out.push({ listId: l.id, name: l.name, branchId: null, channel, allBranches: true });
       continue;
     }
     const guesses = orgBrands.map((b) => guessBranch(l.name, b, orgBranches.filter((x) => x.brandId === b.id))).filter((x): x is string => !!x);
@@ -351,7 +357,27 @@ export async function exportPos(db: Db, store: MenuStore, orgId: string, provide
   );
 
   const changes: PosPriceChange[] = [];
+  // A price every branch charges (Foodics) is the master price, or the price most branches charge
+  // on the list's channel (Breadfast); branch prices aren't in that file.
+  const savedChannel = new Map(lists.map((l) => [l.listId, l.channel]));
+  const everywhere = new Map(menu.priceLists.filter((l) => l.allBranches).map((l) => [l.id, savedChannel.get(l.id) ?? l.channel ?? DINE_IN]));
   for (const p of menu.prices) {
+    const ch = everywhere.get(p.listId);
+    if (ch) {
+      const brandId = brandIds.find((b) => refs.has(`${b}/${p.itemCode}`));
+      const ref = brandId ? refs.get(`${brandId}/${p.itemCode}`)! : undefined;
+      if (!ref) continue;
+      const ours =
+        ch !== DINE_IN
+          ? commonPrice(branchRows.filter((b) => b.brandId === brandId).flatMap((b) => channel.get(`${b.id}/${ch}/${ref.productId}/${ref.optionId ?? ""}`) ?? []))
+          : !ref.optionId
+            ? ref.dishPrice
+            : combinedPrice(roleOf.get(p.itemCode) ?? "dish", ref.kind)
+              ? (ref.dishPrice ?? 0) + (ref.price ?? 0)
+              : ref.price;
+      if (ours !== null && (p.price === null || Math.round(p.price * 100) !== ours)) changes.push({ listId: p.listId, itemCode: p.itemCode, price: ours / 100 });
+      continue;
+    }
     const l = listMap.get(p.listId);
     if (!l) continue;
     const ref = refs.get(`${branchBrand.get(l.branchId!)}/${p.itemCode}`);

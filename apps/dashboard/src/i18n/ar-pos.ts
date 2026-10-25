@@ -51,13 +51,13 @@ export const POS: Dictionary = {
   "All dishes": "كل الأصناف",
   Dish: "الصنف",
   "Choices to add": "اختيارات للإضافة",
-  "Deyafa offers these choices with dishes that have none here yet. Their names are in Arabic only; add English names in the catalog.":
-    "ضيافة تعرض هذه الاختيارات مع أصناف ليس لها اختيارات هنا بعد. أسماؤها بالعربية فقط؛ أضف الأسماء الإنجليزية في المنيو الأساسي.",
-  "{n} items matched by name or by their Deyafa code": {
-    one: "صنف واحد مطابق بالاسم أو بكوده في ضيافة",
-    two: "صنفان مطابقان بالاسم أو بكودهما في ضيافة",
-    few: "{n} أصناف مطابقة بالاسم أو بكودها في ضيافة",
-    other: "{n} صنفًا مطابقًا بالاسم أو بكوده في ضيافة",
+  "The POS offers these choices with dishes that have none here yet. Their names are in Arabic only; add English names in the catalog.":
+    "نظام الكاشير يعرض هذه الاختيارات مع أصناف ليس لها اختيارات هنا بعد. أسماؤها بالعربية فقط؛ أضف الأسماء الإنجليزية في المنيو الأساسي.",
+  "{n} items matched by name or by their POS code": {
+    one: "صنف واحد مطابق بالاسم أو بكوده في نظام الكاشير",
+    two: "صنفان مطابقان بالاسم أو بكودهما في نظام الكاشير",
+    few: "{n} أصناف مطابقة بالاسم أو بكودها في نظام الكاشير",
+    other: "{n} صنفًا مطابقًا بالاسم أو بكوده في نظام الكاشير",
   },
   "{n} of our dishes aren't in the file": {
     one: "صنف واحد من أصنافنا غير موجود في الملف",
@@ -90,7 +90,21 @@ export const POS: Dictionary = {
   "Deyafa POS (.xls)": "نظام ضيافة (.xls)",
   "PDF or photos of the printed menu": "ملف PDF أو صور المنيو المطبوع",
   "PDF or photos (not switched on yet)": "ملف PDF أو صور (غير مفعّل بعد)",
-  "Foodics (coming soon)": "فودكس (قريبًا)",
+  "Foodics POS (.csv)": "نظام فودكس (.csv)",
+  "Foodics products export": "ملف الأصناف المصدَّر من فودكس",
+  'The products export from Foodics (Menu → Products → Export), as it comes. Its price is every branch\'s price, and products ending in "- Breadfast" are the Breadfast price of the same dish. You\'ll review the dishes before anything changes.':
+    "ملف الأصناف المصدَّر من فودكس (المنيو ← الأصناف ← تصدير) كما هو. سعره هو سعر كل الفروع، والأصناف التي تنتهي بـ \"- Breadfast\" هي سعر بريد فاست لنفس الصنف. ستراجع الأصناف قبل أن يتغير أي شيء.",
+  "Foodics prices imported: {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.":
+    "تم استيراد أسعار فودكس: ربط {linked} صنف واختيار، و{prices} تغيير في السعر الأساسي، و{branch} سعر خاص بالفروع، و{channel} سعر لطلبات وبريد فاست، وإضافة {groups} مجموعة اختيارات. التغييرات في المسودة.",
+  "Foodics products file": "ملف أصناف فودكس",
+  "Foodics price": "سعر فودكس",
+  "The price in this file becomes the dish price at every branch, and branch prices that were the same are cleared. Breadfast prices are kept for exporting back to Foodics; guests always see the dine-in price.":
+    "السعر في هذا الملف يصبح سعر الصنف في كل الفروع، وتُحذف أسعار الفروع التي كانت بنفس القيمة. أسعار بريد فاست تُحفظ لتصديرها إلى فودكس مرة أخرى؛ الضيوف يرون دائمًا سعر الصالة.",
+  'Foodics exports one price for all branches, and products ending in "- Breadfast" as the Breadfast price of the same dish.':
+    "فودكس يصدّر سعرًا واحدًا لكل الفروع، والأصناف التي تنتهي بـ \"- Breadfast\" كسعر بريد فاست لنفس الصنف.",
+  "Downloads the last Foodics products file you imported with the current dish prices and Breadfast prices written in. Everything else in the file stays exactly as Foodics made it, so it can be imported straight back into Foodics. Prices are taken from the catalog, including changes not published yet.":
+    "ينزّل آخر ملف أصناف فودكس قمت باستيراده بعد كتابة أسعار الأصناف وأسعار بريد فاست الحالية فيه. باقي الملف يبقى كما صنعه فودكس تمامًا، فيمكن استيراده في فودكس مباشرة. الأسعار مأخوذة من المنيو الأساسي، بما فيها التغييرات التي لم تُنشر بعد.",
+  "Download Foodics file": "تنزيل ملف فودكس",
   "Excel sheet": "ملف إكسل",
   "Deyafa menu export": "ملف المنيو المصدَّر من ضيافة",
   "PDF or photo": "ملف PDF أو صورة",

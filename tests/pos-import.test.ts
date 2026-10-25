@@ -147,6 +147,7 @@ describe("Deyafa POS import", () => {
 
   it("refuses an export before any POS file was imported", async () => {
     const res = await api.request("/api/pos/foodics/export", { headers: { authorization: `Bearer ${ownerToken}` } });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(404);
+    expect(await res.text()).toMatch(/Import a Foodics file first/);
   });
 });
