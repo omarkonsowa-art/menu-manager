@@ -10,6 +10,7 @@ Running costs and reliability page is in use, it shows the real usage and cost p
 | Item | Usage at 125k visits | Cost a month |
 | --- | --- | --- |
 | Cloudflare Workers paid plan | ~0.6M requests (10M included), KV reads 0.25M (10M included), R2 reads 0.125M (10M included), Hyperdrive included | **$5** |
+| Cloudflare Durable Objects (Crumb Dispatch live updates, once Dispatch is on) | One object per branch topic; hibernating sockets cost nothing while idle. A pilot branch with a few consoles and drivers is roughly 0.1–0.3M requests (1M included) | $0 within the paid plan; about $0.15 per extra million |
 | Cloudflare Queues (analytics, once on) | ~1.1M operations (1M included) | under $0.10 |
 | Neon Postgres, entry paid plan | Small catalog; analytics adds ~3M rows a month (about 1–2 GB a month before rollups) | **about $19** (usage-based; heavier if the database never sleeps) |
 | Resend | Invitations and resets, far under the free 3,000 a month | $0 |

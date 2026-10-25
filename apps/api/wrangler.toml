@@ -30,6 +30,11 @@ EMAIL_FROM = "Menu Manager (staging) <no-reply@crumblabs.app>"
 # The guest Worker's served-menu dataset, read by the cost page when CF_ANALYTICS_TOKEN is set.
 MENUS_SERVED_DATASET = "menus_served_staging"
 
+# Crumb Dispatch live updates (apps/dispatch-live): deploy it before this Worker.
+[[env.staging.services]]
+binding = "DISPATCH_LIVE"
+service = "dispatch-live-staging"
+
 [[env.staging.hyperdrive]]
 binding = "HYPERDRIVE"
 id = "8a38193e6bd24d57b2b1737d23c1f47a"
@@ -57,6 +62,10 @@ APP_BASE_URL = "https://admin.crumblabs.app"
 GUEST_BASE_URL = "https://menu.crumblabs.app"
 EMAIL_FROM = "Menu Manager <no-reply@crumblabs.app>"
 MENUS_SERVED_DATASET = "menus_served"
+
+[[env.production.services]]
+binding = "DISPATCH_LIVE"
+service = "dispatch-live"
 
 [[env.production.hyperdrive]]
 binding = "HYPERDRIVE"
