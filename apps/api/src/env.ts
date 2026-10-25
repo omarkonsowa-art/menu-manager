@@ -7,6 +7,7 @@ import type { Mailer } from "./email/mailer";
 import type { AiImport } from "./ai-import";
 import type { MenuStore } from "./store";
 import type { UsageSources } from "./ops-usage";
+import type { DispatchMaps } from "./dispatch-maps";
 import type { LiveUpdates } from "./live";
 
 export interface ApiDeps {
@@ -28,6 +29,8 @@ export interface ApiDeps {
   ai?: AiImport | null;
   /** Read-only usage from Cloudflare and Neon for the cost page. Missing: the page estimates instead. */
   usage?: UsageSources;
+  /** Crumb Dispatch maps and travel times. Missing: straight-line estimates and no basemap. */
+  maps?: DispatchMaps;
   /** Crumb Dispatch live updates (apps/dispatch-live). Missing: nothing is pushed and sockets answer 503. */
   live?: LiveUpdates;
 }

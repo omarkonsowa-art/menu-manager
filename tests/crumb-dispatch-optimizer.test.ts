@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batchCandidates, distanceKm, recommendDrivers, sequenceStops, travelMinutes, type BatchRules, type PlanDriver, type PlanTask, type Point } from "@crumb/dispatch";
+import { batchCandidates, haversineMeters, recommendDrivers, sequenceStops, travelMinutes, type BatchRules, type PlanDriver, type PlanTask, type Point } from "@crumb/dispatch";
 
 /** Crumb Dispatch optimizer: travel estimates, stop sequencing, driver ranking and two-order batches. */
 const now = new Date("2026-10-24T19:00:00Z");
@@ -16,9 +16,9 @@ const driver = (id: string, from: Point, o: Partial<PlanDriver> = {}): PlanDrive
 
 describe("Dispatch optimizer", () => {
   it("estimates travel from distance, slower on foot than by motorbike", () => {
-    expect(distanceKm(branch, branch)).toBe(0);
-    expect(distanceKm(branch, east2)).toBeGreaterThan(2);
-    expect(distanceKm(branch, east2)).toBeLessThan(3);
+    expect(haversineMeters(branch, branch)).toBe(0);
+    expect(haversineMeters(branch, east2)).toBeGreaterThan(2000);
+    expect(haversineMeters(branch, east2)).toBeLessThan(3000);
     expect(travelMinutes(branch, east2, "on_foot")).toBeGreaterThan(travelMinutes(branch, east2, "motorbike"));
   });
 

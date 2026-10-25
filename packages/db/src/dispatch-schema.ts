@@ -235,3 +235,82 @@ export const dispatchFleetPoolDrivers = dispatch.table(
   },
   (t) => [primaryKey({ columns: [t.poolId, t.driverId] }), index("fleet_pool_drivers_driver").on(t.driverId)],
 );
+
+/**
+ * The cash-on-delivery ledger (PRD sections 52 and 53): one line per cash movement on a shift,
+ * never changed afterwards. Collected lines are written when a COD order is delivered.
+ */
+export const dispatchCodEntries = dispatch.table(
+  "cod_entries",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    driverId: text("driver_id").notNull().references(() => dispatchDrivers.id, { onDelete: "cascade" }),
+    shiftId: text("shift_id").notNull().references(() => dispatchShifts.id, { onDelete: "cascade" }),
+    deliveryTaskId: text("delivery_task_id").references(() => dispatchDeliveryTasks.id, { onDelete: "set null" }),
+    kind: text("kind", { enum: ["collected", "returned", "deposited"] }).notNull(),
+    /** Minor units, always positive; the kind says which way the cash moved. */
+    amount: integer("amount").notNull(),
+    reason: text("reason"),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("cod_entries_shift").on(t.shiftId), index("cod_entries_driver").on(t.driverId, t.createdAt)],
+);
+
+/**
+ * A shift's cash count at close (PRD section 53). A difference leaves it as a discrepancy until
+ * someone with dispatch.cod.close approves it; the shift can't end before it's balanced or approved.
+ */
+export const dispatchCodReconciliations = dispatch.table("cod_reconciliations", {
+  shiftId: text("shift_id")
+    .primaryKey()
+    .references(() => dispatchShifts.id, { onDelete: "cascade" }),
+  organizationId: text("organization_id").notNull().references(() => organizations.id),
+  driverId: text("driver_id").notNull().references(() => dispatchDrivers.id, { onDelete: "cascade" }),
+  collected: integer("collected").notNull(),
+  returned: integer("returned").notNull(),
+  deposited: integer("deposited").notNull(),
+  expected: integer("expected").notNull(),
+  submitted: integer("submitted").notNull(),
+  difference: integer("difference").notNull(),
+  state: text("state", { enum: ["balanced", "discrepancy", "approved"] }).notNull(),
+  notes: text("notes"),
+  recordedBy: text("recorded_by").notNull(),
+  approvedBy: text("approved_by"),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  version: integer("version").notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/**
+ * A delivery exception (PRD section 34): category, alert level, what it affects, the recommended
+ * action and how it was resolved. Each step is also written to the audit log as its history.
+ */
+export const dispatchExceptions = dispatch.table(
+  "exceptions",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    branchId: text("branch_id").notNull().references(() => branches.id),
+    category: text("category").notNull(),
+    severity: text("severity", { enum: ["information", "warning", "action_required", "critical"] }).notNull(),
+    state: text("state", { enum: ["open", "acknowledged", "resolved"] }).notNull().default("open"),
+    deliveryTaskId: text("delivery_task_id").references(() => dispatchDeliveryTasks.id, { onDelete: "set null" }),
+    runId: text("run_id").references(() => dispatchRuns.id, { onDelete: "set null" }),
+    driverId: text("driver_id").references(() => dispatchDrivers.id, { onDelete: "set null" }),
+    details: text("details"),
+    recommendedAction: text("recommended_action").notNull(),
+    resolution: text("resolution"),
+    resolutionNote: text("resolution_note"),
+    openedBy: text("opened_by").notNull(),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+    acknowledgedBy: text("acknowledged_by"),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    resolvedBy: text("resolved_by"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    version: integer("version").notNull().default(1),
+  },
+  (t) => [index("exceptions_branch_state").on(t.branchId, t.state, t.openedAt), index("exceptions_task").on(t.deliveryTaskId)],
+);

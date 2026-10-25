@@ -3,36 +3,22 @@
  * 67, 69, 70). Pure functions: the API loads drivers, tasks and settings, these rank drivers,
  * sequence stops and find two-order batches. Same input, same answer; no AI in the decision.
  *
- * Travel is a straight-line estimate until a maps provider is chosen: distance × a road factor at
- * a city speed per vehicle. Good enough to compare options; not a promise to the customer.
+ * Travel defaults to the straight-line estimate from maps.ts. Every function takes a TravelFn, so
+ * live travel times can replace it without changing the logic.
  */
 
-export interface Point {
-  lat: number;
-  lng: number;
-}
+import { estimateTravel, type LatLng, type Vehicle } from "./maps";
 
-export type Vehicle = "motorbike" | "car" | "bicycle" | "on_foot";
+export type Point = LatLng;
 
-/** City speeds in km/h, before the road factor. */
-export const VEHICLE_KMH: Record<Vehicle, number> = { motorbike: 25, car: 22, bicycle: 12, on_foot: 5 };
-/** Roads are longer than a straight line. */
-export const ROAD_FACTOR = 1.35;
+/** Minutes on the road by the straight-line estimate in maps.ts, the same one SLA and ETAs fall back to. */
+export const travelMinutes = (a: Point, b: Point, vehicle: Vehicle = "motorbike"): number => estimateTravel(a, b, vehicle).seconds / 60;
+
 /** Minutes spent at a stop: collecting at the branch, handing over at the door. */
 export const PICKUP_MINUTES = 2;
 export const DROPOFF_MINUTES = 3;
 
 const MINUTE = 60_000;
-
-export function distanceKm(a: Point, b: Point): number {
-  const rad = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * rad;
-  const dLng = (b.lng - a.lng) * rad;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
-}
-
-export const travelMinutes = (a: Point, b: Point, vehicle: Vehicle = "motorbike"): number => ((distanceKm(a, b) * ROAD_FACTOR) / VEHICLE_KMH[vehicle]) * 60;
 
 /**
  * Minutes from a to b. Every function here takes one so a maps provider's travel matrix can be

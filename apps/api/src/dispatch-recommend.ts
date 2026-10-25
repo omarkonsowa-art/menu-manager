@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, gte, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { batchCandidates, isTerminal, DELIVERY, recommendDrivers, sequenceStops, simulate, type BatchRules, type Exclusion, type PlanDriver, type PlanStop, type DispatchSettings, type PlanTask, type Point, type Vehicle } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
 import { branchDrivers } from "./dispatch";
+import { codExposure } from "./dispatch-cod";
 import { protectionWarning, settingValues } from "./dispatch-fleet";
 
 const { coreBranchLocations, coreLocations, coreOrders, coreAddresses, dispatchDeliveryTasks, dispatchRuns, dispatchStops, dispatchAssignments, dispatchShifts, dispatchDriverLocations, dispatchDrivers } = schema;
@@ -101,23 +102,6 @@ async function remainingStops(db: Db, runId: string, tasks: PlanTask[]): Promise
   return out;
 }
 
-/**
- * Cash a driver already holds or will collect on runs that can't change any more: collected this
- * shift plus what's still to collect on the active run. Interim until COD reconciliation lands.
- */
-async function cashCommitted(db: Db, driverId: string, shiftStartedAt: Date | null, activeRunTasks: TaskRow[]): Promise<number> {
-  let cash = activeRunTasks.reduce((n, t) => n + t.codAmount, 0);
-  if (shiftStartedAt) {
-    const delivered = await db
-      .select({ cod: dispatchDeliveryTasks.codAmount })
-      .from(dispatchAssignments)
-      .innerJoin(dispatchDeliveryTasks, eq(dispatchDeliveryTasks.id, dispatchAssignments.deliveryTaskId))
-      .where(and(eq(dispatchAssignments.driverId, driverId), eq(dispatchDeliveryTasks.deliveryState, "delivered"), gte(dispatchDeliveryTasks.deliveredAt, shiftStartedAt)));
-    cash += delivered.reduce((n, r) => n + r.cod, 0);
-  }
-  return cash;
-}
-
 type DriverRow = Awaited<ReturnType<typeof branchDrivers>>[number];
 
 /**
@@ -149,13 +133,17 @@ async function planDrivers(db: Db, organizationId: string, branchId: string, now
         freeAt = sim.finishAt;
       }
     }
-    const editableTasks = editable ? (await planTasks(db, organizationId, await liveRunTasks(db, editable.id), now)).plan : [];
+    const editableRows = editable ? await liveRunTasks(db, editable.id) : [];
+    const editableTasks = (await planTasks(db, organizationId, editableRows, now)).plan;
+    // Exposure counts locked runs' cash; the optimizer adds the editable run's own tasks itself.
+    const { exposure } = await codExposure(db, organizationId, row.driver.id);
+    const onEditable = editable?.state === "locked" ? editableRows.reduce((n, t) => n + t.codAmount, 0) : 0;
     drivers.push({
       id: row.driver.id,
       vehicle,
       capacityUnits: row.driver.capacityUnits,
       codLimit: row.driver.codLimit,
-      cashCommitted: await cashCommitted(db, row.driver.id, row.shift?.startedAt ?? null, activeTasks),
+      cashCommitted: exposure - onEditable,
       from,
       freeAt,
       run: editable ? { id: editable.id, locked: editable.state === "locked", tasks: editableTasks } : null,

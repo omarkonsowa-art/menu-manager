@@ -1,0 +1,143 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { estimateTravel, haversineMeters, straightLineMaps, withFallback, type MapsProvider } from "@crumb/dispatch";
+import { createLocalDb } from "@menu/db/local";
+import { createApi } from "../apps/api/src/app";
+import { googleMaps, mapsFromEnv } from "../apps/api/src/dispatch-maps";
+import { MemoryMailer } from "../apps/api/src/email/mailer";
+import { acceptInvite, client, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail, type ApiCall } from "../scripts/seed";
+import { memoryStore } from "./helpers";
+
+/** Crumb Dispatch maps: straight-line estimates, the Google provider, fallback, and the console routes. */
+const roushdy = { lat: 31.2286, lng: 29.9617 };
+const smouha = { lat: 31.2156, lng: 29.9425 };
+
+type Call = { url: string; init?: RequestInit };
+const fakeFetch = (answer: (call: Call) => unknown, status = 200) => {
+  const calls: Call[] = [];
+  const impl = (async (url: string, init?: RequestInit) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify(answer({ url, init })), { status });
+  }) as unknown as typeof fetch;
+  return { calls, impl };
+};
+
+describe("straight-line estimates", () => {
+  it("measure the great circle and turn it into road time per vehicle", () => {
+    const m = haversineMeters(roushdy, smouha);
+    expect(m).toBeGreaterThan(2_000);
+    expect(m).toBeLessThan(2_600);
+    const bike = estimateTravel(roushdy, smouha, "motorbike");
+    expect(bike.source).toBe("estimate");
+    expect(estimateTravel(roushdy, smouha, "on_foot").seconds).toBeGreaterThan(bike.seconds);
+  });
+
+  it("sum route legs in the order given", async () => {
+    const r = await straightLineMaps.route([roushdy, smouha, roushdy], "car");
+    expect(r!.legs).toHaveLength(2);
+    expect(r!.seconds).toBe(r!.legs[0]!.seconds + r!.legs[1]!.seconds);
+    expect(await straightLineMaps.route([roushdy], "car")).toBeNull();
+  });
+});
+
+describe("Google provider", () => {
+  it("asks the route matrix with traffic and reads seconds and meters", async () => {
+    const f = fakeFetch(() => [
+      { originIndex: 0, destinationIndex: 0, duration: "412s", distanceMeters: 2900, condition: "ROUTE_EXISTS" },
+      { originIndex: 0, destinationIndex: 1, condition: "ROUTE_NOT_FOUND" },
+    ]);
+    const times = await googleMaps("k", f.impl).travelMatrix([roushdy], [smouha, roushdy], "motorbike");
+    expect(times).toEqual([[{ seconds: 412, meters: 2900, source: "traffic" }, null]]);
+    const sent = JSON.parse(f.calls[0]!.init!.body as string);
+    expect(f.calls[0]!.url).toContain("computeRouteMatrix");
+    expect((f.calls[0]!.init!.headers as Record<string, string>)["x-goog-api-key"]).toBe("k");
+    expect(sent.routingPreference).toBe("TRAFFIC_AWARE");
+    expect(sent.origins[0].waypoint.location.latLng).toEqual({ latitude: roushdy.lat, longitude: roushdy.lng });
+  });
+
+  it("never lets Google reorder a run's stops", async () => {
+    const f = fakeFetch(() => ({ routes: [{ duration: "900s", distanceMeters: 5000, polyline: { encodedPolyline: "abc" }, legs: [{ duration: "400s", distanceMeters: 2000 }, { duration: "500s", distanceMeters: 3000 }] }] }));
+    const r = await googleMaps("k", f.impl).route([roushdy, smouha, roushdy], "car");
+    expect(r).toEqual({ seconds: 900, meters: 5000, source: "traffic", polyline: "abc", legs: [{ seconds: 400, meters: 2000 }, { seconds: 500, meters: 3000 }] });
+    const sent = JSON.parse(f.calls[0]!.init!.body as string);
+    expect(sent.optimizeWaypointOrder).toBe(false);
+    expect(sent.intermediates).toHaveLength(1);
+  });
+
+  it("geocodes addresses and treats no match as null", async () => {
+    const hit = fakeFetch(() => ({ status: "OK", results: [{ formatted_address: "Roushdy, Alexandria", geometry: { location: roushdy } }] }));
+    expect(await googleMaps("k", hit.impl).geocode("Roushdy", { region: "eg" })).toEqual({ ...roushdy, address: "Roushdy, Alexandria" });
+    expect(hit.calls[0]!.url).toContain("region=eg");
+    const none = fakeFetch(() => ({ status: "ZERO_RESULTS", results: [] }));
+    expect(await googleMaps("k", none.impl).geocode("nowhere")).toBeNull();
+  });
+
+  it("falls back to estimates when Google fails or has no answer, so dispatch keeps moving", async () => {
+    const errors: unknown[] = [];
+    const down = withFallback(googleMaps("k", fakeFetch(() => ({}), 503).impl), (e) => errors.push(e));
+    const t = (await down.travelMatrix([roushdy], [smouha], "motorbike"))[0]?.[0];
+    expect(t!.source).toBe("estimate");
+    expect((await down.route([roushdy, smouha], "car"))!.source).toBe("estimate");
+    expect(errors).toHaveLength(2);
+
+    const partial: MapsProvider = { ...straightLineMaps, name: "google", travelMatrix: async () => [[null]] };
+    expect((await withFallback(partial).travelMatrix([roushdy], [smouha], "car"))[0]![0]!.source).toBe("estimate");
+  });
+
+  it("is used only when the server key is set", () => {
+    expect(mapsFromEnv({}).provider.name).toBe("estimate");
+    expect(mapsFromEnv({}).browserKey).toBeNull();
+    const on = mapsFromEnv({ GOOGLE_MAPS_API_KEY: "k", GOOGLE_MAPS_BROWSER_KEY: "b" });
+    expect(on.provider.name).toBe("google");
+    expect(on.browserKey).toBe("b");
+  });
+});
+
+describe("Dispatch map routes", () => {
+  const xlsx = fileURLToPath(new URL("./seekh-mashwy-test-prices.xlsx", import.meta.url));
+  let dbHandle: Awaited<ReturnType<typeof createLocalDb>>;
+  let api: ReturnType<typeof createApi>;
+  let mailer: MemoryMailer;
+  let accounts: Awaited<ReturnType<typeof seedAccounts>>;
+  let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+  const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status: number }) => e.status);
+
+  beforeAll(async () => {
+    dbHandle = await createLocalDb();
+    mailer = new MemoryMailer();
+    api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
+    accounts = await seedAccounts(api, dbHandle.db, mailer);
+    seed = await seedSeekhMashwy(accounts.owner, xlsx);
+  });
+  afterAll(() => dbHandle.close());
+
+  const invite = async (email: string, roleKey: string): Promise<ApiCall> => {
+    const roles = await accounts.owner<{ id: string; starterKey: string | null }[]>("GET", "/team/roles");
+    await accounts.owner("POST", "/team/members", { email, name: email.split("@")[0], grants: [{ roleId: roles.find((r) => r.starterKey === roleKey)!.id, scopeType: "branch", scopeId: seed.branchA.id }] });
+    return client(api, await acceptInvite(api, tokenFromEmail(mailer, email, "invite"), LOCAL_PASSWORD));
+  };
+
+  it("are off without Dispatch, and answer estimates without a maps key", async () => {
+    const base = `/dispatch/branches/${seed.branchA.id}`;
+    expect(await status(accounts.owner("GET", `${base}/map`))).toBe(404);
+    await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
+    const dispatcher = await invite("maps-dispatcher@local.test", "dispatcher");
+
+    expect(await dispatcher("GET", `${base}/map`)).toEqual({ provider: "estimate", browserKey: null });
+    const { times } = await dispatcher<{ times: { source: string; seconds: number }[][] }>("POST", `${base}/travel-times`, { origins: [roushdy], destinations: [smouha, roushdy] });
+    expect(times[0]![0]!.source).toBe("estimate");
+    expect(times[0]![1]!.seconds).toBe(0);
+    expect(await dispatcher("POST", `${base}/geocode`, { address: "Roushdy" })).toEqual({ result: null });
+
+    expect(await status(dispatcher("POST", `${base}/travel-times`, { origins: [{ lat: 200, lng: 0 }], destinations: [smouha] }))).toBe(400);
+    const many = Array.from({ length: 11 }, () => roushdy);
+    expect(await status(dispatcher("POST", `${base}/travel-times`, { origins: many, destinations: many }))).toBe(400);
+    expect(await status(dispatcher("POST", `${base}/travel-times`, { origins: [roushdy], destinations: [smouha], vehicle: "rocket" }))).toBe(400);
+  });
+
+  it("need dispatch rights on the branch", async () => {
+    const waiter = await invite("maps-waiter@local.test", "branch_manager");
+    const other = `/dispatch/branches/${seed.branchB.id}`;
+    expect(await status(waiter("GET", `${other}/map`))).toBe(403);
+  });
+});
