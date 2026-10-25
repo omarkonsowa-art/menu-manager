@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import type { LatLng, MapsProvider } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
 import { MAX_MATRIX_ELEMENTS } from "./dispatch-maps";
@@ -12,7 +12,8 @@ const { coreOrders, coreAddresses, coreLocations, coreBranchLocations, dispatchD
  * Google's lower rate; recommendations keep using free straight-line estimates.
  *
  * Tasks whose branch or customer has no coordinates are left for later (a corrected location
- * gets its lookup then). A failed lookup is stored as an estimate, so it isn't retried.
+ * gets its lookup then). A customer's corrected point wins over the address, and applying a
+ * correction clears the snapshot so it is looked up again. A failed lookup is stored as an estimate, so it isn't retried.
  * Returns how many tasks got a travel time.
  */
 export async function snapshotTravel(db: Db, maps: MapsProvider, organizationId: string, branchId: string): Promise<number> {
@@ -25,24 +26,23 @@ export async function snapshotTravel(db: Db, maps: MapsProvider, organizationId:
   const origin: LatLng = { lat: branch.lat, lng: branch.lng };
 
   const missing = await db
-    .select({ id: dispatchDeliveryTasks.id, lat: coreAddresses.lat, lng: coreAddresses.lng })
+    .select({ id: dispatchDeliveryTasks.id, dropoffLat: dispatchDeliveryTasks.dropoffLat, dropoffLng: dispatchDeliveryTasks.dropoffLng, lat: coreAddresses.lat, lng: coreAddresses.lng })
     .from(dispatchDeliveryTasks)
     .innerJoin(coreOrders, eq(coreOrders.id, dispatchDeliveryTasks.orderId))
-    .innerJoin(coreAddresses, eq(coreAddresses.id, coreOrders.addressId))
+    .leftJoin(coreAddresses, eq(coreAddresses.id, coreOrders.addressId))
     .where(
       and(
         eq(dispatchDeliveryTasks.organizationId, organizationId),
         eq(dispatchDeliveryTasks.branchId, branchId),
         inArray(dispatchDeliveryTasks.deliveryState, ["planning", "assigned", "at_pickup"]),
         isNull(dispatchDeliveryTasks.travelSource),
-        isNotNull(coreAddresses.lat),
-        isNotNull(coreAddresses.lng),
+        or(and(isNotNull(dispatchDeliveryTasks.dropoffLat), isNotNull(dispatchDeliveryTasks.dropoffLng)), and(isNotNull(coreAddresses.lat), isNotNull(coreAddresses.lng))),
       ),
     )
     .limit(MAX_MATRIX_ELEMENTS);
   if (!missing.length) return 0;
 
-  const [row] = await maps.travelMatrix([origin], missing.map((t) => ({ lat: t.lat!, lng: t.lng! })), "motorbike", { traffic: false });
+  const [row] = await maps.travelMatrix([origin], missing.map((t) => (t.dropoffLat != null && t.dropoffLng != null ? { lat: t.dropoffLat, lng: t.dropoffLng } : { lat: t.lat!, lng: t.lng! })), "motorbike", { traffic: false });
   let saved = 0;
   for (const [i, t] of missing.entries()) {
     const travel = row?.[i];

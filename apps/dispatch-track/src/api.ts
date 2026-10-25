@@ -1,7 +1,13 @@
 /** The tracking page's calls to /api/track/<token>. The token in the page's address is the only key. */
 
 export type Status = "confirmed" | "preparing" | "ready" | "driver_assigned" | "on_the_way" | "arriving" | "arrived" | "delivered" | "failed" | "cancelled";
-export type Notice = "delayed" | "driver_trying_to_reach_you" | "driver_cant_find_you" | "unexpected_delay" | "other_delivery_first" | "location_unavailable";
+export type Notice = "delayed" | "driver_trying_to_reach_you" | "driver_cant_find_you" | "unexpected_delay" | "other_delivery_first" | "location_unavailable" | "confirming_location" | "share_location" | "coming";
+export interface Instructions {
+  floor?: string;
+  apartment?: string;
+  landmark?: string;
+  callOnArrival?: boolean;
+}
 export interface LatLng {
   lat: number;
   lng: number;
@@ -26,6 +32,8 @@ export interface Tracking {
   deliveredAt: string | null;
   driver: { firstName: string | null; vehicle: "motorbike" | "car" | "bicycle" | "on_foot"; phone: string | null } | null;
   map: { driver: (LatLng & { approximate: boolean; recordedAt: string }) | null; destination: LatLng | null } | null;
+  can: { shareLocation: boolean; editInstructions: boolean; sayComing: boolean };
+  instructions: Instructions;
   updatedAt: string;
 }
 
@@ -48,6 +56,22 @@ export async function loadTracking(token: string, reload: boolean): Promise<Trac
   if (!res.ok) throw new ApiError(res.status);
   return (await res.json()) as Tracking;
 }
+
+async function send<T>(method: string, token: string, path: string, body: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/track/${token}/${path}`, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", credentials: "omit" });
+  } catch {
+    throw new ApiError(0);
+  }
+  if (!res.ok) throw new ApiError(res.status);
+  return (await res.json()) as T;
+}
+
+/** Shares where the customer is. "pending" means the restaurant confirms it first. */
+export const sendLocation = (token: string, point: LatLng & { accuracyM?: number }) => send<{ outcome: "applied" | "pending"; view: Tracking }>("POST", token, "location", point);
+export const saveInstructions = (token: string, i: Instructions) => send<Tracking>("PUT", token, "instructions", i);
+export const sayComing = (token: string) => send<Tracking>("POST", token, "coming", {});
 
 /** The order's live socket: calls onChange on every update, and onState as it connects and drops. */
 export function followLive(token: string, onChange: (ephemeral: boolean) => void, onState: (live: boolean) => void): () => void {

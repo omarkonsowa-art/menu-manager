@@ -4,6 +4,7 @@ import { schema, type Db } from "@menu/db";
 import { branchDrivers } from "./dispatch";
 import { codExposure } from "./dispatch-cod";
 import { protectionWarning, settingValues } from "./dispatch-fleet";
+import { dropoffPoint } from "./dispatch-track";
 
 const { coreBranchLocations, coreLocations, coreOrders, coreAddresses, dispatchDeliveryTasks, dispatchRuns, dispatchStops, dispatchAssignments, dispatchShifts, dispatchDriverLocations, dispatchDrivers } = schema;
 
@@ -65,11 +66,13 @@ async function planTasks(db: Db, organizationId: string, tasks: TaskRow[], now: 
   for (const t of tasks) {
     const o = orders.find((x) => x.id === t.orderId);
     const pickup = points.get(t.branchId);
-    if (!o || o.lat == null || o.lng == null || !pickup) {
+    // The customer's corrected point (tracking page) wins over the address's own.
+    const dropoff = o ? dropoffPoint(t, o) : null;
+    if (!o || !dropoff || !pickup) {
       unplaced.push(t.id);
       continue;
     }
-    plan.push({ id: t.id, branchId: t.branchId, pickup, dropoff: { lat: o.lat, lng: o.lng }, ...timing(t, o.placedAt, now, settings.get(t.branchId)!), capacityUnits: t.capacityUnits, codAmount: t.codAmount, pickedUp: t.deliveryState === "picked_up" || t.deliveryState === "at_customer" });
+    plan.push({ id: t.id, branchId: t.branchId, pickup, dropoff, ...timing(t, o.placedAt, now, settings.get(t.branchId)!), capacityUnits: t.capacityUnits, codAmount: t.codAmount, pickedUp: t.deliveryState === "picked_up" || t.deliveryState === "at_customer" });
   }
   return { plan, unplaced };
 }

@@ -86,6 +86,14 @@ export const dispatchDriverLocations = dispatch.table(
   (t) => [index("driver_locations_driver_time").on(t.driverId, t.recordedAt), index("driver_locations_time").on(t.recordedAt)],
 );
 
+/** Delivery instructions a customer gives on the tracking page. */
+export interface DeliveryInstructions {
+  floor?: string;
+  apartment?: string;
+  landmark?: string;
+  callOnArrival?: boolean;
+}
+
 /** The delivery side of one Core order. Kitchen and delivery state are separate columns; version guards concurrent dispatchers. */
 export const dispatchDeliveryTasks = dispatch.table(
   "delivery_tasks",
@@ -112,6 +120,16 @@ export const dispatchDeliveryTasks = dispatch.table(
     travelSource: text("travel_source", { enum: ["traffic", "road", "estimate"] }),
     /** Cash to collect at the door, in minor units (0 when prepaid). */
     codAmount: integer("cod_amount").notNull().default(0),
+    /**
+     * The drop-off point after a customer's correction (Customer PRD sections 23 to 26), used instead
+     * of the Core address's point. Null while the address's own point stands.
+     */
+    dropoffLat: doublePrecision("dropoff_lat"),
+    dropoffLng: doublePrecision("dropoff_lng"),
+    /** What the customer added for the driver before pickup (section 22). */
+    instructions: jsonb("instructions").$type<DeliveryInstructions>(),
+    /** When the customer answered "I'm coming" to a driver who couldn't reach them (section 33). */
+    customerComingAt: timestamp("customer_coming_at", { withTimezone: true }),
     capacityUnits: integer("capacity_units").notNull().default(1),
     version: integer("version").notNull().default(1),
     createdAt: createdAt(),
@@ -377,4 +395,29 @@ export const dispatchTrackingLinks = dispatch.table(
     createdAt: createdAt(),
   },
   (t) => [index("tracking_links_task").on(t.deliveryTaskId)],
+);
+
+/**
+ * Every drop-off point a customer sent from the tracking page (Customer PRD sections 24 to 26). A
+ * small move applies at once; a bigger one waits for a dispatcher, who approves or rejects it. A
+ * newer pending one replaces the older. Kept as the history of the change.
+ */
+export const dispatchLocationUpdates = dispatch.table(
+  "location_updates",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    deliveryTaskId: text("delivery_task_id").notNull().references(() => dispatchDeliveryTasks.id, { onDelete: "cascade" }),
+    lat: doublePrecision("lat").notNull(),
+    lng: doublePrecision("lng").notNull(),
+    accuracyM: doublePrecision("accuracy_m"),
+    /** How far it is from the point in use when sent; null when there was none. */
+    metersMoved: doublePrecision("meters_moved"),
+    state: text("state", { enum: ["applied", "pending", "approved", "rejected", "replaced"] }).notNull(),
+    decidedBy: text("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    reason: text("reason"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("location_updates_task").on(t.deliveryTaskId, t.createdAt)],
 );

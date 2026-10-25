@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import {
   DROPOFF_MINUTES,
   GPS_STALE_AFTER_MS,
@@ -13,6 +13,9 @@ import {
   DELIVERY,
   predictedDeliveryAt,
   timelineStep,
+  instructionsEditable,
+  locationChange,
+  MAX_LOCATION_UPDATES,
   type CustomerStatus,
   type EtaStage,
   type LatLng,
@@ -39,6 +42,7 @@ const {
   dispatchDriverLocations,
   dispatchDrivers,
   dispatchExceptions,
+  dispatchLocationUpdates,
   dispatchStops,
   dispatchTrackingLinks,
 } = schema;
@@ -78,6 +82,13 @@ export async function revokeTrackingLinks(db: Db, organizationId: string, taskId
 }
 
 type Task = typeof dispatchDeliveryTasks.$inferSelect;
+type DeliveryInstructions = schema.DeliveryInstructions;
+
+/** Where a task is dropped off: the customer's corrected point, else the Core address's own point. */
+export function dropoffPoint(task: { dropoffLat: number | null; dropoffLng: number | null }, address: { lat: number | null; lng: number | null } | null): LatLng | null {
+  if (task.dropoffLat != null && task.dropoffLng != null) return { lat: task.dropoffLat, lng: task.dropoffLng };
+  return address?.lat != null && address.lng != null ? { lat: address.lat, lng: address.lng } : null;
+}
 
 /** When an ended order ended, for the link's after-life (section 60). */
 const endedAt = (t: Task) => (isTerminal(DELIVERY, t.deliveryState) ? (t.deliveredAt ?? t.updatedAt) : null);
@@ -113,7 +124,19 @@ export async function noteOpened(db: Db, tokenHash: string, now = new Date()) {
 }
 
 /** What the page says beside the status, when something needs the customer to know (sections 9, 32, 35, 36, 38, 68). */
-export type TrackNotice = "delayed" | "driver_trying_to_reach_you" | "driver_cant_find_you" | "unexpected_delay" | "other_delivery_first" | "location_unavailable";
+export type TrackNotice =
+  | "delayed"
+  | "driver_trying_to_reach_you"
+  | "driver_cant_find_you"
+  | "unexpected_delay"
+  | "other_delivery_first"
+  | "location_unavailable"
+  /** A moved drop-off point waits for the dispatcher (section 24). */
+  | "confirming_location"
+  /** No usable point for the address: the customer is asked to share theirs before the driver leaves (section 26). */
+  | "share_location"
+  /** The customer answered "I'm coming"; the driver and dispatcher see it too (section 33). */
+  | "coming";
 
 export interface TrackingView {
   brand: { name: { en: string; ar: string }; accent: string | null; defaultLocale: string; currency: string };
@@ -137,6 +160,9 @@ export interface TrackingView {
   driver: { firstName: string | null; vehicle: Vehicle; phone: string | null } | null;
   /** Only once the order is on the way, the driver's next stop is this customer, and the map is on. */
   map: { driver: (LatLng & { approximate: boolean; recordedAt: string }) | null; destination: LatLng | null } | null;
+  /** What the customer may change now (sections 22, 23 and 33). */
+  can: { shareLocation: boolean; editInstructions: boolean; sayComing: boolean };
+  instructions: DeliveryInstructions;
   updatedAt: string;
 }
 
@@ -155,7 +181,7 @@ export async function trackingView(db: Db, task: Task, now = new Date()): Promis
     .where(eq(coreOrders.id, task.orderId));
   if (!o) throw fail(404, "Tracking link not found");
   const items = await db.select().from(coreOrderItems).where(eq(coreOrderItems.orderId, task.orderId)).orderBy(asc(coreOrderItems.sort));
-  const destination: LatLng | null = o.address?.lat != null && o.address.lng != null ? { lat: o.address.lat, lng: o.address.lng } : null;
+  const destination = dropoffPoint(task, o.address);
   const [branchPoint] = await db
     .select({ lat: coreLocations.lat, lng: coreLocations.lng })
     .from(coreBranchLocations)
@@ -193,7 +219,7 @@ export async function trackingView(db: Db, task: Task, now = new Date()): Promis
   let before: (LatLng | null)[] = [];
   if (assignment && onTheWay) {
     const stops = await db
-      .select({ taskId: dispatchStops.deliveryTaskId, completedAt: dispatchStops.completedAt, state: dispatchDeliveryTasks.deliveryState, lat: coreAddresses.lat, lng: coreAddresses.lng })
+      .select({ taskId: dispatchStops.deliveryTaskId, completedAt: dispatchStops.completedAt, state: dispatchDeliveryTasks.deliveryState, dropoffLat: dispatchDeliveryTasks.dropoffLat, dropoffLng: dispatchDeliveryTasks.dropoffLng, lat: coreAddresses.lat, lng: coreAddresses.lng })
       .from(dispatchStops)
       .innerJoin(dispatchDeliveryTasks, eq(dispatchDeliveryTasks.id, dispatchStops.deliveryTaskId))
       .innerJoin(coreOrders, eq(coreOrders.id, dispatchDeliveryTasks.orderId))
@@ -202,7 +228,7 @@ export async function trackingView(db: Db, task: Task, now = new Date()): Promis
       .orderBy(asc(dispatchStops.sequence));
     const ahead = stops.filter((s) => !s.completedAt && !isTerminal(DELIVERY, s.state as Task["deliveryState"]));
     const mine = ahead.findIndex((s) => s.taskId === task.id);
-    before = (mine > 0 ? ahead.slice(0, mine) : []).map((s) => (s.lat != null && s.lng != null ? { lat: s.lat, lng: s.lng } : null));
+    before = (mine > 0 ? ahead.slice(0, mine) : []).map((s) => dropoffPoint(s, s));
   }
   const othersFirst = before.length;
 
@@ -252,7 +278,7 @@ export async function trackingView(db: Db, task: Task, now = new Date()): Promis
           .where(and(eq(dispatchExceptions.driverId, driverRow.driver.id), eq(dispatchExceptions.category, "driver_breakdown"), inArray(dispatchExceptions.state, ["open", "acknowledged"])))
       : [];
     const cats = new Set([...open, ...breakdown].map((e) => e.category));
-    if (cats.has("customer_unreachable")) notices.push("driver_trying_to_reach_you");
+    if (cats.has("customer_unreachable")) notices.push(task.customerComingAt ? "coming" : "driver_trying_to_reach_you");
     if (cats.has("wrong_address")) notices.push("driver_cant_find_you");
     if (cats.has("driver_breakdown")) notices.push("unexpected_delay");
   }
@@ -260,6 +286,12 @@ export async function trackingView(db: Db, task: Task, now = new Date()): Promis
 
   const showMap = onTheWay && settings["dispatch.track_live_map"] && !othersFirst;
   if (showMap && !gpsFresh) notices.push("location_unavailable");
+  const editing = settings["dispatch.track_location_editing"] && !isTerminal(DELIVERY, task.deliveryState);
+  const [pending] = editing
+    ? await db.select({ id: dispatchLocationUpdates.id }).from(dispatchLocationUpdates).where(and(eq(dispatchLocationUpdates.deliveryTaskId, task.id), eq(dispatchLocationUpdates.state, "pending"))).limit(1)
+    : [];
+  if (pending) notices.push("confirming_location");
+  else if (editing && !destination && !onTheWay) notices.push("share_location");
   const map = showMap ? { driver: gps && gpsFresh ? { ...customerDriverPosition({ lat: gps.lat, lng: gps.lng }, destination), recordedAt: gps.recordedAt.toISOString() } : null, destination } : null;
 
   const theme = o.brand.theme as { primary?: unknown } | null;
@@ -284,6 +316,12 @@ export async function trackingView(db: Db, task: Task, now = new Date()): Promis
     deliveredAt: task.deliveredAt?.toISOString() ?? null,
     driver: driverRow && !isTerminal(DELIVERY, task.deliveryState) ? { firstName: driverFirstName(driverRow.name), vehicle, phone: onTheWay && settings["dispatch.track_driver_calls"] ? driverRow.phone : null } : null,
     map,
+    can: {
+      shareLocation: editing,
+      editInstructions: editing && instructionsEditable(task.deliveryState),
+      sayComing: notices.includes("driver_trying_to_reach_you"),
+    },
+    instructions: task.instructions ?? {},
     updatedAt: now.toISOString(),
   };
 }
@@ -296,4 +334,111 @@ export async function driverTasksOnTheWay(db: Db, driverId: string): Promise<str
     .innerJoin(dispatchDeliveryTasks, eq(dispatchDeliveryTasks.id, dispatchAssignments.deliveryTaskId))
     .where(and(eq(dispatchAssignments.driverId, driverId), eq(dispatchAssignments.state, "active"), inArray(dispatchDeliveryTasks.deliveryState, ["picked_up", "at_customer"])));
   return rows.map((r) => r.id);
+}
+
+/* ----- what the customer may change (Customer PRD sections 22 to 26 and 33) ----- */
+
+const editingOn = async (db: Db, task: Task) => {
+  const settings = await settingValues(db, task.organizationId, task.branchId);
+  if (!settings["dispatch.track_location_editing"]) throw fail(409, "The restaurant doesn't take changes here. Please call them.");
+  return settings;
+};
+
+/** The point the task is delivered to now. */
+async function currentPoint(db: Db, task: Task): Promise<LatLng | null> {
+  const [o] = await db.select({ lat: coreAddresses.lat, lng: coreAddresses.lng }).from(coreOrders).leftJoin(coreAddresses, eq(coreAddresses.id, coreOrders.addressId)).where(eq(coreOrders.id, task.orderId));
+  return dropoffPoint(task, o ?? null);
+}
+
+/**
+ * A drop-off point from the customer. Close to the current one (or with none yet) it applies at
+ * once; farther it waits for a dispatcher and replaces any earlier one still waiting.
+ */
+export async function customerLocation(db: Db, task: Task, point: LatLng & { accuracyM?: number | null }): Promise<"applied" | "pending"> {
+  const settings = await editingOn(db, task);
+  return db.transaction(async (tx) => {
+    // Lock the task so two quick sends can't both pass the count or both apply.
+    const [fresh] = await tx.select().from(dispatchDeliveryTasks).where(eq(dispatchDeliveryTasks.id, task.id)).for("update");
+    const sent = await tx.select({ id: dispatchLocationUpdates.id }).from(dispatchLocationUpdates).where(eq(dispatchLocationUpdates.deliveryTaskId, task.id));
+    if (sent.length >= MAX_LOCATION_UPDATES) throw fail(409, "This order has had too many location changes. Please call the restaurant.");
+    const change = locationChange(fresh!.deliveryState, await currentPoint(tx as Db, fresh!), point, settings["dispatch.track_auto_approve_meters"]);
+    if (change.outcome === "refused") throw fail(409, "This order is already finished");
+    await tx.update(dispatchLocationUpdates).set({ state: "replaced", decidedAt: new Date() }).where(and(eq(dispatchLocationUpdates.deliveryTaskId, task.id), eq(dispatchLocationUpdates.state, "pending")));
+    await tx.insert(dispatchLocationUpdates).values({ organizationId: task.organizationId, deliveryTaskId: task.id, lat: point.lat, lng: point.lng, accuracyM: point.accuracyM ?? null, metersMoved: change.metersMoved, state: change.outcome });
+    if (change.outcome === "applied") await tx.update(dispatchDeliveryTasks).set({ dropoffLat: point.lat, dropoffLng: point.lng, travelSeconds: null, travelSource: null, version: sql`${dispatchDeliveryTasks.version} + 1`, updatedAt: new Date() }).where(eq(dispatchDeliveryTasks.id, task.id));
+    return change.outcome;
+  });
+}
+
+const INSTRUCTION_FIELDS = ["floor", "apartment", "landmark"] as const;
+
+/** Floor, apartment, landmark and "call on arrival", before pickup. Empty fields are removed. */
+export async function customerInstructions(db: Db, task: Task, input: Record<string, unknown>): Promise<DeliveryInstructions> {
+  await editingOn(db, task);
+  if (!instructionsEditable(task.deliveryState)) throw fail(409, "Your order is already on its way. Please call the restaurant or the driver.");
+  const out: DeliveryInstructions = {};
+  for (const k of INSTRUCTION_FIELDS) {
+    const v = input[k];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== "string") throw fail(400, `${k} must be text`);
+    const clean = v.replace(/\s+/g, " ").trim().slice(0, k === "landmark" ? 200 : 40);
+    if (clean) out[k] = clean;
+  }
+  if (input.callOnArrival === true) out.callOnArrival = true;
+  await db
+    .update(dispatchDeliveryTasks)
+    .set({ instructions: out, version: sql`${dispatchDeliveryTasks.version} + 1`, updatedAt: new Date() })
+    .where(eq(dispatchDeliveryTasks.id, task.id));
+  return out;
+}
+
+/** "I'm coming", only while the driver is trying to reach the customer. */
+export async function customerComing(db: Db, task: Task): Promise<void> {
+  const [open] = await db
+    .select({ id: dispatchExceptions.id })
+    .from(dispatchExceptions)
+    .where(and(eq(dispatchExceptions.deliveryTaskId, task.id), eq(dispatchExceptions.category, "customer_unreachable"), inArray(dispatchExceptions.state, ["open", "acknowledged"])));
+  if (!open) throw fail(409, "Your driver isn't waiting for you right now");
+  await db.update(dispatchDeliveryTasks).set({ customerComingAt: new Date(), version: sql`${dispatchDeliveryTasks.version} + 1`, updatedAt: new Date() }).where(eq(dispatchDeliveryTasks.id, task.id));
+}
+
+/* ----- the dispatcher's side of a moved location ----- */
+
+export async function getLocationUpdate(db: Db, organizationId: string, id: number) {
+  const [row] = await db
+    .select({ update: dispatchLocationUpdates, branchId: dispatchDeliveryTasks.branchId })
+    .from(dispatchLocationUpdates)
+    .innerJoin(dispatchDeliveryTasks, eq(dispatchDeliveryTasks.id, dispatchLocationUpdates.deliveryTaskId))
+    .where(and(eq(dispatchLocationUpdates.id, id), eq(dispatchLocationUpdates.organizationId, organizationId)));
+  if (!row) throw fail(404, "Location change not found");
+  return row;
+}
+
+/** Location changes waiting for a decision at a branch, oldest first. */
+export async function pendingLocationUpdates(db: Db, organizationId: string, branchId: string) {
+  const rows = await db
+    .select({ update: dispatchLocationUpdates })
+    .from(dispatchLocationUpdates)
+    .innerJoin(dispatchDeliveryTasks, eq(dispatchDeliveryTasks.id, dispatchLocationUpdates.deliveryTaskId))
+    .where(and(eq(dispatchLocationUpdates.organizationId, organizationId), eq(dispatchDeliveryTasks.branchId, branchId), eq(dispatchLocationUpdates.state, "pending")))
+    .orderBy(asc(dispatchLocationUpdates.createdAt));
+  return rows.map((r) => r.update);
+}
+
+/**
+ * Approves (the task is delivered to the new point from now on) or rejects a waiting change. A
+ * finished order's change can only be rejected.
+ */
+export async function decideLocationUpdate(db: Db, organizationId: string, id: number, approve: boolean, by: string, reason?: string) {
+  return db.transaction(async (tx) => {
+    const [u] = await tx.select().from(dispatchLocationUpdates).where(and(eq(dispatchLocationUpdates.id, id), eq(dispatchLocationUpdates.organizationId, organizationId))).for("update");
+    if (!u) throw fail(404, "Location change not found");
+    if (u.state !== "pending") throw fail(409, `This location change is already ${u.state}`);
+    const [task] = await tx.select().from(dispatchDeliveryTasks).where(eq(dispatchDeliveryTasks.id, u.deliveryTaskId));
+    if (approve && isTerminal(DELIVERY, task!.deliveryState)) throw fail(409, `The order is already ${task!.deliveryState}`);
+    const now = new Date();
+    const [after] = await tx.update(dispatchLocationUpdates).set({ state: approve ? "approved" : "rejected", decidedBy: by, decidedAt: now, reason: reason ?? null }).where(eq(dispatchLocationUpdates.id, id)).returning();
+    if (approve) await tx.update(dispatchDeliveryTasks).set({ dropoffLat: u.lat, dropoffLng: u.lng, travelSeconds: null, travelSource: null, version: sql`${dispatchDeliveryTasks.version} + 1`, updatedAt: now }).where(eq(dispatchDeliveryTasks.id, u.deliveryTaskId));
+    return after!;
+  });
 }
