@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/guest/tsconfig.client.json --noEmit && tsc -p apps/dashboard/tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/guest/tsconfig.client.json --noEmit && tsc -p apps/dashboard/tsconfig.json --noEmit && tsc -p apps/dispatch-driver/tsconfig.json --noEmit",
     "build:guest": "npm run build -w @menu/guest",
     "db:generate": "drizzle-kit generate",
     "db:generate:dispatch": "drizzle-kit generate --config drizzle.dispatch.config.ts",
@@ -17,7 +17,9 @@
     "guest": "tsx scripts/guest-only.ts",
     "admin:create": "tsx scripts/create-admin.ts",
     "dashboard": "npm run dev -w @menu/dashboard",
+    "driver": "npm run dev -w @crumb/dispatch-driver",
     "build:dashboard": "npm run build -w @menu/dashboard",
+    "build:driver": "npm run build -w @crumb/dispatch-driver",
     "db:migrate": "tsx scripts/db-migrate.ts",
     "build:collector": "tsx scripts/build-collector.ts",
     "test:perf": "vitest run --config vitest.perf.config.ts"

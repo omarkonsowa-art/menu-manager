@@ -15,6 +15,13 @@
       "when": 1792897673772,
       "tag": "0001_dispatch_cod_exceptions",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792910693354,
+      "tag": "0002_dispatch_driver_sign_in",
+      "breakpoints": true
     }
   ]
 }

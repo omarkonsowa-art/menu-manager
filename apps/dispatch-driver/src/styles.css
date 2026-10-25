@@ -1,0 +1,180 @@
+/* Phone-first: one column, large high-contrast buttons usable with one hand (Driver App PRD 3.2). */
+:root {
+  --bg: #f6f7f5;
+  --card: #ffffff;
+  --ink: #111827;
+  --muted: #4b5563;
+  --line: #d1d5db;
+  --brand: #14532d;
+  --brand-ink: #ffffff;
+  --ok: #15803d;
+  --warn: #b45309;
+  --danger: #b91c1c;
+  color-scheme: light;
+  font-family: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
+}
+:root[dir="rtl"] {
+  font-family: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0f0c;
+    --card: #151b17;
+    --ink: #f3f4f6;
+    --muted: #9ca3af;
+    --line: #374151;
+    --brand: #22c55e;
+    --brand-ink: #052e16;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --danger: #f87171;
+    color-scheme: dark;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1.45;
+}
+.app {
+  max-width: 480px;
+  margin: 0 auto;
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 0;
+}
+.header-actions {
+  display: flex;
+  gap: 16px;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+h1 {
+  font-size: 24px;
+  margin: 0;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 600;
+}
+small,
+.muted {
+  color: var(--muted);
+  font-weight: 400;
+  margin: 0;
+}
+input[type="tel"],
+input[type="password"] {
+  font: inherit;
+  font-size: 22px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--ink);
+  letter-spacing: 0.08em;
+}
+fieldset {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 14px;
+  margin: 0;
+}
+legend {
+  font-weight: 600;
+  padding: 0 6px;
+}
+.choice {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  font-weight: 400;
+  min-height: 48px;
+}
+.choice input {
+  width: 22px;
+  height: 22px;
+}
+button {
+  font: inherit;
+  font-weight: 600;
+  border-radius: 14px;
+  border: 0;
+  min-height: 56px;
+  padding: 0 20px;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.55;
+}
+button.big {
+  min-height: 72px;
+  font-size: 22px;
+}
+.primary {
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+.secondary {
+  background: transparent;
+  color: var(--ink);
+  border: 2px solid var(--line);
+}
+.danger {
+  background: var(--danger);
+  color: #fff;
+}
+button.link {
+  background: none;
+  min-height: 44px;
+  padding: 0;
+  color: var(--muted);
+  text-decoration: underline;
+}
+.state {
+  font-size: 28px;
+  font-weight: 600;
+  margin: 0;
+}
+.state.available {
+  color: var(--ok);
+}
+.state.break {
+  color: var(--warn);
+}
+.state.off {
+  color: var(--muted);
+}
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.confirm p {
+  margin: 0;
+  font-weight: 600;
+}
+.error {
+  color: var(--danger);
+  margin: 0;
+  font-weight: 600;
+}

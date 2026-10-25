@@ -314,3 +314,38 @@ export const dispatchExceptions = dispatch.table(
   },
   (t) => [index("exceptions_branch_state").on(t.branchId, t.state, t.openedAt), index("exceptions_task").on(t.deliveryTaskId)],
 );
+
+/**
+ * How a driver signs in to the driver app: their phone number and a 6-digit PIN a manager issues
+ * (drivers have no dashboard login). Only the PIN's hash is kept. Wrong PINs pause sign-in for a while.
+ */
+export const dispatchDriverLogins = dispatch.table(
+  "driver_logins",
+  {
+    driverId: text("driver_id").primaryKey().references(() => dispatchDrivers.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    /** Digits only, e.g. 01001234567. One driver per phone number across Crumb, so sign-in needs no organization code. */
+    phone: text("phone").notNull(),
+    pinHash: text("pin_hash").notNull(),
+    failedAttempts: integer("failed_attempts").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    pinSetAt: timestamp("pin_set_at", { withTimezone: true }).notNull().defaultNow(),
+    pinSetBy: text("pin_set_by").notNull(),
+  },
+  (t) => [uniqueIndex("driver_logins_phone").on(t.phone)],
+);
+
+/** A signed-in driver app. Only the token's SHA-256 is stored. A new PIN or deactivating the driver ends them all. */
+export const dispatchDriverSessions = dispatch.table(
+  "driver_sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    driverId: text("driver_id").notNull().references(() => dispatchDrivers.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /** The phone's browser, so a manager can tell devices apart. */
+    userAgent: text("user_agent"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("driver_sessions_driver").on(t.driverId)],
+);
