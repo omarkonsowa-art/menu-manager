@@ -1,11 +1,9 @@
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { fileURLToPath } from "node:url";
-import * as schema from "./schema";
+import * as schema from "./all-schema";
 import type { Db } from "./index";
-
-const migrationsFolder = fileURLToPath(new URL("../migrations", import.meta.url));
+import { migrationSets } from "./migration-sets";
 
 /**
  * A real Postgres (Neon in production) from Node: the migration and admin scripts use this.
@@ -17,11 +15,15 @@ export async function connectPostgres(url: string): Promise<{ db: Db; close: () 
   return { db: drizzle(client, { schema }) as unknown as Db, close: () => client.end() };
 }
 
-/** Applies every migration in packages/db/migrations not yet recorded in drizzle.__drizzle_migrations. Safe to re-run. */
+/**
+ * Applies every migration not yet recorded, one sequence at a time (see migration-sets.ts): each
+ * folder keeps its own table in the drizzle schema, e.g. drizzle.__drizzle_migrations for Menu/Core.
+ * Safe to re-run.
+ */
 export async function migratePostgres(url: string): Promise<void> {
   const { db, close } = await connectPostgres(url);
   try {
-    await migrate(db as never, { migrationsFolder });
+    for (const { migrationsFolder, migrationsTable } of migrationSets) await migrate(db as never, { migrationsFolder, migrationsTable });
   } finally {
     await close();
   }

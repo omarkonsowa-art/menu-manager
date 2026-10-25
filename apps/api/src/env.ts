@@ -8,6 +8,7 @@ import type { AiImport } from "./ai-import";
 import type { MenuStore } from "./store";
 import type { UsageSources } from "./ops-usage";
 import type { DispatchMaps } from "./dispatch-maps";
+import type { LiveUpdates } from "./live";
 
 export interface ApiDeps {
   db: Db;
@@ -30,6 +31,8 @@ export interface ApiDeps {
   usage?: UsageSources;
   /** Crumb Dispatch maps and travel times. Missing: straight-line estimates and no basemap. */
   maps?: DispatchMaps;
+  /** Crumb Dispatch live updates (apps/dispatch-live). Missing: nothing is pushed and sockets answer 503. */
+  live?: LiveUpdates;
 }
 
 export type AppEnv = { Variables: { principal: Principal | null; sessionToken: string | null } };

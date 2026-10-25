@@ -11,6 +11,7 @@ import { mailerFromEnv } from "./email/mailer";
 import { aiImportFromEnv } from "./ai-import";
 import { usageSourcesFromEnv } from "./ops-usage";
 import { mapsFromEnv } from "./dispatch-maps";
+import { liveUpdatesFrom } from "./live";
 import { runUptimeCheck, UPTIME_EVERY_MINUTES } from "./uptime";
 import type { MenuStore } from "./store";
 
@@ -34,6 +35,8 @@ export interface Env {
   OPS_TOKEN?: string;
   /** Bearer token for POST /api/internal/scheduled-releases/run (the cron calls the code directly). */
   INTERNAL_TOKEN?: string;
+  /** Crumb Dispatch live updates (apps/dispatch-live), a service binding. */
+  DISPATCH_LIVE?: Fetcher;
   [key: string]: unknown;
 }
 
@@ -71,6 +74,7 @@ export default {
         internalToken: env.INTERNAL_TOKEN,
         usage: usageSourcesFromEnv(strings(env)),
         maps: mapsFromEnv(strings(env)),
+        live: env.DISPATCH_LIVE ? liveUpdatesFrom(env.DISPATCH_LIVE) : undefined,
       });
       return Promise.resolve(api.fetch(request, env, ctx));
     });

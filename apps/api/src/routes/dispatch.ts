@@ -6,9 +6,10 @@ import { activeModules } from "../accounts";
 import { audit } from "../audit";
 import { brandTarget, branchTarget, can, demand, type Principal, type Target } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
-import { addTaskToRun, branchDrivers, createDriver, createRun, getDriver, moveTask, removeTaskFromRun, reorderStops, routeVersions, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, runAction, runBranchIds, shiftAction, shiftBranchId, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
+import { addTaskToRun, branchDrivers, createDriver, createRun, getDriver, moveTask, removeTaskFromRun, reorderStops, routeVersions, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, setPredictedReady, runAction, runBranchIds, shiftAction, shiftBranchId, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
 import { assertGroup, branchSettings, createPool, getPool, listPools, protectionWarning, putSetting, updatePool, type PoolInput } from "../dispatch-fleet";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
+import { liveChanges, noteBranches, noteLocation } from "../live";
 
 /** Most GPS points one request may carry (a driver app flushing its offline queue). */
 const MAX_POINTS = 500;
@@ -28,6 +29,9 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await next();
   });
 
+  /** After each change, tell the branches it touched (live updates). */
+  app.use("/dispatch/*", liveChanges(deps.live));
+
   /** Service errors carry an HTTP status (400, 404, 409); anything else is a bug and stays a 500. */
   const service = async <T>(fn: () => Promise<T>): Promise<T> => {
     try {
@@ -42,6 +46,7 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   /** Throws 403 unless the person holds every capability on every branch. */
   const demandOn = async (p: Principal, caps: Capability | Capability[], branchIds: string[]) => {
     for (const id of new Set(branchIds)) demand(p, caps, await branchTarget(db, p, id));
+    noteBranches(branchIds);
   };
 
   const ctx = (c: Ctx) => {
@@ -101,6 +106,20 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return c.json(await service(() => branchDrivers(db, orgId, branchId)));
   });
 
+  /**
+   * The branch's live updates over a WebSocket (apps/dispatch-live): "changed" after each change at
+   * the branch, with its events, and drivers' GPS. Reconnect with ?since=<last seq> to catch up; a
+   * "reset" means reload. Sockets close after an hour (code 4001) so access is checked again.
+   */
+  app.get("/dispatch/branches/:branchId/live", async (c) => {
+    const { p } = ctx(c);
+    const branchId = c.req.param("branchId");
+    await demandOn(p, "dispatch.view", [branchId]);
+    if (c.req.header("upgrade")?.toLowerCase() !== "websocket") throw new HTTPException(426, { message: "Open this as a WebSocket" });
+    if (!deps.live) throw new HTTPException(503, { message: "Live updates aren't set up here" });
+    return deps.live.connect(`branch:${branchId}`, c.req.raw);
+  });
+
   /* ----- drivers and shifts ----- */
 
   /** Making someone a driver is fleet configuration, so it needs dispatch.policy.edit on every branch they'll serve. */
@@ -153,7 +172,9 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (b.points.length > MAX_POINTS) throw new HTTPException(400, { message: `Send at most ${MAX_POINTS} points at a time` });
     const points = b.points.filter((pt): pt is LocationPoint => !!pt && typeof pt.lat === "number" && typeof pt.lng === "number" && typeof pt.recordedAt === "string");
     await demandOn(p, "dispatch.assign", [await service(() => driverBranchId(db, orgId, driverId))]);
-    return c.json({ recorded: await service(() => recordLocations(db, orgId, driverId, points)) });
+    const recorded = await service(() => recordLocations(db, orgId, driverId, points));
+    for (const pt of points) if (Math.abs(pt.lat) <= 90 && Math.abs(pt.lng) <= 180 && !Number.isNaN(Date.parse(pt.recordedAt))) noteLocation(driverId, pt);
+    return c.json({ recorded });
   });
 
   /* ----- delivery tasks ----- */
@@ -166,6 +187,18 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const v = version(b.version);
     await demandOn(p, "dispatch.assign", [await service(() => taskBranchId(db, orgId, taskId))]);
     return c.json({ version: await service(() => kitchenAction(db, orgId, taskId, action, v)) });
+  });
+
+  /** The kitchen's (or dispatcher's) estimate of when the food will be ready. */
+  app.post("/dispatch/tasks/:taskId/predicted-ready", async (c) => {
+    const { p, orgId } = ctx(c);
+    const taskId = c.req.param("taskId");
+    const b = await body<{ at: string; version: number }>(c);
+    const at = typeof b.at === "string" ? new Date(b.at) : null;
+    if (!at || Number.isNaN(at.getTime())) throw new HTTPException(400, { message: "at must be a time" });
+    const v = version(b.version);
+    await demandOn(p, "dispatch.assign", [await service(() => taskBranchId(db, orgId, taskId))]);
+    return c.json({ version: await service(() => setPredictedReady(db, orgId, taskId, at, v)) });
   });
 
   type TaskStep = Exclude<DeliveryAction, "ASSIGN" | "UNASSIGN">;

@@ -3,10 +3,12 @@ import { makeEvent, type Actor, type CrumbEvent } from "@crumb/core";
 import type { MenuSnapshot } from "@menu/core";
 import { schema, type Db } from "@menu/db";
 import type { AuditActor } from "./audit";
+import { noteEvents } from "./live";
 
 /** Writes Crumb events to the shared event log (core.events), where other Crumb modules pick them up. */
 export async function recordEvents(db: Db, events: CrumbEvent[]): Promise<void> {
   if (!events.length) return;
+  noteEvents(events);
   await db.insert(schema.coreEvents).values(
     events.map((e) => ({
       id: e.id,
