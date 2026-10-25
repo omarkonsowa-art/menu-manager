@@ -22,3 +22,4 @@ jobs:
       # Phone load-time targets, measured with nothing else running.
       - run: npm run test:perf
       - run: npm run build:dashboard
+      - run: npm run build:driver

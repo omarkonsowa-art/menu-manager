@@ -1,0 +1,225 @@
+import { StrictMode, useCallback, useEffect, useState, type FormEvent } from "react";
+import { createRoot } from "react-dom/client";
+import { api, ApiError, type Branch, type Home, type ShiftAction } from "./api";
+import { initialLang, saveLang, translate, type Lang, type Phrase } from "./i18n";
+import "./styles.css";
+
+/*
+ * Crumb Dispatch driver app (Driver App PRD): sign in with phone and PIN, then start a shift, take
+ * a break and end it. One screen at a time, big buttons, little typing (PRD section 3).
+ */
+
+type T = (key: Phrase, vars?: Record<string, string>) => string;
+
+/** Words a refused call in the driver's language, from its status. */
+function problem(err: unknown, onConflict: Phrase): Phrase {
+  if (!(err instanceof ApiError)) return "failed";
+  if (err.status === 0) return "offline";
+  if (err.status === 400) return "wrongPin";
+  if (err.status === 429) return "locked";
+  if (err.status === 409) return onConflict;
+  return "failed";
+}
+
+function App() {
+  const [lang, setLang] = useState<Lang>(initialLang);
+  const t: T = useCallback((key, vars) => translate(lang, key, vars), [lang]);
+  // undefined: still asking the API; null: signed out.
+  const [home, setHome] = useState<Home | null | undefined>(undefined);
+  const [error, setError] = useState<Phrase | null>(null);
+
+  useEffect(() => saveLang(lang), [lang]);
+
+  const load = useCallback(async () => {
+    try {
+      setHome(await api.me());
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) setHome(null);
+      else setError(problem(err, "failed"));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    // Back from the lock screen or another app: the dispatcher may have changed things.
+    const onVisible = () => document.visibilityState === "visible" && void load();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [load]);
+
+  const signOut = async () => {
+    await api.signOut().catch(() => undefined);
+    setHome(null);
+  };
+
+  return (
+    <div className="app">
+      <header>
+        <strong>{t("appName")}</strong>
+        <div className="header-actions">
+          <button className="link" onClick={() => setLang(lang === "ar" ? "en" : "ar")}>
+            {t("switchLang")}
+          </button>
+          {home && (
+            <button className="link" onClick={signOut}>
+              {t("signOut")}
+            </button>
+          )}
+        </div>
+      </header>
+      <main>
+        {home === undefined ? (
+          error ? <p className="error">{t(error)}</p> : null
+        ) : home === null ? (
+          <SignIn t={t} onSignedIn={load} />
+        ) : home.shift ? (
+          <OnShift t={t} lang={lang} home={home} onChange={setHome} />
+        ) : (
+          <OffShift t={t} lang={lang} home={home} onChange={setHome} />
+        )}
+      </main>
+    </div>
+  );
+}
+
+function SignIn({ t, onSignedIn }: { t: T; onSignedIn: () => Promise<void> }) {
+  const [phone, setPhone] = useState("");
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Phrase | null>(null);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.signIn(phone, pin);
+      await onSignedIn();
+    } catch (err) {
+      setError(problem(err, "inactive"));
+      setPin("");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="card" onSubmit={submit}>
+      <label>
+        {t("phone")}
+        <input type="tel" inputMode="tel" autoComplete="tel" dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+      </label>
+      <label>
+        {t("pin")}
+        <input type="password" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} dir="ltr" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} required />
+        <small>{t("pinHint")}</small>
+      </label>
+      {error && <p className="error">{t(error)}</p>}
+      <button className="primary" disabled={busy || pin.length !== 6 || !phone.trim()}>
+        {t("signIn")}
+      </button>
+    </form>
+  );
+}
+
+const branchName = (lang: Lang, b: Branch | undefined) => (b ? (lang === "ar" ? b.nameAr || b.nameEn : b.nameEn || b.nameAr) : "");
+
+function OffShift({ t, lang, home, onChange }: { t: T; lang: Lang; home: Home; onChange: (h: Home) => void }) {
+  const [branchId, setBranchId] = useState(home.driver.homeBranchId);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Phrase | null>(null);
+
+  const start = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onChange(await api.startShift(branchId));
+    } catch (err) {
+      setError(problem(err, "wrongBranch"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card">
+      <h1>{t("hello", { name: home.driver.name })}</h1>
+      <p className="state off">{t("offShift")}</p>
+      {home.branches.length > 1 ? (
+        <fieldset>
+          <legend>{t("chooseBranch")}</legend>
+          {home.branches.map((b) => (
+            <label key={b.id} className="choice">
+              <input type="radio" name="branch" checked={branchId === b.id} onChange={() => setBranchId(b.id)} />
+              {branchName(lang, b)}
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <p className="muted">{branchName(lang, home.branches[0])}</p>
+      )}
+      {error && <p className="error">{t(error)}</p>}
+      <button className="primary big" onClick={start} disabled={busy}>
+        {t("startShift")}
+      </button>
+    </section>
+  );
+}
+
+function OnShift({ t, lang, home, onChange }: { t: T; lang: Lang; home: Home; onChange: (h: Home) => void }) {
+  const shift = home.shift!;
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<Phrase | null>(null);
+  const onBreak = shift.state === "on_break";
+  const since = new Date(shift.startedAt).toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+
+  const act = async (action: ShiftAction) => {
+    setBusy(true);
+    setError(null);
+    try {
+      onChange(await api.shiftAction(action));
+    } catch (err) {
+      setError(problem(err, action === "END_SHIFT" ? "stillOnRun" : "failed"));
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+    }
+  };
+
+  return (
+    <section className="card">
+      <p className={`state ${onBreak ? "break" : "available"}`}>{t(onBreak ? "onBreak" : "available")}</p>
+      <h1>{branchName(lang, home.branches.find((b) => b.id === shift.branchId))}</h1>
+      <p className="muted">{t(onBreak ? "breakNote" : "waiting")}</p>
+      <p className="muted">{t("since", { time: since })}</p>
+      {error && <p className="error">{t(error)}</p>}
+      {confirming ? (
+        <div className="confirm">
+          <p>{t("confirmEnd")}</p>
+          <button className="danger big" onClick={() => act("END_SHIFT")} disabled={busy}>
+            {t("confirmEndYes")}
+          </button>
+          <button className="secondary" onClick={() => setConfirming(false)} disabled={busy}>
+            {t("cancel")}
+          </button>
+        </div>
+      ) : (
+        <>
+          <button className="primary big" onClick={() => act(onBreak ? "END_BREAK" : "START_BREAK")} disabled={busy}>
+            {t(onBreak ? "endBreak" : "takeBreak")}
+          </button>
+          <button className="secondary" onClick={() => setConfirming(true)} disabled={busy}>
+            {t("endShift")}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);

@@ -1,0 +1,158 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { and, eq } from "drizzle-orm";
+import { newId } from "@crumb/core";
+import { schema } from "@menu/db";
+import { createLocalDb } from "@menu/db/local";
+import { createApi } from "../apps/api/src/app";
+import { MemoryMailer } from "../apps/api/src/email/mailer";
+import { DRIVER_COOKIE, MAX_FAILED_PINS, newPin, normalizePhone } from "../apps/api/src/dispatch-driver";
+import { acceptInvite, client, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail, type ApiCall } from "../scripts/seed";
+import { memoryStore } from "./helpers";
+
+/** Driver app sign-in by phone and PIN, and the driver's own shift start, break and end. */
+const xlsx = fileURLToPath(new URL("./seekh-mashwy-test-prices.xlsx", import.meta.url));
+let dbHandle: Awaited<ReturnType<typeof createLocalDb>>;
+let api: ReturnType<typeof createApi>;
+let mailer: MemoryMailer;
+let accounts: Awaited<ReturnType<typeof seedAccounts>>;
+let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+let dispatcher: ApiCall;
+let driverId: string;
+let staffId: string;
+let pin: string;
+
+beforeAll(async () => {
+  dbHandle = await createLocalDb();
+  mailer = new MemoryMailer();
+  api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", secureCookies: false });
+  accounts = await seedAccounts(api, dbHandle.db, mailer);
+  seed = await seedSeekhMashwy(accounts.owner, xlsx);
+  await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
+  const roles = await accounts.owner<{ id: string; starterKey: string | null }[]>("GET", "/team/roles");
+  await accounts.owner("POST", "/team/members", { email: "dispatcher@local.test", name: "dispatcher", grants: [{ roleId: roles.find((r) => r.starterKey === "dispatcher")!.id, scopeType: "branch", scopeId: seed.branchA.id }] });
+  dispatcher = client(api, await acceptInvite(api, tokenFromEmail(mailer, "dispatcher@local.test", "invite"), LOCAL_PASSWORD));
+  staffId = newId("staff");
+  await dbHandle.db.insert(schema.coreStaff).values({ id: staffId, organizationId: accounts.orgId, name: "Ahmed", phone: "0100 123 4567" });
+  driverId = (await accounts.owner<{ id: string }>("POST", "/dispatch/drivers", { staffId, homeBranchId: seed.branchA.id, branchIds: [seed.branchB.id] })).id;
+});
+afterAll(() => dbHandle.close());
+
+/** A driver app: keeps the cookie the API sets, like the phone's browser. */
+function driverApp() {
+  let cookie: string | null = null;
+  return async (method: string, path: string, body?: unknown) => {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (cookie) headers.cookie = `${DRIVER_COOKIE}=${cookie}`;
+    const res = await api.request(`/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const set = res.headers.get("set-cookie")?.match(new RegExp(`${DRIVER_COOKIE}=([^;]*)`));
+    if (set) cookie = set[1] || null;
+    return { status: res.status, json: (await res.json()) as Record<string, any> };
+  };
+}
+
+const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status: number }) => e.status);
+
+describe("Driver sign-in", () => {
+  it("normalizes Egyptian phone numbers and makes 6-digit PINs", () => {
+    expect(normalizePhone("0100 123 4567")).toBe("01001234567");
+    expect(normalizePhone("+20 100 123 4567")).toBe("01001234567");
+    expect(normalizePhone("00201001234567")).toBe("01001234567");
+    expect(normalizePhone("12")).toBeNull();
+    expect(newPin()).toMatch(/^\d{6}$/);
+  });
+
+  it("lets only fleet managers issue a PIN, audited without the PIN", async () => {
+    expect(await status(dispatcher("POST", `/dispatch/drivers/${driverId}/pin`, {}))).toBe(403);
+    const issued = await accounts.owner<{ pin: string; phone: string }>("POST", `/dispatch/drivers/${driverId}/pin`, {});
+    expect(issued.phone).toBe("01001234567");
+    expect(issued.pin).toMatch(/^\d{6}$/);
+    pin = issued.pin;
+    const [entry] = await dbHandle.db.select().from(schema.auditLog).where(and(eq(schema.auditLog.action, "dispatch.driver.pin_issued"), eq(schema.auditLog.entityId, driverId)));
+    expect(JSON.stringify(entry!.after)).not.toContain(pin);
+
+    // One driver per phone number.
+    const other = newId("staff");
+    await dbHandle.db.insert(schema.coreStaff).values({ id: other, organizationId: accounts.orgId, name: "Karim" });
+    const otherDriver = (await accounts.owner<{ id: string }>("POST", "/dispatch/drivers", { staffId: other, homeBranchId: seed.branchA.id })).id;
+    expect(await status(accounts.owner("POST", `/dispatch/drivers/${otherDriver}/pin`, {}))).toBe(400);
+    expect(await status(accounts.owner("POST", `/dispatch/drivers/${otherDriver}/pin`, { phone: "+20 100 123 4567" }))).toBe(409);
+  });
+
+  it("signs a driver in with phone and PIN, and refuses wrong ones alike", async () => {
+    const app = driverApp();
+    expect((await app("GET", "/driver/me")).status).toBe(401);
+    const wrongPin = await app("POST", "/driver/auth/login", { phone: "01001234567", pin: pin === "000000" ? "111111" : "000000" });
+    const unknown = await app("POST", "/driver/auth/login", { phone: "01999999999", pin });
+    expect([wrongPin.status, unknown.status]).toEqual([400, 400]);
+    expect(wrongPin.json.error).toBe(unknown.json.error);
+
+    expect((await app("POST", "/driver/auth/login", { phone: "+20 100 123 4567", pin })).status).toBe(200);
+    const me = await app("GET", "/driver/me");
+    expect(me.json).toMatchObject({ driver: { id: driverId, name: "Ahmed" }, shift: null });
+    expect(me.json.branches.map((b: { id: string }) => b.id)).toEqual([seed.branchA.id, seed.branchB.id]);
+
+    // A dashboard session is not a driver session.
+    expect(await status(accounts.owner("GET", "/driver/me"))).toBe(401);
+
+    await app("POST", "/driver/auth/logout");
+    expect((await app("GET", "/driver/me")).status).toBe(401);
+  });
+
+  it("pauses sign-in after too many wrong PINs", async () => {
+    const app = driverApp();
+    const wrong = pin === "000000" ? "111111" : "000000";
+    for (let i = 0; i < MAX_FAILED_PINS; i++) expect((await app("POST", "/driver/auth/login", { phone: "01001234567", pin: wrong })).status).toBe(400);
+    expect((await app("POST", "/driver/auth/login", { phone: "01001234567", pin })).status).toBe(429);
+    // A new PIN from the manager lifts the pause.
+    pin = (await accounts.owner<{ pin: string }>("POST", `/dispatch/drivers/${driverId}/pin`, {})).pin;
+    expect((await app("POST", "/driver/auth/login", { phone: "01001234567", pin })).status).toBe(200);
+  });
+
+  it("lets the driver start a shift, take a break and clock out, only at their branches", async () => {
+    const app = driverApp();
+    await app("POST", "/driver/auth/login", { phone: "01001234567", pin });
+    expect((await app("POST", "/driver/shift/actions", { action: "END_SHIFT" })).status).toBe(409);
+    expect((await app("POST", "/driver/shift", { branchId: "brn_elsewhere" })).status).toBe(409);
+
+    const started = await app("POST", "/driver/shift", {});
+    expect(started.status).toBe(201);
+    expect(started.json.shift).toMatchObject({ state: "on_shift", branchId: seed.branchA.id });
+    expect((await app("POST", "/driver/shift", {})).status).toBe(409);
+
+    // The dispatcher sees the driver on shift.
+    const drivers = await dispatcher<{ driver: { id: string }; shift: { state: string } | null }[]>("GET", `/dispatch/branches/${seed.branchA.id}/drivers`);
+    expect(drivers.find((d) => d.driver.id === driverId)?.shift?.state).toBe("on_shift");
+
+    expect((await app("POST", "/driver/shift/actions", { action: "NAP" })).status).toBe(400);
+    expect((await app("POST", "/driver/shift/actions", { action: "START_BREAK" })).json.shift.state).toBe("on_break");
+    expect((await app("POST", "/driver/shift/actions", { action: "END_BREAK" })).json.shift.state).toBe("on_shift");
+    const ended = await app("POST", "/driver/shift/actions", { action: "END_SHIFT" });
+    expect(ended.status).toBe(200);
+    expect(ended.json.shift).toBeNull();
+
+    // Another approved branch works too.
+    expect((await app("POST", "/driver/shift", { branchId: seed.branchB.id })).json.shift.branchId).toBe(seed.branchB.id);
+    await app("POST", "/driver/shift/actions", { action: "END_SHIFT" });
+  });
+
+  it("ends sessions when the manager signs the driver out, or the driver stops working", async () => {
+    const app = driverApp();
+    await app("POST", "/driver/auth/login", { phone: "01001234567", pin });
+    expect((await app("GET", "/driver/me")).status).toBe(200);
+    expect(await accounts.owner<{ ended: number }>("POST", `/dispatch/drivers/${driverId}/sign-out`)).toMatchObject({ ended: expect.any(Number) });
+    expect((await app("GET", "/driver/me")).status).toBe(401);
+
+    await app("POST", "/driver/auth/login", { phone: "01001234567", pin });
+    await dbHandle.db.update(schema.coreStaff).set({ status: "inactive" }).where(eq(schema.coreStaff.id, staffId));
+    expect((await app("GET", "/driver/me")).status).toBe(401);
+    expect((await app("POST", "/driver/auth/login", { phone: "01001234567", pin })).status).toBe(409);
+    await dbHandle.db.update(schema.coreStaff).set({ status: "active" }).where(eq(schema.coreStaff.id, staffId));
+
+    // Dispatch switched off for the organization: drivers can't work.
+    await app("POST", "/driver/auth/login", { phone: "01001234567", pin });
+    await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: false });
+    expect((await app("GET", "/driver/me")).status).toBe(401);
+    await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
+  });
+});
