@@ -1346,3 +1346,19 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .suggestion-head .pill { margin-inline-start: 0; }
 .suggestion-details { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
 .suggestion-cards .card > p:last-child { margin-bottom: 0; }
+
+/* Dispatcher Console: order lanes beside the drivers, stacked on narrow screens. */
+.pill.danger { background: var(--danger-soft); color: var(--danger); }
+.dispatch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); gap: 14px; align-items: start; }
+.dispatch-queues { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.dispatch-lane, .dispatch-drivers { margin: 0; }
+.dispatch-lane h2, .dispatch-drivers h2 { font-size: 0.95rem; margin: 0 0 8px; }
+.dispatch-lane.lane-at_risk { border-color: var(--danger-line); }
+.dispatch-order { border-top: 1px solid var(--line); padding: 8px 0; }
+.dispatch-order.picked { background: var(--accent-soft); margin: 0 -8px; padding: 8px; border-radius: var(--radius-sm); }
+.dispatch-order p { margin: 4px 0 0; }
+.dispatch-order-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dispatch-order-head .check { margin: 0; }
+.dispatch-rescue { color: var(--danger); font-weight: 500; }
+.dispatch-driver { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 8px 0; }
+@media (max-width: 900px) { .dispatch { grid-template-columns: 1fr; } }

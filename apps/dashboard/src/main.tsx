@@ -34,6 +34,7 @@ import { Operations } from "./pages/Operations";
 import { PlatformSuggestions } from "./pages/Suggestions";
 import { Overrides } from "./pages/Overrides";
 import { Compare } from "./pages/Compare";
+import { Dispatch } from "./pages/Dispatch";
 import { Loading } from "./ui";
 import { LangProvider } from "./i18n";
 import "./styles.css";
@@ -126,6 +127,7 @@ function App() {
         <Route path="/branches/:branchId/publish" element={<Publish />} />
         <Route path="/branches/:branchId/qr" element={<QrCodes />} />
         <Route path="/branches/:branchId/history" element={<BranchHistory />} />
+        <Route path="/branches/:branchId/dispatch" element={<Dispatch />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/approvals/:id" element={<ApprovalDetail />} />
         <Route path="/team" element={<Team />} />

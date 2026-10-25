@@ -258,6 +258,8 @@ export function RestaurantShell() {
                       <NavLink className="sub" to={`/branches/${b.id}/publish`}>{t("Preview & Publish")}</NavLink>
                       <NavLink className="sub" to={`/branches/${b.id}/qr`}>{t("QR Codes & Links")}</NavLink>
                       <NavLink className="sub" to={`/branches/${b.id}/history`}>{t("Publishing History")}</NavLink>
+                      {/* Only organizations with Crumb Dispatch hand out dispatch.* capabilities. */}
+                      {can("dispatch.view") && <NavLink className="sub" to={`/branches/${b.id}/dispatch`}>{t("Dispatch")}</NavLink>}
                     </NavSub>
                   </div>
                 );
@@ -316,6 +318,8 @@ function ScopePicker({ brandName, branches, current, onPick }: { brandName: stri
 
 /** One quiet line at the top of every brand or branch page: what this page changes, and for whom. */
 function ScopeLine({ scope, section, brandName, branchName }: { scope: "master" | "branch"; section: string; brandName: string; branchName: string }) {
+  // Dispatch runs the branch's deliveries; it changes nothing on the menu.
+  if (section === "dispatch") return null;
   if (scope === "branch")
     return (
       <p className="scope-line branch">
