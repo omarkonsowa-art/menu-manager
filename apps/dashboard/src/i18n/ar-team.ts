@@ -276,4 +276,13 @@ export const TEAM: Dictionary = {
   "No approval needed here": "لا حاجة للموافقة هنا",
   "Exception saved: approval needed there.": "تم حفظ الاستثناء: الموافقة مطلوبة هناك.",
   "Approval needed here": "الموافقة مطلوبة هنا",
+
+  // Crumb modules on the platform Console (Console.tsx)
+  "Crumb modules": "وحدات كرمب",
+  "Crumb Menu is always on.": "كرمب للمنيو مفعّل دائمًا.",
+  "Delivery dispatch, the driver app and customer tracking. Owners get every dispatch permission while it is on.": "توزيع طلبات التوصيل وتطبيق الطيارين وتتبع العميل. يحصل الملاك على كل صلاحيات التوصيل طالما هو مفعّل.",
+  "Switch off Crumb Dispatch?": "إيقاف كرمب للتوصيل؟",
+  "Its Owners lose the dispatch permissions and nobody can use dispatch until it is switched on again.": "يفقد الملاك صلاحيات التوصيل ولا يمكن لأحد استخدام التوصيل حتى يُعاد تشغيله.",
+  "Crumb Dispatch switched off.": "تم إيقاف كرمب للتوصيل.",
+  "Crumb Dispatch switched on. Its Owners have every dispatch permission, and the Dispatcher roles are in Team & Roles.": "تم تشغيل كرمب للتوصيل. لدى الملاك كل صلاحيات التوصيل، وأدوار منسقي التوصيل موجودة في الفريق والأدوار.",
 };

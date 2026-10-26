@@ -30,7 +30,11 @@ export async function activeModules(db: Db, orgId: string): Promise<CrumbModule[
 /** A starter role's capabilities, limited to the modules the organization has. */
 const starterCapabilities = (r: (typeof STARTER_ROLES)[number], modules: CrumbModule[]) => capabilitiesForModules(r.capabilities, modules);
 
-/** Creates any starter roles the organization does not have yet (for its modules), and returns them all by key. */
+/**
+ * Creates any starter roles the organization does not have yet (for its modules), keeps the locked
+ * Owner role holding every capability of those modules (so capabilities added later reach existing
+ * Owners too), and returns them all by key.
+ */
 export async function ensureStarterRoles(db: Db, orgId: string) {
   const modules = await activeModules(db, orgId);
   const existing = await db.select().from(roles).where(eq(roles.organizationId, orgId));
@@ -49,6 +53,12 @@ export async function ensureStarterRoles(db: Db, orgId: string) {
     await db.insert(roles).values(rows).onConflictDoNothing();
     for (const r of await db.select().from(roles).where(and(eq(roles.organizationId, orgId), inArray(roles.starterKey, missing.map((m) => m.key))))) byKey.set(r.starterKey!, r);
   }
+  const owner = byKey.get("owner");
+  const ownerCapabilities = starterCapabilities(STARTER_ROLES.find((r) => r.key === "owner")!, modules);
+  if (owner && (owner.capabilities.length !== ownerCapabilities.length || ownerCapabilities.some((c) => !owner.capabilities.includes(c)))) {
+    const [updated] = await db.update(roles).set({ capabilities: ownerCapabilities, updatedAt: new Date() }).where(eq(roles.id, owner.id)).returning();
+    byKey.set("owner", updated ?? { ...owner, capabilities: ownerCapabilities });
+  }
   return byKey;
 }
 
@@ -63,11 +73,8 @@ export async function setModuleActive(db: Db, orgId: string, module: CrumbModule
     .insert(coreModuleActivations)
     .values({ organizationId: orgId, module, active })
     .onConflictDoUpdate({ target: [coreModuleActivations.organizationId, coreModuleActivations.module], set: { active, changedAt: new Date() } });
-  const modules = await activeModules(db, orgId);
-  const owner = (await ensureStarterRoles(db, orgId)).get("owner");
-  const ownerStarter = STARTER_ROLES.find((r) => r.key === "owner")!;
-  if (owner) await db.update(roles).set({ capabilities: starterCapabilities(ownerStarter, modules), updatedAt: new Date() }).where(eq(roles.id, owner.id));
-  return modules;
+  await ensureStarterRoles(db, orgId);
+  return activeModules(db, orgId);
 }
 
 export interface GrantInput {
