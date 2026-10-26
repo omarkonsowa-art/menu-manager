@@ -147,3 +147,27 @@ export function pinMatches(expected: string, typed: unknown): boolean {
   const western = typed.replace(/\s/g, "").replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
   return western === expected;
 }
+
+/**
+ * "How was your order?" after delivery (Customer PRD sections 47 to 51). Each answer offers its own
+ * reasons: what could be better for "okay", what went wrong for "not good".
+ */
+export const FEEDBACK_RATINGS = ["great", "okay", "not_good"] as const;
+export type FeedbackRating = (typeof FEEDBACK_RATINGS)[number];
+export const FEEDBACK_REASONS = {
+  great: [],
+  okay: ["food", "delivery", "packaging", "missing_item", "service", "other"],
+  not_good: ["food_quality", "temperature", "missing_item", "wrong_item", "packaging", "late_delivery", "driver", "payment", "other"],
+} as const satisfies Record<FeedbackRating, readonly string[]>;
+export const FEEDBACK_COMMENT_MAX = 1000;
+
+/** When the page asks: a short while after delivery, never for an order that wasn't delivered. */
+export const feedbackAskAt = (deliveryState: DeliveryState, deliveredAt: Date | null, delayMinutes: number): Date | null =>
+  deliveryState === "delivered" && deliveredAt ? new Date(deliveredAt.getTime() + delayMinutes * MIN) : null;
+
+/** The reasons kept from what the customer picked: only the ones offered for their answer, once each. */
+export function feedbackReasons(rating: FeedbackRating, picked: unknown): string[] {
+  if (!Array.isArray(picked)) return [];
+  const offered: readonly string[] = FEEDBACK_REASONS[rating];
+  return [...new Set(picked.filter((r): r is string => typeof r === "string" && offered.includes(r)))];
+}

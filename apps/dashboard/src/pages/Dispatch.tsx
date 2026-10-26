@@ -45,6 +45,32 @@ interface LocationUpdate {
   createdAt: string;
 }
 
+/** A customer's answer on the tracking page (apps/api/src/dispatch-feedback.ts). */
+interface Feedback {
+  deliveryTaskId: string;
+  orderId: string;
+  orderRef: string | null;
+  rating: "great" | "okay" | "not_good";
+  reasons: string[];
+  comment: string | null;
+  createdAt: string;
+}
+
+const REASON_LABEL: Record<string, string> = {
+  food: "Food",
+  delivery: "Delivery",
+  packaging: "Packaging",
+  missing_item: "Missing item",
+  service: "Service",
+  other: "Other",
+  food_quality: "Food quality",
+  temperature: "Temperature",
+  wrong_item: "Wrong item",
+  late_delivery: "Late delivery",
+  driver: "Driver",
+  payment: "Payment",
+};
+
 type DriverStatus = "available" | "reserved" | "at_pickup" | "on_run" | "on_break" | "unavailable" | "gps_stale";
 
 export interface DispatchDriver {
@@ -176,12 +202,13 @@ export function Dispatch() {
   const { can } = useSession();
   const branch = branches.find((b) => b.id === branchId);
   const { data, error, reload } = useLoad(async () => {
-    const [tasks, drivers, moves] = await Promise.all([
+    const [tasks, drivers, moves, feedback] = await Promise.all([
       get<DispatchTask[]>(`/dispatch/branches/${branchId}/tasks`),
       get<DispatchDriver[]>(`/dispatch/branches/${branchId}/drivers`),
       get<LocationUpdate[]>(`/dispatch/branches/${branchId}/location-updates`),
+      get<Feedback[]>(`/dispatch/branches/${branchId}/feedback`),
     ]);
-    return { tasks, drivers, moves, at: new Date() };
+    return { tasks, drivers, moves, feedback, at: new Date() };
   }, [branchId]);
   const [picked, setPicked] = useState<string[]>([]);
   const [blocked, setBlocked] = useState<{ driverId: string; taskIds: string[] } | null>(null);
@@ -443,6 +470,25 @@ export function Dispatch() {
               </li>
             ))}
           </ul>
+          {data.feedback.some((f) => f.rating !== "great") && (
+            <>
+              <h2>{t("Customer feedback")}</h2>
+              <p className="muted small">{t("From the last day. Crumb Care will take these over.")}</p>
+              <ul className="plain-list">
+                {data.feedback
+                  .filter((f) => f.rating !== "great")
+                  .map((f) => (
+                    <li key={f.deliveryTaskId} className="small">
+                      <strong>#{f.orderRef ?? f.orderId.slice(-6)}</strong>
+                      <span className={f.rating === "not_good" ? "pill danger" : "pill warn"}>{t(f.rating === "not_good" ? "Not good" : "Okay")}</span>
+                      <span className="muted"> · {clock(f.createdAt)}</span>
+                      {f.reasons.length > 0 && <span className="block">{f.reasons.map((r) => t(REASON_LABEL[r] ?? r)).join(" · ")}</span>}
+                      {f.comment && <span className="block muted">“{f.comment}”</span>}
+                    </li>
+                  ))}
+              </ul>
+            </>
+          )}
         </aside>
       </div>
     </>

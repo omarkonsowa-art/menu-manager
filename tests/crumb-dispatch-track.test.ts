@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
 import { and, eq } from "drizzle-orm";
 import { newId } from "@crumb/core";
-import { customerDriverPosition, customerStatus, driverFirstName, etaRange, instructionsEditable, isDelayed, locationChange, newDeliveryPin, pinMatches, pinRuleApplies, pinVisible, timelineStep } from "@crumb/dispatch";
+import { customerDriverPosition, customerStatus, driverFirstName, etaRange, feedbackAskAt, feedbackReasons, instructionsEditable, isDelayed, locationChange, newDeliveryPin, pinMatches, pinRuleApplies, pinVisible, timelineStep } from "@crumb/dispatch";
 import { schema } from "@menu/db";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
@@ -446,5 +446,69 @@ describe("Delivery PIN", () => {
     expect(await complete(t.id)).toBe(200);
     expect((await completedEvent(t.orderId)).after).toMatchObject({ outcome: "delivered", proof: "pin_waived" });
     expect(await status(dispatcher("POST", `/dispatch/tasks/${t.id}/pin`, { action: "REQUIRE" }))).toBe(409);
+  });
+});
+
+describe("After delivery: feedback for Crumb Care", () => {
+  let careDriver: string;
+  const deliver = async (taskId: string) => {
+    const { id: runId } = await dispatcher<{ id: string }>("POST", "/dispatch/runs", { driverId: careDriver, taskIds: [taskId] });
+    const run = await dispatcher<{ run: { version: number } }>("GET", `/dispatch/runs/${runId}`);
+    await dispatcher("POST", `/dispatch/runs/${runId}/actions`, { action: "LOCK", version: run.run.version });
+    await dispatcher("POST", `/dispatch/tasks/${taskId}/kitchen`, { action: "MARK_READY", version: await versionOf(taskId) });
+    await dispatcher("POST", `/dispatch/tasks/${taskId}/actions`, { action: "PICK_UP", version: await versionOf(taskId) });
+    await dispatcher("POST", `/dispatch/tasks/${taskId}/actions`, { action: "COMPLETE_DELIVERY", version: await versionOf(taskId) });
+  };
+
+  beforeAll(async () => {
+    const staffId = newId("staff");
+    await dbHandle.db.insert(schema.coreStaff).values({ id: staffId, organizationId: accounts.orgId, name: "Youssef Samir", phone: "01009998888" });
+    careDriver = (await accounts.owner<{ id: string }>("POST", "/dispatch/drivers", { staffId, homeBranchId: seed.branchA.id, capacityUnits: 3 })).id;
+    await dispatcher("POST", `/dispatch/drivers/${careDriver}/shifts`, { branchId: seed.branchA.id });
+  });
+
+  it("asks a little after delivery, and keeps only the reasons offered for the answer", () => {
+    const at = new Date("2026-10-26T20:00:00Z");
+    expect(feedbackAskAt("delivered", at, 2)).toEqual(new Date("2026-10-26T20:02:00Z"));
+    expect(feedbackAskAt("failed", at, 2)).toBeNull();
+    expect(feedbackAskAt("picked_up", null, 2)).toBeNull();
+    expect(feedbackReasons("not_good", ["temperature", "temperature", "food", 3, "driver"])).toEqual(["temperature", "driver"]);
+    expect(feedbackReasons("okay", ["food", "temperature"])).toEqual(["food"]);
+    expect(feedbackReasons("great", ["food"])).toEqual([]);
+  });
+
+  it("takes one answer per delivered order and hands it to Crumb Care with the delivery's context", async () => {
+    const t = await taskFor("F-1");
+    const url = await linkFor(t.id);
+    expect((await customer(url)).json.feedback).toEqual({ askAt: null, given: null });
+    expect((await customerSends(url, "POST", "feedback", { rating: "not_good" })).status).toBe(409);
+
+    await deliver(t.id);
+    const [delivered] = await dbHandle.db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.id, t.id));
+    expect((await customer(url)).json.feedback).toEqual({ askAt: new Date(delivered!.deliveredAt!.getTime() + 2 * 60_000).toISOString(), given: null });
+
+    expect((await customerSends(url, "POST", "feedback", { rating: "meh" })).status).toBe(400);
+    const sent = await customerSends(url, "POST", "feedback", { rating: "not_good", reasons: ["temperature", "food", "late_delivery"], comment: "  The fries were cold  " });
+    expect(sent.status).toBe(200);
+    expect(sent.json.feedback).toEqual({ askAt: null, given: "not_good" });
+    expect((await customerSends(url, "POST", "feedback", { rating: "great" })).status).toBe(409);
+
+    const [event] = await dbHandle.db.select().from(schema.coreEvents).where(and(eq(schema.coreEvents.type, "FEEDBACK_SUBMITTED"), eq(schema.coreEvents.entityId, t.orderId)));
+    expect(event).toMatchObject({ source: "dispatch", branchId: seed.branchA.id, after: { rating: "not_good", reasons: ["temperature", "late_delivery"], comment: "The fries were cold" } });
+    expect(event!.metadata).toMatchObject({ deliveryTaskId: t.id, driverId: careDriver, deliveredAt: delivered!.deliveredAt!.toISOString(), sla: "on_time", proof: null });
+    expect((event!.metadata as { totalMinutes: number }).totalMinutes).toBeGreaterThanOrEqual(0);
+
+    const list = await dispatcher<{ deliveryTaskId: string; orderRef: string; rating: string; comment: string }[]>("GET", `/dispatch/branches/${seed.branchA.id}/feedback`);
+    expect(list.find((f) => f.deliveryTaskId === t.id)).toMatchObject({ orderRef: "F-1", rating: "not_good", comment: "The fries were cold" });
+  });
+
+  it("doesn't ask where the restaurant switched it off", async () => {
+    await accounts.owner("PUT", "/dispatch/settings", { key: "dispatch.track_feedback", level: "branch", scopeId: seed.branchA.id, value: false });
+    const t = await taskFor("F-2");
+    const url = await linkFor(t.id);
+    await deliver(t.id);
+    expect((await customer(url)).json.feedback).toEqual({ askAt: null, given: null });
+    expect((await customerSends(url, "POST", "feedback", { rating: "great" })).status).toBe(409);
+    await accounts.owner("PUT", "/dispatch/settings", { key: "dispatch.track_feedback", level: "branch", scopeId: seed.branchA.id, value: true });
   });
 });

@@ -25,6 +25,7 @@ import {
 import { schema, type Db } from "@menu/db";
 import { activeModules } from "./accounts";
 import { newSecret } from "./auth/sessions";
+import { feedbackPrompt } from "./dispatch-feedback";
 import { settingValues } from "./dispatch-fleet";
 import { travelMinutes } from "./dispatch-travel";
 import { sha256 } from "./ids";
@@ -166,6 +167,8 @@ export interface TrackingView {
   instructions: DeliveryInstructions;
   /** The delivery PIN to give the driver, only while the food is on its way (sections 28 and 29). */
   pin: string | null;
+  /** "How was your order?" after delivery (section 47): when to ask, and the answer once given. */
+  feedback: { askAt: string | null; given: "great" | "okay" | "not_good" | null };
   updatedAt: string;
 }
 
@@ -326,6 +329,7 @@ export async function trackingView(db: Db, task: Task, now = new Date()): Promis
     },
     instructions: task.instructions ?? {},
     pin: task.deliveryPin && !task.pinWaivedAt && pinVisible(task.deliveryState) ? task.deliveryPin : null,
+    feedback: await feedbackPrompt(db, task, settings["dispatch.track_feedback"], settings["dispatch.track_feedback_delay_minutes"]),
     updatedAt: now.toISOString(),
   };
 }

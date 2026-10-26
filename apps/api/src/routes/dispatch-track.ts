@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { audit } from "../audit";
 import { branchTarget, demand } from "../auth/access";
 import { taskBranchId } from "../dispatch";
+import { branchFeedback, customerFeedback } from "../dispatch-feedback";
 import { pinAction } from "../dispatch-pin";
 import { customerComing, customerInstructions, customerLocation, decideLocationUpdate, getLocationUpdate, issueTrackingLink, noteOpened, pendingLocationUpdates, revokeTrackingLinks, taskForToken, trackingView } from "../dispatch-track";
 import { liveChanges, noteBranches, noteTasks } from "../live";
@@ -58,10 +59,6 @@ export function registerTrackRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   });
 
   /**
-   * A moved drop-off point waiting for a dispatcher (Customer PRD section 24). Approving makes it
-   * the point the driver, the ETA and the optimizer use. Either way it's audited.
-   */
-  /**
    * A dispatcher asks for a delivery PIN on an open order, or waives it when the customer can't find
    * theirs (Customer PRD sections 80 and 85). Waiving needs a reason. Needs dispatch.assign; audited.
    */
@@ -82,6 +79,14 @@ export function registerTrackRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return c.json(after);
   });
 
+  /** The branch's customer feedback from the last day, newest first. Needs dispatch.view. */
+  app.get("/dispatch/branches/:branchId/feedback", async (c) => {
+    const p = merchant(c);
+    const branchId = c.req.param("branchId");
+    demand(p, "dispatch.view", await branchTarget(db, p, branchId));
+    return c.json(await branchFeedback(db, p.user.organizationId!, branchId, new Date(Date.now() - 86_400_000)));
+  });
+
   app.get("/dispatch/branches/:branchId/location-updates", async (c) => {
     const p = merchant(c);
     const branchId = c.req.param("branchId");
@@ -89,6 +94,10 @@ export function registerTrackRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return c.json(await pendingLocationUpdates(db, p.user.organizationId!, branchId));
   });
 
+  /**
+   * A moved drop-off point waiting for a dispatcher (Customer PRD section 24). Approving makes it
+   * the point the driver, the ETA and the optimizer use. Either way it's audited.
+   */
   app.post("/dispatch/location-updates/:id/actions", async (c) => {
     const p = merchant(c);
     const orgId = p.user.organizationId!;
@@ -157,6 +166,17 @@ export function registerTrackRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     noteBranches([task.branchId]);
     noteTasks([task.id]);
     return c.json(await trackingView(db, (await taskForToken(db, c.req.param("token"))).task));
+  });
+
+  /** "How was your order?" (Customer PRD sections 47 to 51): once per delivered order, handed to Crumb Care. */
+  app.post("/track/:token/feedback", async (c) => {
+    noStore(c);
+    const { task } = await service(() => taskForToken(db, c.req.param("token")));
+    const b = await c.req.json<{ rating?: unknown; reasons?: unknown; comment?: unknown }>().catch(() => ({}));
+    await service(() => customerFeedback(db, task, b));
+    noteBranches([task.branchId]);
+    noteTasks([task.id]);
+    return c.json(await trackingView(db, task));
   });
 
   /**

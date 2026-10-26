@@ -1,6 +1,6 @@
 import { StrictMode, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { ApiError, followLive, loadTracking, saveInstructions, sayComing, sendLocation, tokenFromPath, type Instructions, type LatLng, type Tracking } from "./api";
+import { ApiError, REASONS, followLive, loadTracking, saveInstructions, sayComing, sendFeedback, sendLocation, tokenFromPath, type Instructions, type LatLng, type Rating, type Reason, type Tracking } from "./api";
 import { applyLang, hasSavedLang, initialLang, translate, type Lang, type Phrase } from "./i18n";
 import "./styles.css";
 
@@ -180,6 +180,8 @@ function Order({ view, t, lang, now, token, onView }: { view: Tracking; t: T; la
 
       {order.payment && !ended ? <Payment payment={order.payment} t={t} lang={lang} currency={view.brand.currency} near={status === "arriving" || status === "arrived"} /> : null}
 
+      {view.feedback.given || (view.feedback.askAt && now >= Date.parse(view.feedback.askAt)) ? <Feedback view={view} token={token} t={t} onView={onView} /> : null}
+
       {view.can.shareLocation && !view.notices.some((n) => n === "driver_cant_find_you" || n === "share_location") ? <LocationCard view={view} token={token} t={t} onView={onView} /> : null}
 
       <details className="card">
@@ -222,6 +224,70 @@ function Order({ view, t, lang, now, token, onView }: { view: Tracking; t: T; la
 }
 
 const CALM_NOTICES = new Set(["other_delivery_first", "location_unavailable", "confirming_location", "coming"]);
+
+/**
+ * "How was your order?" (sections 47 to 51). Great sends at once; Okay and Not good ask what to
+ * improve or what happened first. The answer goes to the restaurant's team (Crumb Care).
+ */
+function Feedback({ view, token, t, onView }: { view: Tracking; token: string; t: T; onView: (v: Tracking) => void }) {
+  const [rating, setRating] = useState<Rating | null>(null);
+  const [reasons, setReasons] = useState<Reason[]>([]);
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const given = view.feedback.given;
+  if (given) return <section className="card"><p>{t(given === "great" ? "thanksGreat" : "thanksSent")}</p></section>;
+  const send = async (r: Rating, e?: FormEvent) => {
+    e?.preventDefault();
+    setBusy(true);
+    setFailed(false);
+    try {
+      onView(await sendFeedback(token, { rating: r, reasons: r === "great" ? [] : reasons, comment: r === "great" ? "" : comment }));
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pick = (r: Rating) => {
+    if (r === "great") return void send(r);
+    setRating(r);
+    setReasons([]);
+  };
+  const toggle = (r: Reason) => setReasons((now) => (now.includes(r) ? now.filter((x) => x !== r) : [...now, r]));
+  return (
+    <section className="card feedback" aria-labelledby="feedback-title">
+      <h2 id="feedback-title">{t("howWasIt")}</h2>
+      <div className="choices" role="group" aria-label={t("howWasIt")}>
+        {(["great", "okay", "not_good"] as const).map((r) => (
+          <button key={r} type="button" className={`button secondary ${rating === r ? "chosen" : ""}`} aria-pressed={rating === r} disabled={busy} onClick={() => pick(r)}>
+            {t(r)}
+          </button>
+        ))}
+      </div>
+      {rating && rating !== "great" ? (
+        <form className="instructions" onSubmit={(e) => void send(rating, e)}>
+          <p>{t(rating === "okay" ? "improve" : "whatHappened")}</p>
+          <div className="choices">
+            {REASONS[rating].map((r) => (
+              <button key={r} type="button" className={`chip ${reasons.includes(r) ? "chosen" : ""}`} aria-pressed={reasons.includes(r)} onClick={() => toggle(r)}>
+                {t(`r_${r}` as Phrase)}
+              </button>
+            ))}
+          </div>
+          <label className="field">
+            {t("commentLabel")}
+            <textarea value={comment} maxLength={1000} rows={3} onChange={(e) => setComment(e.target.value)} />
+          </label>
+          <button className="button" disabled={busy}>
+            {t("send")}
+          </button>
+        </form>
+      ) : null}
+      {failed ? <p className="small">{t("failedLoad")}</p> : null}
+    </section>
+  );
+}
 
 /** Tells the driver the customer is on their way down (section 33). */
 function ComingButton({ token, t, onView }: { token: string; t: T; onView: (v: Tracking) => void }) {

@@ -430,3 +430,24 @@ export const dispatchLocationUpdates = dispatch.table(
   },
   (t) => [index("location_updates_task").on(t.deliveryTaskId, t.createdAt)],
 );
+
+/**
+ * The customer's answer to "How was your order?" on the tracking page (Customer PRD sections 47 to
+ * 51), one per order. Handed to Crumb Care as a FEEDBACK_SUBMITTED event with the delivery's
+ * context; Care opens cases from the negative ones once it exists.
+ */
+export const dispatchFeedback = dispatch.table(
+  "feedback",
+  {
+    deliveryTaskId: text("delivery_task_id")
+      .primaryKey()
+      .references(() => dispatchDeliveryTasks.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    branchId: text("branch_id").notNull().references(() => branches.id),
+    rating: text("rating", { enum: ["great", "okay", "not_good"] }).notNull(),
+    reasons: jsonb("reasons").$type<string[]>().notNull().default([]),
+    comment: text("comment"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("feedback_branch").on(t.branchId, t.createdAt)],
+);
