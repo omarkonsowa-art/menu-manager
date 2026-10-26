@@ -6,6 +6,13 @@ import type { Dictionary } from "./phrase";
  */
 export const DISPATCH: Dictionary = {
   Dispatch: "توزيع الطلبات",
+
+  // The console on its own address (dispatch.crumblabs.app)
+  "Crumb Dispatch": "كرمب للتوصيل",
+  "Open the dashboard": "افتح لوحة التحكم",
+  "The Dispatcher Console is for restaurant teams. Platform admins work from the dashboard.": "شاشة توزيع الطلبات لفرق المطاعم. مديرو المنصة يعملون من لوحة التحكم.",
+  "Your account can't use the Dispatcher Console yet. Ask a manager to give you dispatch access on the dashboard.": "حسابك لا يمكنه استخدام شاشة توزيع الطلبات بعد. اطلب من المدير أن يمنحك صلاحية التوزيع من لوحة التحكم.",
+  "No branches yet. Branches are added on the dashboard.": "لا توجد فروع بعد. تتم إضافة الفروع من لوحة التحكم.",
   "Delivery orders at {branch} and the drivers who can take them. Updated {time}.": "طلبات التوصيل في {branch} والطيارين المتاحين لها. آخر تحديث {time}.",
   Refresh: "تحديث",
   Live: "مباشر",

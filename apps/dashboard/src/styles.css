@@ -226,6 +226,10 @@ legend { font-weight: 600; font-size: 0.82rem; padding: 0 4px; }
 .topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 10px; height: 48px; background: var(--app); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 15; }
 .brand-mark { font: 600 0.95rem var(--font-display); letter-spacing: 0.01em; color: var(--text); white-space: nowrap; }
 .spacer { flex: 1; }
+/* The Dispatcher Console on its own address: a top bar and the queue, no sidebar. */
+.dispatch-shell { min-height: 100vh; }
+.dispatch-shell .topbar select { max-width: 40vw; }
+@media (max-width: 640px) { .dispatch-shell .topbar .who, .dispatch-shell .topbar a.button { display: none; } }
 .nav-toggle { color: var(--muted); }
 .menu-toggle { display: none; }
 .who { font-size: 0.85rem; }

@@ -6,6 +6,7 @@ import { Loading, MenuItem, Notice, Popover, dateTime, useLoad, useStored } from
 import { InboxLink } from "./pages/Notifications";
 import { UnpublishedChanges, usePending } from "./UnpublishedChanges";
 import { LangSwitch, nm, t, tn, tx } from "./i18n";
+import { dispatchUrl } from "./hosts";
 
 interface Org {
   brands: Brand[];
@@ -13,7 +14,7 @@ interface Org {
   reload: () => Promise<void>;
 }
 
-const OrgContext = createContext<Org | null>(null);
+export const OrgContext = createContext<Org | null>(null);
 
 /** Links under a sidebar item. Kept in the page while closed so opening and closing can slide. */
 function NavSub({ open, children }: { open: boolean; children: ReactNode }) {
@@ -259,7 +260,7 @@ export function RestaurantShell() {
                       <NavLink className="sub" to={`/branches/${b.id}/qr`}>{t("QR Codes & Links")}</NavLink>
                       <NavLink className="sub" to={`/branches/${b.id}/history`}>{t("Publishing History")}</NavLink>
                       {/* Only organizations with Crumb Dispatch hand out dispatch.* capabilities. */}
-                      {can("dispatch.view") && <NavLink className="sub" to={`/branches/${b.id}/dispatch`}>{t("Dispatch")}</NavLink>}
+                      {can("dispatch.view") && <DispatchLink branchId={b.id} />}
                     </NavSub>
                   </div>
                 );
@@ -515,5 +516,19 @@ export function ConsoleShell() {
         <Outlet />
       </main>
     </div>
+  );
+}
+
+/** The Dispatcher Console opens on its own address where there is one (dispatch.crumblabs.app). */
+function DispatchLink({ branchId }: { branchId: string }) {
+  const href = dispatchUrl(`/branches/${branchId}`);
+  return href ? (
+    <a className="sub" href={href}>
+      {t("Dispatch")}
+    </a>
+  ) : (
+    <NavLink className="sub" to={`/branches/${branchId}/dispatch`}>
+      {t("Dispatch")}
+    </NavLink>
   );
 }

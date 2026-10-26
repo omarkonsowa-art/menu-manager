@@ -4,13 +4,14 @@ import { ApiError, api } from "../api";
 import { useSession } from "../session";
 import { LangSwitch, t } from "../i18n";
 import { Notice, useAction } from "../ui";
+import { isDispatchHost } from "../hosts";
 
 function AuthCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <main className="auth">
       <div className="auth-card">
         <LangSwitch />
-        <p className="brand-mark">{t("Menu Manager")}</p>
+        <p className="brand-mark">{isDispatchHost() ? t("Crumb Dispatch") : t("Menu Manager")}</p>
         <h1>{title}</h1>
         {children}
       </div>
