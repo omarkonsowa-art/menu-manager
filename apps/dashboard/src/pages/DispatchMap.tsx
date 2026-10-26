@@ -1,4 +1,6 @@
-import { t } from "../i18n";
+import { useEffect, useRef, useState } from "react";
+import { lang, t } from "../i18n";
+import { loadBasemap, type Basemap, type MapSetup } from "./dispatchBasemap";
 import { carrying, initials, mapFocus, plot, type DispatchDriver, type DispatchTask, type DriverStatus, type MapPoints, type PlotPoint } from "./dispatchModel";
 import { orderRef } from "./DispatchQueue";
 
@@ -18,12 +20,63 @@ const STATUS_LABEL: Record<DriverStatus, string> = {
 type Selection = { kind: "order" | "driver"; id: string } | null;
 
 /**
+ * The street map under the layer, when the maps setup has one. Frames everything once per branch;
+ * after that the dispatcher pans and zooms, and `moved` changes so markers follow.
+ */
+function useBasemap(setup: MapSetup | null, branchId: string, points: PlotPoint[]) {
+  const box = useRef<HTMLDivElement>(null);
+  const [basemap, setBasemap] = useState<Basemap | null>(null);
+  const [moved, setMoved] = useState(0);
+  const framed = useRef<string | null>(null);
+  const language = lang();
+  useEffect(() => {
+    if (!setup?.browserKey || !box.current) return;
+    let gone = false;
+    let made: Basemap | null = null;
+    loadBasemap(setup, box.current, language)
+      .then((b) => {
+        if (gone) return b?.destroy();
+        made = b;
+        b?.onMove(() => setMoved((n) => n + 1));
+        setBasemap(b);
+      })
+      // No WebGL, a blocked token or no network: the plain plot stands in.
+      .catch(() => setBasemap(null));
+    return () => {
+      gone = true;
+      made?.destroy();
+      setBasemap(null);
+      framed.current = null;
+    };
+  }, [setup?.provider, setup?.browserKey, language]);
+  useEffect(() => {
+    if (!basemap || framed.current === branchId || !points.length) return;
+    framed.current = branchId;
+    basemap.fit(points);
+  }, [basemap, branchId, points]);
+  return { box, basemap, moved };
+}
+
+/**
  * Live Dispatch's centre (vault: specs/Crumb Dispatch console layout, sections 5 to 10): branches,
  * where each open order goes, drivers on shift with their status, and the runs between them, north
  * up and to scale. A run the driver hasn't been given yet is dashed; a committed one is solid.
  * Selecting an order or a driver keeps what belongs to it bright and fades the rest.
  */
+/** Points placed by the street map, in percent of its container like the plot's. */
+function onBasemap(map: Basemap, el: HTMLElement, points: PlotPoint[]) {
+  const w = el.clientWidth || 1;
+  const h = el.clientHeight || 1;
+  return new Map(
+    points.map((p) => {
+      const px = map.project(p);
+      return [p.id, { x: (100 * px.x) / w, y: (100 * px.y) / h }];
+    }),
+  );
+}
+
 export function DispatchMap(props: {
+  setup: MapSetup | null;
   points: MapPoints;
   tasks: DispatchTask[];
   drivers: DispatchDriver[];
@@ -32,14 +85,16 @@ export function DispatchMap(props: {
   selection: Selection;
   onSelect: (s: { kind: "order" | "driver"; id: string }) => void;
 }) {
-  const { points, tasks, drivers, branchId, branchName, selection, onSelect } = props;
+  const { setup, points, tasks, drivers, branchId, branchName, selection, onSelect } = props;
   const placed = drivers.filter((d) => d.shift && d.location);
   const all: PlotPoint[] = [
     ...points.branches.map((b) => ({ id: `b:${b.id}`, ...b.point })),
     ...points.tasks.map((x) => ({ id: `t:${x.id}`, ...x.point })),
     ...placed.map((d) => ({ id: `d:${d.driver.id}`, lat: d.location!.lat, lng: d.location!.lng })),
   ];
-  const where = plot(all);
+  const { box, basemap } = useBasemap(setup, branchId, all);
+  // On the street map, positions come from the map (and change as it moves); otherwise from the plot. Both in percent.
+  const where = basemap && box.current ? onBasemap(basemap, box.current, all) : plot(all);
   const focus = mapFocus(selection, points, drivers, branchId);
   const dim = (set: keyof NonNullable<typeof focus>, id: string) => (focus && !focus[set].has(id) ? " dim" : "");
   const taskOf = new Map(tasks.map((x) => [x.task.id, x]));
@@ -55,7 +110,8 @@ export function DispatchMap(props: {
 
   return (
     <section className="ld-map" aria-label={t("Map")}>
-      <div className="ld-map-canvas">
+      <div className={`ld-map-canvas${basemap ? " with-basemap" : ""}`}>
+        <div ref={box} className="ld-basemap" />
         <span className="ld-map-north" aria-hidden="true">
           N
         </span>
