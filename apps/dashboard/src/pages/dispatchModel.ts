@@ -1,0 +1,183 @@
+/*
+ * What the Dispatcher Console shows, worked out from what the Dispatch API returns (apps/api/src/dispatch.ts
+ * openTasks and branchDrivers). Plain functions, no React, so tests can check them
+ * (vault: specs/Crumb Dispatch console layout).
+ */
+
+export type Queue = "at_risk" | "ready_unassigned" | "preparing" | "assigned" | "on_route";
+export type SlaState = "healthy" | "warning" | "critical" | "late";
+export type Rescue = "predicted_late" | "sla_critical" | "ready_wait";
+
+export interface DispatchTask {
+  task: {
+    id: string;
+    deliveryState: string;
+    kitchenState: string;
+    predictedReadyAt: string | null;
+    readyAt: string | null;
+    slaTargetAt?: string | null;
+    slaWarningAt?: string | null;
+    slaCriticalAt?: string | null;
+    codAmount: number;
+    capacityUnits?: number;
+    version: number;
+    instructions: { floor?: string; apartment?: string; landmark?: string; callOnArrival?: boolean } | null;
+    customerComingAt: string | null;
+    /** Whether the order needs the customer's delivery PIN; staff never see the PIN itself. */
+    pin: { needed: boolean; waived: boolean; verified: boolean; attempts: number } | null;
+  };
+  order: { id: string; externalRef: string | null; total: number; placedAt: string };
+  sla: { state: SlaState; remainingMinutes: number } | null;
+  predictedDeliveryAt: string;
+  readyWaitMinutes: number | null;
+  rescue: Rescue | null;
+  queue: Queue;
+}
+
+export type DriverStatus = "available" | "reserved" | "at_pickup" | "on_run" | "on_break" | "unavailable" | "gps_stale";
+
+export interface DispatchDriver {
+  driver: { id: string; homeBranchId: string; capacityUnits: number; vehicle?: string; codLimit?: number | null };
+  name: string;
+  phone: string | null;
+  status: DriverStatus;
+  shift: { id: string; state: "on_shift" | "on_break"; branchId: string } | null;
+  run: { id: string; state: string } | null;
+  location?: { lat: number; lng: number; heading: number | null; recordedAt: string } | null;
+}
+
+/** An open exception at the branch (apps/api/src/dispatch-exceptions.ts branchExceptions). */
+export interface DispatchException {
+  id: number;
+  category: string;
+  severity: "information" | "warning" | "action_required" | "critical";
+  state: "open" | "acknowledged" | "resolved";
+  deliveryTaskId: string | null;
+  driverId: string | null;
+  recommendedAction: string;
+  openedAt: string;
+}
+
+/** The queue's sections, most urgent first. The first three start open: they're what a dispatcher can still change. */
+export const SECTIONS: { key: Queue; open: boolean }[] = [
+  { key: "at_risk", open: true },
+  { key: "ready_unassigned", open: true },
+  { key: "preparing", open: true },
+  { key: "assigned", open: false },
+  { key: "on_route", open: false },
+];
+
+const MIN = 60_000;
+const at = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : null);
+
+/** Whole minutes until the food is ready (0 once it is), or null with no prediction. */
+export function readyInMinutes(x: DispatchTask, now: Date): number | null {
+  if (x.task.kitchenState === "ready" || x.task.readyAt) return 0;
+  const p = at(x.task.predictedReadyAt);
+  return p === null ? null : Math.max(0, Math.ceil((p - now.getTime()) / MIN));
+}
+
+const remaining = (x: DispatchTask) => x.sla?.remainingMinutes ?? Number.POSITIVE_INFINITY;
+
+/**
+ * Orders in a section, most pressing first: at risk and on the road by least SLA left, ready food by
+ * longest wait, preparing by soonest ready. Ties go to the order placed first.
+ */
+export function sortSection(queue: Queue, rows: DispatchTask[], now: Date): DispatchTask[] {
+  const placed = (x: DispatchTask) => at(x.order.placedAt) ?? 0;
+  const key = (x: DispatchTask): number => {
+    if (queue === "ready_unassigned") return -(x.readyWaitMinutes ?? 0);
+    if (queue === "preparing") return readyInMinutes(x, now) ?? Number.POSITIVE_INFINITY;
+    return remaining(x);
+  };
+  return [...rows].sort((a, b) => key(a) - key(b) || placed(a) - placed(b));
+}
+
+/**
+ * Where the order sits on its way to the promised time, for the card's thin bar: `done` from order
+ * to target (0 to 1, capped), and where the warning and critical marks fall on the same line.
+ */
+export function slaBar(x: DispatchTask, now: Date): { done: number; warning: number; critical: number } | null {
+  const start = at(x.order.placedAt);
+  const target = at(x.task.slaTargetAt);
+  const warning = at(x.task.slaWarningAt);
+  const critical = at(x.task.slaCriticalAt);
+  if (start === null || target === null || warning === null || critical === null || target <= start) return null;
+  const share = (t: number) => Math.min(1, Math.max(0, (t - start) / (target - start)));
+  return { done: share(now.getTime()), warning: share(warning), critical: share(critical) };
+}
+
+/** A driver who can take an order now. One whose location has gone quiet still can; the console shows the warning. */
+export const isFree = (d: DispatchDriver) => d.status === "available" || (d.status === "gps_stale" && d.shift?.state === "on_shift" && !d.run);
+
+/** Driver is out with orders. */
+const isBusy = (d: DispatchDriver) => d.status === "on_run" || d.status === "at_pickup" || d.status === "reserved";
+
+/** The fleet bar at the bottom of Live Dispatch: is the operation healthy right now? */
+export function fleetSummary(tasks: DispatchTask[], drivers: DispatchDriver[], now: Date) {
+  const onShift = drivers.filter((d) => d.shift);
+  const withSla = tasks.filter((x) => x.sla);
+  const committed = tasks.filter((x) => x.queue === "assigned" || x.queue === "on_route" || x.task.deliveryState !== "planning");
+  const carried = committed.reduce((n, x) => n + (x.task.capacityUnits ?? 1), 0);
+  const room = onShift.reduce((n, d) => n + d.driver.capacityUnits, 0);
+  return {
+    drivers: onShift.length,
+    available: onShift.filter(isFree).length,
+    busy: onShift.filter(isBusy).length,
+    onBreak: onShift.filter((d) => d.status === "on_break").length,
+    active: tasks.length,
+    atRisk: tasks.filter((x) => x.queue === "at_risk").length,
+    /** Orders not yet picked up whose food is ready now or predicted within 15 minutes. */
+    readySoon: tasks.filter((x) => x.task.deliveryState === "planning" && (readyInMinutes(x, now) ?? Number.POSITIVE_INFINITY) <= 15).length,
+    /** Share of open orders still on time (null with no SLA to judge). */
+    onTime: withSla.length ? Math.round((100 * withSla.filter((x) => x.sla!.state !== "late").length) / withSla.length) : null,
+    /** Capacity units carried or committed, against what drivers on shift can carry (null with nobody on shift). */
+    load: room ? Math.round((100 * carried) / room) : null,
+  };
+}
+
+/** Two letters for a driver's map marker: first and last name, or the first two letters of one name. */
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "?";
+  const letters = words.length > 1 ? [words[0]![0], words[words.length - 1]![0]] : [...words[0]!].slice(0, 2);
+  return letters.join("").toLocaleUpperCase();
+}
+
+export interface PlotPoint {
+  id: string;
+  lat: number;
+  lng: number;
+}
+
+/**
+ * Places points on a square plot, north up, with a margin, keeping distances in proportion (one
+ * degree of longitude is shorter than one of latitude away from the equator). Answers x and y in
+ * percent from the left and top. A single point sits in the middle.
+ */
+export function plot(points: PlotPoint[], margin = 10): Map<string, { x: number; y: number }> {
+  const out = new Map<string, { x: number; y: number }>();
+  if (!points.length) return out;
+  const midLat = points.reduce((n, p) => n + p.lat, 0) / points.length;
+  const squeeze = Math.cos((midLat * Math.PI) / 180);
+  const xs = points.map((p) => p.lng * squeeze);
+  const ys = points.map((p) => p.lat);
+  const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const span = Math.max(maxX - minX, maxY - minY);
+  const inner = 100 - 2 * margin;
+  points.forEach((p, i) => {
+    if (span === 0) return out.set(p.id, { x: 50, y: 50 });
+    // Centre the shorter side so the plot doesn't stretch.
+    const x = margin + ((xs[i]! - minX + (span - (maxX - minX)) / 2) / span) * inner;
+    const y = margin + ((maxY - ys[i]! + (span - (maxY - minY)) / 2) / span) * inner;
+    out.set(p.id, { x, y });
+  });
+  return out;
+}
+
+/** The highest severity among the branch's open exceptions, for the alert button. */
+export function alertLevel(exceptions: DispatchException[]): "none" | "warning" | "critical" {
+  const open = exceptions.filter((e) => e.state !== "resolved");
+  if (open.some((e) => e.severity === "critical" || e.severity === "action_required")) return "critical";
+  return open.length ? "warning" : "none";
+}
