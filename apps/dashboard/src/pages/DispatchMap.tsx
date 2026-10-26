@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Popover, useStored } from "../ui";
 import { lang, t } from "../i18n";
 import { loadBasemap, type Basemap, type MapSetup } from "./dispatchBasemap";
 import { carrying, initials, mapDriverState, mapFocus, plot, type DispatchDriver, type DispatchTask, type DriverStatus, type MapPoints, type PlotPoint } from "./dispatchModel";
@@ -25,6 +26,56 @@ const EMPTY_FLEET = {
 } as const;
 
 type Selection = { kind: "order" | "driver"; id: string } | null;
+
+/** Typing in a field shouldn't move the map. */
+const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
+
+/**
+ * The street map's controls: frame the whole fleet (also the M key), go to the branch, zoom, and
+ * layers. Traffic is the one layer so far; delivery zones join it when branches have them. The
+ * layer choice is remembered on this device.
+ */
+function MapControls({ map, all, home }: { map: Basemap; all: PlotPoint[]; home: PlotPoint | undefined }) {
+  const [traffic, setTraffic] = useStored("crumb-dispatch:map-traffic", false);
+  const fit = useRef(() => map.fit(all));
+  fit.current = () => map.fit(all);
+  useEffect(() => map.traffic(traffic), [map, traffic]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key === "m" || e.key === "M") && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e)) fit.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return (
+    <div className="ld-map-controls" role="toolbar" aria-label={t("Map controls")}>
+      <button type="button" onClick={() => fit.current()} title={t("Fit everything (M)")} aria-label={t("Fit everything")}>
+        <span aria-hidden="true">⤢</span>
+      </button>
+      {home && (
+        <button type="button" onClick={() => map.centre(home)} title={t("Go to the branch")} aria-label={t("Go to the branch")}>
+          <span aria-hidden="true">⌂</span>
+        </button>
+      )}
+      <button type="button" onClick={() => map.zoomBy(1)} title={t("Zoom in")} aria-label={t("Zoom in")}>
+        <span aria-hidden="true">+</span>
+      </button>
+      <button type="button" onClick={() => map.zoomBy(-1)} title={t("Zoom out")} aria-label={t("Zoom out")}>
+        <span aria-hidden="true">−</span>
+      </button>
+      <Popover label={<span aria-hidden="true">≡</span>} title={t("Map layers")} className="ld-map-layers" align="end">
+        {() => (
+          <div className="ld-layer-menu">
+            <p className="eyebrow menu-heading">{t("Map layers")}</p>
+            <label className="check">
+              <input type="checkbox" checked={traffic} onChange={(e) => setTraffic(e.target.checked)} /> {t("Traffic")}
+            </label>
+          </div>
+        )}
+      </Popover>
+    </div>
+  );
+}
 
 /**
  * The street map under the layer, when the maps setup has one. Frames everything once per branch;
@@ -124,6 +175,7 @@ export function DispatchMap(props: {
         <span className="ld-map-north" aria-hidden="true">
           N
         </span>
+        {basemap && <MapControls map={basemap} all={all} home={all.find((p) => p.id === `b:${branchId}`)} />}
         <svg className="ld-routes" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           {routes.map(({ run, line }) => (
             <polyline

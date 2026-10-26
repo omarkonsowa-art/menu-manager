@@ -4,6 +4,8 @@
  * token there is no basemap and the console keeps its own to-scale plot.
  */
 
+import type { ExpressionSpecification } from "mapbox-gl";
+
 export interface LatLng {
   lat: number;
   lng: number;
@@ -15,6 +17,12 @@ export interface Basemap {
   project(p: LatLng): { x: number; y: number };
   /** Frames these points, with room around them. */
   fit(points: LatLng[]): void;
+  /** Zooms in (positive) or out (negative) by whole steps. */
+  zoomBy(steps: number): void;
+  /** Brings a point to the middle, close enough to see its streets. */
+  centre(p: LatLng): void;
+  /** Shows or hides live traffic on the streets. */
+  traffic(on: boolean): void;
   /** Called after every pan, zoom or resize, so markers can follow. */
   onMove(cb: () => void): void;
   destroy(): void;
@@ -29,6 +37,9 @@ export interface MapSetup {
 /** Light or dark streets, following the dashboard's colour scheme. */
 const STYLE = { light: "mapbox://styles/mapbox/light-v11", dark: "mapbox://styles/mapbox/dark-v11" };
 const PADDING = 48;
+/** Mapbox's live traffic tiles: congestion per street segment, drawn under the console's own layer. */
+const TRAFFIC = { source: "crumb-traffic", url: "mapbox://mapbox.mapbox-traffic-v1" };
+const CONGESTION: ExpressionSpecification = ["match", ["get", "congestion"], "low", "#4caf7a", "moderate", "#e0a33a", "heavy", "#d9603b", "severe", "#a8322d", "#9e9e9e"];
 
 async function mapbox(container: HTMLElement, token: string, language: string): Promise<Basemap> {
   // Loaded only when a token exists, so the console stays light without one.
@@ -71,6 +82,22 @@ async function mapbox(container: HTMLElement, token: string, language: string): 
         ],
         { padding: PADDING, maxZoom: 15, duration: 0 },
       );
+    },
+    zoomBy: (steps) => void map.zoomTo(map.getZoom() + steps, { duration: 200 }),
+    centre: (p) => void map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 14), duration: 300 }),
+    traffic(on) {
+      if (!map.getSource(TRAFFIC.source)) {
+        if (!on) return;
+        map.addSource(TRAFFIC.source, { type: "vector", url: TRAFFIC.url });
+        map.addLayer({
+          id: TRAFFIC.source,
+          type: "line",
+          source: TRAFFIC.source,
+          "source-layer": "traffic",
+          paint: { "line-color": CONGESTION, "line-width": 2, "line-opacity": 0.75 },
+        });
+      }
+      map.setLayoutProperty(TRAFFIC.source, "visibility", on ? "visible" : "none");
     },
     onMove: (cb) => void map.on("move", cb).on("resize", cb),
     destroy: () => map.remove(),

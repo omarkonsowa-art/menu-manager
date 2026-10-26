@@ -268,4 +268,12 @@ export const DISPATCH: Dictionary = {
   "Add drivers": "أضف طيارين",
   "No drivers currently on shift.": "لا يوجد طيارون في الوردية الآن.",
   "Hide live details": "إخفاء التفاصيل المباشرة",
+  "Map controls": "أدوات الخريطة",
+  "Fit everything (M)": "إظهار الكل (M)",
+  "Fit everything": "إظهار الكل",
+  "Go to the branch": "الانتقال إلى الفرع",
+  "Zoom in": "تكبير",
+  "Zoom out": "تصغير",
+  "Map layers": "طبقات الخريطة",
+  Traffic: "حركة المرور",
 };
