@@ -2,6 +2,14 @@
 
 export type Status = "confirmed" | "preparing" | "ready" | "driver_assigned" | "on_the_way" | "arriving" | "arrived" | "delivered" | "failed" | "cancelled";
 export type Notice = "delayed" | "driver_trying_to_reach_you" | "driver_cant_find_you" | "unexpected_delay" | "other_delivery_first" | "location_unavailable" | "confirming_location" | "share_location" | "coming";
+export type Rating = "great" | "okay" | "not_good";
+/** Mirrors FEEDBACK_REASONS in @crumb/dispatch: what each answer offers. */
+export const REASONS = {
+  great: [],
+  okay: ["food", "delivery", "packaging", "missing_item", "service", "other"],
+  not_good: ["food_quality", "temperature", "missing_item", "wrong_item", "packaging", "late_delivery", "driver", "payment", "other"],
+} as const;
+export type Reason = (typeof REASONS)[keyof typeof REASONS][number];
 export interface Instructions {
   floor?: string;
   apartment?: string;
@@ -35,6 +43,7 @@ export interface Tracking {
   can: { shareLocation: boolean; editInstructions: boolean; sayComing: boolean };
   instructions: Instructions;
   pin: string | null;
+  feedback: { askAt: string | null; given: Rating | null };
   updatedAt: string;
 }
 
@@ -73,6 +82,7 @@ async function send<T>(method: string, token: string, path: string, body: unknow
 export const sendLocation = (token: string, point: LatLng & { accuracyM?: number }) => send<{ outcome: "applied" | "pending"; view: Tracking }>("POST", token, "location", point);
 export const saveInstructions = (token: string, i: Instructions) => send<Tracking>("PUT", token, "instructions", i);
 export const sayComing = (token: string) => send<Tracking>("POST", token, "coming", {});
+export const sendFeedback = (token: string, f: { rating: Rating; reasons: Reason[]; comment: string }) => send<Tracking>("POST", token, "feedback", f);
 
 /** The order's live socket: calls onChange on every update, and onState as it connects and drops. */
 export function followLive(token: string, onChange: (ephemeral: boolean) => void, onState: (live: boolean) => void): () => void {

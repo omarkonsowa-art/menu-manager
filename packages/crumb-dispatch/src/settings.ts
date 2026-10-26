@@ -63,6 +63,9 @@ export const DISPATCH_SETTINGS = {
   "dispatch.track_auto_approve_meters": { fallback: 150, valid: minutes(0, 2000) } as Definition<number>,
   /** Customers may correct their location and add delivery instructions on the tracking page (section 84). */
   "dispatch.track_location_editing": { fallback: true, valid: yesNo } as Definition<boolean>,
+  /** "How was your order?" after delivery (sections 47 and 84), and how many minutes after delivery it asks. */
+  "dispatch.track_feedback": { fallback: true, valid: yesNo } as Definition<boolean>,
+  "dispatch.track_feedback_delay_minutes": { fallback: 2, valid: minutes(0, 120) } as Definition<number>,
   /** Delivery PIN (sections 28, 29 and 85): which orders need one, and the amount for the "above" rules, in piasters. */
   "dispatch.pin_rule": { fallback: "never", valid: oneOf(PIN_RULES) } as Definition<PinRule>,
   "dispatch.pin_threshold": { fallback: 100_000, valid: (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 100_000_000 } as Definition<number>,
