@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { straightLineMaps, validLatLng, type LatLng, type Vehicle } from "@crumb/dispatch";
 import { branchTarget, demand } from "../auth/access";
+import { branchMap } from "../dispatch-map";
 import { MAX_MATRIX_ELEMENTS } from "../dispatch-maps";
 import { merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 
@@ -41,6 +42,12 @@ export function registerDispatchMapRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.get("/dispatch/branches/:branchId/map", async (c) => {
     await onBranch(c, "dispatch.view");
     return c.json({ provider: maps.provider.name, browserKey: maps.browserKey });
+  });
+
+  /** Branches, open orders' drop-off points and the runs carrying them, for the console's map. */
+  app.get("/dispatch/branches/:branchId/map/points", async (c) => {
+    await onBranch(c, "dispatch.view");
+    return c.json(await branchMap(deps.db, merchant(c).user.organizationId!, c.req.param("branchId")!));
   });
 
   /** Travel times from each origin to each destination, with live traffic when Google is on. */

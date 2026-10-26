@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertLevel, fleetSummary, initials, plot, readyInMinutes, slaBar, sortSection, type DispatchDriver, type DispatchException, type DispatchTask } from "../apps/dashboard/src/pages/dispatchModel";
+import { alertLevel, carrying, fleetSummary, initials, mapFocus, plot, type MapPoints, readyInMinutes, slaBar, sortSection, type DispatchDriver, type DispatchException, type DispatchTask } from "../apps/dashboard/src/pages/dispatchModel";
 
 /** Live Dispatch's queue order, SLA bar, fleet bar and map plot (vault: specs/Crumb Dispatch console layout). */
 const NOW = new Date("2026-10-26T20:00:00Z");
@@ -121,5 +121,38 @@ describe("Live Dispatch map and alerts", () => {
     expect(alertLevel([e("warning")])).toBe("warning");
     expect(alertLevel([e("warning"), e("action_required")])).toBe("critical");
     expect(alertLevel([e("critical", "resolved")])).toBe("none");
+  });
+});
+
+describe("Live Dispatch map focus", () => {
+  const points: MapPoints = {
+    branches: [{ id: "br_1", point: { lat: 31.2, lng: 29.9 } }],
+    tasks: ["a", "b", "c"].map((id) => ({ id, point: { lat: 31.21, lng: 29.91 } })),
+    runs: [
+      { id: "r1", driverId: "ahmed", state: "active", stops: [{ kind: "pickup", id: "br_1", done: true }, { kind: "dropoff", id: "a", done: true }, { kind: "dropoff", id: "b", done: false }] },
+      { id: "r2", driverId: "karim", state: "draft", stops: [{ kind: "pickup", id: "br_1", done: false }, { kind: "dropoff", id: "c", done: false }] },
+    ],
+  };
+  const drivers = [driver("ahmed", "on_run"), driver("karim", "available")];
+
+  it("counts drop-offs still ahead on runs the driver was given, not plans", () => {
+    expect(carrying(points, "ahmed")).toBe(1);
+    expect(carrying(points, "karim")).toBe(0);
+  });
+
+  it("keeps an order's branch, run and driver bright", () => {
+    const f = mapFocus({ kind: "order", id: "c" }, points, drivers, "br_1")!;
+    expect([...f.tasks]).toEqual(["c"]);
+    expect([...f.runs]).toEqual(["r2"]);
+    expect([...f.drivers]).toEqual(["karim"]);
+    expect([...f.branches]).toEqual(["br_1"]);
+  });
+
+  it("keeps a driver's runs, their stops and home branch bright", () => {
+    const f = mapFocus({ kind: "driver", id: "ahmed" }, points, drivers, "br_1")!;
+    expect([...f.runs]).toEqual(["r1"]);
+    expect([...f.tasks].sort()).toEqual(["a", "b"]);
+    expect(f.drivers.has("karim")).toBe(false);
+    expect(mapFocus(null, points, drivers, "br_1")).toBeNull();
   });
 });

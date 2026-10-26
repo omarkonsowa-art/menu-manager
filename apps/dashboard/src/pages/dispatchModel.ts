@@ -181,3 +181,47 @@ export function alertLevel(exceptions: DispatchException[]): "none" | "warning" 
   if (open.some((e) => e.severity === "critical" || e.severity === "action_required")) return "critical";
   return open.length ? "warning" : "none";
 }
+
+/** What the map draws besides drivers (GET /dispatch/branches/:id/map/points, apps/api/src/dispatch-map.ts). */
+export interface MapPoints {
+  branches: { id: string; point: { lat: number; lng: number } }[];
+  tasks: { id: string; point: { lat: number; lng: number } }[];
+  runs: { id: string; driverId: string; state: "draft" | "locked" | "active"; stops: { kind: "pickup" | "dropoff"; id: string; done: boolean }[] }[];
+}
+
+/** Drop-offs still ahead of a driver on runs they've been given (locked or active), for the "•2" on their marker. */
+export const carrying = (points: MapPoints, driverId: string) =>
+  points.runs.filter((r) => r.driverId === driverId && r.state !== "draft").reduce((n, r) => n + r.stops.filter((s) => s.kind === "dropoff" && !s.done).length, 0);
+
+export interface MapFocus {
+  drivers: Set<string>;
+  tasks: Set<string>;
+  branches: Set<string>;
+  runs: Set<string>;
+}
+
+/**
+ * What stays bright on the map for a selection; the rest fades. An order brings its branch, the run
+ * carrying it and that run's driver; a driver brings their runs, those runs' stops and their home
+ * branch. Null with nothing selected: everything shows normally.
+ */
+export function mapFocus(selection: { kind: "order" | "driver"; id: string } | null, points: MapPoints, drivers: DispatchDriver[], branchId: string): MapFocus | null {
+  if (!selection) return null;
+  const f: MapFocus = { drivers: new Set(), tasks: new Set(), branches: new Set(), runs: new Set() };
+  const addRun = (r: MapPoints["runs"][number]) => {
+    f.runs.add(r.id);
+    f.drivers.add(r.driverId);
+    for (const s of r.stops) (s.kind === "pickup" ? f.branches : f.tasks).add(s.id);
+  };
+  if (selection.kind === "order") {
+    f.tasks.add(selection.id);
+    f.branches.add(branchId);
+    points.runs.filter((r) => r.stops.some((s) => s.kind === "dropoff" && s.id === selection.id)).forEach(addRun);
+  } else {
+    f.drivers.add(selection.id);
+    const home = drivers.find((d) => d.driver.id === selection.id)?.driver.homeBranchId;
+    if (home) f.branches.add(home);
+    points.runs.filter((r) => r.driverId === selection.id).forEach(addRun);
+  }
+  return f;
+}
