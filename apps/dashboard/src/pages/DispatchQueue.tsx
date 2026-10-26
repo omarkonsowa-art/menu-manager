@@ -1,14 +1,25 @@
 import { useState } from "react";
 import { t, tn } from "../i18n";
 import { money } from "../ui";
-import { readyInMinutes, SECTIONS, slaBar, sortSection, type DispatchTask, type Queue, type SlaState } from "./dispatchModel";
+import { GROUPS, readyInMinutes, slaBar, sortSection, type DispatchTask, type Queue, type SlaState } from "./dispatchModel";
 
 const SECTION_LABEL: Record<Queue, string> = {
   at_risk: "At risk",
   ready_unassigned: "Ready, no driver",
-  preparing: "In the kitchen",
+  preparing: "Preparing",
   assigned: "Assigned",
   on_route: "On the road",
+};
+
+const GROUP_LABEL: Record<(typeof GROUPS)[number]["key"], string> = { needs_action: "Needs action", upcoming: "Upcoming", active: "Active" };
+
+/** What an empty section means, so a quiet queue reads as finished, not unpopulated. */
+const EMPTY: Record<Queue, string> = {
+  at_risk: "No orders currently at risk.",
+  ready_unassigned: "No ready orders waiting for a driver.",
+  preparing: "No delivery orders currently being prepared.",
+  assigned: "No orders awaiting pickup.",
+  on_route: "No active deliveries.",
 };
 
 /** Which sections this device keeps open or closed, when it changed the defaults. */
@@ -82,71 +93,76 @@ export function DispatchQueue(props: {
 
   return (
     <section className="ld-queue" aria-label={t("Orders")}>
-      {SECTIONS.map((s) => {
-        const rows = sortSection(s.key, tasks.filter((x) => x.queue === s.key), now);
-        // A closed section opens by itself while one of its orders is late.
-        const isOpen = open[s.key] ?? (s.open || rows.some((x) => x.sla?.state === "late" || x.sla?.state === "critical"));
-        return (
-          <div key={s.key} className={`ld-section section-${s.key}`}>
-            <button type="button" className="ld-section-head" aria-expanded={isOpen} onClick={() => toggle(s.key, isOpen)}>
-              <span className="ld-section-dot" aria-hidden="true" />
-              <span className="ld-section-name">{t(SECTION_LABEL[s.key])}</span>
-              <span className="ld-section-count">{rows.length}</span>
-              <span className="ld-chevron" aria-hidden="true" />
-            </button>
-            {isOpen && (
-              <div className="ld-cards">
-                {!rows.length && <p className="muted small ld-empty">{t("Nothing here.")}</p>}
-                {rows.map((x) => {
-                  const isPicked = picked.includes(x.task.id);
-                  return (
-                    <article
-                      key={x.task.id}
-                      className={`ld-card ${x.sla ? SLA_TONE[x.sla.state] : ""}${selected === x.task.id ? " selected" : ""}${isPicked ? " picked" : ""}`}
-                      onClick={() => onSelect(x.task.id)}
-                    >
-                      <div className="ld-card-row">
-                        {canPick(x) && (
-                          <input
-                            type="checkbox"
-                            className="ld-pick"
-                            checked={isPicked}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={() => onPick(x.task.id)}
-                            aria-label={t("Pick order {ref}", { ref: orderRef(x) })}
-                          />
-                        )}
-                        <button type="button" className="ld-card-ref" onClick={(e) => {
-                            e.stopPropagation();
-                            onSelect(x.task.id);
-                          }}>
-                          {orderRef(x)}
-                        </button>
-                        <span className="ld-card-state">{readiness(x, now)}</span>
-                      </div>
-                      {x.sla && (
-                        <div className="ld-card-row ld-sla">
-                          <span className="muted">{t("SLA")}</span>
-                          <SlaBar x={x} now={now} />
-                          <strong className="ld-sla-left">{slaText(x.sla)}</strong>
-                        </div>
-                      )}
-                      <div className="ld-card-row muted small">
-                        <span>{tn(x.task.capacityUnits ?? 1, "{n} unit", "{n} units")}</span>
-                        {x.task.codAmount > 0 && <span>{t("COD {amount}", { amount: money(x.task.codAmount) })}</span>}
-                        {x.task.pin?.needed && <span>{t("PIN")}</span>}
-                      </div>
-                      {(moved.has(x.task.id) || x.task.customerComingAt) && (
-                        <div className="ld-card-row small ld-card-flag">{moved.has(x.task.id) ? t("New drop-off point to check") : t("Customer is coming")}</div>
-                      )}
-                    </article>
-                  );
-                })}
+      {GROUPS.map((g) => (
+        <div key={g.key} className={`ld-group group-${g.key}`}>
+          <h2 className="ld-group-name">{t(GROUP_LABEL[g.key])}</h2>
+          {g.sections.map((s) => {
+            const rows = sortSection(s.key, tasks.filter((x) => x.queue === s.key), now);
+            // A closed section opens by itself while one of its orders is late.
+            const isOpen = open[s.key] ?? (s.open || rows.some((x) => x.sla?.state === "late" || x.sla?.state === "critical"));
+            return (
+              <div key={s.key} className={`ld-section section-${s.key}${rows.length ? " has-rows" : ""}`}>
+                <button type="button" className="ld-section-head" aria-expanded={isOpen} onClick={() => toggle(s.key, isOpen)}>
+                  <span className="ld-section-dot" aria-hidden="true" />
+                  <span className="ld-section-name">{t(SECTION_LABEL[s.key])}</span>
+                  <span className="ld-section-count">{rows.length}</span>
+                  <span className="ld-chevron" aria-hidden="true" />
+                </button>
+                {isOpen && (
+                  <div className="ld-cards">
+                    {!rows.length && <p className="muted small ld-empty">{t(EMPTY[s.key])}</p>}
+                    {rows.map((x) => {
+                      const isPicked = picked.includes(x.task.id);
+                      return (
+                        <article
+                          key={x.task.id}
+                          className={`ld-card ${x.sla ? SLA_TONE[x.sla.state] : ""}${selected === x.task.id ? " selected" : ""}${isPicked ? " picked" : ""}`}
+                          onClick={() => onSelect(x.task.id)}
+                        >
+                          <div className="ld-card-row">
+                            {canPick(x) && (
+                              <input
+                                type="checkbox"
+                                className="ld-pick"
+                                checked={isPicked}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={() => onPick(x.task.id)}
+                                aria-label={t("Pick order {ref}", { ref: orderRef(x) })}
+                              />
+                            )}
+                            <button type="button" className="ld-card-ref" onClick={(e) => {
+                                e.stopPropagation();
+                                onSelect(x.task.id);
+                              }}>
+                              {orderRef(x)}
+                            </button>
+                            <span className="ld-card-state">{readiness(x, now)}</span>
+                          </div>
+                          {x.sla && (
+                            <div className="ld-card-row ld-sla">
+                              <span className="muted">{t("SLA")}</span>
+                              <SlaBar x={x} now={now} />
+                              <strong className="ld-sla-left">{slaText(x.sla)}</strong>
+                            </div>
+                          )}
+                          <div className="ld-card-row muted small">
+                            <span>{tn(x.task.capacityUnits ?? 1, "{n} unit", "{n} units")}</span>
+                            {x.task.codAmount > 0 && <span>{t("COD {amount}", { amount: money(x.task.codAmount) })}</span>}
+                            {x.task.pin?.needed && <span>{t("PIN")}</span>}
+                          </div>
+                          {(moved.has(x.task.id) || x.task.customerComingAt) && (
+                            <div className="ld-card-row small ld-card-flag">{moved.has(x.task.id) ? t("New drop-off point to check") : t("Customer is coming")}</div>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        );
-      })}
+            );
+          })}
+        </div>
+      ))}
     </section>
   );
 }

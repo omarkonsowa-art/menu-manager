@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { lang, t } from "../i18n";
 import { loadBasemap, type Basemap, type MapSetup } from "./dispatchBasemap";
-import { carrying, initials, mapFocus, plot, type DispatchDriver, type DispatchTask, type DriverStatus, type MapPoints, type PlotPoint } from "./dispatchModel";
+import { carrying, initials, mapDriverState, mapFocus, plot, type DispatchDriver, type DispatchTask, type DriverStatus, type MapPoints, type PlotPoint } from "./dispatchModel";
 import { orderRef } from "./DispatchQueue";
 
 /** A small sign next to a driver's initials, so the fleet reads at a glance; available drivers need none. */
@@ -16,6 +16,13 @@ const STATUS_LABEL: Record<DriverStatus, string> = {
   unavailable: "Off shift",
   gps_stale: "No recent location",
 };
+
+/** Why there are no drivers on the map: each means something different to a dispatcher. */
+const EMPTY_FLEET = {
+  no_drivers: "Add drivers to begin live fleet tracking.",
+  none_on_shift: "No drivers are currently on shift.",
+  waiting_for_location: "Waiting for driver location…",
+} as const;
 
 type Selection = { kind: "order" | "driver"; id: string } | null;
 
@@ -99,6 +106,8 @@ export function DispatchMap(props: {
   const dim = (set: keyof NonNullable<typeof focus>, id: string) => (focus && !focus[set].has(id) ? " dim" : "");
   const taskOf = new Map(tasks.map((x) => [x.task.id, x]));
   const unplaced = drivers.filter((d) => d.shift && !d.location).length;
+  const fleetState = mapDriverState(drivers);
+  const homeless = !points.branches.some((b) => b.id === branchId);
 
   // Each run as a line: from the driver (when the run is theirs to drive and we know where they are), through the stops still ahead.
   const routes = points.runs.flatMap((r) => {
@@ -172,13 +181,21 @@ export function DispatchMap(props: {
             </button>
           );
         })}
-        {!all.length && <p className="ld-map-empty muted small">{t("Drivers show here once they share their location on shift.")}</p>}
+        {(fleetState || homeless) && (
+          <p className="ld-map-empty small">
+            {homeless && <span className="block">{t("Add this branch's location to see it on the map.")}</span>}
+            {fleetState && <span className="block muted">{t(EMPTY_FLEET[fleetState])}</span>}
+          </p>
+        )}
       </div>
-      <div className="ld-map-legend muted small">
-        <span className="ld-legend-line committed" aria-hidden="true" /> {t("Given to the driver")}
-        <span className="ld-legend-line planned" aria-hidden="true" /> {t("Planned, not sent yet")}
-        {unplaced > 0 && <span className="ld-map-note">{t("{n} on shift without a location yet", { n: unplaced })}</span>}
-      </div>
+      {/* The key explains run lines, so it waits until there are some. */}
+      {points.runs.length > 0 && (
+        <div className="ld-map-legend muted small">
+          <span className="ld-legend-line committed" aria-hidden="true" /> {t("Given to the driver")}
+          <span className="ld-legend-line planned" aria-hidden="true" /> {t("Planned, not sent yet")}
+          {unplaced > 0 && fleetState !== "waiting_for_location" && <span className="ld-map-note">{t("{n} on shift without a location yet", { n: unplaced })}</span>}
+        </div>
+      )}
     </section>
   );
 }
