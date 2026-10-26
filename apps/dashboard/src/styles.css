@@ -1415,7 +1415,11 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 
 /* Map */
 .ld-map { position: relative; display: flex; flex-direction: column; overflow: hidden; background-color: var(--bg); background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 48px 48px; }
-.ld-map-canvas { position: relative; flex: 1; min-block-size: 260px; }
+.ld-map-canvas { position: relative; flex: 1; min-block-size: 260px; overflow: hidden; }
+.ld-map-canvas > .ld-basemap { position: absolute; inset: 0; z-index: 0; }
+.ld-map-canvas > :not(.ld-basemap) { z-index: 1; }
+.ld-map-canvas.with-basemap .ld-map-north { display: none; }
+.ld-map:has(.with-basemap) { background-image: none; }
 .ld-map-north { position: absolute; top: 8px; right: 10px; font-size: 0.7rem; font-weight: 700; color: var(--muted); }
 .ld-map-empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; margin: 0; }
 .ld-map-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 6px 10px; border-top: 1px solid var(--line); background: var(--surface); }

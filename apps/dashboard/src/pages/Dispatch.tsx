@@ -8,6 +8,7 @@ import { Loading, Notice, useAction, useLoad } from "../ui";
 import { DispatchMap } from "./DispatchMap";
 import { DispatchPanel, clock, type Feedback, type LocationUpdate, type PanelActions, type Selection } from "./DispatchPanel";
 import { DispatchQueue } from "./DispatchQueue";
+import type { MapSetup } from "./dispatchBasemap";
 import { alertLevel, fleetSummary, type DispatchDriver, type DispatchException, type DispatchTask, type MapPoints } from "./dispatchModel";
 
 export type { DispatchDriver, DispatchTask } from "./dispatchModel";
@@ -113,6 +114,8 @@ export function Dispatch() {
     ]);
     return { tasks, drivers, moves, feedback, exceptions, settings, points, at: new Date() };
   }, [branchId]);
+  // The street map's setup changes only with the deployment, so it loads once per branch, apart from the live data.
+  const mapSetup = useLoad(() => get<MapSetup>(`/dispatch/branches/${branchId}/map`).catch(() => null), [branchId]);
   const [picked, setPicked] = useState<string[]>([]);
   const [selection, setSelection] = useState<Selection>(null);
   const [blocked, setBlocked] = useState<{ driverId: string; taskIds: string[] } | null>(null);
@@ -258,6 +261,7 @@ export function Dispatch() {
           onPick={togglePick}
         />
         <DispatchMap
+          setup={mapSetup.data}
           points={data.points}
           tasks={data.tasks}
           drivers={data.drivers}
