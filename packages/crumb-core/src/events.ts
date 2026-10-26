@@ -26,6 +26,9 @@ export const EVENT_TYPES = [
   "DRIVER_ASSIGNED",
   "ORDER_PICKED_UP",
   "DELIVERY_COMPLETED",
+  // The customer's answer to "How was your order?" on the tracking page, with the delivery's context.
+  // Crumb Care consumes it: it opens a case (COMPLAINT_RECEIVED) from the negative ones.
+  "FEEDBACK_SUBMITTED",
   // Care, Stock, Service, Reputation
   "COMPLAINT_RECEIVED",
   "INVENTORY_ADJUSTED",
