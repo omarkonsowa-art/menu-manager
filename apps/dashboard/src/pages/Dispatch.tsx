@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { ApiError, api, get } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
@@ -284,9 +284,16 @@ export function Dispatch() {
             </span>
           </p>
         </div>
-        <button className="ghost" onClick={() => void reload()}>
-          {t("Refresh")}
-        </button>
+        <div className="row-end inline">
+          {can("dispatch.policy.edit") && (
+            <Link className="button ghost" to="drivers">
+              {t("Manage drivers")}
+            </Link>
+          )}
+          <button className="ghost" onClick={() => void reload()}>
+            {t("Refresh")}
+          </button>
+        </div>
       </div>
       {action.error && !blocked && <Notice kind="error">{action.error}</Notice>}
       {blocked && (
@@ -429,7 +436,11 @@ export function Dispatch() {
           ) : (
             mayAssign && <p className="muted small">{mayBatch ? t("Pick one or two orders, then a driver.") : t("Pick an order, then a driver.")}</p>
           )}
-          {!data.drivers.length && <p className="muted small">{t("No drivers work at this branch yet.")}</p>}
+          {!data.drivers.length && (
+            <p className="muted small">
+              {t("No drivers work at this branch yet.")} {can("dispatch.policy.edit") && <Link to="drivers">{t("Add a driver")}</Link>}
+            </p>
+          )}
           <ul className="plain-list">
             {data.drivers.map((d) => (
               <li key={d.driver.id} className="dispatch-driver">

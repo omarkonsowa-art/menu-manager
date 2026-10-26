@@ -35,6 +35,7 @@ import { PlatformSuggestions } from "./pages/Suggestions";
 import { Overrides } from "./pages/Overrides";
 import { Compare } from "./pages/Compare";
 import { Dispatch } from "./pages/Dispatch";
+import { DispatchDrivers } from "./pages/DispatchDrivers";
 import { DispatchHome, DispatchShell } from "./DispatchShell";
 import { dispatchUrl, isDispatchHost } from "./hosts";
 import { Loading } from "./ui";
@@ -83,6 +84,7 @@ function DispatchApp() {
         <Route element={<DispatchShell />}>
           <Route path="/" element={<DispatchHome />} />
           <Route path="/branches/:branchId" element={<Dispatch />} />
+          <Route path="/branches/:branchId/drivers" element={<DispatchDrivers />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       ) : (
@@ -169,6 +171,7 @@ function DashboardApp() {
         <Route path="/branches/:branchId/qr" element={<QrCodes />} />
         <Route path="/branches/:branchId/history" element={<BranchHistory />} />
         <Route path="/branches/:branchId/dispatch" element={<DispatchMoved />} />
+        <Route path="/branches/:branchId/dispatch/drivers" element={<DispatchDrivers />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/approvals/:id" element={<ApprovalDetail />} />
         <Route path="/team" element={<Team />} />
