@@ -1,14 +1,15 @@
-import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { makeEvent, newId, type Actor, type CrumbEvent } from "@crumb/core";
 import { ASSIGNMENT, DELIVERY, KITCHEN, RUN, SHIFT, TransitionError, canTransition, driverStatus, isTerminal, predictedDeliveryAt, queueOf, readyWaitMinutes, rescueCause, slaSnapshot, slaStatus, transition, type DeliveryAction, type DeliveryState, type KitchenAction, type RunAction, type ShiftAction } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
 import { recordEvents } from "./events";
+import { createStaff } from "./staff";
 import { assertCashSettled, recordCollection } from "./dispatch-cod";
 import { checkDeliveryPin, pinAtPickup, withoutPin } from "./dispatch-pin";
 import { travelMinutes } from "./dispatch-travel";
 import { assertInternalFleet, driverBranches, pooledDriverIds, protectionWarning, settingValues } from "./dispatch-fleet";
 
-const { branches, brands, coreStaff, coreOrders, dispatchDrivers, dispatchDriverBranches, dispatchShifts, dispatchDriverLocations, dispatchDeliveryTasks, dispatchRuns, dispatchStops, dispatchAssignments, dispatchRouteVersions } = schema;
+const { branches, brands, coreStaff, coreOrders, dispatchDrivers, dispatchDriverBranches, dispatchDriverLogins, dispatchDriverSessions, dispatchShifts, dispatchDriverLocations, dispatchDeliveryTasks, dispatchRuns, dispatchStops, dispatchAssignments, dispatchRouteVersions } = schema;
 
 /*
  * Crumb Dispatch phase 1 (vault: specs/Crumb Dispatch PRD, section 92): drivers, shifts, GPS,
@@ -36,8 +37,13 @@ async function branchOf(tx: Tx, organizationId: string, branchId: string) {
 
 // ---------------------------------------------------------------- drivers and shifts
 
+export const VEHICLES = ["motorbike", "car", "bicycle", "on_foot"] as const;
+export const EMPLOYMENTS = ["employee", "freelancer"] as const;
+
 export interface DriverInput {
-  staffId: string;
+  /** An existing staff member, or leave it out and send staff to add them to Core first. */
+  staffId?: string;
+  staff?: { name: string; phone: string };
   homeBranchId: string;
   /** Extra branches the driver may pick up from. */
   branchIds?: string[];
@@ -49,17 +55,98 @@ export interface DriverInput {
 
 export async function createDriver(db: Db, organizationId: string, input: DriverInput): Promise<string> {
   return db.transaction(async (tx) => {
-    const [staff] = await tx.select().from(coreStaff).where(and(eq(coreStaff.id, input.staffId), eq(coreStaff.organizationId, organizationId)));
-    if (!staff) throw fail(404, "Staff member not found in this organization");
     if (input.capacityUnits !== undefined && (!Number.isInteger(input.capacityUnits) || input.capacityUnits < 1)) throw fail(400, "Capacity must be a whole number of at least 1");
     if (input.codLimit != null && (!Number.isInteger(input.codLimit) || input.codLimit < 0)) throw fail(400, "Cash limit must be whole, non-negative minor units");
     const extra = [...new Set((input.branchIds ?? []).filter((b) => b !== input.homeBranchId))];
     for (const b of [input.homeBranchId, ...extra]) await branchOf(tx as Tx, organizationId, b);
+    const staff = input.staffId
+      ? (await tx.select().from(coreStaff).where(and(eq(coreStaff.id, input.staffId), eq(coreStaff.organizationId, organizationId))))[0]
+      : input.staff
+        ? await createStaff(tx as Tx, organizationId, { name: input.staff.name, phone: input.staff.phone, branchIds: [input.homeBranchId, ...extra] })
+        : undefined;
+    if (!staff) throw fail(404, "Staff member not found in this organization");
     const id = newId("driver");
     await tx.insert(dispatchDrivers).values({ id, organizationId, staffId: staff.id, homeBranchId: input.homeBranchId, capacityUnits: input.capacityUnits ?? 4, codLimit: input.codLimit ?? null, vehicle: input.vehicle ?? "motorbike", employment: input.employment ?? "employee" });
     if (extra.length) await tx.insert(dispatchDriverBranches).values(extra.map((branchId) => ({ driverId: id, branchId })));
     return id;
   });
+}
+
+/** The branches a driver may pick up from besides their home branch (pools not included). */
+export async function extraBranchIds(db: Db, driverId: string): Promise<string[]> {
+  return (await db.select({ branchId: dispatchDriverBranches.branchId }).from(dispatchDriverBranches).where(eq(dispatchDriverBranches.driverId, driverId))).map((r) => r.branchId);
+}
+
+export interface DriverChanges {
+  /** Extra branches the driver may pick up from, replacing the current ones. */
+  branchIds?: string[];
+  capacityUnits?: number;
+  vehicle?: (typeof VEHICLES)[number];
+  employment?: (typeof EMPLOYMENTS)[number];
+  active?: boolean;
+}
+
+/**
+ * Changes a driver's fleet set-up. Taking a driver off the fleet waits until their shift has ended,
+ * and signs them out of the driver app. Answers the driver before and after, for the audit.
+ */
+export async function updateDriver(db: Db, organizationId: string, driverId: string, changes: DriverChanges) {
+  return db.transaction(async (tx) => {
+    const before = await driverOf(tx as Tx, organizationId, driverId);
+    const set: Partial<typeof dispatchDrivers.$inferInsert> = {};
+    if (changes.capacityUnits !== undefined) {
+      if (!Number.isInteger(changes.capacityUnits) || changes.capacityUnits < 1) throw fail(400, "Capacity must be a whole number of at least 1");
+      set.capacityUnits = changes.capacityUnits;
+    }
+    if (changes.vehicle !== undefined) set.vehicle = changes.vehicle;
+    if (changes.employment !== undefined) set.employment = changes.employment;
+    if (changes.active !== undefined && changes.active !== before.active) {
+      if (!changes.active) {
+        const [open] = await tx.select({ id: dispatchShifts.id }).from(dispatchShifts).where(and(eq(dispatchShifts.driverId, driverId), ne(dispatchShifts.state, "ended")));
+        if (open) throw fail(409, "End the driver's shift first");
+        await tx.update(dispatchDriverSessions).set({ revokedAt: new Date() }).where(and(eq(dispatchDriverSessions.driverId, driverId), isNull(dispatchDriverSessions.revokedAt)));
+      }
+      set.active = changes.active;
+    }
+    const oldExtra = await extraBranchIds(tx as Tx, driverId);
+    let extra = oldExtra;
+    if (changes.branchIds !== undefined) {
+      extra = [...new Set(changes.branchIds.filter((b) => b !== before.homeBranchId))];
+      for (const b of extra) await branchOf(tx as Tx, organizationId, b);
+      const [open] = await tx.select({ branchId: dispatchShifts.branchId }).from(dispatchShifts).where(and(eq(dispatchShifts.driverId, driverId), ne(dispatchShifts.state, "ended")));
+      if (open && open.branchId !== before.homeBranchId && !extra.includes(open.branchId)) throw fail(409, "The driver is on shift at that branch. End the shift first");
+      await tx.delete(dispatchDriverBranches).where(eq(dispatchDriverBranches.driverId, driverId));
+      if (extra.length) await tx.insert(dispatchDriverBranches).values(extra.map((branchId) => ({ driverId, branchId })));
+    }
+    const [after] = Object.keys(set).length ? await tx.update(dispatchDrivers).set({ ...set, updatedAt: new Date() }).where(eq(dispatchDrivers.id, driverId)).returning() : [before];
+    return { before: { ...before, branchIds: oldExtra }, after: { ...after!, branchIds: extra } };
+  });
+}
+
+/**
+ * Everyone in a branch's own fleet, for setting drivers up: drivers based there or approved to pick
+ * up there, including ones taken off the fleet, with whether they can sign in to the driver app.
+ * Pool drivers are set up at their home branch. Never answers the PIN.
+ */
+export async function fleetDrivers(db: Db, organizationId: string, branchId: string) {
+  await branchOf(db, organizationId, branchId);
+  const extra = db.select({ driverId: dispatchDriverBranches.driverId }).from(dispatchDriverBranches).where(eq(dispatchDriverBranches.branchId, branchId));
+  const rows = await db
+    .select({ driver: dispatchDrivers, name: coreStaff.name, phone: coreStaff.phone, loginPhone: dispatchDriverLogins.phone, pinSetAt: dispatchDriverLogins.pinSetAt })
+    .from(dispatchDrivers)
+    .innerJoin(coreStaff, eq(coreStaff.id, dispatchDrivers.staffId))
+    .leftJoin(dispatchDriverLogins, eq(dispatchDriverLogins.driverId, dispatchDrivers.id))
+    .where(and(eq(dispatchDrivers.organizationId, organizationId), or(eq(dispatchDrivers.homeBranchId, branchId), inArray(dispatchDrivers.id, extra))))
+    .orderBy(desc(dispatchDrivers.active), asc(coreStaff.name));
+  const ids = rows.map((r) => r.driver.id);
+  const links = ids.length ? await db.select().from(dispatchDriverBranches).where(inArray(dispatchDriverBranches.driverId, ids)) : [];
+  return rows.map(({ driver, name, phone, loginPhone, pinSetAt }) => ({
+    driver,
+    name,
+    phone,
+    branchIds: links.filter((l) => l.driverId === driver.id).map((l) => l.branchId),
+    login: loginPhone ? { phone: loginPhone, pinSetAt } : null,
+  }));
 }
 
 async function driverOf(tx: Tx, organizationId: string, driverId: string) {

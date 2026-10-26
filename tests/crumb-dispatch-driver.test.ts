@@ -156,3 +156,57 @@ describe("Driver sign-in", () => {
     await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
   });
 });
+
+describe("Setting drivers up from the Dispatcher Console", () => {
+  it("adds a new person as a driver with their PIN, for fleet managers only", async () => {
+    const fresh = { staff: { name: "Mostafa", phone: "+20 111 222 3333" }, homeBranchId: seed.branchA.id, branchIds: [seed.branchB.id], vehicle: "car" };
+    expect(await status(dispatcher("POST", "/dispatch/drivers", fresh))).toBe(403);
+    expect(await status(dispatcher("GET", `/dispatch/branches/${seed.branchA.id}/fleet`))).toBe(403);
+    expect(await status(accounts.owner("POST", "/dispatch/drivers", { ...fresh, staff: { name: "No phone" } }))).toBe(400);
+    expect(await status(accounts.owner("POST", "/dispatch/drivers", { ...fresh, staff: { name: "Taken", phone: "01001234567" } }))).toBe(409);
+
+    const made = await accounts.owner<{ id: string; pin: string; phone: string }>("POST", "/dispatch/drivers", fresh);
+    expect(made.phone).toBe("01112223333");
+    expect(made.pin).toMatch(/^\d{6}$/);
+    const [staff] = await dbHandle.db.select().from(schema.coreStaff).where(eq(schema.coreStaff.name, "Mostafa"));
+    expect(staff!.phone).toBe("01112223333");
+    expect((await dbHandle.db.select().from(schema.coreStaffBranches).where(eq(schema.coreStaffBranches.staffId, staff!.id))).map((r) => r.branchId).sort()).toEqual([seed.branchA.id, seed.branchB.id].sort());
+    const audits = await dbHandle.db.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, made.id));
+    expect(audits.map((a) => a.action).sort()).toEqual(["dispatch.driver.create", "dispatch.driver.pin_issued"]);
+    expect(JSON.stringify(audits.map((a) => a.after))).not.toContain(made.pin);
+
+    // The new driver can sign in straight away.
+    const app = driverApp();
+    expect((await app("POST", "/driver/auth/login", { phone: "01112223333", pin: made.pin })).status).toBe(200);
+
+    const fleet = await accounts.owner<{ driver: { id: string; vehicle: string }; name: string; branchIds: string[]; login: { phone: string } | null }[]>("GET", `/dispatch/branches/${seed.branchB.id}/fleet`);
+    const row = fleet.find((d) => d.driver.id === made.id)!;
+    expect(row).toMatchObject({ name: "Mostafa", branchIds: [seed.branchB.id], login: { phone: "01112223333" } });
+    expect(row.driver.vehicle).toBe("car");
+    expect(JSON.stringify(fleet)).not.toContain("pinHash");
+  });
+
+  it("changes branches, vehicle and capacity, and takes a driver off the fleet once their shift is over", async () => {
+    const made = await accounts.owner<{ id: string; pin: string }>("POST", "/dispatch/drivers", { staff: { name: "Hany", phone: "01223334444" }, homeBranchId: seed.branchA.id });
+    expect(await status(dispatcher("PATCH", `/dispatch/drivers/${made.id}`, { capacityUnits: 2 }))).toBe(403);
+    expect(await status(accounts.owner("PATCH", `/dispatch/drivers/${made.id}`, { capacityUnits: 0 }))).toBe(400);
+    expect(await status(accounts.owner("PATCH", `/dispatch/drivers/${made.id}`, { vehicle: "boat" }))).toBe(400);
+    const changed = await accounts.owner<{ capacityUnits: number; vehicle: string; branchIds: string[] }>("PATCH", `/dispatch/drivers/${made.id}`, { capacityUnits: 2, vehicle: "bicycle", branchIds: [seed.branchB.id] });
+    expect(changed).toMatchObject({ capacityUnits: 2, vehicle: "bicycle", branchIds: [seed.branchB.id] });
+
+    const app = driverApp();
+    expect((await app("POST", "/driver/auth/login", { phone: "01223334444", pin: made.pin })).status).toBe(200);
+    expect((await app("POST", "/driver/shift", { branchId: seed.branchB.id })).status).toBe(201);
+    expect(await status(accounts.owner("PATCH", `/dispatch/drivers/${made.id}`, { branchIds: [] }))).toBe(409);
+    expect(await status(accounts.owner("PATCH", `/dispatch/drivers/${made.id}`, { active: false }))).toBe(409);
+    expect((await app("POST", "/driver/shift/actions", { action: "END_SHIFT" })).status).toBe(200);
+
+    const off = await accounts.owner<{ active: boolean }>("PATCH", `/dispatch/drivers/${made.id}`, { active: false });
+    expect(off.active).toBe(false);
+    expect((await app("GET", "/driver/me")).status).toBe(401);
+    const fleet = await accounts.owner<{ driver: { id: string; active: boolean } }[]>("GET", `/dispatch/branches/${seed.branchA.id}/fleet`);
+    expect(fleet.find((d) => d.driver.id === made.id)!.driver.active).toBe(false);
+    const [entry] = await dbHandle.db.select().from(schema.auditLog).where(and(eq(schema.auditLog.action, "dispatch.driver.update"), eq(schema.auditLog.entityId, made.id)));
+    expect(entry).toBeTruthy();
+  });
+});

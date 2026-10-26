@@ -6,12 +6,13 @@ import { activeModules } from "../accounts";
 import { audit } from "../audit";
 import { brandTarget, branchTarget, can, demand, type Principal, type Target } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
-import { addTaskToRun, branchDrivers, createDriver, createRun, getDriver, moveTask, removeTaskFromRun, reorderStops, routeVersions, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, setPredictedReady, runAction, runBranchIds, shiftAction, shiftBranchId, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
+import { addTaskToRun, branchDrivers, createDriver, createRun, extraBranchIds, fleetDrivers, getDriver, updateDriver, EMPLOYMENTS, VEHICLES, type DriverChanges, moveTask, removeTaskFromRun, reorderStops, routeVersions, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, setPredictedReady, runAction, runBranchIds, shiftAction, shiftBranchId, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
 import { approveDiscrepancy, branchCod, codExposure, codWarning, recordCashMovement, recordReconciliation, setCodLimit, shiftCod, type CashMovement } from "../dispatch-cod";
 import { branchExceptions, exceptionAction, exceptionSubject, getException, openException, type ExceptionInput } from "../dispatch-exceptions";
 import { branchBatches, recommendForTask, runSequence } from "../dispatch-recommend";
 import { assertGroup, branchSettings, createPool, getPool, listPools, protectionWarning, putSetting, updatePool, type PoolInput } from "../dispatch-fleet";
 import { snapshotTravel } from "../dispatch-travel";
+import { assertPhoneFree, issueDriverPin, normalizePhone } from "../dispatch-driver";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { liveChanges, noteBranches, noteLocation, noteTasks } from "../live";
 import { driverTasksOnTheWay } from "../dispatch-track";
@@ -144,25 +145,68 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
 
   /* ----- drivers and shifts ----- */
 
-  /** Making someone a driver is fleet configuration, so it needs dispatch.policy.edit on every branch they'll serve. */
+  /** The branch's own drivers for setting them up, including ones taken off the fleet. */
+  app.get("/dispatch/branches/:branchId/fleet", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    await demandOn(p, "dispatch.policy.edit", [branchId]);
+    return c.json(await service(() => fleetDrivers(db, orgId, branchId)));
+  });
+
+  /**
+   * Making someone a driver is fleet configuration, so it needs dispatch.policy.edit on every branch
+   * they'll serve. Send staffId for someone already on the staff, or staff { name, phone } to add a
+   * new person: they get their driver app PIN straight away, answered once and never audited.
+   */
   app.post("/dispatch/drivers", async (c) => {
     const { p, orgId } = ctx(c);
     const b = await body<DriverInput>(c);
-    if (typeof b.staffId !== "string" || typeof b.homeBranchId !== "string") throw new HTTPException(400, { message: "staffId and homeBranchId are required" });
+    const newStaff = b.staffId === undefined && b.staff !== undefined;
+    if ((typeof b.staffId !== "string" && !newStaff) || typeof b.homeBranchId !== "string") throw new HTTPException(400, { message: "homeBranchId and a staffId or staff are required" });
+    if (newStaff && (typeof b.staff !== "object" || b.staff === null || typeof b.staff.name !== "string" || !b.staff.name.trim())) throw new HTTPException(400, { message: "Give the driver a name" });
+    const phone = newStaff ? normalizePhone(b.staff!.phone) : null;
+    if (newStaff && !phone) throw new HTTPException(400, { message: "Give the driver's phone number: they sign in to the driver app with it" });
     if (b.branchIds !== undefined && (!Array.isArray(b.branchIds) || b.branchIds.some((x) => typeof x !== "string"))) throw new HTTPException(400, { message: "branchIds must be a list of branch ids" });
     await demandOn(p, "dispatch.policy.edit", [b.homeBranchId, ...(b.branchIds ?? [])]);
+    if (phone) await service(() => assertPhoneFree(db, phone));
     const input: DriverInput = {
-      staffId: b.staffId,
+      ...(newStaff ? { staff: { name: b.staff!.name, phone: phone! } } : { staffId: b.staffId }),
       homeBranchId: b.homeBranchId,
       branchIds: b.branchIds,
       capacityUnits: b.capacityUnits,
       codLimit: b.codLimit,
-      vehicle: b.vehicle === undefined ? undefined : oneOf(b.vehicle, ["motorbike", "car", "bicycle", "on_foot"] as const, "vehicle"),
-      employment: b.employment === undefined ? undefined : oneOf(b.employment, ["employee", "freelancer"] as const, "employment"),
+      vehicle: b.vehicle === undefined ? undefined : oneOf(b.vehicle, VEHICLES, "vehicle"),
+      employment: b.employment === undefined ? undefined : oneOf(b.employment, EMPLOYMENTS, "employment"),
     };
     const id = await service(() => createDriver(db, orgId, input));
     await audit(db, { ...actorOf(p), action: "dispatch.driver.create", entity: "driver", entityId: id, branchId: input.homeBranchId, after: input });
-    return c.json({ id }, 201);
+    if (!phone) return c.json({ id }, 201);
+    const login = await service(() => issueDriverPin(db, orgId, id, phone, p.user.id));
+    await audit(db, { ...actorOf(p), action: "dispatch.driver.pin_issued", entity: "driver", entityId: id, branchId: input.homeBranchId, after: { phone: login.phone } });
+    return c.json({ id, pin: login.pin, phone: login.phone }, 201);
+  });
+
+  /** Branches, vehicle, capacity and whether the driver is on the fleet. Needs dispatch.policy.edit on the branches before and after. */
+  app.patch("/dispatch/drivers/:driverId", async (c) => {
+    const { p, orgId } = ctx(c);
+    const driverId = c.req.param("driverId");
+    const b = await body<DriverChanges>(c);
+    if (b.branchIds !== undefined && (!Array.isArray(b.branchIds) || b.branchIds.some((x) => typeof x !== "string"))) throw new HTTPException(400, { message: "branchIds must be a list of branch ids" });
+    if (b.active !== undefined && typeof b.active !== "boolean") throw new HTTPException(400, { message: "active must be true or false" });
+    if (b.capacityUnits !== undefined && typeof b.capacityUnits !== "number") throw new HTTPException(400, { message: "capacityUnits must be a number" });
+    const changes: DriverChanges = {
+      branchIds: b.branchIds,
+      capacityUnits: b.capacityUnits,
+      active: b.active,
+      vehicle: b.vehicle === undefined ? undefined : oneOf(b.vehicle, VEHICLES, "vehicle"),
+      employment: b.employment === undefined ? undefined : oneOf(b.employment, EMPLOYMENTS, "employment"),
+    };
+    const driver = await service(() => getDriver(db, orgId, driverId));
+    await demandOn(p, "dispatch.policy.edit", [driver.homeBranchId, ...(await extraBranchIds(db, driverId)), ...(changes.branchIds ?? [])]);
+    const { before, after } = await service(() => updateDriver(db, orgId, driverId, changes));
+    const pick = (d: typeof before) => ({ branchIds: d.branchIds, capacityUnits: d.capacityUnits, vehicle: d.vehicle, employment: d.employment, active: d.active });
+    await audit(db, { ...actorOf(p), action: "dispatch.driver.update", entity: "driver", entityId: driverId, branchId: driver.homeBranchId, before: pick(before), after: pick(after) });
+    return c.json(after);
   });
 
   app.post("/dispatch/drivers/:driverId/shifts", async (c) => {

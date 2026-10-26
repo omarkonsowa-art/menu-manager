@@ -44,6 +44,15 @@ export function newPin(): string {
   return out.join("");
 }
 
+/** One driver per phone number across Crumb, so sign-in needs no organization code. */
+export async function assertPhoneFree(db: Db, phone: string, driverId?: string) {
+  const [taken] = await db
+    .select({ driverId: dispatchDriverLogins.driverId })
+    .from(dispatchDriverLogins)
+    .where(and(eq(dispatchDriverLogins.phone, phone), ...(driverId ? [ne(dispatchDriverLogins.driverId, driverId)] : [])));
+  if (taken) throw fail(409, "Another driver already signs in with this phone number");
+}
+
 /**
  * Issues a new PIN for the driver and returns it, the only time it is readable. The phone defaults
  * to the staff record's. Every signed-in driver app of theirs is signed out.
@@ -57,8 +66,7 @@ export async function issueDriverPin(db: Db, organizationId: string, driverId: s
   if (!row) throw fail(404, "Driver not found in this organization");
   const phone = normalizePhone(phoneInput ?? row.staffPhone);
   if (!phone) throw fail(400, phoneInput == null ? "This driver has no phone number on file. Send one." : "That doesn't look like a phone number");
-  const [taken] = await db.select({ driverId: dispatchDriverLogins.driverId }).from(dispatchDriverLogins).where(and(eq(dispatchDriverLogins.phone, phone), ne(dispatchDriverLogins.driverId, driverId)));
-  if (taken) throw fail(409, "Another driver already signs in with this phone number");
+  await assertPhoneFree(db, phone, driverId);
   const pin = newPin();
   const values = { phone, pinHash: await hashPassword(pin), failedAttempts: 0, lockedUntil: null, pinSetAt: new Date(), pinSetBy: setBy };
   await db.transaction(async (tx) => {

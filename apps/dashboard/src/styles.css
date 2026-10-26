@@ -1366,3 +1366,4 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .dispatch-rescue { color: var(--danger); font-weight: 500; }
 .dispatch-driver { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 8px 0; }
 @media (max-width: 900px) { .dispatch { grid-template-columns: 1fr; } }
+.dispatch-pin { font-size: 1.8rem; letter-spacing: 0.3em; font-variant-numeric: tabular-nums; }
