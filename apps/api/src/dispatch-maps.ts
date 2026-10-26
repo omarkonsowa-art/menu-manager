@@ -1,14 +1,18 @@
 import { straightLineMaps, withFallback, type Geocode, type LatLng, type MapsProvider, type Route, type Travel, type Vehicle } from "@crumb/dispatch";
+import { mapboxMaps } from "./dispatch-mapbox";
 
 /**
- * Google Maps for Crumb Dispatch: the Routes API for travel times with live traffic (route matrix
- * and routes through ordered stops) and the Geocoding API for addresses. Waypoint order is never
- * optimized by Google; sequencing is Crumb's own.
+ * Maps for Crumb Dispatch (decided 2026-10-26): Mapbox for travel times and routes and for the
+ * console map, Google only to turn written addresses into coordinates.
  *
  * Keys (set with `wrangler secret put`, never in the repository):
- * - GOOGLE_MAPS_API_KEY: server key, restricted to the Routes and Geocoding APIs.
- * - GOOGLE_MAPS_BROWSER_KEY: Maps JavaScript key for the console map, restricted by HTTP referrer
- *   to the dashboard hosts. Browser keys are visible to the page by design.
+ * - MAPBOX_TOKEN: secret server token for the Matrix and Directions APIs.
+ * - MAPBOX_PUBLIC_TOKEN: public token (pk.…) for the console map, restricted by URL to the
+ *   dashboard and Dispatch console hosts. Public tokens are visible to the page by design.
+ * - GOOGLE_MAPS_API_KEY: server key restricted to the Geocoding API.
+ *
+ * googleMaps below also answers travel times (Routes API); it stays as an alternative provider
+ * but mapsFromEnv only uses its geocoding.
  */
 
 const ROUTES = "https://routes.googleapis.com";
@@ -112,15 +116,25 @@ export function googleMaps(apiKey: string, fetchImpl: typeof fetch = (input, ini
 
 export interface DispatchMaps {
   provider: MapsProvider;
-  /** Maps JavaScript key for the console map; null draws no basemap. */
+  /** Public token for the console map (Mapbox GL); null draws no basemap. */
   browserKey: string | null;
 }
 
-/** Google when GOOGLE_MAPS_API_KEY is set (falling back to estimates on any failure), estimates otherwise. */
+/**
+ * Travel times from Mapbox when MAPBOX_TOKEN is set, straight-line estimates otherwise; any Mapbox
+ * failure falls back to estimates. Addresses are geocoded by Google when GOOGLE_MAPS_API_KEY is set.
+ */
 export function mapsFromEnv(env: Record<string, string | undefined>, fetchImpl?: typeof fetch): DispatchMaps {
-  const key = env.GOOGLE_MAPS_API_KEY;
+  const warn = (err: unknown) => console.warn("dispatch maps fell back to estimates:", (err as Error).message);
+  const travel = env.MAPBOX_TOKEN ? withFallback(mapboxMaps(env.MAPBOX_TOKEN, fetchImpl), warn) : straightLineMaps;
+  const geocoder = env.GOOGLE_MAPS_API_KEY ? withFallback(googleMaps(env.GOOGLE_MAPS_API_KEY, fetchImpl), warn) : straightLineMaps;
   return {
-    provider: key ? withFallback(googleMaps(key, fetchImpl), (err) => console.warn("dispatch maps fell back to estimates:", (err as Error).message)) : straightLineMaps,
-    browserKey: env.GOOGLE_MAPS_BROWSER_KEY || null,
+    provider: {
+      name: travel.name,
+      travelMatrix: (o, d, v, opts) => travel.travelMatrix(o, d, v, opts),
+      route: (stops, v) => travel.route(stops, v),
+      geocode: (address, opts) => geocoder.geocode(address, opts),
+    },
+    browserKey: env.MAPBOX_PUBLIC_TOKEN || null,
   };
 }

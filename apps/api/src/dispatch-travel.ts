@@ -8,8 +8,8 @@ const { coreOrders, coreAddresses, coreLocations, coreBranchLocations, dispatchD
 /**
  * The maps "snapshot" for delivery predictions: each order's branch-to-customer travel time is
  * looked up once and kept on its task, never on each console refresh. One matrix request covers
- * every task of the branch still missing it. Without live traffic, so each lookup is billed at
- * Google's lower rate; recommendations keep using free straight-line estimates.
+ * every task of the branch still missing it. Without live traffic, which the maps provider bills
+ * at its lower rate; recommendations keep using free straight-line estimates.
  *
  * Tasks whose branch or customer has no coordinates are left for later (a corrected location
  * gets its lookup then). A customer's corrected point wins over the address, and applying a
