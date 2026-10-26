@@ -8,7 +8,7 @@ import { mapboxMaps } from "./dispatch-mapbox";
  * Keys (set with `wrangler secret put`, never in the repository):
  * - MAPBOX_TOKEN: secret server token for the Matrix and Directions APIs.
  * - MAPBOX_PUBLIC_TOKEN: public token (pk.…) for the console map, restricted by URL to the
- *   dashboard hosts. Public tokens are visible to the page by design.
+ *   dashboard and Dispatch console hosts. Public tokens are visible to the page by design.
  * - GOOGLE_MAPS_API_KEY: server key restricted to the Geocoding API.
  *
  * googleMaps below also answers travel times (Routes API); it stays as an alternative provider
