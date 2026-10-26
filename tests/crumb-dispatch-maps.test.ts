@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { estimateTravel, haversineMeters, straightLineMaps, withFallback, type MapsProvider } from "@crumb/dispatch";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
+import { mapboxMaps } from "../apps/api/src/dispatch-mapbox";
 import { googleMaps, mapsFromEnv } from "../apps/api/src/dispatch-maps";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
 import { acceptInvite, client, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail, type ApiCall } from "../scripts/seed";
@@ -91,12 +92,20 @@ describe("Google provider", () => {
     expect((await withFallback(partial).travelMatrix([roushdy], [smouha], "car"))[0]![0]!.source).toBe("estimate");
   });
 
-  it("is used only when the server key is set", () => {
+  it("use Mapbox for travel and Google only for addresses, each only when its key is set", async () => {
     expect(mapsFromEnv({}).provider.name).toBe("estimate");
     expect(mapsFromEnv({}).browserKey).toBeNull();
-    const on = mapsFromEnv({ GOOGLE_MAPS_API_KEY: "k", GOOGLE_MAPS_BROWSER_KEY: "b" });
-    expect(on.provider.name).toBe("google");
-    expect(on.browserKey).toBe("b");
+    const f = fakeFetch(({ url }) =>
+      url.includes("mapbox") ? { code: "Ok", durations: [[300]], distances: [[2500]] } : { status: "OK", results: [{ formatted_address: "Roushdy", geometry: { location: roushdy } }] },
+    );
+    const on = mapsFromEnv({ MAPBOX_TOKEN: "mb", MAPBOX_PUBLIC_TOKEN: "pk.b", GOOGLE_MAPS_API_KEY: "g" }, f.impl);
+    expect(on.provider.name).toBe("mapbox");
+    expect(on.browserKey).toBe("pk.b");
+    expect((await on.provider.travelMatrix([roushdy], [smouha], "car", { traffic: false }))[0]![0]!.source).toBe("road");
+    expect(await on.provider.geocode("Roushdy")).toMatchObject(roushdy);
+    expect(f.calls.map((c) => new URL(c.url).host)).toEqual(["api.mapbox.com", "maps.googleapis.com"]);
+    // Google alone no longer answers travel times.
+    expect(mapsFromEnv({ GOOGLE_MAPS_API_KEY: "g" }).provider.name).toBe("estimate");
   });
 });
 
@@ -146,5 +155,45 @@ describe("Dispatch map routes", () => {
     const waiter = await invite("maps-waiter@local.test", "branch_manager");
     const other = `/dispatch/branches/${seed.branchB.id}`;
     expect(await status(waiter("GET", `${other}/map`))).toBe(403);
+  });
+});
+
+describe("Mapbox provider", () => {
+  it("asks the Matrix API from one origin, lng first, and reads seconds and meters", async () => {
+    const f = fakeFetch(() => ({ code: "Ok", durations: [[412.4, null]], distances: [[2900.2, null]] }));
+    const times = await mapboxMaps("mb", f.impl).travelMatrix([roushdy], [smouha, roushdy], "motorbike", { traffic: false });
+    expect(times).toEqual([[{ seconds: 412, meters: 2900, source: "road" }, null]]);
+    const url = new URL(f.calls[0]!.url);
+    expect(url.pathname).toBe(`/directions-matrix/v1/mapbox/driving/${roushdy.lng.toFixed(6)},${roushdy.lat.toFixed(6)};${smouha.lng.toFixed(6)},${smouha.lat.toFixed(6)};${roushdy.lng.toFixed(6)},${roushdy.lat.toFixed(6)}`);
+    expect(url.searchParams.get("sources")).toBe("0");
+    expect(url.searchParams.get("destinations")).toBe("1;2");
+    expect(url.searchParams.get("access_token")).toBe("mb");
+  });
+
+  it("splits big matrices under the coordinate caps: 24 per call without traffic, 9 with", async () => {
+    const many = Array.from({ length: 30 }, () => smouha);
+    const road = fakeFetch(({ url }) => ({ code: "Ok", durations: [new URL(url).searchParams.get("destinations")!.split(";").map(() => 60)] }));
+    const r = await mapboxMaps("mb", road.impl).travelMatrix([roushdy], many, "car", { traffic: false });
+    expect(road.calls).toHaveLength(2);
+    expect(r[0]!.every((t) => t?.seconds === 60)).toBe(true);
+    const live = fakeFetch(({ url }) => ({ code: "Ok", durations: [new URL(url).searchParams.get("destinations")!.split(";").map(() => 90)] }));
+    const t = await mapboxMaps("mb", live.impl).travelMatrix([roushdy], many, "car");
+    expect(live.calls).toHaveLength(4);
+    expect(new URL(live.calls[0]!.url).pathname).toContain("/driving-traffic/");
+    expect(t[0]![29]).toEqual({ seconds: 90, meters: 0, source: "traffic" });
+  });
+
+  it("routes through the stops in the order given", async () => {
+    const f = fakeFetch(() => ({ code: "Ok", routes: [{ duration: 900, distance: 5000, geometry: "abc", legs: [{ duration: 400, distance: 2000 }, { duration: 500, distance: 3000 }] }] }));
+    const r = await mapboxMaps("mb", f.impl).route([roushdy, smouha, roushdy], "bicycle");
+    expect(r).toEqual({ seconds: 900, meters: 5000, source: "road", polyline: "abc", legs: [{ seconds: 400, meters: 2000 }, { seconds: 500, meters: 3000 }] });
+    expect(new URL(f.calls[0]!.url).pathname).toContain("/directions/v5/mapbox/cycling/");
+  });
+
+  it("never puts the token in an error, and falls back to estimates", async () => {
+    const down = mapboxMaps("secret-token", fakeFetch(() => ({ message: "Not Authorized" }), 401).impl);
+    await expect(down.travelMatrix([roushdy], [smouha], "car")).rejects.toThrow(/^Mapbox answered 401$/);
+    const t = (await withFallback(down).travelMatrix([roushdy], [smouha], "car"))[0]?.[0];
+    expect(t!.source).toBe("estimate");
   });
 });
