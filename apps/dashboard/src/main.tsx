@@ -1,7 +1,7 @@
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { ConfirmProvider } from "./Confirm";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { SessionProvider, useSession } from "./session";
 import { ConsoleShell, RestaurantShell, useOrg } from "./Shell";
 import { AcceptInvite, ForgotPassword, ResetPassword, SignIn } from "./pages/Auth";
@@ -35,6 +35,8 @@ import { PlatformSuggestions } from "./pages/Suggestions";
 import { Overrides } from "./pages/Overrides";
 import { Compare } from "./pages/Compare";
 import { Dispatch } from "./pages/Dispatch";
+import { DispatchHome, DispatchShell } from "./DispatchShell";
+import { dispatchUrl, isDispatchHost } from "./hosts";
 import { Loading } from "./ui";
 import { LangProvider } from "./i18n";
 import "./styles.css";
@@ -56,7 +58,46 @@ function Home() {
   return null;
 }
 
+/** The dashboard's old console address sends people to the console's own address, where there is one. */
+function DispatchMoved() {
+  const { branchId = "" } = useParams();
+  const href = dispatchUrl(`/branches/${encodeURIComponent(branchId)}`);
+  useEffect(() => {
+    if (href) window.location.replace(href);
+  }, [href]);
+  return href ? <Loading /> : <Dispatch />;
+}
+
+/** dispatch.crumblabs.app: only the Dispatcher Console. Signing in uses the same accounts as the dashboard. */
+function DispatchApp() {
+  const { me, loading } = useSession();
+  const location = useLocation();
+  usePhoneTableLabels();
+  if (loading) return <main className="page"><Loading /></main>;
+  return (
+    <Routes>
+      <Route path="/sign-in" element={me ? <Navigate to="/" replace /> : <SignIn />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
+      {me ? (
+        <Route element={<DispatchShell />}>
+          <Route path="/" element={<DispatchHome />} />
+          <Route path="/branches/:branchId" element={<Dispatch />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      ) : (
+        <Route path="*" element={<Navigate to="/sign-in" replace state={{ from: location.pathname }} />} />
+      )}
+    </Routes>
+  );
+}
+
 function App() {
+  if (isDispatchHost()) return <DispatchApp />;
+  return <DashboardApp />;
+}
+
+function DashboardApp() {
   const { me, loading } = useSession();
   const location = useLocation();
   usePhoneTableLabels();
@@ -127,7 +168,7 @@ function App() {
         <Route path="/branches/:branchId/publish" element={<Publish />} />
         <Route path="/branches/:branchId/qr" element={<QrCodes />} />
         <Route path="/branches/:branchId/history" element={<BranchHistory />} />
-        <Route path="/branches/:branchId/dispatch" element={<Dispatch />} />
+        <Route path="/branches/:branchId/dispatch" element={<DispatchMoved />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/approvals/:id" element={<ApprovalDetail />} />
         <Route path="/team" element={<Team />} />
@@ -156,6 +197,8 @@ document.addEventListener("click", (e) => {
     // Older browsers, or the picker is already open: the field still works as before.
   }
 });
+
+if (isDispatchHost()) document.title = "Crumb Dispatch";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
