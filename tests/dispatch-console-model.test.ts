@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertLevel, carrying, fleetSummary, initials, mapFocus, plot, type MapPoints, readyInMinutes, slaBar, sortSection, type DispatchDriver, type DispatchException, type DispatchTask } from "../apps/dashboard/src/pages/dispatchModel";
+import { alertLevel, carrying, fleetSummary, GROUPS, initials, mapDriverState, mapFocus, plot, type MapPoints, readyInMinutes, slaBar, sortSection, type DispatchDriver, type DispatchException, type DispatchTask } from "../apps/dashboard/src/pages/dispatchModel";
 
 /** Live Dispatch's queue order, SLA bar, fleet bar and map plot (vault: specs/Crumb Dispatch console layout). */
 const NOW = new Date("2026-10-26T20:00:00Z");
@@ -81,13 +81,38 @@ describe("Live Dispatch fleet bar", () => {
       task("d", { predictedReady: 40, remaining: 25 }),
     ];
     const drivers = [driver("free", "available"), driver("out", "on_run"), driver("rest", "on_break"), driver("home", "unavailable", false)];
-    expect(fleetSummary(tasks, drivers, NOW)).toEqual({ drivers: 3, available: 1, busy: 1, onBreak: 1, active: 4, atRisk: 1, readySoon: 1, onTime: 75, load: 17 });
+    const runs: MapPoints["runs"] = [
+      { id: "r1", driverId: "out", state: "active", stops: [] },
+      { id: "r2", driverId: "free", state: "draft", stops: [] },
+    ];
+    expect(fleetSummary(tasks, drivers, NOW, runs)).toEqual({ drivers: 3, available: 1, busy: 1, activeRuns: 1, onBreak: 1, active: 4, atRisk: 1, readySoon: 1, onTime: 75, load: 17 });
   });
 
   it("leaves shares out when there's nothing to judge them by", () => {
     const s = fleetSummary([], [driver("home", "unavailable", false)], NOW);
     expect(s.onTime).toBeNull();
     expect(s.load).toBeNull();
+  });
+});
+
+describe("Live Dispatch queue groups", () => {
+  it("puts what needs action first, then what's coming, then what's moving", () => {
+    expect(GROUPS.map((g) => [g.key, g.sections.map((s) => s.key)])).toEqual([
+      ["needs_action", ["at_risk", "ready_unassigned"]],
+      ["upcoming", ["preparing"]],
+      ["active", ["assigned", "on_route"]],
+    ]);
+    expect(GROUPS.flatMap((g) => g.sections).filter((s) => s.open).map((s) => s.key)).toEqual(["at_risk", "ready_unassigned", "preparing"]);
+  });
+});
+
+describe("Live Dispatch map with no drivers on it", () => {
+  const located = (d: DispatchDriver): DispatchDriver => ({ ...d, location: { lat: 30, lng: 31, heading: null, recordedAt: NOW.toISOString() } });
+  it("says why: none set up, none on shift, or no location yet", () => {
+    expect(mapDriverState([])).toBe("no_drivers");
+    expect(mapDriverState([driver("home", "unavailable", false)])).toBe("none_on_shift");
+    expect(mapDriverState([driver("a", "available"), driver("home", "unavailable", false)])).toBe("waiting_for_location");
+    expect(mapDriverState([located(driver("a", "available")), driver("b", "available")])).toBeNull();
   });
 });
 

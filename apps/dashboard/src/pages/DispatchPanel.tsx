@@ -53,7 +53,7 @@ export const DRIVER_LABEL: Record<DriverStatus, string> = {
   available: "Available",
   reserved: "Reserved",
   at_pickup: "At pickup",
-  on_run: "On a run",
+  on_run: "On run",
   on_break: "On break",
   unavailable: "Off shift",
   gps_stale: "No recent location",
@@ -322,14 +322,32 @@ function DriverPanel({ d, picked, branchId, now, act }: { d: DispatchDriver; pic
   );
 }
 
-/** Nothing selected: what's waiting on a decision (picked orders, exceptions, unhappy customers). */
-function Overview({ data, picked, branchId, now, act, mayManageDrivers }: { data: PanelData; picked: string[]; branchId: string; now: Date; act: PanelActions; mayManageDrivers: boolean }) {
+/** Nothing selected: a short summary of the branch (picked orders, exceptions, drivers), and how to see more. */
+function Overview({
+  data,
+  picked,
+  branchId,
+  branchName,
+  now,
+  act,
+  mayManageDrivers,
+}: {
+  data: PanelData;
+  picked: string[];
+  branchId: string;
+  branchName: string;
+  now: Date;
+  act: PanelActions;
+  mayManageDrivers: boolean;
+}) {
   const unhappy = data.feedback.filter((f) => f.rating !== "great");
+  const onShift = data.drivers.filter((d) => d.shift);
+  const open = data.exceptions.filter((e) => e.state !== "resolved");
   return (
     <>
       <header className="ld-panel-head">
-        <h2>{t("What needs you")}</h2>
-        <span className="muted small">{t("Select an order or a driver to see it here.")}</span>
+        <h2>{t("Live details")}</h2>
+        <span className="muted small">{t("Select an order or a driver to view details and actions.")}</span>
       </header>
       {act.mayAssign && picked.length > 0 && (
         <Block title={tn(picked.length, "{n} order picked. Choose a driver.", "{n} orders picked. Choose a driver.")}>
@@ -337,9 +355,9 @@ function Overview({ data, picked, branchId, now, act, mayManageDrivers }: { data
         </Block>
       )}
       <Block title={t("Exceptions")}>
-        {!data.exceptions.length && <p className="muted small">{t("No open exceptions.")}</p>}
+        {!open.length && <p className="muted small">{t("No open exceptions.")}</p>}
         <ul className="plain-list ld-exceptions">
-          {data.exceptions.map((e) => (
+          {open.map((e) => (
             <li key={e.id} className={`severity-${e.severity}`}>
               <span>
                 <strong>{t(CATEGORY_LABEL[e.category] ?? "Other")}</strong>
@@ -351,13 +369,29 @@ function Overview({ data, picked, branchId, now, act, mayManageDrivers }: { data
           ))}
         </ul>
       </Block>
-      {!data.drivers.length && (
-        <Block title={t("Drivers")}>
-          <p className="muted small">
-            {t("No drivers work at this branch yet.")} {mayManageDrivers && <Link to="drivers">{t("Add a driver")}</Link>}
-          </p>
-        </Block>
-      )}
+      <Block title={t("Drivers")}>
+        {!data.drivers.length ? (
+          <>
+            <p className="muted small">{t("No drivers assigned to {branch} yet.", { branch: branchName })}</p>
+            {mayManageDrivers && (
+              <Link className="button small-button" to="drivers">
+                {t("Add drivers")}
+              </Link>
+            )}
+          </>
+        ) : !onShift.length ? (
+          <p className="muted small">{t("No drivers currently on shift.")}</p>
+        ) : (
+          <ul className="plain-list ld-choices">
+            {onShift.map((d) => (
+              <li key={d.driver.id}>
+                <span>{d.name}</span>
+                <span className={`ld-status status-${d.status}`}>{t(DRIVER_LABEL[d.status])}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Block>
       {unhappy.length > 0 && (
         <Block title={t("Customer feedback")}>
           <p className="muted small">{t("From the last day. Crumb Care will take these over.")}</p>
@@ -388,27 +422,75 @@ export interface PanelData {
 
 export type Selection = { kind: "order" | "driver"; id: string } | null;
 
+/** Whether this device keeps the panel folded away while nothing is selected. */
+const FOLDED = "crumb-dispatch:panel-folded";
+
+export function rememberedFold(): boolean {
+  try {
+    return localStorage.getItem(FOLDED) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function rememberFold(folded: boolean) {
+  try {
+    localStorage.setItem(FOLDED, folded ? "1" : "0");
+  } catch {
+    /* private mode: nothing to remember */
+  }
+}
+
 /**
- * Live Dispatch's right column. What it shows follows the selection (an order, a driver, or the
- * overview), so the dispatcher never leaves the map and the queue.
+ * Live Dispatch's right column, Live Details. What it shows follows the selection (an order, a driver,
+ * or the summary), so the dispatcher never leaves the map and the queue. Narrow with nothing
+ * selected, wider for a selection, and foldable to a thin strip to give the map the room.
  */
-export function DispatchPanel(props: { data: PanelData; selection: Selection; picked: string[]; branchId: string; now: Date; act: PanelActions; mayManageDrivers: boolean; onClose: () => void }) {
-  const { data, selection, picked, branchId, now, act, mayManageDrivers, onClose } = props;
+export function DispatchPanel(props: {
+  data: PanelData;
+  selection: Selection;
+  picked: string[];
+  branchId: string;
+  branchName: string;
+  now: Date;
+  act: PanelActions;
+  mayManageDrivers: boolean;
+  folded: boolean;
+  onFold: (folded: boolean) => void;
+  onClose: () => void;
+}) {
+  const { data, selection, picked, branchId, branchName, now, act, mayManageDrivers, folded, onFold, onClose } = props;
   const order = selection?.kind === "order" ? data.tasks.find((x) => x.task.id === selection.id) : undefined;
   const driver = selection?.kind === "driver" ? data.drivers.find((d) => d.driver.id === selection.id) : undefined;
-  return (
-    <aside className="ld-panel" aria-label={t("Details")}>
-      {(order || driver) && (
-        <button type="button" className="ghost small-button ld-panel-close" onClick={onClose}>
-          {t("Close")}
+  if (folded) {
+    const open = data.exceptions.filter((e) => e.state !== "resolved").length;
+    return (
+      <aside className="ld-panel folded" aria-label={t("Live details")}>
+        <button type="button" className="ld-unfold" onClick={() => onFold(false)} aria-expanded={false}>
+          <span className="ld-unfold-label">{t("Live details")}</span>
+          {open > 0 && <span className="ld-unfold-count">{open}</span>}
         </button>
-      )}
+      </aside>
+    );
+  }
+  return (
+    <aside className={`ld-panel${order || driver ? " wide" : ""}`} aria-label={t("Live details")}>
+      <div className="ld-panel-tools">
+        {(order || driver) && (
+          <button type="button" className="ghost small-button" onClick={onClose}>
+            {t("Close")}
+          </button>
+        )}
+        <button type="button" className="ghost small-button ld-fold" onClick={() => onFold(true)} aria-expanded={true} title={t("Hide live details")} aria-label={t("Hide live details")}>
+          <span aria-hidden="true" />
+        </button>
+      </div>
       {order ? (
         <OrderPanel key={order.task.id} x={order} drivers={data.drivers} moves={data.moves.filter((m) => m.deliveryTaskId === order.task.id)} picked={picked} branchId={branchId} now={now} act={act} />
       ) : driver ? (
         <DriverPanel d={driver} picked={picked} branchId={branchId} now={now} act={act} />
       ) : (
-        <Overview data={data} picked={picked} branchId={branchId} now={now} act={act} mayManageDrivers={mayManageDrivers} />
+        <Overview data={data} picked={picked} branchId={branchId} branchName={branchName} now={now} act={act} mayManageDrivers={mayManageDrivers} />
       )}
     </aside>
   );

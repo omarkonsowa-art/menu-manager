@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { ApiError, api, get } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
-import { nm, t } from "../i18n";
+import { locale, nm, t } from "../i18n";
 import { Loading, Notice, useAction, useLoad } from "../ui";
 import { DispatchMap } from "./DispatchMap";
-import { DispatchPanel, clock, type Feedback, type LocationUpdate, type PanelActions, type Selection } from "./DispatchPanel";
+import { DispatchPanel, rememberFold, rememberedFold, type Feedback, type LocationUpdate, type PanelActions, type Selection } from "./DispatchPanel";
 import { DispatchQueue } from "./DispatchQueue";
 import type { MapSetup } from "./dispatchBasemap";
 import { alertLevel, fleetSummary, type DispatchDriver, type DispatchException, type DispatchTask, type MapPoints } from "./dispatchModel";
@@ -19,7 +19,8 @@ interface Settings {
   "dispatch.automation_mode"?: { value: "manual" | "assisted" };
 }
 
-const FLEET_LABEL = { owned: "Own fleet", shared: "Shared fleet", hybrid: "Hybrid fleet", external: "External couriers" } as const;
+/** One set of fleet terms across the product (vault: specs/Crumb Dispatch console layout, section 15). */
+const FLEET_LABEL = { owned: "Owned fleet", shared: "Shared fleet", hybrid: "Hybrid fleet", external: "External" } as const;
 const AUTOMATION_LABEL = { manual: "Manual dispatch", assisted: "Assisted dispatch" } as const;
 
 /** How often the console reloads while it has no live connection (support view, or live updates not set up). */
@@ -85,6 +86,55 @@ function useLive(branchId: string, onChange: () => void): boolean {
   return open;
 }
 
+/** Whether the browser has a network at all, so a dropped socket can say Offline rather than Reconnecting. */
+function useOnline(): boolean {
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+  return online;
+}
+
+/** "22:56:14": when the console last heard from the server. */
+const lastUpdate = (at: Date) => at.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+/** The selected order or driver lives in the address (?order=… or ?driver=…), so refresh, back and shared links keep it. */
+function useSelection(): [Selection, (s: Selection) => void] {
+  const [params, setParams] = useSearchParams();
+  const order = params.get("order");
+  const driver = params.get("driver");
+  const selection: Selection = order ? { kind: "order", id: order } : driver ? { kind: "driver", id: driver } : null;
+  const select = useCallback(
+    (s: Selection) =>
+      setParams((p) => {
+        const next = new URLSearchParams(p);
+        next.delete("order");
+        next.delete("driver");
+        if (s) next.set(s.kind, s.id);
+        return next;
+      }),
+    [setParams],
+  );
+  return [selection, select];
+}
+
+/** One figure in the fleet bar: a small label over the number. */
+function Metric({ label, value, tone }: { label: string; value: number | string; tone?: "warn" | "danger" }) {
+  return (
+    <span className={`ld-metric${tone ? ` tone-${tone}` : ""}`}>
+      <span className="ld-metric-label">{label}</span>
+      <strong>{value}</strong>
+    </span>
+  );
+}
+
 /** Clock for countdowns on the cards; the data itself changes through the live socket. */
 const TICK_MS = 15_000;
 
@@ -99,7 +149,7 @@ const isProtection = (e: unknown) => e instanceof ApiError && e.status === 409 &
  */
 export function Dispatch() {
   const { branchId = "" } = useParams();
-  const { branches } = useOrg();
+  const { brands, branches } = useOrg();
   const { can } = useSession();
   const branch = branches.find((b) => b.id === branchId);
   const { data, error, reload } = useLoad(async () => {
@@ -117,7 +167,8 @@ export function Dispatch() {
   // The street map's setup changes only with the deployment, so it loads once per branch, apart from the live data.
   const mapSetup = useLoad(() => get<MapSetup>(`/dispatch/branches/${branchId}/map`).catch(() => null), [branchId]);
   const [picked, setPicked] = useState<string[]>([]);
-  const [selection, setSelection] = useState<Selection>(null);
+  const [selection, setSelection] = useSelection();
+  const [folded, setFolded] = useState(rememberedFold);
   const [blocked, setBlocked] = useState<{ driverId: string; taskIds: string[] } | null>(null);
   const [reason, setReason] = useState("");
   const [now, setNow] = useState(() => new Date());
@@ -126,6 +177,7 @@ export function Dispatch() {
   const mayBatch = can("dispatch.batch");
 
   const live = useLive(branchId, () => void reload());
+  const online = useOnline();
   useEffect(() => {
     if (live) return;
     const id = setInterval(() => void reload(), REFRESH_MS);
@@ -141,14 +193,22 @@ export function Dispatch() {
   useEffect(() => {
     setPicked([]);
     setBlocked(null);
-    setSelection(null);
   }, [branchId]);
   // On a phone the panel sits under the queue and the map: bring it into view when something is selected.
   useEffect(() => {
     if (selection && window.matchMedia("(max-width: 640px)").matches) document.querySelector(".ld-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [selection]);
   // Escape clears the selection, back to the overview.
-  const clear = useCallback(() => setSelection(null), []);
+  const clear = useCallback(() => setSelection(null), [setSelection]);
+  const fold = (f: boolean) => {
+    setFolded(f);
+    rememberFold(f);
+  };
+  // Choosing something to look at opens the panel to show it.
+  const select = (s: Selection) => {
+    setSelection(s);
+    if (folded) fold(false);
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && clear();
     window.addEventListener("keydown", onKey);
@@ -195,7 +255,13 @@ export function Dispatch() {
     shiftAction: (d, a) => void action.run(() => api("POST", `/dispatch/shifts/${d.shift!.id}/actions`, { action: a })).then(reload),
   };
 
-  const fleet = fleetSummary(data.tasks, data.drivers, now);
+  const fleet = fleetSummary(data.tasks, data.drivers, now, data.points.runs);
+  const connection = live ? "live" : online ? "reconnecting" : "offline";
+  // The exception drawer comes later; until then the summary in Live Details lists them.
+  const showExceptions = () => {
+    clear();
+    if (folded) fold(false);
+  };
   const alerts = alertLevel(data.exceptions);
   const openExceptions = data.exceptions.filter((e) => e.state !== "resolved").length;
   const fleetMode = data.settings["dispatch.fleet_mode"]?.value ?? "owned";
@@ -207,14 +273,19 @@ export function Dispatch() {
     <div className="live-dispatch">
       <div className="ld-context">
         <h1>{nm(branch)}</h1>
-        <span className="ld-chip">{t(FLEET_LABEL[fleetMode])}</span>
-        <span className="ld-chip">{t(AUTOMATION_LABEL[automation])}</span>
+        <span className="ld-modes">
+          <span>{t(FLEET_LABEL[fleetMode])}</span>
+          <span>{t(AUTOMATION_LABEL[automation])}</span>
+          {/* Busy, Critical and Rush come with rush mode; until then the branch runs normally. */}
+          <span className="ld-condition">{t("Normal")}</span>
+        </span>
         <span className="spacer" />
-        <button type="button" className={`ld-alerts alerts-${alerts}`} onClick={clear} aria-label={t("Exceptions")}>
-          <span aria-hidden="true">⚑</span> {openExceptions}
+        <button type="button" className={`ld-alerts alerts-${alerts}`} onClick={showExceptions}>
+          <span aria-hidden="true">⚠</span> {t("Exceptions")} <strong>{openExceptions}</strong>
         </button>
-        <span className={live ? "ld-live on" : "ld-live"} title={live ? t("Changes show here as they happen.") : t("Reloads every 15 seconds.")}>
-          {live ? t("Live") : t("Not live")} · {clock(data.at.toISOString())}
+        <span className={`ld-live ${connection}`} title={t("Last update {time}", { time: lastUpdate(data.at) })} role="status">
+          {connection === "live" ? t("Live") : connection === "offline" ? t("Offline") : t("Reconnecting…")}
+          {connection !== "live" && <span className="ld-live-at">{t("Last update {time}", { time: lastUpdate(data.at) })}</span>}
         </span>
         {can("dispatch.drivers.manage") && (
           <Link className="button ghost small-button" to="drivers">
@@ -249,7 +320,7 @@ export function Dispatch() {
         </div>
       )}
 
-      <div className="ld-columns">
+      <div className={`ld-columns${folded ? " panel-folded" : selection ? " panel-wide" : ""}`}>
         <DispatchQueue
           tasks={data.tasks}
           now={now}
@@ -257,7 +328,7 @@ export function Dispatch() {
           picked={picked}
           moved={new Set(data.moves.map((m) => m.deliveryTaskId))}
           canPick={(x) => mayAssign && x.task.deliveryState === "planning"}
-          onSelect={(id) => setSelection({ kind: "order", id })}
+          onSelect={(id) => select({ kind: "order", id })}
           onPick={togglePick}
         />
         <DispatchMap
@@ -266,49 +337,39 @@ export function Dispatch() {
           tasks={data.tasks}
           drivers={data.drivers}
           branchId={branchId}
-          branchName={(id) => nm(branches.find((b) => b.id === id)) || t("Branch")}
+          branchName={(id) => {
+            // Brand and branch on the pin ("Mabroom · Dokki"), so the map says whose kitchen it is.
+            const b = branches.find((x) => x.id === id);
+            return [nm(brands.find((x) => x.id === b?.brandId)), nm(b)].filter(Boolean).join(" · ") || t("Branch");
+          }}
           selection={selection}
-          onSelect={setSelection}
+          onSelect={select}
         />
-        <DispatchPanel data={data} selection={selection} picked={picked} branchId={branchId} now={now} act={act} mayManageDrivers={can("dispatch.drivers.manage")} onClose={clear} />
+        <DispatchPanel
+          data={data}
+          selection={selection}
+          picked={picked}
+          branchId={branchId}
+          branchName={nm(branch) || t("this branch")}
+          now={now}
+          act={act}
+          mayManageDrivers={can("dispatch.drivers.manage")}
+          folded={folded}
+          onFold={fold}
+          onClose={clear}
+        />
       </div>
 
       <footer className="ld-fleet" aria-label={t("Fleet")}>
-        <span>
-          <strong>{fleet.drivers}</strong> {t("on shift")}
-        </span>
-        <span className={fleet.available ? "" : "tone-warn"}>
-          <strong>{fleet.available}</strong> {t("available")}
-        </span>
-        <span>
-          <strong>{fleet.busy}</strong> {t("out on runs")}
-        </span>
-        {fleet.onBreak > 0 && (
-          <span>
-            <strong>{fleet.onBreak}</strong> {t("on break")}
-          </span>
-        )}
-        <span>
-          <strong>{fleet.active}</strong> {t("active orders")}
-        </span>
-        <span>
-          <strong>{fleet.readySoon}</strong> {t("ready in the next 15 min")}
-        </span>
-        {fleet.atRisk > 0 && (
-          <span className="tone-danger">
-            <strong>{fleet.atRisk}</strong> {t("at risk")}
-          </span>
-        )}
-        {fleet.onTime != null && (
-          <span>
-            {t("On time")} <strong>{fleet.onTime}%</strong>
-          </span>
-        )}
-        {fleet.load != null && (
-          <span className={fleet.load >= 90 ? "tone-warn" : ""}>
-            {t("Capacity used")} <strong>{fleet.load}%</strong>
-          </span>
-        )}
+        <Metric label={t("On shift")} value={fleet.drivers} />
+        <Metric label={t("Available")} value={fleet.available} tone={fleet.drivers && !fleet.available ? "warn" : undefined} />
+        <Metric label={t("Active runs")} value={fleet.activeRuns} />
+        {fleet.onBreak > 0 && <Metric label={t("On break")} value={fleet.onBreak} />}
+        <Metric label={t("Active orders")} value={fleet.active} />
+        {fleet.atRisk > 0 && <Metric label={t("At risk")} value={fleet.atRisk} tone="danger" />}
+        <Metric label={t("Ready <15m")} value={fleet.readySoon} />
+        <Metric label={t("SLA")} value={fleet.onTime == null ? "—" : `${fleet.onTime}%`} tone={fleet.onTime != null && fleet.onTime < 90 ? "warn" : undefined} />
+        <Metric label={t("Load")} value={fleet.load == null ? "—" : `${fleet.load}%`} tone={fleet.load != null && fleet.load >= 90 ? "warn" : undefined} />
       </footer>
     </div>
   );

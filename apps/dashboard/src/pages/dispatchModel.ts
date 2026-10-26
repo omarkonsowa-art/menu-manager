@@ -58,13 +58,26 @@ export interface DispatchException {
   openedAt: string;
 }
 
-/** The queue's sections, most urgent first. The first three start open: they're what a dispatcher can still change. */
-export const SECTIONS: { key: Queue; open: boolean }[] = [
-  { key: "at_risk", open: true },
-  { key: "ready_unassigned", open: true },
-  { key: "preparing", open: true },
-  { key: "assigned", open: false },
-  { key: "on_route", open: false },
+/**
+ * The queue's sections, most urgent first, in three groups by the attention they need: act now, coming
+ * up, already moving. Needs action and Upcoming start open: they're what a dispatcher can still change.
+ */
+export const GROUPS: { key: "needs_action" | "upcoming" | "active"; sections: { key: Queue; open: boolean }[] }[] = [
+  {
+    key: "needs_action",
+    sections: [
+      { key: "at_risk", open: true },
+      { key: "ready_unassigned", open: true },
+    ],
+  },
+  { key: "upcoming", sections: [{ key: "preparing", open: true }] },
+  {
+    key: "active",
+    sections: [
+      { key: "assigned", open: false },
+      { key: "on_route", open: false },
+    ],
+  },
 ];
 
 const MIN = 60_000;
@@ -114,7 +127,7 @@ export const isFree = (d: DispatchDriver) => d.status === "available" || (d.stat
 const isBusy = (d: DispatchDriver) => d.status === "on_run" || d.status === "at_pickup" || d.status === "reserved";
 
 /** The fleet bar at the bottom of Live Dispatch: is the operation healthy right now? */
-export function fleetSummary(tasks: DispatchTask[], drivers: DispatchDriver[], now: Date) {
+export function fleetSummary(tasks: DispatchTask[], drivers: DispatchDriver[], now: Date, runs: MapPoints["runs"] = []) {
   const onShift = drivers.filter((d) => d.shift);
   const withSla = tasks.filter((x) => x.sla);
   const committed = tasks.filter((x) => x.queue === "assigned" || x.queue === "on_route" || x.task.deliveryState !== "planning");
@@ -124,6 +137,8 @@ export function fleetSummary(tasks: DispatchTask[], drivers: DispatchDriver[], n
     drivers: onShift.length,
     available: onShift.filter(isFree).length,
     busy: onShift.filter(isBusy).length,
+    /** Runs given to a driver (locked) or under way; drafts are still Crumb's plan. */
+    activeRuns: runs.filter((r) => r.state !== "draft").length,
     onBreak: onShift.filter((d) => d.status === "on_break").length,
     active: tasks.length,
     atRisk: tasks.filter((x) => x.queue === "at_risk").length,
@@ -134,6 +149,17 @@ export function fleetSummary(tasks: DispatchTask[], drivers: DispatchDriver[], n
     /** Capacity units carried or committed, against what drivers on shift can carry (null with nobody on shift). */
     load: room ? Math.round((100 * carried) / room) : null,
   };
+}
+
+/**
+ * Why the map shows no drivers, which mean different things on shift: nobody set up, nobody clocked
+ * in, or drivers on shift whose phones haven't sent a location yet. Null once a driver is on the map.
+ */
+export function mapDriverState(drivers: DispatchDriver[]): "no_drivers" | "none_on_shift" | "waiting_for_location" | null {
+  if (!drivers.length) return "no_drivers";
+  const onShift = drivers.filter((d) => d.shift);
+  if (!onShift.length) return "none_on_shift";
+  return onShift.some((d) => d.location) ? null : "waiting_for_location";
 }
 
 /** Two letters for a driver's map marker: first and last name, or the first two letters of one name. */
