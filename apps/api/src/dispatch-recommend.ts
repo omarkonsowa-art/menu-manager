@@ -40,7 +40,7 @@ async function rules(db: Db, organizationId: string, branchId: string): Promise<
 }
 
 /** Where each branch is, from its Core location. Branches without coordinates are left out. */
-async function branchPoints(db: Db, branchIds: string[]): Promise<Map<string, Point>> {
+export async function branchPoints(db: Db, branchIds: string[]): Promise<Map<string, Point>> {
   if (!branchIds.length) return new Map();
   const rows = await db
     .select({ branchId: coreBranchLocations.branchId, lat: coreLocations.lat, lng: coreLocations.lng })

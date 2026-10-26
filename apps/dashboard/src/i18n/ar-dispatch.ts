@@ -238,4 +238,6 @@ export const DISPATCH: Dictionary = {
   "ready in the next 15 min": "جاهز خلال 15 دقيقة",
   "at risk": "معرّض للتأخير",
   "Capacity used": "السعة المستخدمة",
+  "Given to the driver": "مُسند للطيار",
+  "Planned, not sent yet": "مخطط ولم يُرسل بعد",
 };

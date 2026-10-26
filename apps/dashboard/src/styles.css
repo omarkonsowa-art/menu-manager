@@ -1418,16 +1418,33 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .ld-map-canvas { position: relative; flex: 1; min-block-size: 260px; }
 .ld-map-north { position: absolute; top: 8px; right: 10px; font-size: 0.7rem; font-weight: 700; color: var(--muted); }
 .ld-map-empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; margin: 0; }
-.ld-map-note { margin: 0; padding: 6px 10px; border-top: 1px solid var(--line); background: var(--surface); }
+.ld-map-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 6px 10px; border-top: 1px solid var(--line); background: var(--surface); }
+.ld-map-note { margin-inline-start: auto; }
+.ld-legend-line { display: inline-block; inline-size: 22px; border-top: 2px solid var(--text-2); }
+.ld-legend-line.planned { border-top-style: dashed; border-color: var(--accent); margin-inline-start: 10px; }
+.ld-routes { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; pointer-events: none; overflow: visible; }
+.ld-route { fill: none; stroke-width: 2; stroke-linejoin: round; transition: opacity 0.15s ease; }
+.ld-route.committed { stroke: var(--text-2); }
+.ld-route.planned { stroke: var(--accent); stroke-dasharray: 6 5; }
+.ld-route.focused { stroke-width: 3; }
+.ld-branch { position: absolute; transform: translate(-50%, -50%); inline-size: 14px; block-size: 14px; border-radius: 3px; background: var(--text); box-shadow: 0 0 0 2px var(--raised); transition: opacity 0.15s ease; }
+.ld-branch:not(.home) { background: var(--text-2); }
+.ld-branch-label { position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); padding: 1px 6px; border-radius: 3px; background: var(--text); color: var(--on-strong); font-size: 0.66rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; max-inline-size: 140px; overflow: hidden; text-overflow: ellipsis; }
+.ld-dropoff { position: absolute; transform: translate(-50%, -50%); inline-size: 12px; block-size: 12px; min-height: 0; padding: 0; border-radius: 50%; background: var(--raised); border: 2px solid var(--text-2); transition: opacity 0.15s ease; }
+.ld-dropoff.tone-warn { border-color: var(--warn); }
+.ld-dropoff.tone-danger { border-color: var(--danger); background: var(--danger-soft); }
+.ld-dropoff.selected { inline-size: 16px; block-size: 16px; background: var(--text); border-color: var(--text); z-index: 2; }
+.ld-dropoff-label { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 2px; font-size: 0.66rem; font-weight: 600; color: var(--muted); white-space: nowrap; pointer-events: none; }
+.ld-dropoff.selected .ld-dropoff-label { color: var(--text); }
+.ld-map .dim { opacity: 0.25; }
 .ld-marker { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 3px; min-height: 0; padding: 3px 7px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; background: var(--raised); color: var(--text); border: 1.5px solid var(--line-strong); box-shadow: var(--shadow-pop); transition: opacity 0.15s ease; }
 .ld-marker.status-available { border-color: var(--ok); }
 .ld-marker.status-gps_stale { border-color: var(--warn); }
 .ld-marker.status-on_break, .ld-marker.status-unavailable { color: var(--muted); }
-.ld-marker-glyph { font-weight: 600; color: var(--text-2); }
+.ld-marker-glyph { font-weight: 600; color: var(--text-2); direction: ltr; unicode-bidi: isolate; }
 .ld-marker.status-gps_stale .ld-marker-glyph { color: var(--warn); }
 .ld-map .ld-marker.selected { background: var(--text); color: var(--on-strong); border-color: var(--text); z-index: 2; }
 .ld-map .ld-marker.selected .ld-marker-glyph { color: inherit; }
-.ld-marker.dim { opacity: 0.35; }
 
 /* Context panel */
 .ld-panel { padding: 12px 14px; position: relative; }

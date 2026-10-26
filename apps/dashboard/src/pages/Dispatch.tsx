@@ -8,7 +8,7 @@ import { Loading, Notice, useAction, useLoad } from "../ui";
 import { DispatchMap } from "./DispatchMap";
 import { DispatchPanel, clock, type Feedback, type LocationUpdate, type PanelActions, type Selection } from "./DispatchPanel";
 import { DispatchQueue } from "./DispatchQueue";
-import { alertLevel, fleetSummary, type DispatchDriver, type DispatchException, type DispatchTask } from "./dispatchModel";
+import { alertLevel, fleetSummary, type DispatchDriver, type DispatchException, type DispatchTask, type MapPoints } from "./dispatchModel";
 
 export type { DispatchDriver, DispatchTask } from "./dispatchModel";
 
@@ -102,15 +102,16 @@ export function Dispatch() {
   const { can } = useSession();
   const branch = branches.find((b) => b.id === branchId);
   const { data, error, reload } = useLoad(async () => {
-    const [tasks, drivers, moves, feedback, exceptions, settings] = await Promise.all([
+    const [tasks, drivers, moves, feedback, exceptions, settings, points] = await Promise.all([
       get<DispatchTask[]>(`/dispatch/branches/${branchId}/tasks`),
       get<DispatchDriver[]>(`/dispatch/branches/${branchId}/drivers`),
       get<LocationUpdate[]>(`/dispatch/branches/${branchId}/location-updates`),
       get<Feedback[]>(`/dispatch/branches/${branchId}/feedback`),
       get<DispatchException[]>(`/dispatch/branches/${branchId}/exceptions`),
       get<Settings>(`/dispatch/branches/${branchId}/settings`),
+      get<MapPoints>(`/dispatch/branches/${branchId}/map/points`),
     ]);
-    return { tasks, drivers, moves, feedback, exceptions, settings, at: new Date() };
+    return { tasks, drivers, moves, feedback, exceptions, settings, points, at: new Date() };
   }, [branchId]);
   const [picked, setPicked] = useState<string[]>([]);
   const [selection, setSelection] = useState<Selection>(null);
@@ -198,7 +199,6 @@ export function Dispatch() {
   const automation = data.settings["dispatch.automation_mode"]?.value ?? "assisted";
   const blockedDriver = blocked && data.drivers.find((d) => d.driver.id === blocked.driverId);
   const selectedOrder = selection?.kind === "order" ? selection.id : null;
-  const selectedDriver = selection?.kind === "driver" ? selection.id : null;
 
   return (
     <div className="live-dispatch">
@@ -257,7 +257,15 @@ export function Dispatch() {
           onSelect={(id) => setSelection({ kind: "order", id })}
           onPick={togglePick}
         />
-        <DispatchMap drivers={data.drivers} selectedDriver={selectedDriver} onSelect={(id) => setSelection({ kind: "driver", id })} />
+        <DispatchMap
+          points={data.points}
+          tasks={data.tasks}
+          drivers={data.drivers}
+          branchId={branchId}
+          branchName={(id) => nm(branches.find((b) => b.id === id)) || t("Branch")}
+          selection={selection}
+          onSelect={setSelection}
+        />
         <DispatchPanel data={data} selection={selection} picked={picked} branchId={branchId} now={now} act={act} mayManageDrivers={can("dispatch.drivers.manage")} onClose={clear} />
       </div>
 

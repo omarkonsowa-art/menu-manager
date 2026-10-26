@@ -1,5 +1,6 @@
 import { t } from "../i18n";
-import { initials, plot, type DispatchDriver, type DriverStatus } from "./dispatchModel";
+import { carrying, initials, mapFocus, plot, type DispatchDriver, type DispatchTask, type DriverStatus, type MapPoints, type PlotPoint } from "./dispatchModel";
+import { orderRef } from "./DispatchQueue";
 
 /** A small sign next to a driver's initials, so the fleet reads at a glance; available drivers need none. */
 const GLYPH: Partial<Record<DriverStatus, string>> = { reserved: "•", at_pickup: "↓", on_run: "→", on_break: "⏸", gps_stale: "!" };
@@ -14,16 +15,43 @@ const STATUS_LABEL: Record<DriverStatus, string> = {
   gps_stale: "No recent location",
 };
 
+type Selection = { kind: "order" | "driver"; id: string } | null;
+
 /**
- * Live Dispatch's centre: where every driver on shift is, from their last shared location, north up
- * and to scale. Selecting a driver dims the others. Branches, customers and routes join it with the
- * maps provider.
+ * Live Dispatch's centre (vault: specs/Crumb Dispatch console layout, sections 5 to 10): branches,
+ * where each open order goes, drivers on shift with their status, and the runs between them, north
+ * up and to scale. A run the driver hasn't been given yet is dashed; a committed one is solid.
+ * Selecting an order or a driver keeps what belongs to it bright and fades the rest.
  */
-export function DispatchMap(props: { drivers: DispatchDriver[]; selectedDriver: string | null; onSelect: (driverId: string) => void }) {
-  const { drivers, selectedDriver, onSelect } = props;
+export function DispatchMap(props: {
+  points: MapPoints;
+  tasks: DispatchTask[];
+  drivers: DispatchDriver[];
+  branchId: string;
+  branchName: (id: string) => string;
+  selection: Selection;
+  onSelect: (s: { kind: "order" | "driver"; id: string }) => void;
+}) {
+  const { points, tasks, drivers, branchId, branchName, selection, onSelect } = props;
   const placed = drivers.filter((d) => d.shift && d.location);
-  const where = plot(placed.map((d) => ({ id: d.driver.id, lat: d.location!.lat, lng: d.location!.lng })));
+  const all: PlotPoint[] = [
+    ...points.branches.map((b) => ({ id: `b:${b.id}`, ...b.point })),
+    ...points.tasks.map((x) => ({ id: `t:${x.id}`, ...x.point })),
+    ...placed.map((d) => ({ id: `d:${d.driver.id}`, lat: d.location!.lat, lng: d.location!.lng })),
+  ];
+  const where = plot(all);
+  const focus = mapFocus(selection, points, drivers, branchId);
+  const dim = (set: keyof NonNullable<typeof focus>, id: string) => (focus && !focus[set].has(id) ? " dim" : "");
+  const taskOf = new Map(tasks.map((x) => [x.task.id, x]));
   const unplaced = drivers.filter((d) => d.shift && !d.location).length;
+
+  // Each run as a line: from the driver (when the run is theirs to drive and we know where they are), through the stops still ahead.
+  const routes = points.runs.flatMap((r) => {
+    const ahead = r.stops.filter((s) => !s.done).map((s) => where.get(`${s.kind === "pickup" ? "b" : "t"}:${s.id}`));
+    const start = r.state !== "draft" ? where.get(`d:${r.driverId}`) : undefined;
+    const line = [start, ...ahead].filter((p): p is { x: number; y: number } => !!p);
+    return line.length > 1 ? [{ run: r, line }] : [];
+  });
 
   return (
     <section className="ld-map" aria-label={t("Map")}>
@@ -31,28 +59,70 @@ export function DispatchMap(props: { drivers: DispatchDriver[]; selectedDriver: 
         <span className="ld-map-north" aria-hidden="true">
           N
         </span>
+        <svg className="ld-routes" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          {routes.map(({ run, line }) => (
+            <polyline
+              key={run.id}
+              className={`ld-route ${run.state === "draft" ? "planned" : "committed"}${focus?.runs.has(run.id) ? " focused" : ""}${dim("runs", run.id)}`}
+              points={line.map((p) => `${p.x},${p.y}`).join(" ")}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+        </svg>
+        {points.branches.map((b) => {
+          const p = where.get(`b:${b.id}`)!;
+          return (
+            <span key={b.id} className={`ld-branch${b.id === branchId ? " home" : ""}${dim("branches", b.id)}`} style={{ left: `${p.x}%`, top: `${p.y}%` }} title={branchName(b.id)}>
+              <span className="ld-branch-label">{branchName(b.id)}</span>
+            </span>
+          );
+        })}
+        {points.tasks.map((x) => {
+          const p = where.get(`t:${x.id}`)!;
+          const task = taskOf.get(x.id);
+          const tone = task?.sla?.state === "late" || task?.sla?.state === "critical" ? " tone-danger" : task?.sla?.state === "warning" ? " tone-warn" : "";
+          const label = task ? orderRef(task) : "";
+          return (
+            <button
+              key={x.id}
+              type="button"
+              className={`ld-dropoff${tone}${selection?.kind === "order" && selection.id === x.id ? " selected" : ""}${dim("tasks", x.id)}`}
+              style={{ left: `${p.x}%`, top: `${p.y}%` }}
+              title={label}
+              aria-label={t("Order {ref}", { ref: label })}
+              onClick={() => onSelect({ kind: "order", id: x.id })}
+            >
+              <span className="ld-dropoff-label">{label}</span>
+            </button>
+          );
+        })}
         {placed.map((d) => {
-          const p = where.get(d.driver.id)!;
-          const dim = selectedDriver !== null && selectedDriver !== d.driver.id;
+          const p = where.get(`d:${d.driver.id}`)!;
+          const load = carrying(points, d.driver.id);
+          const glyph = load > 0 ? `•${load}` : GLYPH[d.status];
           return (
             <button
               key={d.driver.id}
               type="button"
-              className={`ld-marker status-${d.status}${selectedDriver === d.driver.id ? " selected" : ""}${dim ? " dim" : ""}`}
+              className={`ld-marker status-${d.status}${selection?.kind === "driver" && selection.id === d.driver.id ? " selected" : ""}${dim("drivers", d.driver.id)}`}
               // Positions are geography: they don't mirror in Arabic.
               style={{ left: `${p.x}%`, top: `${p.y}%` }}
               title={`${d.name} · ${t(STATUS_LABEL[d.status])}`}
               aria-label={`${d.name} · ${t(STATUS_LABEL[d.status])}`}
-              onClick={() => onSelect(d.driver.id)}
+              onClick={() => onSelect({ kind: "driver", id: d.driver.id })}
             >
               <span className="ld-marker-initials">{initials(d.name)}</span>
-              {GLYPH[d.status] && <span className="ld-marker-glyph">{GLYPH[d.status]}</span>}
+              {glyph && <span className="ld-marker-glyph">{glyph}</span>}
             </button>
           );
         })}
-        {!placed.length && <p className="ld-map-empty muted small">{t("Drivers show here once they share their location on shift.")}</p>}
+        {!all.length && <p className="ld-map-empty muted small">{t("Drivers show here once they share their location on shift.")}</p>}
       </div>
-      {unplaced > 0 && <p className="ld-map-note muted small">{t("{n} on shift without a location yet", { n: unplaced })}</p>}
+      <div className="ld-map-legend muted small">
+        <span className="ld-legend-line committed" aria-hidden="true" /> {t("Given to the driver")}
+        <span className="ld-legend-line planned" aria-hidden="true" /> {t("Planned, not sent yet")}
+        {unplaced > 0 && <span className="ld-map-note">{t("{n} on shift without a location yet", { n: unplaced })}</span>}
+      </div>
     </section>
   );
 }
