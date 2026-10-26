@@ -19,7 +19,7 @@ function remembered(): string | null {
 
 /**
  * Layout of the Dispatcher Console on its own address (dispatch.crumblabs.app): a top bar with the
- * branch and nothing else, since dispatchers work one branch's queue at a time. Users, staff and
+ * operation on screen (brand, then branch) and nothing else, since dispatchers work one branch's queue at a time. Users, staff and
  * permissions are managed on the dashboard, linked from here.
  */
 export function DispatchShell() {
@@ -67,19 +67,40 @@ export function DispatchShell() {
       /* private mode: nothing to remember */
     }
   }
-  const label = (b: Branch) => (brands.length > 1 ? `${nm(brands.find((x) => x.id === b.brandId))} · ${nm(b)}` : nm(b));
+  const current = branches.find((b) => b.id === branchId);
+  // Branches of the brand on screen; before one is chosen, all of them.
+  const inBrand = current ? branches.filter((b) => b.brandId === current.brandId) : branches;
 
   return (
     <OrgContext.Provider value={{ brands, branches, reload }}>
       <div className="dispatch-shell">
         <header className="topbar">
           <span className="brand-mark">{t("Crumb Dispatch")}</span>
-          {branches.length > 1 && (
+          {brands.length > 1 && (
+            <select
+              aria-label={t("Brand")}
+              value={current?.brandId ?? ""}
+              onChange={(e) => {
+                const first = branches.find((b) => b.brandId === e.target.value);
+                if (first) navigate(`/branches/${first.id}`);
+              }}
+            >
+              {!current && <option value="" />}
+              {brands
+                .filter((b) => branches.some((x) => x.brandId === b.id))
+                .map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {nm(b)}
+                  </option>
+                ))}
+            </select>
+          )}
+          {inBrand.length > 1 && (
             <select aria-label={t("Branch")} value={branchId ?? ""} onChange={(e) => navigate(`/branches/${e.target.value}`)}>
-              {!branchId && <option value="" />}
-              {branches.map((b) => (
+              {!current && <option value="" />}
+              {inBrand.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {label(b)}
+                  {nm(b)}
                 </option>
               ))}
             </select>
