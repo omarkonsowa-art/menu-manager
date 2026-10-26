@@ -285,7 +285,7 @@ export function Dispatch() {
           </p>
         </div>
         <div className="row-end inline">
-          {can("dispatch.policy.edit") && (
+          {can("dispatch.drivers.manage") && (
             <Link className="button ghost" to="drivers">
               {t("Manage drivers")}
             </Link>
@@ -438,7 +438,7 @@ export function Dispatch() {
           )}
           {!data.drivers.length && (
             <p className="muted small">
-              {t("No drivers work at this branch yet.")} {can("dispatch.policy.edit") && <Link to="drivers">{t("Add a driver")}</Link>}
+              {t("No drivers work at this branch yet.")} {can("dispatch.drivers.manage") && <Link to="drivers">{t("Add a driver")}</Link>}
             </p>
           )}
           <ul className="plain-list">

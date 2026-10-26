@@ -64,6 +64,7 @@ export const CAPABILITIES = {
   "dispatch.warning.override": "Override critical dispatch warnings",
   "dispatch.courier.book": "Book external couriers",
   "dispatch.policy.edit": "Change dispatch, SLA, zone and fleet settings",
+  "dispatch.drivers.manage": "Add drivers, set their branches and PINs, and take them off the fleet",
   "dispatch.cod.limit": "Change drivers' cash-on-delivery limits",
   "dispatch.cod.close": "Close cash-on-delivery discrepancies",
   "dispatch.fleet.multi_branch": "See and use the fleet across branches",
@@ -143,7 +144,7 @@ export const STARTER_ROLES: StarterRole[] = [
     key: "dispatch_supervisor",
     module: "dispatch",
     name: "Dispatch supervisor",
-    description: "Dispatcher rights plus breaking batches, overriding warnings and booking couriers.",
-    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "dispatch.batch.break", "dispatch.warning.override", "dispatch.courier.book", "dispatch.fleet.multi_branch"],
+    description: "Dispatcher rights plus breaking batches, overriding warnings, booking couriers and managing drivers.",
+    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "dispatch.batch.break", "dispatch.warning.override", "dispatch.courier.book", "dispatch.fleet.multi_branch", "dispatch.drivers.manage"],
   },
 ];

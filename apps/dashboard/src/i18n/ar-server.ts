@@ -20,7 +20,7 @@ export const SERVER: Dictionary = {
   Dispatcher: "منسق التوصيل",
   "Runs live delivery: assigns orders, builds batches and handles standard exceptions.": "يدير التوصيل المباشر: يُسند الطلبات ويكوّن الدفعات ويتعامل مع الحالات المعتادة.",
   "Dispatch supervisor": "مشرف التوصيل",
-  "Dispatcher rights plus breaking batches, overriding warnings and booking couriers.": "صلاحيات منسق التوصيل مع فك الدفعات وتجاوز التحذيرات وحجز شركات التوصيل.",
+  "Dispatcher rights plus breaking batches, overriding warnings, booking couriers and managing drivers.": "صلاحيات منسق التوصيل مع فك الدفعات وتجاوز التحذيرات وحجز شركات التوصيل وإدارة الطيارين.",
   "All brands": "كل البراندات",
 
   // Capabilities
@@ -71,6 +71,7 @@ export const SERVER: Dictionary = {
   "Change dispatch, SLA, zone and fleet settings": "تغيير إعدادات التوصيل ومواعيد الخدمة والمناطق والأسطول",
   "Change drivers' cash-on-delivery limits": "تغيير حدود الدفع عند الاستلام للسائقين",
   "Close cash-on-delivery discrepancies": "إغلاق فروق الدفع عند الاستلام",
+  "Add drivers, set their branches and PINs, and take them off the fleet": "إضافة الطيارين وتحديد فروعهم ورموز PIN وإخراجهم من الأسطول",
   "See and use the fleet across branches": "عرض الأسطول واستخدامه عبر الفروع",
 
   // Notification kinds

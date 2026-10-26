@@ -69,7 +69,7 @@ describe("Dispatch routes", () => {
     expect(await status(accounts.owner("GET", `/dispatch/branches/${seed.branchA.id}/tasks`))).toBe(404);
   });
 
-  it("let the fleet be set up only with dispatch.policy.edit, and shifts and GPS by dispatchers", async () => {
+  it("let drivers be added only with dispatch.drivers.manage, and shifts and GPS by dispatchers", async () => {
     await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
     dispatcher = await invite("dispatcher@local.test", "dispatcher");
     supervisor = await invite("supervisor@local.test", "dispatch_supervisor");

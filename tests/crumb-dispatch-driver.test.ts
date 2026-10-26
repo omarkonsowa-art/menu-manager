@@ -210,3 +210,20 @@ describe("Setting drivers up from the Dispatcher Console", () => {
     expect(entry).toBeTruthy();
   });
 });
+
+describe("Driver management permission", () => {
+  it("is its own permission any role can be given, held by Owners and the Dispatch supervisor preset", async () => {
+    const roles = await accounts.owner<{ id: string; starterKey: string | null; capabilities: string[] }[]>("GET", "/team/roles");
+    expect(roles.find((r) => r.starterKey === "owner")!.capabilities).toContain("dispatch.drivers.manage");
+    expect(roles.find((r) => r.starterKey === "dispatch_supervisor")!.capabilities).toContain("dispatch.drivers.manage");
+    expect(roles.find((r) => r.starterKey === "dispatcher")!.capabilities).not.toContain("dispatch.drivers.manage");
+
+    const role = await accounts.owner<{ id: string }>("POST", "/team/roles", { name: "Fleet clerk", capabilities: ["dispatch.view", "dispatch.drivers.manage"] });
+    await accounts.owner("POST", "/team/members", { email: "fleet-clerk@local.test", name: "clerk", grants: [{ roleId: role.id, scopeType: "branch", scopeId: seed.branchA.id }] });
+    const clerk = client(api, await acceptInvite(api, tokenFromEmail(mailer, "fleet-clerk@local.test", "invite"), LOCAL_PASSWORD));
+    const made = await clerk<{ id: string; pin: string }>("POST", "/dispatch/drivers", { staff: { name: "Sherif", phone: "01554445555" }, homeBranchId: seed.branchA.id });
+    expect(made.pin).toMatch(/^\d{6}$/);
+    // Only at the branches the role was granted on.
+    expect(await status(clerk("POST", "/dispatch/drivers", { staff: { name: "Ola", phone: "01556667777" }, homeBranchId: seed.branchB.id }))).toBe(403);
+  });
+});
