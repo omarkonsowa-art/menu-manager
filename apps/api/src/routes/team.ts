@@ -5,7 +5,7 @@ import { schema } from "@menu/db";
 import { can, canAnywhere, demand, type Principal, type Target } from "../auth/access";
 import { CAPABILITIES, isCapability } from "../auth/capabilities";
 import { capabilitiesForModules } from "@crumb/core";
-import { activeModules, findOrCreateMember, insertGrants, normalizeEmail, publicUser, resolveGrantInput, sendInvite, turnOffTwoStep, type GrantInput } from "../accounts";
+import { activeModules, ensureStarterRoles, findOrCreateMember, insertGrants, normalizeEmail, publicUser, resolveGrantInput, sendInvite, turnOffTwoStep, type GrantInput } from "../accounts";
 import { revokeAllSessions } from "../auth/sessions";
 import { audit } from "../audit";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
@@ -66,6 +66,8 @@ export function registerTeamRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.get("/team/roles", async (c) => {
     const p = merchant(c);
     if (!canAnywhere(p, "access.grant") && !canAnywhere(p, "roles.manage")) throw new HTTPException(403, { message: "You don't have permission for this (access.grant)" });
+    // Brings organizations made before a module's starter roles (or before a new capability) up to date.
+    await ensureStarterRoles(db, p.user.organizationId!);
     const rows = await db.select().from(roles).where(eq(roles.organizationId, p.user.organizationId!)).orderBy(asc(roles.createdAt));
     const counts = await db.select({ roleId: grants.roleId }).from(grants).where(eq(grants.organizationId, p.user.organizationId!));
     return c.json(rows.map((r) => ({ ...r, assigned: counts.filter((g) => g.roleId === r.id).length })));

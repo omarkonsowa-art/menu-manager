@@ -292,6 +292,7 @@ export function OrganizationDetail() {
         )}
       </section>
       {isSuper && data.status === "suspended" && <DeleteOrganization org={data} onChanged={reload} />}
+      <ModulesCard orgId={orgId!} />
       <section className="card">
         <h2>{t("Owners")}</h2>
         {data.owners.length === 0 ? (
@@ -411,6 +412,46 @@ export function OrganizationDetail() {
  * asks for the exact name and a reason, and only schedules the purge: everything is removed 7 days
  * later, and until then the deletion can be cancelled.
  */
+/**
+ * Crumb modules the organization has. Switching one on gives its Owners every permission of that
+ * module and adds the module's starter roles (Crumb Dispatch: Dispatcher, Dispatch supervisor) to
+ * Team & Roles; switching it off takes the permissions off the Owner role.
+ */
+function ModulesCard({ orgId }: { orgId: string }) {
+  const ask = useConfirm();
+  const { data, error, reload } = useLoad(() => get<{ modules: string[] }>(`/platform/organizations/${orgId}/modules`), [orgId]);
+  const action = useAction();
+  const [message, setMessage] = useState<string | null>(null);
+  if (error) return <Notice kind="error">{error}</Notice>;
+  if (!data) return null;
+  const dispatchOn = data.modules.includes("dispatch");
+  const toggle = async () => {
+    setMessage(null);
+    if (dispatchOn && !(await ask({ title: t("Switch off Crumb Dispatch?"), body: t("Its Owners lose the dispatch permissions and nobody can use dispatch until it is switched on again."), confirmLabel: t("Switch off"), danger: true }))) return;
+    if (await action.run(() => api("PUT", `/platform/organizations/${orgId}/modules/dispatch`, { active: !dispatchOn }))) {
+      setMessage(dispatchOn ? t("Crumb Dispatch switched off.") : t("Crumb Dispatch switched on. Its Owners have every dispatch permission, and the Dispatcher roles are in Team & Roles."));
+      await reload();
+    }
+  };
+  return (
+    <section className="card stack">
+      <h2>{t("Crumb modules")}</h2>
+      <Notice kind="success">{message}</Notice>
+      <Notice kind="error">{action.error}</Notice>
+      <p className="muted">{t("Crumb Menu is always on.")}</p>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <strong>{t("Crumb Dispatch")}</strong> {dispatchOn ? <span className="pill">{t("On")}</span> : <span className="pill warn">{t("Off")}</span>}
+          <small className="muted block">{t("Delivery dispatch, the driver app and customer tracking. Owners get every dispatch permission while it is on.")}</small>
+        </div>
+        <button className={dispatchOn ? "ghost danger" : "primary"} disabled={action.busy} onClick={() => void toggle()}>
+          {dispatchOn ? t("Switch off") : t("Switch on")}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function DeleteOrganization({ org, onChanged }: { org: OrgDetail; onChanged: () => Promise<unknown> }) {
   const ask = useConfirm();
   const [form, setForm] = useState({ confirmName: "", reason: "" });
