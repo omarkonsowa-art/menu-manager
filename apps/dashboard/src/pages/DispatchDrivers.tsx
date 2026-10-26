@@ -66,7 +66,7 @@ function BranchChecks({ branches, homeBranchId, value, onChange }: { branches: B
 /**
  * Setting up the branch's drivers from the Dispatcher Console: add a driver (a new staff member with
  * their driver app PIN), choose the branches they work from, reset a PIN, take them off the fleet.
- * Needs dispatch.policy.edit, the capability for fleet set-up.
+ * Needs dispatch.drivers.manage, which any role can be given in Team & Roles.
  */
 export function DispatchDrivers() {
   const { branchId = "" } = useParams();
@@ -74,7 +74,7 @@ export function DispatchDrivers() {
   const { can } = useSession();
   const ask = useConfirm();
   const branch = branches.find((b) => b.id === branchId);
-  const allowed = can("dispatch.policy.edit");
+  const allowed = can("dispatch.drivers.manage");
   const { data, error, reload } = useLoad(async () => (allowed ? get<FleetDriver[]>(`/dispatch/branches/${branchId}/fleet`) : []), [branchId, allowed]);
   const blank = (): Draft => ({ name: "", phone: "", homeBranchId: branchId, branchIds: [], vehicle: "motorbike", capacityUnits: 4 });
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -90,7 +90,7 @@ export function DispatchDrivers() {
   if (!allowed)
     return (
       <div className="stack">
-        <Notice>{t("Adding and changing drivers needs the permission to change fleet settings. Ask an owner or admin.")}</Notice>
+        <Notice>{t("Adding and changing drivers needs the permission to manage drivers. Ask an owner to add it to your role in Team & Roles.")}</Notice>
         <p>{back}</p>
       </div>
     );

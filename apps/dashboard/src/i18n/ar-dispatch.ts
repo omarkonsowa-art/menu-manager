@@ -130,7 +130,7 @@ export const DISPATCH: Dictionary = {
   "Manage drivers": "إدارة الطيارين",
   "Add a driver": "أضف طيارًا",
   "Add driver": "إضافة طيار",
-  "Adding and changing drivers needs the permission to change fleet settings. Ask an owner or admin.": "إضافة الطيارين وتعديلهم تحتاج صلاحية تغيير إعدادات الأسطول. اطلبها من المالك أو المسؤول.",
+  "Adding and changing drivers needs the permission to manage drivers. Ask an owner to add it to your role in Team & Roles.": "إضافة الطيارين وتعديلهم تحتاج صلاحية إدارة الطيارين. اطلب من المالك إضافتها إلى دورك في الفريق والأدوار.",
   "Also {branches}": "وأيضًا {branches}",
   "Back to dispatch": "العودة إلى التوزيع",
   "Can also pick up from": "يمكنه الاستلام أيضًا من",

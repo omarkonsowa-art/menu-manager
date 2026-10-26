@@ -39,12 +39,12 @@ export function registerDriverRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
 
   /* ----- manager side: issuing PINs and signing drivers out ----- */
 
-  /** Issuing a PIN is fleet set-up, like creating the driver: dispatch.policy.edit on their home branch. */
+  /** Issuing a PIN is driver set-up, like creating the driver: dispatch.drivers.manage on their home branch. */
   const managerOf = async (c: Ctx) => {
     const p = merchant(c);
     const orgId = p.user.organizationId!;
     const driver = await service(() => getDriver(db, orgId, c.req.param("driverId")!));
-    demand(p, "dispatch.policy.edit", await branchTarget(db, p, driver.homeBranchId));
+    demand(p, "dispatch.drivers.manage", await branchTarget(db, p, driver.homeBranchId));
     return { p, orgId, driver };
   };
 

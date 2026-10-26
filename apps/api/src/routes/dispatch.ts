@@ -149,14 +149,14 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.get("/dispatch/branches/:branchId/fleet", async (c) => {
     const { p, orgId } = ctx(c);
     const branchId = c.req.param("branchId");
-    await demandOn(p, "dispatch.policy.edit", [branchId]);
+    await demandOn(p, "dispatch.drivers.manage", [branchId]);
     return c.json(await service(() => fleetDrivers(db, orgId, branchId)));
   });
 
   /**
-   * Making someone a driver is fleet configuration, so it needs dispatch.policy.edit on every branch
-   * they'll serve. Send staffId for someone already on the staff, or staff { name, phone } to add a
-   * new person: they get their driver app PIN straight away, answered once and never audited.
+   * Making someone a driver needs dispatch.drivers.manage on every branch they'll serve. Send
+   * staffId for someone already on the staff, or staff { name, phone } to add a new person: they
+   * get their driver app PIN straight away, answered once and never audited.
    */
   app.post("/dispatch/drivers", async (c) => {
     const { p, orgId } = ctx(c);
@@ -167,7 +167,7 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const phone = newStaff ? normalizePhone(b.staff!.phone) : null;
     if (newStaff && !phone) throw new HTTPException(400, { message: "Give the driver's phone number: they sign in to the driver app with it" });
     if (b.branchIds !== undefined && (!Array.isArray(b.branchIds) || b.branchIds.some((x) => typeof x !== "string"))) throw new HTTPException(400, { message: "branchIds must be a list of branch ids" });
-    await demandOn(p, "dispatch.policy.edit", [b.homeBranchId, ...(b.branchIds ?? [])]);
+    await demandOn(p, "dispatch.drivers.manage", [b.homeBranchId, ...(b.branchIds ?? [])]);
     if (phone) await service(() => assertPhoneFree(db, phone));
     const input: DriverInput = {
       ...(newStaff ? { staff: { name: b.staff!.name, phone: phone! } } : { staffId: b.staffId }),
@@ -186,7 +186,7 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return c.json({ id, pin: login.pin, phone: login.phone }, 201);
   });
 
-  /** Branches, vehicle, capacity and whether the driver is on the fleet. Needs dispatch.policy.edit on the branches before and after. */
+  /** Branches, vehicle, capacity and whether the driver is on the fleet. Needs dispatch.drivers.manage on the branches before and after. */
   app.patch("/dispatch/drivers/:driverId", async (c) => {
     const { p, orgId } = ctx(c);
     const driverId = c.req.param("driverId");
@@ -202,7 +202,7 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       employment: b.employment === undefined ? undefined : oneOf(b.employment, EMPLOYMENTS, "employment"),
     };
     const driver = await service(() => getDriver(db, orgId, driverId));
-    await demandOn(p, "dispatch.policy.edit", [driver.homeBranchId, ...(await extraBranchIds(db, driverId)), ...(changes.branchIds ?? [])]);
+    await demandOn(p, "dispatch.drivers.manage", [driver.homeBranchId, ...(await extraBranchIds(db, driverId)), ...(changes.branchIds ?? [])]);
     const { before, after } = await service(() => updateDriver(db, orgId, driverId, changes));
     const pick = (d: typeof before) => ({ branchIds: d.branchIds, capacityUnits: d.capacityUnits, vehicle: d.vehicle, employment: d.employment, active: d.active });
     await audit(db, { ...actorOf(p), action: "dispatch.driver.update", entity: "driver", entityId: driverId, branchId: driver.homeBranchId, before: pick(before), after: pick(after) });
