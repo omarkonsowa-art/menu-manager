@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { createLocalDb } from "@menu/db/local";
 import { newId, resolveSetting, type SettingValue } from "@crumb/core";
+import { createStaff } from "../apps/api/src/staff";
 
 const { organizations, brands, branches, coreGroups, coreBrandGroups, coreLocations, coreBranchLocations, coreStaff, coreStaffBranches, coreModuleActivations, coreSettings, coreEvents } = schema;
 
@@ -53,6 +54,37 @@ describe("Crumb Core schema", () => {
     expect(await db.select().from(coreBranchLocations)).toHaveLength(0);
     expect(await db.select().from(coreStaffBranches)).toHaveLength(0);
     expect(await db.select().from(coreLocations)).toHaveLength(1);
+    expect(await db.select().from(coreStaff)).toHaveLength(1);
+    await close();
+  });
+});
+
+describe("Crumb Core staff", () => {
+  it("adds a staff member with their branches, inside the organization only", async () => {
+    const { db, close } = await createLocalDb();
+    const orgId = newId("organization");
+    const otherOrg = newId("organization");
+    const brandId = newId("brand");
+    const otherBrand = newId("brand");
+    const branchId = newId("branch");
+    const foreignBranch = newId("branch");
+    await db.insert(organizations).values([{ id: orgId, name: "TFG" }, { id: otherOrg, name: "Other" }]);
+    await db.insert(brands).values([
+      { id: brandId, organizationId: orgId, slug: "mabroom-staff-test", nameEn: "Mabroom", nameAr: "مبروم", theme: {} },
+      { id: otherBrand, organizationId: otherOrg, slug: "other-staff-test", nameEn: "Other", nameAr: "آخر", theme: {} },
+    ]);
+    await db.insert(branches).values([
+      { id: branchId, brandId, slug: "smouha", nameEn: "Smouha", nameAr: "سموحة" },
+      { id: foreignBranch, brandId: otherBrand, slug: "gleem", nameEn: "Gleem", nameAr: "جليم" },
+    ]);
+
+    const staff = await createStaff(db, orgId, { name: "  Ahmed  ", phone: " 0100 123 4567 ", branchIds: [branchId, branchId] });
+    expect(staff).toMatchObject({ name: "Ahmed", phone: "0100 123 4567", branchIds: [branchId], status: "active", userId: null });
+    expect(staff.id).toMatch(/^stf_/);
+    expect(await db.select().from(coreStaffBranches).where(eq(coreStaffBranches.staffId, staff.id))).toEqual([{ staffId: staff.id, branchId }]);
+
+    await expect(createStaff(db, orgId, { name: " " })).rejects.toMatchObject({ status: 400 });
+    await expect(createStaff(db, orgId, { name: "Karim", branchIds: [foreignBranch] })).rejects.toMatchObject({ status: 404 });
     expect(await db.select().from(coreStaff)).toHaveLength(1);
     await close();
   });
