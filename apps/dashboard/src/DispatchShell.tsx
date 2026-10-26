@@ -2,9 +2,12 @@ import { Navigate, Outlet, useNavigate, useParams } from "react-router";
 import { get, type Branch, type Brand } from "./api";
 import { useSession } from "./session";
 import { OrgContext, useOrg } from "./Shell";
-import { Loading, Notice, useLoad } from "./ui";
+import { Loading, MenuItem, Notice, Popover, useLoad } from "./ui";
 import { LangSwitch, nm, t } from "./i18n";
 import { adminUrl } from "./hosts";
+
+/** "Omar" from "Omar Konsowa", for the user's menu button. */
+const firstName = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] ?? "";
 
 /** The branch the console last showed on this device. */
 const REMEMBER = "crumb-dispatch:branch";
@@ -18,9 +21,10 @@ function remembered(): string | null {
 }
 
 /**
- * Layout of the Dispatcher Console on its own address (dispatch.crumblabs.app): a top bar with the
- * operation on screen (brand, then branch) and nothing else, since dispatchers work one branch's queue at a time. Users, staff and
- * permissions are managed on the dashboard, linked from here.
+ * Layout of the Dispatcher Console on its own address (dispatch.crumblabs.app): a short top bar with the
+ * operation on screen (brand, then branch), the language, Crumb Control (the dashboard) and the user's
+ * menu, and nothing else, since dispatchers work one branch's queue at a time. Users, staff and
+ * permissions are managed on the dashboard, reached from the user's menu.
  */
 export function DispatchShell() {
   const { me, can, signOut } = useSession();
@@ -34,7 +38,7 @@ export function DispatchShell() {
   const out = () => void signOut().then(() => navigate("/sign-in"));
   const dashboard = (
     <a className="button ghost" href={adminUrl("/")}>
-      {t("Open the dashboard")}
+      {t("Crumb Control")}
     </a>
   );
 
@@ -107,16 +111,24 @@ export function DispatchShell() {
           )}
           <span className="spacer" />
           <LangSwitch />
-          {(can("access.grant") || can("roles.manage")) && (
-            <a className="button ghost" href={adminUrl("/team")}>
-              {t("Team & Roles")}
-            </a>
-          )}
           {dashboard}
-          <span className="muted who">{me?.user.name || me?.user.email}</span>
-          <button className="ghost" onClick={out}>
-            {t("Sign out")}
-          </button>
+          <Popover label={<span className="who">{firstName(me?.user.name) || me?.user.email}</span>} className="ghost user-menu" title={t("Your account")} align="end">
+            {(close) => (
+              <div role="menu">
+                <p className="eyebrow menu-heading">{me?.user.name || me?.user.email}</p>
+                <MenuItem onClick={() => window.location.assign(adminUrl("/account"))}>{t("Your account")}</MenuItem>
+                {(can("access.grant") || can("roles.manage")) && <MenuItem onClick={() => window.location.assign(adminUrl("/team"))}>{t("Team & Roles")}</MenuItem>}
+                <MenuItem
+                  onClick={() => {
+                    close();
+                    out();
+                  }}
+                >
+                  {t("Sign out")}
+                </MenuItem>
+              </div>
+            )}
+          </Popover>
         </header>
         <main className="page">
           <Outlet />
