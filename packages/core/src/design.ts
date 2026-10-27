@@ -217,14 +217,17 @@ export interface LogoSettings {
   iconUrl?: string | null;
   /** Where the logo sits in the header. Missing: left. */
   align?: "left" | "center" | "right";
-  /** Tallest the logo draws, in px. Missing: 52. */
+  /** How tall the logo draws, in px; a narrow phone can make a wide logo smaller. Missing: 52. */
   height?: number;
   /** Clear space around the logo, in px. Missing: none. */
   padding?: number;
+  /** Text size of the branch name under the header, in px. Missing: 11.5. */
+  branchSize?: number;
 }
 
-export const LOGO_HEIGHT = { min: 32, max: 96, default: 52 } as const;
+export const LOGO_HEIGHT = { min: 32, max: 128, default: 52 } as const;
 export const LOGO_PADDING = { max: 16 } as const;
+export const BRANCH_NAME_SIZE = { min: 10, max: 28 } as const;
 const LOGO_ALIGN = { left: "flex-start", center: "center", right: "flex-end" } as const;
 
 /** Classes on the guest page's <html> for the components that differ from the default look. */
@@ -476,11 +479,12 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
   const lg = b.logo;
   if (lg !== undefined && lg !== null && (typeof lg !== "object" || Array.isArray(lg))) problems.push("logo must be an object");
   else if (lg) {
-    for (const k of Object.keys(lg)) if (!["darkUrl", "iconUrl", "align", "height", "padding"].includes(k)) problems.push(`Unknown logo setting "${k}"`);
+    for (const k of Object.keys(lg)) if (!["darkUrl", "iconUrl", "align", "height", "padding", "branchSize"].includes(k)) problems.push(`Unknown logo setting "${k}"`);
     if (!asset(lg.darkUrl)) problems.push("logo.darkUrl must be an https URL, an uploaded image, or null");
     if (!asset(lg.iconUrl)) problems.push("logo.iconUrl must be an https URL, an uploaded image, or null");
     if (lg.align !== undefined && !(lg.align in LOGO_ALIGN)) problems.push("logo.align must be left, center or right");
     if (lg.height !== undefined && !(Number.isInteger(lg.height) && lg.height >= LOGO_HEIGHT.min && lg.height <= LOGO_HEIGHT.max)) problems.push(`logo.height must be a whole number from ${LOGO_HEIGHT.min} to ${LOGO_HEIGHT.max}`);
+    if (lg.branchSize !== undefined && !(Number.isInteger(lg.branchSize) && lg.branchSize >= BRANCH_NAME_SIZE.min && lg.branchSize <= BRANCH_NAME_SIZE.max)) problems.push(`logo.branchSize must be a whole number from ${BRANCH_NAME_SIZE.min} to ${BRANCH_NAME_SIZE.max}`);
     if (lg.padding !== undefined && !(Number.isInteger(lg.padding) && lg.padding >= 0 && lg.padding <= LOGO_PADDING.max)) problems.push(`logo.padding must be a whole number from 0 to ${LOGO_PADDING.max}`);
   }
   if (lg?.darkUrl && !b.logoUrl) warnings.push("The dark logo shows only with a main logo; add the main logo too");
@@ -567,6 +571,7 @@ export function designTokens(design: Pick<BrandDesign, "branding">, scheme: "lig
   if (lg?.align && lg.align !== "left") out["--logo-align"] = LOGO_ALIGN[lg.align];
   if (lg?.height !== undefined && lg.height !== LOGO_HEIGHT.default) out["--logo-height"] = `${lg.height}px`;
   if (lg?.padding) out["--logo-pad"] = `${lg.padding}px`;
+  if (lg?.branchSize) out["--branch-size"] = `${lg.branchSize}px`;
   // With a dark version, each scheme says which of the two logos shows (both are on the page).
   if (lg?.darkUrl && b.logoUrl) {
     const dark = scheme === "dark" && !!b.dark;

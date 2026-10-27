@@ -96,7 +96,7 @@ export function BrandAssets(props: {
         </div>
         <div className="grid-2">
           <label>
-            {t("Largest height ({n}px)", { n: lg.height ?? LOGO_HEIGHT.default })}
+            {t("Logo size ({n}px tall)", { n: lg.height ?? LOGO_HEIGHT.default })}
             <input type="range" min={LOGO_HEIGHT.min} max={LOGO_HEIGHT.max} step={4} value={lg.height ?? LOGO_HEIGHT.default} onChange={(e) => setLogo({ height: Number(e.target.value) })} />
           </label>
           <label>

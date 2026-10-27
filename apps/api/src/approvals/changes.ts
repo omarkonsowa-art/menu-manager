@@ -233,6 +233,7 @@ export function diffDesign(out: Change[], live: BrandDesign | undefined, draft: 
   if ((la.darkUrl ?? null) !== (da.darkUrl ?? null)) out.push({ category: "branding", text: da.darkUrl ? "Dark logo changed" : "Dark logo removed" });
   if ((la.iconUrl ?? null) !== (da.iconUrl ?? null)) out.push({ category: "branding", text: da.iconUrl ? "Icon changed" : "Icon removed" });
   if (!same([la.align, la.height, la.padding], [da.align, da.height, da.padding])) out.push({ category: "branding", text: "Logo size or position changed" });
+  if ((la.branchSize ?? null) !== (da.branchSize ?? null)) out.push({ category: "branding", text: "Branch name size changed" });
   if (!same(lb.sectionCovers, db.sectionCovers)) out.push({ category: "branding", text: "Section covers changed" });
   if (!same(lb.social, db.social)) out.push({ category: "branding", text: "Social links changed" });
   const flipped = GUEST_FEATURES.filter((f) => featureOn(live, f) !== featureOn(draft, f));
