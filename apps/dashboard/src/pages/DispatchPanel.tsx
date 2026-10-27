@@ -89,6 +89,8 @@ function instructionsLine(x: DispatchTask): string {
 /** The page's actions; each reloads the console when done. */
 export interface PanelActions {
   busy: boolean;
+  /** The driver an assignment is waiting on, whose button reads "Assigning…". */
+  assigning: string | null;
   mayAssign: boolean;
   assign: (driverId: string, taskIds: string[]) => void;
   kitchen: (x: DispatchTask, act: "START_PREPARATION" | "MARK_READY") => void;
@@ -130,7 +132,7 @@ function DriverChoice({ drivers, taskIds, branchId, act }: { drivers: DispatchDr
             {d.driver.homeBranchId !== branchId && <span className="muted small block">{t("From another branch")}</span>}
           </span>
           <button className="primary small-button" disabled={act.busy} onClick={() => act.assign(d.driver.id, taskIds)}>
-            {tn(taskIds.length, "Assign {n} order", "Assign {n} orders")}
+            {act.assigning === d.driver.id ? t("Assigning…") : tn(taskIds.length, "Assign {n} order", "Assign {n} orders")}
           </button>
         </li>
       ))}
@@ -314,7 +316,7 @@ function DriverPanel({ d, picked, branchId, now, act }: { d: DispatchDriver; pic
       {act.mayAssign && picked.length > 0 && isFree(d) && (
         <Block title={t("Picked orders")}>
           <button className="primary small-button" disabled={act.busy} onClick={() => act.assign(d.driver.id, picked)}>
-            {tn(picked.length, "Assign {n} order", "Assign {n} orders")}
+            {act.assigning === d.driver.id ? t("Assigning…") : tn(picked.length, "Assign {n} order", "Assign {n} orders")}
           </button>
         </Block>
       )}

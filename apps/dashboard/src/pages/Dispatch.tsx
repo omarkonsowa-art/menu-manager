@@ -9,6 +9,7 @@ import { DispatchMap } from "./DispatchMap";
 import { DispatchPanel, rememberFold, rememberedFold, type Feedback, type LocationUpdate, type PanelActions, type Selection } from "./DispatchPanel";
 import { DispatchQueue } from "./DispatchQueue";
 import type { MapSetup } from "./dispatchBasemap";
+import { assignConflict, createPositions, createRefresher, isStale, positionFrom, type Positions } from "./dispatchLive";
 import { alertLevel, fleetSummary, type DispatchDriver, type DispatchException, type DispatchTask, type MapPoints } from "./dispatchModel";
 
 export type { DispatchDriver, DispatchTask } from "./dispatchModel";
@@ -25,15 +26,18 @@ const AUTOMATION_LABEL = { manual: "Manual dispatch", assisted: "Assisted dispat
 
 /** How often the console reloads while it has no live connection (support view, or live updates not set up). */
 const REFRESH_MS = 15_000;
+/** The safety net while connected: a full reload this often, in case an update was lost. */
+const RECONCILE_MS = 120_000;
 /** Keep-alive on the live socket; the topic answers "ping" with "pong". */
 const PING_MS = 30_000;
 
 /**
  * The branch's live updates (apps/dispatch-live through GET /dispatch/branches/:id/live). Calls
- * onChange after each change at the branch, and on "reset" when missed updates are gone. Reconnects
- * with ?since=<last seq> so nothing is missed, backing off up to a minute. Returns whether it's connected.
+ * onChange after each change at the branch, and on "reset" when missed updates are gone; GPS points
+ * go to `positions` alone. Reconnects with ?since=<last seq> so nothing is missed, backing off up
+ * to a minute. Returns whether it's connected.
  */
-function useLive(branchId: string, onChange: () => void): boolean {
+function useLive(branchId: string, positions: Positions, onChange: () => void): boolean {
   const [open, setOpen] = useState(false);
   const changed = useRef(onChange);
   changed.current = onChange;
@@ -58,14 +62,16 @@ function useLive(branchId: string, onChange: () => void): boolean {
       };
       ws.onmessage = (e) => {
         if (stopped || e.data === "pong") return;
-        let m: { type?: string; seq?: number };
+        let m: { type?: string; seq?: number; [key: string]: unknown };
         try {
           m = JSON.parse(String(e.data));
         } catch {
           return;
         }
         if (typeof m.seq === "number") seq = m.seq;
-        if (m.type === "changed" || m.type === "reset") changed.current();
+        const gps = positionFrom(m);
+        if (gps) positions.put(gps.driverId, gps.position);
+        else if (m.type === "changed" || m.type === "reset") changed.current();
       };
       ws.onclose = () => {
         if (stopped) return;
@@ -82,7 +88,7 @@ function useLive(branchId: string, onChange: () => void): boolean {
       ws?.close();
       setOpen(false);
     };
-  }, [branchId]);
+  }, [branchId, positions]);
   return open;
 }
 
@@ -140,6 +146,8 @@ const TICK_MS = 15_000;
 
 /** The protected-driver warning from the server ("This would leave the driver's home branch with 0 of its 1 protected driver"). */
 const isProtection = (e: unknown) => e instanceof ApiError && e.status === 409 && e.message.startsWith("This would leave the driver's home branch");
+/** In place of the server's "Someone else changed this first. Refresh and try again.", once the console has reloaded. */
+const STALE = "This changed moments ago, so we've refreshed it. Check it and try again.";
 
 /**
  * Live Dispatch for one branch (vault: specs/Crumb Dispatch console layout): the order queue by risk
@@ -152,7 +160,7 @@ export function Dispatch() {
   const { brands, branches } = useOrg();
   const { can } = useSession();
   const branch = branches.find((b) => b.id === branchId);
-  const { data, error, reload } = useLoad(async () => {
+  const { data, error, reload, refetch } = useLoad(async () => {
     const [tasks, drivers, moves, feedback, exceptions, settings, points] = await Promise.all([
       get<DispatchTask[]>(`/dispatch/branches/${branchId}/tasks`),
       get<DispatchDriver[]>(`/dispatch/branches/${branchId}/drivers`),
@@ -171,18 +179,36 @@ export function Dispatch() {
   const [folded, setFolded] = useState(rememberedFold);
   const [blocked, setBlocked] = useState<{ driverId: string; taskIds: string[] } | null>(null);
   const [reason, setReason] = useState("");
+  /** The driver an assignment is waiting on the server for. */
+  const [assigning, setAssigning] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const action = useAction();
   const mayAssign = can("dispatch.assign");
   const mayBatch = can("dispatch.batch");
 
-  const live = useLive(branchId, () => void reload());
-  const online = useOnline();
+  // GPS lives apart from the rest, so a driver moving redraws the map alone.
+  const [positions] = useState(createPositions);
+  useEffect(() => positions.clear(), [branchId, positions]);
+  // Changes from the socket arrive in bursts; they fold into one reload at a time.
+  const refresher = useRef<ReturnType<typeof createRefresher> | null>(null);
   useEffect(() => {
-    if (live) return;
-    const id = setInterval(() => void reload(), REFRESH_MS);
-    return () => clearInterval(id);
-  }, [reload, live]);
+    const r = createRefresher(reload);
+    refresher.current = r;
+    return () => r.stop();
+  }, [reload]);
+  const refresh = useCallback(() => refresher.current?.request(), []);
+  const live = useLive(branchId, positions, refresh);
+  const online = useOnline();
+  // Without a socket the console polls; with one, a slow full reload is the safety net. Coming back to the tab catches up at once.
+  useEffect(() => {
+    const id = setInterval(refresh, live ? RECONCILE_MS : REFRESH_MS);
+    const back = () => document.visibilityState === "visible" && refresh();
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [refresh, live]);
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), TICK_MS);
     return () => clearInterval(id);
@@ -215,8 +241,7 @@ export function Dispatch() {
     return () => window.removeEventListener("keydown", onKey);
   }, [clear]);
 
-  if (error) return <Notice kind="error">{error}</Notice>;
-  if (!data) return <Loading />;
+  if (!data) return error ? <Notice kind="error">{error}</Notice> : <Loading />;
 
   const togglePick = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : mayBatch ? [...p, id] : [id]));
   const done = async () => {
@@ -226,33 +251,62 @@ export function Dispatch() {
     await reload();
   };
 
-  /** Plans the run and locks it straight away: the dispatcher picked the driver, so it's a commitment. */
+  /**
+   * Plans the run and locks it straight away: the dispatcher picked the driver, so it's a commitment.
+   * It waits for the server ("Assigning…"); when someone else got there first, the console reloads
+   * and says what changed instead of a bare conflict.
+   */
   const assign = async (driverId: string, taskIds: string[], override?: string) => {
     setBlocked(null);
-    let protectedDriver = false;
+    setAssigning(driverId);
+    let refused: unknown = null;
     const ok = await action.run(async () => {
       try {
         const { id } = await api<{ id: string }>("POST", "/dispatch/runs", { driverId, taskIds, ...(override ? { override: true, reason: override } : {}) });
         await api("POST", `/dispatch/runs/${id}/actions`, { action: "LOCK", version: 1 });
         return true;
       } catch (e) {
-        protectedDriver = isProtection(e);
+        refused = e;
         throw e;
       }
     });
-    if (protectedDriver) setBlocked({ driverId, taskIds });
     if (ok) await done();
-    else await reload();
+    else if (isProtection(refused)) {
+      setBlocked({ driverId, taskIds });
+      await reload();
+    } else {
+      const before = data.tasks;
+      const fresh = await refetch();
+      const why = refused instanceof ApiError && refused.status === 409 && fresh ? assignConflict(taskIds, driverId, before, fresh) : null;
+      if (why?.kind === "order_assigned") action.setError(t("Order {order} was assigned moments ago. We've refreshed the queue.", { order: why.order }));
+      else if (why?.kind === "order_gone") action.setError(t("Order {order} left the queue moments ago. We've refreshed it.", { order: why.order }));
+      else if (why?.kind === "driver_on_run") action.setError(t("{driver} was assigned to another run moments ago. We've refreshed the drivers.", { driver: why.driver }));
+      else if (why?.kind === "driver_away") action.setError(t("{driver} became unavailable moments ago. We've refreshed the drivers.", { driver: why.driver }));
+      else if (refused instanceof ApiError && isStale(refused.status, refused.message)) action.setError(t(STALE));
+    }
+    setAssigning(null);
   };
+  /** Any other change: a "someone else changed it first" answer is already fixed by the reload, so it says so. */
+  const change = (fn: () => Promise<unknown>) =>
+    void action
+      .run(async () => {
+        try {
+          return await fn();
+        } catch (e) {
+          throw e instanceof ApiError && isStale(e.status, e.message) ? new Error(t(STALE)) : e;
+        }
+      })
+      .then(reload);
   const act: PanelActions = {
     busy: action.busy,
+    assigning,
     mayAssign,
     assign: (driverId, taskIds) => void assign(driverId, taskIds),
-    kitchen: (x, a) => void action.run(() => api("POST", `/dispatch/tasks/${x.task.id}/kitchen`, { action: a, version: x.task.version })).then(reload),
-    pin: (taskId, a, why) => void action.run(() => api("POST", `/dispatch/tasks/${taskId}/pin`, { action: a, ...(why ? { reason: why } : {}) })).then(reload),
-    decideMove: (m, a) => void action.run(() => api("POST", `/dispatch/location-updates/${m.id}/actions`, { action: a })).then(reload),
-    startShift: (d) => void action.run(() => api("POST", `/dispatch/drivers/${d.driver.id}/shifts`, { branchId })).then(reload),
-    shiftAction: (d, a) => void action.run(() => api("POST", `/dispatch/shifts/${d.shift!.id}/actions`, { action: a })).then(reload),
+    kitchen: (x, a) => change(() => api("POST", `/dispatch/tasks/${x.task.id}/kitchen`, { action: a, version: x.task.version })),
+    pin: (taskId, a, why) => change(() => api("POST", `/dispatch/tasks/${taskId}/pin`, { action: a, ...(why ? { reason: why } : {}) })),
+    decideMove: (m, a) => change(() => api("POST", `/dispatch/location-updates/${m.id}/actions`, { action: a })),
+    startShift: (d) => change(() => api("POST", `/dispatch/drivers/${d.driver.id}/shifts`, { branchId })),
+    shiftAction: (d, a) => change(() => api("POST", `/dispatch/shifts/${d.shift!.id}/actions`, { action: a })),
   };
 
   const fleet = fleetSummary(data.tasks, data.drivers, now, data.points.runs);
@@ -295,6 +349,8 @@ export function Dispatch() {
       </div>
 
       {action.error && !blocked && <Notice kind="error">{action.error}</Notice>}
+      {/* A reload that failed keeps what was last loaded on screen; the connection chip shows its age. */}
+      {error && <Notice kind="warning">{error}</Notice>}
       {blocked && (
         <div className="notice notice-warning stack" role="alert">
           <span>{t("Lending {driver} would leave their home branch with fewer drivers than it keeps in reserve.", { driver: blockedDriver?.name ?? t("this driver") })}</span>
@@ -308,7 +364,7 @@ export function Dispatch() {
             >
               <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("Why it's needed")} aria-label={t("Why it's needed")} required />
               <button className="primary" disabled={action.busy || !reason.trim()}>
-                {t("Assign anyway")}
+                {assigning ? t("Assigning…") : t("Assign anyway")}
               </button>
               <button type="button" className="ghost" onClick={() => setBlocked(null)}>
                 {t("Cancel")}
@@ -336,6 +392,7 @@ export function Dispatch() {
           points={data.points}
           tasks={data.tasks}
           drivers={data.drivers}
+          positions={positions}
           branchId={branchId}
           branchName={(id) => {
             // Brand and branch on the pin ("Mabroom · Dokki"), so the map says whose kitchen it is.

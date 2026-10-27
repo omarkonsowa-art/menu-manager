@@ -2,28 +2,41 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ApiError } from "./api";
 import { locale, t, tr } from "./i18n";
 
-/** Load data for a screen, with loading and error state, and a way to reload after a change. */
+/**
+ * Load data for a screen, with loading and error state, and a way to reload after a change. When
+ * loads overlap, only the newest one counts. `refetch` is reload resolving with what it loaded
+ * (undefined when it failed or a newer load overtook it).
+ */
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const latest = useRef(0);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const run = useCallback(load, deps);
-  const reload = useCallback(async () => {
+  const refetch = useCallback(async (): Promise<T | undefined> => {
+    const mine = ++latest.current;
     setLoading(true);
     try {
-      setData(await run());
+      const d = await run();
+      if (mine !== latest.current) return undefined;
+      setData(d);
       setError(null);
+      return d;
     } catch (e) {
-      setError(tr(e instanceof Error ? e.message : String(e)));
+      if (mine === latest.current) setError(tr(e instanceof Error ? e.message : String(e)));
+      return undefined;
     } finally {
-      setLoading(false);
+      if (mine === latest.current) setLoading(false);
     }
   }, [run]);
+  const reload = useCallback(async () => {
+    await refetch();
+  }, [refetch]);
   useEffect(() => {
     void reload();
   }, [reload]);
-  return { data, error, loading, reload, setData };
+  return { data, error, loading, reload, refetch, setData };
 }
 
 /** Run an action from a button: tracks busy state and shows the server's message on failure. */
