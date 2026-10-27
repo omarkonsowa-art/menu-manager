@@ -14,6 +14,7 @@ import { Menus } from "./pages/Menus";
 import { MenuHours } from "./pages/MenuHours";
 import { Promotions } from "./pages/Promotions";
 import { Design } from "./pages/Design";
+import { BrandKitPage } from "./pages/BrandKit";
 import { Banners } from "./pages/Banners";
 import { ApprovalDetail, Approvals } from "./pages/Approvals";
 import { QrCodes } from "./pages/QrCodes";
@@ -159,6 +160,7 @@ function DashboardApp() {
         <Route path="/brands/:brandId/offers" element={<Promotions />} />
         <Route path="/brands/:brandId/design" element={<Design />} />
         <Route path="/brands/:brandId/banners" element={<Banners />} />
+        <Route path="/brands/:brandId/branding" element={<BrandKitPage />} />
         <Route path="/brands/:brandId/bulk" element={<Bulk />} />
         <Route path="/brands/:brandId/delivery-prices" element={<DeliveryPrices />} />
         <Route path="/brands/:brandId/translations" element={<Translations />} />

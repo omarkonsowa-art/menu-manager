@@ -55,6 +55,7 @@ const BRAND_SCOPE: Record<string, string> = {
   offers: "All branches",
   design: "All branches",
   banners: "All branches",
+  branding: "All branches",
   branches: "All branches",
   compare: "All branches",
   publish: "All branches",
@@ -198,13 +199,16 @@ export function RestaurantShell() {
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/menus`}><NavIcon name="menus" /><span className="nav-label">{t("Menus")}</span></NavLink>}
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/offers`}><NavIcon name="offers" /><span className="nav-label">{t("Promotions")}</span></NavLink>}
               {can("catalog.view") && (
-                <NavLink className="has-sub" data-open={section === "design" || section === "banners"} to={`/brands/${brand.id}/design`}>
+                <NavLink className="has-sub" data-open={section === "design" || section === "banners" || section === "branding"} to={`/brands/${brand.id}/design`}>
                   <NavIcon name="design" /><span className="nav-label">{t("Menu Design")}</span>
                   <span className="nav-caret" aria-hidden />
                 </NavLink>
               )}
               {can("catalog.view") && (
-                <NavSub open={section === "design" || section === "banners"}>
+                <NavSub open={section === "design" || section === "banners" || section === "branding"}>
+                  <NavLink className="sub" to={`/brands/${brand.id}/branding`}>
+                    {t("Branding")}
+                  </NavLink>
                   <NavLink className="sub" to={`/brands/${brand.id}/banners`}>
                     {t("Banners")}
                   </NavLink>
@@ -336,6 +340,8 @@ function ScopeLine({ scope, section, brandName, branchName }: { scope: "master" 
         ? t("Changes here become the default for every branch unless that branch has an override.")
         : section === "design"
           ? t("Applies across {brand} branches. Guests see design changes only after Publish design.", { brand: brandName })
+          : section === "branding"
+            ? t("Kept for every {brand} branch. Nothing here changes a menu until Menu Design uses it.", { brand: brandName })
           : t("Applies across {brand} branches. Each branch shows changes after it publishes.", { brand: brandName })}
     </p>
   );

@@ -267,6 +267,13 @@
       "when": 1793096491266,
       "tag": "0037_orders_scheduled_for",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1793128304361,
+      "tag": "0038_brand_kit",
+      "breakpoints": true
     }
   ]
 }

@@ -43,7 +43,7 @@ function hslToRgb(h: number, s: number, l: number): Rgb {
  * A color swatch that opens a picker in the page: a square and a hue bar to pick by eye, and the
  * same color as HEX, RGB and HSL, all shown at once so any of them can be typed in.
  */
-export function ColorField({ value, onChange, label, onOpen }: { value: string; onChange: (hex: string) => void; label: string; onOpen?: () => void }) {
+export function ColorField({ value, onChange, label, onOpen, swatches }: { value: string; onChange: (hex: string) => void; label: string; onOpen?: () => void; swatches?: Swatch[] }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -72,12 +72,19 @@ export function ColorField({ value, onChange, label, onOpen }: { value: string; 
           {hex}
         </bdi>
       </button>
-      {open && <ColorPanel value={hex} onChange={onChange} label={label} />}
+      {open && <ColorPanel value={hex} onChange={onChange} label={label} swatches={swatches} />}
     </div>
   );
 }
 
-function ColorPanel({ value, onChange, label }: { value: string; onChange: (hex: string) => void; label: string }) {
+/** A colour offered in the picker, such as one from the brand kit. */
+export interface Swatch {
+  name: string;
+  hex: string;
+  palette?: string;
+}
+
+function ColorPanel({ value, onChange, label, swatches }: { value: string; onChange: (hex: string) => void; label: string; swatches?: Swatch[] }) {
   // Hue and saturation live here too, so dragging through grey or black doesn't lose them.
   const [hsv, setHsv] = useState(() => rgbToHsv(toRgb(value)));
   const shown = toHex(hsvToRgb(...hsv));
@@ -111,6 +118,21 @@ function ColorPanel({ value, onChange, label }: { value: string; onChange: (hex:
       >
         <span className="color-knob" style={{ left: `${hsv[1] * 100}%`, top: `${(1 - hsv[2]) * 100}%`, background: value }} />
       </div>
+      {!!swatches?.length && (
+        <div className="color-swatches" role="group" aria-label={t("Brand colours")}>
+          {swatches.map((w) => (
+            <button
+              key={w.hex}
+              type="button"
+              className={`color-swatch${w.hex === value.toUpperCase() ? " on" : ""}`}
+              style={{ background: w.hex }}
+              title={[w.palette, w.name, w.hex].filter(Boolean).join(" · ")}
+              aria-label={t("{name}: {hex}", { name: w.name || w.palette || t("Brand colours"), hex: w.hex })}
+              onClick={() => pickHsv(rgbToHsv(toRgb(w.hex)))}
+            />
+          ))}
+        </div>
+      )}
       <input className="hue" type="range" min={0} max={359} value={Math.round(hsv[0])} aria-label={t("Hue")} onChange={(e) => pickHsv([Number(e.target.value), hsv[1], hsv[2]])} />
       <div className="color-formats">
         <span className="color-format">HEX</span>

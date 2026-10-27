@@ -1,0 +1,1 @@
+ALTER TABLE "core"."brands" ADD COLUMN "brand_kit" jsonb;

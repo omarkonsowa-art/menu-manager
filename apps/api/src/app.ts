@@ -42,6 +42,7 @@ import { registerPlaceRoutes } from "./places";
 import { registerOptionRoutes } from "./routes/options";
 import { registerTranslationRoutes } from "./routes/translations";
 import { registerMediaRoutes } from "./routes/media";
+import { registerBrandKitRoutes } from "./routes/brand-kit";
 import { registerCatalogRoutes, internalRef } from "./routes/catalog";
 import { registerDispatchRoutes } from "./routes/dispatch";
 import { registerDispatchMapRoutes } from "./routes/dispatch-maps";
@@ -148,6 +149,7 @@ export function createApi(deps: ApiDeps) {
   registerOptionRoutes(app, deps);
   registerTranslationRoutes(app, deps);
   registerMediaRoutes(app, deps);
+  registerBrandKitRoutes(app, deps);
   registerCatalogRoutes(app, deps);
   registerDispatchRoutes(app, deps);
   registerDispatchMapRoutes(app, deps);
