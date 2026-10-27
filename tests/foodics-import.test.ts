@@ -108,6 +108,18 @@ describe("Foodics import with modifiers", () => {
   type Group = { id: string; kind: string; name: { en: string; ar: string }; min?: number | null; max?: number | null; options: { name: { en: string; ar: string }; price: number }[] };
   let plus: string;
 
+  it("names the slot and file of a file put under the wrong export", async () => {
+    const form = new FormData();
+    const add = (slot: string, name: string, as = name) => form.set(slot, new File([readFileSync(fileURLToPath(new URL(`./${name}`, import.meta.url)))], as));
+    add("products", files.products);
+    add("modifiers", files.productModifiers, "Foodics product modifier exprt.csv");
+    const res = await api.request(`/api/brands/${seed.brandId}/imports`, { method: "POST", body: form, headers: { authorization: `Bearer ${ownerToken}` } });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string; fileProblems: { slot: string; fileName: string; looksLike: string }[] };
+    expect(body.fileProblems).toEqual([expect.objectContaining({ slot: "modifiers", fileName: "Foodics product modifier exprt.csv", looksLike: "productModifiers" })]);
+    expect(body.error).toMatch(/Modifiers/);
+  });
+
   it("offers each repeated choice once, picking as many as the copies together", async () => {
     plus = (await owner<{ id: string }>("POST", `/brands/${seed.brandId}/products`, { nameEn: "Mabroom Plus", nameAr: "مبروم بلاس", price: 39000 })).id;
     const form = new FormData();
