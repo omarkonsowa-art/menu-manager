@@ -435,6 +435,10 @@ export function Design() {
                   value={draft.branding.logo?.branchSize ?? 12}
                   onChange={(e) => setBranding({ logo: { ...draft.branding.logo, branchSize: Number(e.target.value) } })}
                 />
+                <label className="check">
+                  <input type="checkbox" checked={!!draft.branding.logo?.branchBold} onChange={(e) => setBranding({ logo: { ...draft.branding.logo, branchBold: e.target.checked } })} />
+                  {t("Bold")}
+                </label>
                 <span className="muted small">{t("{n}px. The branch name shows under the header.", { n: draft.branding.logo?.branchSize ?? 11.5 })}</span>
               </div>
             </section>

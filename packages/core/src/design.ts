@@ -223,6 +223,8 @@ export interface LogoSettings {
   padding?: number;
   /** Text size of the branch name under the header, in px. Missing: 11.5. */
   branchSize?: number;
+  /** The branch name in bold. Missing: the header's own weight. */
+  branchBold?: boolean;
 }
 
 export const LOGO_HEIGHT = { min: 32, max: 128, default: 52 } as const;
@@ -479,11 +481,12 @@ export function designProblems(d: DesignDraft): { problems: string[]; warnings: 
   const lg = b.logo;
   if (lg !== undefined && lg !== null && (typeof lg !== "object" || Array.isArray(lg))) problems.push("logo must be an object");
   else if (lg) {
-    for (const k of Object.keys(lg)) if (!["darkUrl", "iconUrl", "align", "height", "padding", "branchSize"].includes(k)) problems.push(`Unknown logo setting "${k}"`);
+    for (const k of Object.keys(lg)) if (!["darkUrl", "iconUrl", "align", "height", "padding", "branchSize", "branchBold"].includes(k)) problems.push(`Unknown logo setting "${k}"`);
     if (!asset(lg.darkUrl)) problems.push("logo.darkUrl must be an https URL, an uploaded image, or null");
     if (!asset(lg.iconUrl)) problems.push("logo.iconUrl must be an https URL, an uploaded image, or null");
     if (lg.align !== undefined && !(lg.align in LOGO_ALIGN)) problems.push("logo.align must be left, center or right");
     if (lg.height !== undefined && !(Number.isInteger(lg.height) && lg.height >= LOGO_HEIGHT.min && lg.height <= LOGO_HEIGHT.max)) problems.push(`logo.height must be a whole number from ${LOGO_HEIGHT.min} to ${LOGO_HEIGHT.max}`);
+    if (lg.branchBold !== undefined && typeof lg.branchBold !== "boolean") problems.push("logo.branchBold must be true or false");
     if (lg.branchSize !== undefined && !(Number.isInteger(lg.branchSize) && lg.branchSize >= BRANCH_NAME_SIZE.min && lg.branchSize <= BRANCH_NAME_SIZE.max)) problems.push(`logo.branchSize must be a whole number from ${BRANCH_NAME_SIZE.min} to ${BRANCH_NAME_SIZE.max}`);
     if (lg.padding !== undefined && !(Number.isInteger(lg.padding) && lg.padding >= 0 && lg.padding <= LOGO_PADDING.max)) problems.push(`logo.padding must be a whole number from 0 to ${LOGO_PADDING.max}`);
   }
@@ -572,6 +575,7 @@ export function designTokens(design: Pick<BrandDesign, "branding">, scheme: "lig
   if (lg?.height !== undefined && lg.height !== LOGO_HEIGHT.default) out["--logo-height"] = `${lg.height}px`;
   if (lg?.padding) out["--logo-pad"] = `${lg.padding}px`;
   if (lg?.branchSize) out["--branch-size"] = `${lg.branchSize}px`;
+  if (lg?.branchBold) out["--branch-weight"] = "700";
   // With a dark version, each scheme says which of the two logos shows (both are on the page).
   if (lg?.darkUrl && b.logoUrl) {
     const dark = scheme === "dark" && !!b.dark;

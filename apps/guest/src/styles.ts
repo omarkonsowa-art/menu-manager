@@ -65,7 +65,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .wordmark .en{font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:var(--char-muted);font-weight:600}
 .skewer{margin-top:12px;width:100%;height:18px;display:block}
 .menus{font-size:11.5px;color:var(--char-muted);text-align:right;margin-top:2px}
-.branch{font-size:var(--branch-size,11.5px);color:var(--char-muted);opacity:.8;text-align:right;margin-top:6px;letter-spacing:.02em}
+.branch{font-size:var(--branch-size,11.5px);font-weight:var(--branch-weight);color:var(--char-muted);opacity:.8;text-align:right;margin-top:6px;letter-spacing:.02em}
 
 .lang{position:relative;isolation:isolate;display:inline-flex;border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:3px;gap:2px;color:inherit;flex:none;text-decoration:none}
 .lang .thumb{position:absolute;z-index:2;overflow:hidden;pointer-events:none;box-shadow:0 1px 3px rgba(0,0,0,.35);top:3px;bottom:3px;left:0;width:0;border-radius:999px;background:var(--on-char);transition:transform var(--toggle-time) var(--swap-ease),width var(--toggle-time) var(--swap-ease)}
