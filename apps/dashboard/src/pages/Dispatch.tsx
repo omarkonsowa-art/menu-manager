@@ -11,6 +11,7 @@ import { DispatchQueue } from "./DispatchQueue";
 import type { MapSetup } from "./dispatchBasemap";
 import { assignConflict, createPositions, createRefresher, isStale, positionFrom, type Positions } from "./dispatchLive";
 import { alertLevel, fleetSummary, type DispatchDriver, type DispatchException, type DispatchTask, type MapPoints } from "./dispatchModel";
+import { bestPairs, type Batches } from "./dispatchRecommend";
 
 export type { DispatchDriver, DispatchTask } from "./dispatchModel";
 
@@ -144,6 +145,9 @@ function Metric({ label, value, tone }: { label: string; value: number | string;
 /** Clock for countdowns on the cards; the data itself changes through the live socket. */
 const TICK_MS = 15_000;
 
+/** An assignment: orders for a driver, on a new run or added to the driver's run. */
+type Plan = { driverId: string; taskIds: string[]; runId?: string };
+
 /** The protected-driver warning from the server ("This would leave the driver's home branch with 0 of its 1 protected driver"). */
 const isProtection = (e: unknown) => e instanceof ApiError && e.status === 409 && e.message.startsWith("This would leave the driver's home branch");
 /** In place of the server's "Someone else changed this first. Refresh and try again.", once the console has reloaded. */
@@ -161,7 +165,7 @@ export function Dispatch() {
   const { can } = useSession();
   const branch = branches.find((b) => b.id === branchId);
   const { data, error, reload, refetch } = useLoad(async () => {
-    const [tasks, drivers, moves, feedback, exceptions, settings, points] = await Promise.all([
+    const [tasks, drivers, moves, feedback, exceptions, settings, points, batches] = await Promise.all([
       get<DispatchTask[]>(`/dispatch/branches/${branchId}/tasks`),
       get<DispatchDriver[]>(`/dispatch/branches/${branchId}/drivers`),
       get<LocationUpdate[]>(`/dispatch/branches/${branchId}/location-updates`),
@@ -169,15 +173,17 @@ export function Dispatch() {
       get<DispatchException[]>(`/dispatch/branches/${branchId}/exceptions`),
       get<Settings>(`/dispatch/branches/${branchId}/settings`),
       get<MapPoints>(`/dispatch/branches/${branchId}/map/points`),
+      // Batch suggestions are a help, not the console: without them the cards just carry no plan.
+      get<Batches>(`/dispatch/branches/${branchId}/batches`).catch(() => null),
     ]);
-    return { tasks, drivers, moves, feedback, exceptions, settings, points, at: new Date() };
+    return { tasks, drivers, moves, feedback, exceptions, settings, points, pairs: bestPairs(batches?.proposals ?? []), at: new Date() };
   }, [branchId]);
   // The street map's setup changes only with the deployment, so it loads once per branch, apart from the live data.
   const mapSetup = useLoad(() => get<MapSetup>(`/dispatch/branches/${branchId}/map`).catch(() => null), [branchId]);
   const [picked, setPicked] = useState<string[]>([]);
   const [selection, setSelection] = useSelection();
   const [folded, setFolded] = useState(rememberedFold);
-  const [blocked, setBlocked] = useState<{ driverId: string; taskIds: string[] } | null>(null);
+  const [blocked, setBlocked] = useState<Plan | null>(null);
   const [reason, setReason] = useState("");
   /** The driver an assignment is waiting on the server for. */
   const [assigning, setAssigning] = useState<string | null>(null);
@@ -251,19 +257,34 @@ export function Dispatch() {
     await reload();
   };
 
+  /** Sends the plan: a new run, locked straight away, or the order added to the driver's run in Crumb's stop order. */
+  const send = async ({ driverId, taskIds, runId }: Plan, override?: string) => {
+    const why = override ? { override: true, reason: override } : {};
+    if (!runId) {
+      const { id } = await api<{ id: string }>("POST", "/dispatch/runs", { driverId, taskIds, ...why });
+      await api("POST", `/dispatch/runs/${id}/actions`, { action: "LOCK", version: 1 });
+      return;
+    }
+    const { run } = await get<{ run: { version: number } }>(`/dispatch/runs/${runId}`);
+    await api("POST", `/dispatch/runs/${runId}/tasks`, { taskId: taskIds[0], version: run.version, ...why });
+    // The arrival time Crumb showed assumed its best stop order, so the run takes that order too.
+    const seq = await get<{ version: number; changed: boolean; recommended: { stopIds: string[] } }>(`/dispatch/runs/${runId}/sequence`);
+    if (seq.changed) await api("PUT", `/dispatch/runs/${runId}/stops`, { stopIds: seq.recommended.stopIds, version: seq.version });
+  };
+
   /**
    * Plans the run and locks it straight away: the dispatcher picked the driver, so it's a commitment.
    * It waits for the server ("Assigning…"); when someone else got there first, the console reloads
    * and says what changed instead of a bare conflict.
    */
-  const assign = async (driverId: string, taskIds: string[], override?: string) => {
+  const assign = async (plan: Plan, override?: string) => {
+    const { driverId, taskIds } = plan;
     setBlocked(null);
     setAssigning(driverId);
     let refused: unknown = null;
     const ok = await action.run(async () => {
       try {
-        const { id } = await api<{ id: string }>("POST", "/dispatch/runs", { driverId, taskIds, ...(override ? { override: true, reason: override } : {}) });
-        await api("POST", `/dispatch/runs/${id}/actions`, { action: "LOCK", version: 1 });
+        await send(plan, override);
         return true;
       } catch (e) {
         refused = e;
@@ -272,12 +293,14 @@ export function Dispatch() {
     });
     if (ok) await done();
     else if (isProtection(refused)) {
-      setBlocked({ driverId, taskIds });
+      setBlocked(plan);
       await reload();
     } else {
       const before = data.tasks;
       const fresh = await refetch();
-      const why = refused instanceof ApiError && refused.status === 409 && fresh ? assignConflict(taskIds, driverId, before, fresh) : null;
+      let why = refused instanceof ApiError && refused.status === 409 && fresh ? assignConflict(taskIds, driverId, before, fresh) : null;
+      // Joining a run means the driver is busy by design; only a change to the order explains a refusal.
+      if (plan.runId && why && "driver" in why) why = null;
       if (why?.kind === "order_assigned") action.setError(t("Order {order} was assigned moments ago. We've refreshed the queue.", { order: why.order }));
       else if (why?.kind === "order_gone") action.setError(t("Order {order} left the queue moments ago. We've refreshed it.", { order: why.order }));
       else if (why?.kind === "driver_on_run") action.setError(t("{driver} was assigned to another run moments ago. We've refreshed the drivers.", { driver: why.driver }));
@@ -301,7 +324,9 @@ export function Dispatch() {
     busy: action.busy,
     assigning,
     mayAssign,
-    assign: (driverId, taskIds) => void assign(driverId, taskIds),
+    mayBatch,
+    assign: (driverId, taskIds) => void assign({ driverId, taskIds }),
+    join: (driverId, runId, taskId) => void assign({ driverId, taskIds: [taskId], runId }),
     kitchen: (x, a) => change(() => api("POST", `/dispatch/tasks/${x.task.id}/kitchen`, { action: a, version: x.task.version })),
     pin: (taskId, a, why) => change(() => api("POST", `/dispatch/tasks/${taskId}/pin`, { action: a, ...(why ? { reason: why } : {}) })),
     decideMove: (m, a) => change(() => api("POST", `/dispatch/location-updates/${m.id}/actions`, { action: a })),
@@ -359,7 +384,7 @@ export function Dispatch() {
               className="row-end inline"
               onSubmit={(e) => {
                 e.preventDefault();
-                void assign(blocked.driverId, blocked.taskIds, reason.trim());
+                void assign(blocked, reason.trim());
               }}
             >
               <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("Why it's needed")} aria-label={t("Why it's needed")} required />
@@ -383,6 +408,7 @@ export function Dispatch() {
           selected={selectedOrder}
           picked={picked}
           moved={new Set(data.moves.map((m) => m.deliveryTaskId))}
+          pairs={data.pairs}
           canPick={(x) => mayAssign && x.task.deliveryState === "planning"}
           onSelect={(id) => select({ kind: "order", id })}
           onPick={togglePick}

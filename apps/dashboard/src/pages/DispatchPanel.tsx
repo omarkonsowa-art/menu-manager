@@ -4,6 +4,8 @@ import { locale, t, tn } from "../i18n";
 import { money } from "../ui";
 import { orderRef, slaText } from "./DispatchQueue";
 import { isFree, readyInMinutes, type DispatchDriver, type DispatchException, type DispatchTask, type DriverStatus, type Rescue } from "./dispatchModel";
+import { CrumbMark, CrumbRecommends } from "./DispatchRecommend";
+import type { BatchProposal } from "./dispatchRecommend";
 
 /** Mirrors PIN_MAX_ATTEMPTS in @crumb/dispatch: past it, only a dispatcher can finish the order. */
 const PIN_MAX_ATTEMPTS = 5;
@@ -92,7 +94,11 @@ export interface PanelActions {
   /** The driver an assignment is waiting on, whose button reads "Assigning…". */
   assigning: string | null;
   mayAssign: boolean;
+  /** Building batches: more than one order on a run, or adding to a driver's run. */
+  mayBatch: boolean;
   assign: (driverId: string, taskIds: string[]) => void;
+  /** Adds the order to the driver's run, in the stop order Crumb planned. */
+  join: (driverId: string, runId: string, taskId: string) => void;
   kitchen: (x: DispatchTask, act: "START_PREPARATION" | "MARK_READY") => void;
   pin: (taskId: string, act: "REQUIRE" | "WAIVE", why?: string) => void;
   decideMove: (m: LocationUpdate, act: "APPROVE" | "REJECT") => void;
@@ -140,7 +146,7 @@ function DriverChoice({ drivers, taskIds, branchId, act }: { drivers: DispatchDr
   );
 }
 
-function OrderPanel({ x, drivers, moves, picked, branchId, now, act }: { x: DispatchTask; drivers: DispatchDriver[]; moves: LocationUpdate[]; picked: string[]; branchId: string; now: Date; act: PanelActions }) {
+function OrderPanel({ x, tasks, drivers, moves, pair, stamp, picked, branchId, now, act }: { x: DispatchTask; tasks: DispatchTask[]; drivers: DispatchDriver[]; moves: LocationUpdate[]; pair: BatchProposal | undefined; stamp: number; picked: string[]; branchId: string; now: Date; act: PanelActions }) {
   const [skipWhy, setSkipWhy] = useState<string | null>(null);
   const readyIn = readyInMinutes(x, now);
   const tone = x.sla?.state === "warning" ? "warn" : x.sla?.state === "critical" || x.sla?.state === "late" ? "danger" : undefined;
@@ -191,6 +197,26 @@ function OrderPanel({ x, drivers, moves, picked, branchId, now, act }: { x: Disp
         {instructions && <Line label={t("From the customer")}>{instructions}</Line>}
         {x.task.customerComingAt && <p className="small"><span className="pill ok">{t("Customer is coming")}</span></p>}
       </Block>
+
+      {/* One order: Crumb's plan, with the plain driver list as the fallback. Several picked: the dispatcher's own batch. */}
+      {x.task.deliveryState === "planning" && x.queue !== "scheduled" && taskIds.length === 1 && (
+        <section className="ld-block ld-crumb">
+          <h3>
+            <CrumbMark /> {t("Crumb recommends")}
+          </h3>
+          <CrumbRecommends
+            taskId={x.task.id}
+            stamp={stamp}
+            pair={pair}
+            refOf={(id) => {
+              const o = tasks.find((y) => y.task.id === id);
+              return o ? orderRef(o) : `#${id.slice(-6)}`;
+            }}
+            act={act}
+            fallback={act.mayAssign && <DriverChoice drivers={drivers} taskIds={taskIds} branchId={branchId} act={act} />}
+          />
+        </section>
+      )}
 
       {moves.map((m) => (
         <div key={m.id} className="ld-block ld-attention small stack">
@@ -253,8 +279,8 @@ function OrderPanel({ x, drivers, moves, picked, branchId, now, act }: { x: Disp
           ))}
       </Block>
 
-      {act.mayAssign && x.task.deliveryState === "planning" && (
-        <Block title={taskIds.length > 1 ? tn(taskIds.length, "Assign {n} order", "Assign {n} orders") : t("Assign a driver")}>
+      {act.mayAssign && x.task.deliveryState === "planning" && taskIds.length > 1 && (
+        <Block title={tn(taskIds.length, "Assign {n} order", "Assign {n} orders")}>
           <DriverChoice drivers={drivers} taskIds={taskIds} branchId={branchId} act={act} />
         </Block>
       )}
@@ -420,6 +446,10 @@ export interface PanelData {
   moves: LocationUpdate[];
   feedback: Feedback[];
   exceptions: DispatchException[];
+  /** Crumb's batch for each order that pairs well with another. */
+  pairs: Map<string, BatchProposal>;
+  /** When the console last loaded, so a recommendation reloads with it. */
+  at: Date;
 }
 
 export type Selection = { kind: "order" | "driver"; id: string } | null;
@@ -488,7 +518,19 @@ export function DispatchPanel(props: {
         </button>
       </div>
       {order ? (
-        <OrderPanel key={order.task.id} x={order} drivers={data.drivers} moves={data.moves.filter((m) => m.deliveryTaskId === order.task.id)} picked={picked} branchId={branchId} now={now} act={act} />
+        <OrderPanel
+          key={order.task.id}
+          x={order}
+          tasks={data.tasks}
+          drivers={data.drivers}
+          moves={data.moves.filter((m) => m.deliveryTaskId === order.task.id)}
+          pair={data.pairs.get(order.task.id)}
+          stamp={data.at.getTime()}
+          picked={picked}
+          branchId={branchId}
+          now={now}
+          act={act}
+        />
       ) : driver ? (
         <DriverPanel d={driver} picked={picked} branchId={branchId} now={now} act={act} />
       ) : (
