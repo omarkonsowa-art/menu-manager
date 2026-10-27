@@ -52,7 +52,11 @@ export interface PosItemMatch extends PosTarget {
 export interface PosPreviewItem {
   code: string;
   name: string;
+  /** Set when the POS keeps English names (Foodics). */
+  nameEn?: string;
+  categoryCode: string;
   categoryName: string;
+  categoryNameEn?: string;
   /** option: the item is a choice of other items (bread, sides, weights). */
   role: "dish" | "option";
   match: PosItemMatch | null;
@@ -60,9 +64,17 @@ export interface PosPreviewItem {
   suggestions: (PosTarget & { score: number })[];
   /** Minor units, by channel then branch id. */
   prices: Record<string, Record<string, number>>;
+  /**
+   * A dish with no match is added as a new dish on accept unless the person says otherwise. True
+   * when nothing in the catalog looks like it; when something does, the person decides.
+   */
+  create?: boolean;
 }
 
-/** Choices a matched dish has in the POS but not in the catalog yet; accepting adds them. */
+/** Prefix of a new dish's productId in newGroups: the dish is created from the item with this code on accept. */
+export const NEW_DISH = "new:";
+
+/** Choices a matched or new dish has in the POS but not in the catalog yet; accepting adds them. */
 export interface PosNewGroup {
   itemCode: string;
   productId: string;
@@ -140,7 +152,10 @@ export function buildPosPreview(menu: PosMenu, lists: PosListMapping[], brandBra
   const out: PosPreviewItem[] = items.map((i) => ({
     code: i.code,
     name: i.name,
+    ...(i.nameEn ? { nameEn: i.nameEn } : {}),
+    categoryCode: i.categoryCode,
     categoryName: catName.get(i.categoryCode) ?? "",
+    ...(catNameEn.has(i.categoryCode) ? { categoryNameEn: catNameEn.get(i.categoryCode)! } : {}),
     role: choiceCats.has(i.categoryCode) ? "option" : "dish",
     match: null,
     suggestions: [],
@@ -205,12 +220,15 @@ export function buildPosPreview(menu: PosMenu, lists: PosListMapping[], brandBra
   }
   suggest("option");
 
-  // Choices the POS gives a matched dish that the catalog dish doesn't have yet.
+  // Dishes the catalog doesn't have: added on accept, unless something similar is here and the person should pick.
+  for (const it of out) if (!it.match && it.role === "dish") it.create = !it.suggestions.length && !itemByCode.get(it.code)!.hidden;
+
+  // Choices the POS gives a matched or new dish that the catalog dish doesn't have yet.
   const newGroups: PosNewGroup[] = [];
   for (const it of out) {
     const m = it.match;
-    if (!m || m.optionId || it.role !== "dish") continue;
-    const dish = dishById.get(m.productId)!;
+    if (it.role !== "dish" || m?.optionId) continue;
+    const dish = m ? dishById.get(m.productId)! : { id: `${NEW_DISH}${it.code}`, options: [] as CatalogOptionRef[] };
     for (const cat of itemByCode.get(it.code)!.choiceCategories) {
       const opts = out.filter((o) => itemByCode.get(o.code)!.categoryCode === cat);
       // A single forced choice ("خبز") tells the guest nothing.

@@ -30,7 +30,7 @@ let ownerToken: string;
 let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
 let job: { id: string; kind: string; preview: PosImportPreview };
 
-type Catalog = { products: { id: string; name: { en: string; ar: string }; price: number | null }[] };
+type Catalog = { products: { id: string; name: { en: string; ar: string }; price: number | null }[]; categories: { name: { en: string; ar: string }; productIds: string[] }[] };
 const dish = (c: Catalog, ar: string) => c.products.find((p) => p.name.ar === ar)!;
 const item = (code: string) => job.preview.items.find((i) => i.code === code);
 
@@ -64,8 +64,8 @@ describe("Foodics POS import", () => {
     expect(item("p2")).toBeUndefined();
     // Inactive products are matched like any other, as Deyafa's hidden items are.
     expect(item("p3")).toMatchObject({ match: { how: "name" } });
-    // Unknown products are listed for review, never created.
-    expect(item("p4")!.match).toBeNull();
+    // Unknown products are proposed as new dishes, for the person to confirm.
+    expect(item("p4")).toMatchObject({ match: null, create: true, nameEn: "Something New" });
   });
 
   it("applies the prices: master price and Breadfast prices at every branch", async () => {
@@ -74,7 +74,15 @@ describe("Foodics POS import", () => {
     const after = await owner<Catalog>("GET", `/brands/${seed.brandId}/catalog`);
     expect(dish(after, "شوربة خضار").price).toBe(8200);
     expect(dish(after, "شوربة عدس").price).toBe(12000);
-    expect(after.products.length).toBe(before.products.length);
+    // The unknown product is added, in an "Other" section, at both branches the file prices it for.
+    expect(after.products.length).toBe(before.products.length + 1);
+    const added = dish(after, "صنف لا يوجد في المنيو");
+    expect(added).toMatchObject({ name: { en: "Something New", ar: "صنف لا يوجد في المنيو" }, price: 1000 });
+    expect(after.categories.find((c) => c.name.en === "Other")!.productIds).toContain(added.id);
+    for (const b of [seed.branchA, seed.branchB]) {
+      const rows = await owner<{ id: string; active: boolean; priceOverride: number | null }[]>("GET", `/branches/${b.id}/products`);
+      expect(rows.find((r) => r.id === added.id)).toMatchObject({ active: true, priceOverride: null });
+    }
     for (const b of [seed.branchA, seed.branchB]) {
       const r = await owner<{ rows: { productId: string; optionId: string; prices: Record<string, number> }[] }>("GET", `/branches/${b.id}/channel-prices`);
       expect(r.rows.find((x) => x.productId === dish(after, "شوربة خضار").id && !x.optionId)!.prices.breadfast).toBe(9500);
@@ -132,5 +140,73 @@ describe("Foodics import with modifiers", () => {
     const priceOf = (sku: string) => out.split("\n").filter((l) => l.includes(`,${sku},`)).map((l) => l.split(`,${sku},`)[1]!.split(",")[0]);
     for (const sku of ["sk-1136-1", "1136-2", "1136-3", "1136-6"]) expect(priceOf(sku)).toEqual(["60"]);
     expect(priceOf("sk-1119")).toEqual(["0"]);
+  });
+});
+
+describe("Foodics first import into an empty brand", () => {
+  const files = { products: "foodics-sample.csv", categories: "foodics-categories.csv", modifiers: "foodics-modifiers.csv", modifierOptions: "foodics-modifier-options.csv", productModifiers: "foodics-product-modifiers.csv" };
+  type Full = { products: { id: string; name: { en: string; ar: string }; price: number | null; optionGroups: { name: { en: string }; min?: number | null; max?: number | null; options: unknown[] }[] }[]; categories: { name: { en: string; ar: string }; productIds: string[] }[] };
+  let brandId: string;
+  let branchIds: string[];
+  const upload = async () => {
+    const form = new FormData();
+    for (const [slot, name] of Object.entries(files)) form.set(slot, new File([readFileSync(fileURLToPath(new URL(`./${name}`, import.meta.url)))], name));
+    return owner<typeof job>("POST", `/brands/${brandId}/imports`, form);
+  };
+  const plusCode = "a28623e1-8fc6-4439-98ee-d00f269f1d39";
+  const skipped = "a2d2c879-5450-40a3-ad27-3954e68eb4b8"; // Schweppes Gold Peach
+
+  beforeAll(async () => {
+    brandId = (await owner<{ id: string }>("POST", "/brands", { slug: "mabroom-new", nameEn: "Mabroom New", nameAr: "مبروم جديد" })).id;
+    branchIds = [];
+    for (const slug of ["new-a", "new-b"]) branchIds.push((await owner<{ id: string }>("POST", `/brands/${brandId}/branches`, { slug, nameEn: slug, nameAr: slug })).id);
+  });
+
+  it("proposes every active product as a new dish, with its choices", async () => {
+    job = await upload();
+    const dishes = job.preview.items.filter((i) => i.role === "dish");
+    expect(dishes.length).toBeGreaterThan(5);
+    expect(dishes.every((i) => !i.match)).toBe(true);
+    // Products switched off in Foodics are left for the person to add if they want.
+    expect(dishes.filter((i) => !i.create).map((i) => i.name)).toContain("حواوشي مبروم او جي");
+    expect(dishes.filter((i) => i.create).length).toBeGreaterThan(20);
+    const plus = job.preview.newGroups.filter((g) => g.productId === `new:${plusCode}`);
+    expect(plus.map((g) => g.nameEn)).toEqual(["Dips", "Sandwich", "Chips (Box 4)", "Drinks", "Dessert"]);
+  });
+
+  it("adds the dishes the person keeps, in the POS sections, on at every branch", async () => {
+    const keep = job.preview.items.filter((i) => i.create && i.code !== skipped).map((i) => i.code);
+    const r = await owner<{ created: number; categoriesCreated: number; groupsAdded: number }>("POST", `/imports/${job.id}/accept`, { create: keep });
+    expect(r.created).toBe(keep.length);
+    expect(r.categoriesCreated).toBeGreaterThan(0);
+    expect(r.groupsAdded).toBeGreaterThan(4);
+    const catalog = await owner<Full>("GET", `/brands/${brandId}/catalog`);
+    expect(catalog.products).toHaveLength(keep.length);
+    expect(catalog.products.find((p) => p.name.ar === "شويبس جولد خوخ")).toBeUndefined();
+    // Sold on Breadfast only: no dine-in price yet, and its Breadfast price kept.
+    const plus = catalog.products.find((p) => p.name.en === "Mabroom Plus")!;
+    expect(plus.price).toBeNull();
+    const channel = await owner<{ rows: { productId: string; optionId: string; prices: Record<string, number> }[] }>("GET", `/branches/${branchIds[0]}/channel-prices`);
+    expect(channel.rows.find((x) => x.productId === plus.id && !x.optionId)!.prices.breadfast).toBe(39500);
+    expect(plus.optionGroups.find((g) => g.name.en === "Sandwich")).toMatchObject({ min: 4, max: 4 });
+    // Every dish sits in a section named like its Foodics category.
+    const placed = new Set(catalog.categories.flatMap((c) => c.productIds));
+    expect(catalog.products.every((p) => placed.has(p.id))).toBe(true);
+    for (const b of branchIds) {
+      const rows = await owner<{ id: string; active: boolean }[]>("GET", `/branches/${b}/products`);
+      expect(rows.every((r) => r.active)).toBe(true);
+    }
+  });
+
+  it("only offers what's new the next time, and never adds a dish twice", async () => {
+    job = await upload();
+    const proposed = job.preview.items.filter((i) => i.create).map((i) => i.code);
+    expect(proposed).toEqual([skipped]);
+    expect(job.preview.items.filter((i) => i.role === "dish" && i.match).every((i) => i.match!.how === "pos_ref")).toBe(true);
+    expect(job.preview.items.filter((i) => i.match).length).toBeGreaterThan(20);
+    const r = await owner<{ created: number; groupsAdded: number }>("POST", `/imports/${job.id}/accept`, {});
+    expect(r).toMatchObject({ created: 1, groupsAdded: 0 });
+    const catalog = await owner<Full>("GET", `/brands/${brandId}/catalog`);
+    expect(catalog.products.filter((p) => p.name.ar === "شويبس جولد خوخ")).toHaveLength(1);
   });
 });

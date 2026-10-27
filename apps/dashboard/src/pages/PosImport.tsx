@@ -18,6 +18,9 @@ const CHANNELS: Record<string, string> = {
   mrsool: "Mrsool",
 };
 const NOT_ON_MENU = "";
+const NEW_DISH = "new";
+/** newGroups name a dish this import adds as "new:<item code>". */
+const NEW_PREFIX = "new:";
 const enc = (x: PosTarget) => (x.optionId ? `${x.productId}/${x.optionId}` : x.productId);
 const dec = (v: string): PosTarget | null => {
   if (!v) return null;
@@ -44,6 +47,8 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
   const [job, setJob] = useState(initial);
   const [links, setLinks] = useState<Record<string, PosTarget | null>>({});
   const [skipGroups, setSkipGroups] = useState<Set<string>>(new Set());
+  // Item code → add it as a new dish or not, where the person changed the preview's proposal.
+  const [create, setCreate] = useState<Record<string, boolean>>({});
   const { busy, error, run } = useAction();
   const catalog = useLoad(() => get<Catalog>(`/brands/${brandId}/catalog`), [brandId]);
   const p = job.preview;
@@ -70,8 +75,15 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
   }, [catalog.data]);
 
   const chosen = (it: Item) => (it.code in links ? links[it.code]! : it.match);
+  const adding = (it: Item) => it.role === "dish" && !chosen(it) && (it.code in create ? create[it.code]! : !!it.create);
   const suggested = p.items.filter((i) => i.match?.how === "suggested");
-  const unmatched = p.items.filter((i) => !i.match);
+  // Choices offered with a dish come in under "Choices to add", not one by one.
+  const inGroups = new Set(p.newGroups.flatMap((g) => g.options.map((o) => o.code)));
+  const unmatched = p.items.filter((i) => !i.match && !(i.role === "option" && inGroups.has(i.code)));
+  const newDishes = p.items.filter(adding);
+  const itemByCode = new Map(p.items.map((i) => [i.code, i]));
+  // A new dish's choices only count while the dish is being added.
+  const groupsShown = p.newGroups.filter((g) => !g.productId.startsWith(NEW_PREFIX) || adding(itemByCode.get(g.productId.slice(NEW_PREFIX.length))!));
   const confident = p.items.filter((i) => i.match && i.match.how !== "suggested");
   const groupKey = (g: PosImportJob["preview"]["newGroups"][number]) => `${g.itemCode}:${g.categoryCode}`;
 
@@ -108,11 +120,12 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
   };
 
   const accept = async () => {
-    const groups = p.newGroups.map(groupKey).filter((k) => !skipGroups.has(k));
+    const groups = groupsShown.map(groupKey).filter((k) => !skipGroups.has(k));
     const r = await run(() =>
       api<PosAcceptResult>("POST", `/imports/${job.id}/accept`, {
         links,
         groups,
+        create: newDishes.map((i) => i.code),
       }),
     );
     if (r) onDone(r);
@@ -120,6 +133,7 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
 
   const dishChoices = (it: Item) => (
     <>
+      {it.role === "dish" && <option value={NEW_DISH}>{t("Add as a new dish")}</option>}
       <option value={NOT_ON_MENU}>{t("Not on our menu")}</option>
       {it.suggestions.length > 0 && (
         <optgroup label={t("Closest names")}>
@@ -210,6 +224,10 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
     </div>
   );
 
+  const newName = (code: string) => {
+    const it = itemByCode.get(code)!;
+    return `${nm({ nameEn: it.nameEn ?? it.name, nameAr: it.name })} (${t("new")})`;
+  };
   const brandName = (branchId: string) => nm(brands.find((b) => b.id === branches.find((x) => x.id === branchId)?.brandId));
 
   return (
@@ -248,7 +266,10 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
           <strong>{suggested.length}</strong> {t("to check")}
         </div>
         <div>
-          <strong>{unmatched.length}</strong> {t("not on our menu")}
+          <strong>{newDishes.length}</strong> {t("new dishes")}
+        </div>
+        <div>
+          <strong>{unmatched.length - newDishes.length}</strong> {t("not on our menu")}
         </div>
       </div>
       {p.stats.lists === 0 && <Notice kind="warning">{t("No price list is assigned to this brand's branches yet, so no prices will change.")}</Notice>}
@@ -281,25 +302,36 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
       )}
 
       {unmatched.length > 0 && (
-        <details>
-          <summary>{tn(unmatched.length, "{n} POS item isn't on our menu", "{n} POS items aren't on our menu")}</summary>
-          <p className="muted small">{t("Nothing is created for these. If one is a dish we have under another name, pick it and its prices are imported too.")}</p>
+        <>
+          <h3>{tn(unmatched.length, "{n} POS item isn't on our menu yet", "{n} POS items aren't on our menu yet")}</h3>
+          <p className="muted small">
+            {t("New dishes are added with their section, names, prices and choices, and switched on at the branches that sell them. If one is a dish we have under another name, pick it instead; pick \"Not on our menu\" to leave it out.")}
+          </p>
           <ul className="plain-list">
             {unmatched.map((it) => (
               <li key={it.code}>
                 <span className="grow">
-                  <span dir="rtl">{it.name}</span>{" "}
+                  <span dir="rtl">{it.name}</span>
+                  {it.nameEn && <span> · {it.nameEn}</span>}{" "}
                   <small className="muted">
-                    {it.categoryName} · {priceRange(it)}
+                    {nm({ nameEn: it.categoryNameEn ?? it.categoryName, nameAr: it.categoryName })} · {priceRange(it)}
                   </small>
                 </span>
-                <Select value={chosen(it) ? enc(chosen(it)!) : NOT_ON_MENU} onChange={(e) => setLinks((x) => ({ ...x, [it.code]: dec(e.target.value) }))} aria-label={t("Dish")}>
+                <Select
+                  value={chosen(it) ? enc(chosen(it)!) : adding(it) ? NEW_DISH : NOT_ON_MENU}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setCreate((x) => ({ ...x, [it.code]: v === NEW_DISH }));
+                    setLinks((x) => ({ ...x, [it.code]: v === NEW_DISH ? null : dec(v) }));
+                  }}
+                  aria-label={t("Dish")}
+                >
                   {dishChoices(it)}
                 </Select>
               </li>
             ))}
           </ul>
-        </details>
+        </>
       )}
 
       {(p.duplicates ?? []).length > 0 && (
@@ -353,7 +385,7 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
         </>
       )}
 
-      {p.newGroups.length > 0 && (
+      {groupsShown.length > 0 && (
         <>
           <h3>{t("Choices to add")}</h3>
           <p className="muted small">
@@ -362,7 +394,7 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
               : t("The POS offers these choices with dishes that have none here yet. Their names are in Arabic only; add English names in the catalog.")}
           </p>
           <ul className="plain-list">
-            {p.newGroups.map((g) => (
+            {groupsShown.map((g) => (
               <li key={groupKey(g)}>
                 <label className="pos-pick">
                   <input
@@ -377,7 +409,7 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
                       })
                     }
                   />
-                  <strong>{label({ productId: g.productId })}</strong> <span dir="rtl">{g.nameAr}</span>
+                  <strong>{g.productId.startsWith(NEW_PREFIX) ? newName(g.itemCode) : label({ productId: g.productId })}</strong> <span dir="rtl">{g.nameAr}</span>
                   {g.minChoices !== null && g.minChoices > 1 && g.minChoices === g.maxChoices && <small className="muted">{tn(g.minChoices, "pick {n}", "pick {n}")}</small>}
                   <small className="muted" dir="rtl">
                     {g.options.map((o) => o.nameAr).join("، ")}
