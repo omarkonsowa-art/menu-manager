@@ -449,6 +449,7 @@ export interface PosImportJob {
       nameEn?: string;
       categoryName: string;
       categoryNameEn?: string;
+      imageUrl?: string;
       role: "dish" | "option";
       match: (PosTarget & { how: "pos_ref" | "name" | "suggested"; score: number }) | null;
       suggestions: (PosTarget & { score: number })[];
@@ -490,6 +491,11 @@ export interface PosAcceptResult {
   groupsAdded: number;
   created: number;
   categoriesCreated: number;
+  /** Dishes with no photo whose POS item has one, for the dashboard to copy. */
+  photos: { productId: string; url: string }[];
+  /** Filled in by the dashboard after copying them. */
+  photosAdded?: number;
+  photosFailed?: number;
   notOnBranch: number;
 }
 

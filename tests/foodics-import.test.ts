@@ -148,6 +148,7 @@ describe("Foodics first import into an empty brand", () => {
   type Full = { products: { id: string; name: { en: string; ar: string }; price: number | null; optionGroups: { name: { en: string }; min?: number | null; max?: number | null; options: unknown[] }[] }[]; categories: { name: { en: string; ar: string }; productIds: string[] }[] };
   let brandId: string;
   let branchIds: string[];
+  let photo: { productId: string; url: string };
   const upload = async () => {
     const form = new FormData();
     for (const [slot, name] of Object.entries(files)) form.set(slot, new File([readFileSync(fileURLToPath(new URL(`./${name}`, import.meta.url)))], name));
@@ -176,7 +177,11 @@ describe("Foodics first import into an empty brand", () => {
 
   it("adds the dishes the person keeps, in the POS sections, on at every branch", async () => {
     const keep = job.preview.items.filter((i) => i.create && i.code !== skipped).map((i) => i.code);
-    const r = await owner<{ created: number; categoriesCreated: number; groupsAdded: number }>("POST", `/imports/${job.id}/accept`, { create: keep });
+    const r = await owner<{ created: number; categoriesCreated: number; groupsAdded: number; photos: { productId: string; url: string }[] }>("POST", `/imports/${job.id}/accept`, { create: keep });
+    // Every new dish whose Foodics product has a photo is offered for copying.
+    expect(r.photos.length).toBeGreaterThan(20);
+    expect(r.photos.every((p) => p.url.startsWith("https://foodics-console-production.s3.eu-west-1.amazonaws.com/"))).toBe(true);
+    photo = r.photos[0]!;
     expect(r.created).toBe(keep.length);
     expect(r.categoriesCreated).toBeGreaterThan(0);
     expect(r.groupsAdded).toBeGreaterThan(4);
@@ -208,5 +213,31 @@ describe("Foodics first import into an empty brand", () => {
     expect(r).toMatchObject({ created: 1, groupsAdded: 0 });
     const catalog = await owner<Full>("GET", `/brands/${brandId}/catalog`);
     expect(catalog.products.filter((p) => p.name.ar === "شويبس جولد خوخ")).toHaveLength(1);
+  });
+
+  it("hands the dashboard a Foodics photo, and nothing from anywhere else", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+    const asked: string[] = [];
+    const photos = createApi({
+      db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer: new MemoryMailer(), appBaseUrl: "http://app.local",
+      photoFetch: (async (url: string) => (asked.push(url), new Response(png))) as unknown as typeof fetch,
+    });
+    const get = (url: string) => photos.request(`/api/products/${photo.productId}/pos-photo?url=${encodeURIComponent(url)}`, { headers: { authorization: `Bearer ${ownerToken}` } });
+    const ok = await get(photo.url);
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("content-type")).toBe("image/png");
+    expect(new Uint8Array(await ok.arrayBuffer())).toEqual(png);
+    for (const bad of ["http://foodics-console-production.s3.eu-west-1.amazonaws.com/a.jpg", "https://evil.example/a.jpg", "https://169.254.169.254/latest", "https://foodics-x.s3.amazonaws.com.evil.example/a.jpg"]) expect((await get(bad)).status).toBe(400);
+    expect(asked).toEqual([photo.url]);
+  });
+
+  it("doesn't offer photos for dishes that already have one, or when the person says no", async () => {
+    await owner("PATCH", `/products/${photo.productId}`, { imageUrl: "https://example.com/own.jpg" });
+    job = await upload();
+    const r = await owner<{ photos: { productId: string }[] }>("POST", `/imports/${job.id}/accept`, {});
+    expect(r.photos.map((p) => p.productId)).not.toContain(photo.productId);
+    expect(r.photos.length).toBeGreaterThan(20);
+    job = await upload();
+    expect((await owner<{ photos: unknown[] }>("POST", `/imports/${job.id}/accept`, { photos: false })).photos).toEqual([]);
   });
 });

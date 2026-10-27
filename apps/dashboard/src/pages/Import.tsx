@@ -330,6 +330,8 @@ export function Import() {
           {posDone.provider === "foodics"
             ? t("Foodics imported: {created} new dishes, {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.", { created: posDone.created ?? 0, linked: posDone.linked, prices: posDone.priceChanges.length, branch: posDone.branchPrices, channel: posDone.channelPrices, groups: posDone.groupsAdded })
             : t("Deyafa imported: {created} new dishes, {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.", { created: posDone.created ?? 0, linked: posDone.linked, prices: posDone.priceChanges.length, branch: posDone.branchPrices, channel: posDone.channelPrices, groups: posDone.groupsAdded })}{" "}
+          {!!posDone.photosAdded && `${tn(posDone.photosAdded, "{n} photo copied from Foodics.", "{n} photos copied from Foodics.")} `}
+          {!!posDone.photosFailed && `${tn(posDone.photosFailed, "{n} photo couldn't be copied; add it on the dish.", "{n} photos couldn't be copied; add them on the dishes.")} `}
           <PublishLink brandId={brandId!} />
         </Notice>
       )}

@@ -57,6 +57,8 @@ export interface PosPreviewItem {
   categoryCode: string;
   categoryName: string;
   categoryNameEn?: string;
+  /** Link to the item's photo in the POS (Foodics). */
+  imageUrl?: string;
   /** option: the item is a choice of other items (bread, sides, weights). */
   role: "dish" | "option";
   match: PosItemMatch | null;
@@ -156,6 +158,7 @@ export function buildPosPreview(menu: PosMenu, lists: PosListMapping[], brandBra
     categoryCode: i.categoryCode,
     categoryName: catName.get(i.categoryCode) ?? "",
     ...(catNameEn.has(i.categoryCode) ? { categoryNameEn: catNameEn.get(i.categoryCode)! } : {}),
+    ...(i.imageUrl ? { imageUrl: i.imageUrl } : {}),
     role: choiceCats.has(i.categoryCode) ? "option" : "dish",
     match: null,
     suggestions: [],

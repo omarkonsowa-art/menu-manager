@@ -7,7 +7,7 @@ import { loadBranchStates, loadCatalog, getBranchProduct, getBranchWithBrand } f
 import { nextRestock } from "./restock";
 import { forgetNextRelease } from "./release-timer";
 import { acceptImport, createImportJob } from "./imports";
-import { acceptPosImport, createPosImport, exportPos, mergePosImport, remapPosImport, type PosAcceptBody } from "./pos";
+import { acceptPosImport, createPosImport, exportPos, fetchPosPhoto, mergePosImport, remapPosImport, type PosAcceptBody } from "./pos";
 import { FOODICS_FILE_KINDS, POS_ADAPTERS, bundleFoodics, detectPos, packFoodics, type FoodicsBundle, type FoodicsFileKind, type PosMerges, type PosProvider } from "@menu/importer";
 import { DEFAULT_AI_CONFIG, aiBudget, createAiImportJob, creditsFor, estimateAiImport, importContext, mediaTypeOf } from "./ai-import";
 import { draftSnapshot, publishAvailability } from "./publish";
@@ -248,6 +248,18 @@ export function createApi(deps: ApiDeps) {
     const body = await c.req.json<{ merges?: PosMerges }>();
     if (!body.merges || typeof body.merges !== "object") throw new HTTPException(400, { message: "Send the merges" });
     return c.json(await mergePosImport(db, deps.store, c.req.param("id"), body.merges, actorOf(p)));
+  });
+
+  /**
+   * A dish's photo as the POS keeps it (?url=, a Foodics image link from an accepted import), for
+   * the dashboard to resize and upload as the dish's photo like any other.
+   */
+  app.get("/products/:id/pos-photo", async (c) => {
+    const p = merchant(c);
+    const t = await productTarget(db, p, c.req.param("id"));
+    demand(p, ["catalog.edit", "media.upload"], t);
+    const { bytes, contentType } = await fetchPosPhoto(c.req.query("url") ?? "", deps.photoFetch);
+    return c.body(bytes as Uint8Array<ArrayBuffer>, 200, { "content-type": contentType, "cache-control": "no-store" });
   });
 
   /**

@@ -35,6 +35,8 @@ export interface ApiDeps {
   trackBaseUrl?: string;
   /** Crumb Dispatch live updates (apps/dispatch-live). Missing: nothing is pushed and sockets answer 503. */
   live?: LiveUpdates;
+  /** Fetches POS photos (Foodics image links) for copying into dish photos. Default: global fetch. */
+  photoFetch?: typeof fetch;
 }
 
 export type AppEnv = { Variables: { principal: Principal | null; sessionToken: string | null } };

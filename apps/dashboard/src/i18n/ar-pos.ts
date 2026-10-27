@@ -47,6 +47,20 @@ export const POS: Dictionary = {
   "New dishes are added with their section, names, prices and choices, and switched on at the branches that sell them. If one is a dish we have under another name, pick it instead; pick \"Not on our menu\" to leave it out.":
     "تُضاف الأصناف الجديدة بقسمها وأسمائها وأسعارها واختياراتها، وتُفعَّل في الفروع التي تبيعها. إذا كان أحدها صنفًا موجودًا عندنا باسم آخر، اختره بدلًا من ذلك؛ واختر \"غير موجود في المنيو\" لاستبعاده.",
   "Add as a new dish": "إضافة كصنف جديد",
+  "Use the Foodics photos for dishes that don't have one": "استخدام صور فودكس للأصناف التي ليس لها صورة",
+  "Copying photos from Foodics: {done} of {total}…": "جارٍ نسخ الصور من فودكس: {done} من {total}…",
+  "{n} photos copied from Foodics.": {
+    one: "تم نسخ صورة واحدة من فودكس.",
+    two: "تم نسخ صورتين من فودكس.",
+    few: "تم نسخ {n} صور من فودكس.",
+    other: "تم نسخ {n} صورة من فودكس.",
+  },
+  "{n} photos couldn't be copied; add them on the dishes.": {
+    one: "تعذّر نسخ صورة واحدة؛ أضفها من صفحة الصنف.",
+    two: "تعذّر نسخ صورتين؛ أضفهما من صفحات الأصناف.",
+    few: "تعذّر نسخ {n} صور؛ أضفها من صفحات الأصناف.",
+    other: "تعذّر نسخ {n} صورة؛ أضفها من صفحات الأصناف.",
+  },
   "new dishes": "أصناف جديدة",
   new: "جديد",
   "Not on our menu": "غير موجود في المنيو",
