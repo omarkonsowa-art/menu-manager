@@ -4,8 +4,11 @@ import { api, get, type Branch } from "../api";
 import { useConfirm } from "../Confirm";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
-import { locale, nm, t } from "../i18n";
-import { Loading, Notice, useAction, useLoad } from "../ui";
+import { nm, t } from "../i18n";
+import { Loading, money, Notice, useAction, useLoad } from "../ui";
+import { clock, DRIVER_LABEL } from "./DispatchPanel";
+import type { DispatchDriver } from "./dispatchModel";
+import { cashTone, driverRows, localMidnight, type CodExposure, type DriverDay, type DriverRow } from "./dispatchDrivers";
 
 /* ----- what the Dispatch API returns (apps/api/src/dispatch.ts fleetDrivers) ----- */
 
@@ -64,9 +67,10 @@ function BranchChecks({ branches, homeBranchId, value, onChange }: { branches: B
 }
 
 /**
- * Setting up the branch's drivers from the Dispatcher Console: add a driver (a new staff member with
- * their driver app PIN), choose the branches they work from, reset a PIN, take them off the fleet.
- * Needs dispatch.drivers.manage, which any role can be given in Team & Roles.
+ * The branch's drivers (section 13): who's on shift and doing what, their day so far (deliveries,
+ * average time, SLA) and the cash they carry against their limit. With dispatch.drivers.manage it's
+ * also where drivers are set up: add one (a new staff member with their driver app PIN), choose the
+ * branches they work from, reset a PIN, take them off the fleet.
  */
 export function DispatchDrivers() {
   const { branchId = "" } = useParams();
@@ -74,31 +78,29 @@ export function DispatchDrivers() {
   const { can } = useSession();
   const ask = useConfirm();
   const branch = branches.find((b) => b.id === branchId);
-  const allowed = can("dispatch.drivers.manage");
-  const { data, error, reload } = useLoad(async () => (allowed ? get<FleetDriver[]>(`/dispatch/branches/${branchId}/fleet`) : []), [branchId, allowed]);
+  const manage = can("dispatch.drivers.manage");
+  const { data, error, reload } = useLoad(async () => {
+    const [live, days, cod, fleet] = await Promise.all([
+      get<DispatchDriver[]>(`/dispatch/branches/${branchId}/drivers`),
+      // The day's numbers and the cash are extras: without them the table still shows who's working.
+      get<DriverDay[]>(`/dispatch/branches/${branchId}/driver-stats?since=${encodeURIComponent(localMidnight().toISOString())}`).catch(() => []),
+      get<CodExposure[]>(`/dispatch/branches/${branchId}/cod`).catch(() => []),
+      manage ? get<FleetDriver[]>(`/dispatch/branches/${branchId}/fleet`) : Promise.resolve([]),
+    ]);
+    return { rows: driverRows(live, days, cod), fleet };
+  }, [branchId, manage]);
   const blank = (): Draft => ({ name: "", phone: "", homeBranchId: branchId, branchIds: [], vehicle: "motorbike", capacityUnits: 4 });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<{ id: string; branchIds: string[]; vehicle: Vehicle; capacityUnits: number } | null>(null);
   const [issued, setIssued] = useState<Issued | null>(null);
   const action = useAction();
 
-  const back = (
-    <Link className="button ghost" to=".." relative="path">
-      {t("Back to dispatch")}
-    </Link>
-  );
-  if (!allowed)
-    return (
-      <div className="stack">
-        <Notice>{t("Adding and changing drivers needs the permission to manage drivers. Ask an owner to add it to your role in Team & Roles.")}</Notice>
-        <p>{back}</p>
-      </div>
-    );
   if (error) return <Notice kind="error">{error}</Notice>;
   if (!data) return <Loading />;
 
   const branchName = (id: string) => nm(branches.find((b) => b.id === id)) || t("Another branch");
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => d && { ...d, [k]: v });
+  const fleetOf = (id: string) => data.fleet.find((f) => f.driver.id === id);
 
   const create = async () => {
     if (!draft) return;
@@ -145,126 +147,146 @@ export function DispatchDrivers() {
     await reload();
   };
 
-  const on = data.filter((d) => d.driver.active);
-  const off = data.filter((d) => !d.driver.active);
+  const columns = manage ? 7 : 6;
+  const editRow = (f: FleetDriver, e: NonNullable<typeof editing>) => (
+    <tr key={f.driver.id}>
+      <td colSpan={columns}>
+        <form
+          className="stack"
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            void save();
+          }}
+        >
+          <strong>{f.name}</strong>
+          <div className="grid-2">
+            <label>
+              {t("Vehicle")}
+              <select value={e.vehicle} onChange={(ev) => setEditing({ ...e, vehicle: ev.target.value as Vehicle })}>
+                {VEHICLES.map((v) => (
+                  <option key={v.key} value={v.key}>
+                    {t(v.label)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t("Orders per trip")}
+              <input type="number" min={1} max={20} value={e.capacityUnits} onChange={(ev) => setEditing({ ...e, capacityUnits: Number(ev.target.value) })} />
+            </label>
+          </div>
+          <BranchChecks branches={branches} homeBranchId={f.driver.homeBranchId} value={e.branchIds} onChange={(ids) => setEditing({ ...e, branchIds: ids })} />
+          <div className="row-end inline">
+            <button className="primary" disabled={action.busy}>
+              {t("Save")}
+            </button>
+            <button type="button" className="ghost" onClick={() => setEditing(null)}>
+              {t("Cancel")}
+            </button>
+          </div>
+        </form>
+      </td>
+    </tr>
+  );
 
-  const row = (d: FleetDriver) =>
-    editing?.id === d.driver.id ? (
+  const row = ({ live: d, day, cod }: DriverRow) => {
+    const f = fleetOf(d.driver.id);
+    if (f && editing?.id === f.driver.id) return editRow(f, editing);
+    const tone = cashTone(cod);
+    return (
       <tr key={d.driver.id}>
-        <td colSpan={5}>
-          <form
-            className="stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save();
-            }}
-          >
+        <td>
+          <Link to={`/branches/${branchId}?driver=${encodeURIComponent(d.driver.id)}`}>
             <strong>{d.name}</strong>
-            <div className="grid-2">
-              <label>
-                {t("Vehicle")}
-                <select value={editing.vehicle} onChange={(e) => setEditing({ ...editing, vehicle: e.target.value as Vehicle })}>
-                  {VEHICLES.map((v) => (
-                    <option key={v.key} value={v.key}>
-                      {t(v.label)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                {t("Orders per trip")}
-                <input type="number" min={1} max={20} value={editing.capacityUnits} onChange={(e) => setEditing({ ...editing, capacityUnits: Number(e.target.value) })} />
-              </label>
-            </div>
-            <BranchChecks branches={branches} homeBranchId={d.driver.homeBranchId} value={editing.branchIds} onChange={(ids) => setEditing({ ...editing, branchIds: ids })} />
-            <div className="row-end inline">
-              <button className="primary" disabled={action.busy}>
-                {t("Save")}
-              </button>
-              <button type="button" className="ghost" onClick={() => setEditing(null)}>
-                {t("Cancel")}
-              </button>
-            </div>
-          </form>
-        </td>
-      </tr>
-    ) : (
-      <tr key={d.driver.id}>
-        <td>
-          <strong>{d.name}</strong>
-          <span className="muted small block">{d.login?.phone ?? d.phone ?? "—"}</span>
+          </Link>
+          <span className="muted small block">
+            {[d.phone, d.driver.vehicle && vehicleLabel(d.driver.vehicle as Vehicle), t("{n} per trip", { n: d.driver.capacityUnits })].filter(Boolean).join(" · ")}
+          </span>
         </td>
         <td>
-          {branchName(d.driver.homeBranchId)}
-          {d.branchIds.length > 0 && <span className="muted small block">{t("Also {branches}", { branches: d.branchIds.map(branchName).join(", ") })}</span>}
+          <span className={`ld-status status-${d.status}`}>{t(d.returning && d.status === "available" ? "Returning" : DRIVER_LABEL[d.status])}</span>
         </td>
         <td>
-          {vehicleLabel(d.driver.vehicle)}
-          <span className="muted small block">{t("{n} per trip", { n: d.driver.capacityUnits })}</span>
-        </td>
-        <td>
-          {d.login ? (
-            <span className="small">{t("PIN set {date}", { date: new Date(d.login.pinSetAt).toLocaleDateString(locale()) })}</span>
+          {d.shift ? (
+            <>
+              {t(d.shift.state === "on_break" ? "On break" : "On shift")}
+              {d.shift.startedAt && <span className="muted small block num-inline">{t("Since {time}", { time: clock(d.shift.startedAt) })}</span>}
+            </>
           ) : (
-            <span className="pill warn">{t("No PIN yet")}</span>
+            <span className="muted">{t("Off shift")}</span>
           )}
         </td>
         <td>
-          <div className="row-end inline">
-            {d.driver.active ? (
-              <>
-                <button className="ghost small-button" disabled={action.busy} onClick={() => void resetPin(d)}>
-                  {d.login ? t("Reset PIN") : t("Set PIN")}
+          {branchName(d.driver.homeBranchId)}
+          {f && f.branchIds.length > 0 && <span className="muted small block">{t("Also {branches}", { branches: f.branchIds.map(branchName).join(", ") })}</span>}
+          {!f && d.driver.homeBranchId !== branchId && <span className="muted small block">{t("From another branch")}</span>}
+        </td>
+        <td className="num-inline">
+          {day && day.delivered > 0 ? (
+            <>
+              {t("{n} delivered", { n: day.delivered })}
+              <span className="muted small block">
+                {[day.avgMinutes != null && t("Avg {n} min", { n: day.avgMinutes }), day.onTimePct != null && t("SLA {n}%", { n: day.onTimePct })].filter(Boolean).join(" · ")}
+              </span>
+            </>
+          ) : (
+            <span className="muted">{t("None yet")}</span>
+          )}
+        </td>
+        <td className={`num-inline${tone ? ` tone-${tone}` : ""}`}>
+          {cod ? (
+            <>
+              {money(cod.held)}
+              <span className="muted small block">
+                {cod.limit != null ? t("Limit {amount}", { amount: money(cod.limit) }) : t("No limit")}
+                {cod.pending > 0 && ` · ${t("{amount} to collect", { amount: money(cod.pending) })}`}
+              </span>
+            </>
+          ) : (
+            <span className="muted">—</span>
+          )}
+        </td>
+        {manage && (
+          <td>
+            {f && (
+              <div className="row-end inline">
+                {!f.login && <span className="pill warn">{t("No PIN yet")}</span>}
+                <button className="ghost small-button" disabled={action.busy} onClick={() => void resetPin(f)}>
+                  {f.login ? t("Reset PIN") : t("Set PIN")}
                 </button>
-                <button className="ghost small-button" disabled={action.busy} onClick={() => setEditing({ id: d.driver.id, branchIds: d.branchIds, vehicle: d.driver.vehicle, capacityUnits: d.driver.capacityUnits })}>
+                <button className="ghost small-button" disabled={action.busy} onClick={() => setEditing({ id: f.driver.id, branchIds: f.branchIds, vehicle: f.driver.vehicle, capacityUnits: f.driver.capacityUnits })}>
                   {t("Edit")}
                 </button>
-                <button className="ghost small-button" disabled={action.busy} onClick={() => void setActive(d, false)}>
+                <button className="ghost small-button" disabled={action.busy} onClick={() => void setActive(f, false)}>
                   {t("Take off fleet")}
                 </button>
-              </>
-            ) : (
-              <button className="ghost small-button" disabled={action.busy} onClick={() => void setActive(d, true)}>
-                {t("Put back on fleet")}
-              </button>
+              </div>
             )}
-          </div>
-        </td>
+          </td>
+        )}
       </tr>
     );
+  };
 
-  const table = (rows: FleetDriver[]) => (
-    <div className="table-scroll">
-      <table className="table card">
-        <thead>
-          <tr>
-            <th>{t("Driver")}</th>
-            <th>{t("Branches")}</th>
-            <th>{t("Vehicle")}</th>
-            <th>{t("Driver app")}</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>{rows.map(row)}</tbody>
-      </table>
-    </div>
-  );
+  const off = data.fleet.filter((d) => !d.driver.active);
+  const onShift = data.rows.filter((r) => r.live.shift).length;
 
   return (
     <div className="stack">
       <div className="page-head">
         <div>
           <h1>{t("Drivers")}</h1>
-          <p className="muted">{t("Drivers based at {branch} or approved to pick up there. They sign in to the driver app with their phone number and PIN.", { branch: nm(branch) })}</p>
+          <p className="muted">
+            {t("Drivers based at {branch} or approved to pick up there.", { branch: nm(branch) })} {data.rows.length > 0 && t("{n} of {total} on shift.", { n: onShift, total: data.rows.length })}
+          </p>
         </div>
-        <div className="row-end inline">
-          {back}
-          {!draft && (
+        {manage && !draft && (
+          <div className="row-end inline">
             <button className="primary" onClick={() => setDraft(blank())}>
               {t("Add driver")}
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
       {action.error && <Notice kind="error">{action.error}</Notice>}
       {issued && (
@@ -334,12 +356,57 @@ export function DispatchDrivers() {
           </div>
         </form>
       )}
-      {!data.length && !draft && <Notice>{t("No drivers at this branch yet. Add the first one.")}</Notice>}
-      {on.length > 0 && table(on)}
+      {!data.rows.length && !draft && <Notice>{manage ? t("No drivers at this branch yet. Add the first one.") : t("No drivers at this branch yet. Someone who can manage drivers adds them here.")}</Notice>}
+      {data.rows.length > 0 && (
+        <div className="table-scroll">
+          <table className="table card dispatch-drivers">
+            <thead>
+              <tr>
+                <th>{t("Driver")}</th>
+                <th>{t("Now")}</th>
+                <th>{t("Shift")}</th>
+                <th>{t("Branches")}</th>
+                <th>{t("Today")}</th>
+                <th>{t("Cash on delivery")}</th>
+                {manage && <th />}
+              </tr>
+            </thead>
+            <tbody>{data.rows.map(row)}</tbody>
+          </table>
+        </div>
+      )}
       {off.length > 0 && (
         <>
           <h2>{t("Off the fleet")}</h2>
-          {table(off)}
+          <div className="table-scroll">
+            <table className="table card">
+              <thead>
+                <tr>
+                  <th>{t("Driver")}</th>
+                  <th>{t("Branches")}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {off.map((d) => (
+                  <tr key={d.driver.id}>
+                    <td>
+                      <strong>{d.name}</strong>
+                      <span className="muted small block">{d.login?.phone ?? d.phone ?? "—"}</span>
+                    </td>
+                    <td>{branchName(d.driver.homeBranchId)}</td>
+                    <td>
+                      <div className="row-end inline">
+                        <button className="ghost small-button" disabled={action.busy} onClick={() => void setActive(d, true)}>
+                          {t("Put back on fleet")}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { ApiError, api, get } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
@@ -421,11 +421,6 @@ export function Dispatch() {
           {connection === "live" ? t("Live") : connection === "offline" ? t("Offline") : t("Reconnecting…")}
           {connection !== "live" && <span className="ld-live-at">{t("Last update {time}", { time: lastUpdate(data.at) })}</span>}
         </span>
-        {can("dispatch.drivers.manage") && (
-          <Link className="button ghost small-button" to="drivers">
-            {t("Manage drivers")}
-          </Link>
-        )}
       </div>
 
       {action.error && !blocked && <Notice kind="error">{action.error}</Notice>}
