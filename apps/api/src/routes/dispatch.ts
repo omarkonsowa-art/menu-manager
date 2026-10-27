@@ -12,6 +12,7 @@ import { branchExceptions, exceptionAction, exceptionSubject, getException, open
 import { branchBatches, recommendForTask, runSequence } from "../dispatch-recommend";
 import { assertGroup, branchSettings, createPool, getPool, listPools, protectionWarning, putSetting, updatePool, type PoolInput } from "../dispatch-fleet";
 import { searchOrders } from "../dispatch-search";
+import { driverDays } from "../dispatch-stats";
 import { snapshotTravel } from "../dispatch-travel";
 import { assertPhoneFree, issueDriverPin, normalizePhone } from "../dispatch-driver";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
@@ -136,6 +137,16 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const branchId = c.req.param("branchId");
     await demandOn(p, "dispatch.view", [branchId]);
     return c.json(await service(() => branchDrivers(db, orgId, branchId)));
+  });
+
+  /** Each of the branch's drivers' day so far: delivered, average time and SLA, since ?since= (local midnight). */
+  app.get("/dispatch/branches/:branchId/driver-stats", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    await demandOn(p, "dispatch.view", [branchId]);
+    const since = new Date(c.req.query("since") ?? "");
+    if (Number.isNaN(since.getTime())) throw new HTTPException(400, { message: "since must be a date" });
+    return c.json(await service(() => driverDays(db, orgId, branchId, since)));
   });
 
   /**

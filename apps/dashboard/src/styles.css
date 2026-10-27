@@ -1059,6 +1059,15 @@ input, textarea, button.select { border-radius: 11px; box-shadow: var(--well); }
 .dispatch-shell .topbar select { height: 32px; min-height: 0; padding-block: 0; }
 .dispatch-shell .topbar .button, .dispatch-shell .topbar .user-menu { min-height: 0; height: 32px; padding-block: 0; }
 .dispatch-shell .user-menu .who { display: inline; }
+.dispatch-nav { display: inline-flex; gap: 2px; margin-inline-start: 6px; }
+.dispatch-nav a { display: inline-flex; align-items: center; height: 30px; padding-inline: 10px; border-radius: 8px; font-size: 0.86rem; font-weight: 600; color: var(--text-2); text-decoration: none; }
+.dispatch-nav a:hover { background: var(--surface); color: var(--text); }
+.dispatch-nav a.active { background: var(--surface); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.dispatch-drivers td { vertical-align: top; }
+.dispatch-drivers td.tone-warn { color: var(--warn); }
+.dispatch-drivers td.tone-danger { color: var(--danger); font-weight: 600; }
+.num-inline { font-variant-numeric: tabular-nums; }
+
 .dispatch-shell .user-menu .who::after { content: ""; display: inline-block; inline-size: 5px; block-size: 5px; border-inline-end: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); margin-inline-start: 7px; vertical-align: 3px; }
 @media (max-width: 760px) { .topbar::before { content: none; } .topbar::after { border-radius: 0; box-shadow: 0 1px 0 var(--line); } .filters { top: 56px; } }
 

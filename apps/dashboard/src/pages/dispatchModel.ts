@@ -42,7 +42,7 @@ export interface DispatchDriver {
   name: string;
   phone: string | null;
   status: DriverStatus;
-  shift: { id: string; state: "on_shift" | "on_break"; branchId: string } | null;
+  shift: { id: string; state: "on_shift" | "on_break"; branchId: string; startedAt?: string } | null;
   run: { id: string; state: string } | null;
   location?: { lat: number; lng: number; heading: number | null; recordedAt: string } | null;
   /** Free, finished a run within the hour and not back at the branch yet (apps/api branchDrivers). */

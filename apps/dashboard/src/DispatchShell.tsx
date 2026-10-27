@@ -1,4 +1,4 @@
-import { Navigate, Outlet, useNavigate, useParams } from "react-router";
+import { Navigate, NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { get, type Branch, type Brand } from "./api";
 import { useSession } from "./session";
 import { OrgContext, useOrg } from "./Shell";
@@ -29,6 +29,7 @@ function remembered(): string | null {
 export function DispatchShell() {
   const { me, can, signOut } = useSession();
   const navigate = useNavigate();
+  const location = useLocation();
   const { branchId } = useParams();
   const { data, error, reload } = useLoad(async () => {
     const brands = await get<Brand[]>("/brands");
@@ -72,6 +73,9 @@ export function DispatchShell() {
     }
   }
   const current = branches.find((b) => b.id === branchId);
+  // Switching branch keeps the page: Drivers at one branch goes to Drivers at the next.
+  const section = location.pathname.split("/")[3];
+  const go = (id: string) => navigate(`/branches/${id}${section ? `/${section}` : ""}`);
   // Branches of the brand on screen; before one is chosen, all of them.
   const inBrand = current ? branches.filter((b) => b.brandId === current.brandId) : branches;
 
@@ -86,7 +90,7 @@ export function DispatchShell() {
               value={current?.brandId ?? ""}
               onChange={(e) => {
                 const first = branches.find((b) => b.brandId === e.target.value);
-                if (first) navigate(`/branches/${first.id}`);
+                if (first) go(first.id);
               }}
             >
               {!current && <option value="" />}
@@ -100,7 +104,7 @@ export function DispatchShell() {
             </select>
           )}
           {inBrand.length > 1 && (
-            <select aria-label={t("Branch")} value={branchId ?? ""} onChange={(e) => navigate(`/branches/${e.target.value}`)}>
+            <select aria-label={t("Branch")} value={branchId ?? ""} onChange={(e) => go(e.target.value)}>
               {!current && <option value="" />}
               {inBrand.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -108,6 +112,14 @@ export function DispatchShell() {
                 </option>
               ))}
             </select>
+          )}
+          {current && (
+            <nav className="dispatch-nav" aria-label={t("Dispatch pages")}>
+              <NavLink to={`/branches/${current.id}`} end>
+                {t("Live")}
+              </NavLink>
+              <NavLink to={`/branches/${current.id}/drivers`}>{t("Drivers")}</NavLink>
+            </nav>
           )}
           <span className="spacer" />
           <LangSwitch />
