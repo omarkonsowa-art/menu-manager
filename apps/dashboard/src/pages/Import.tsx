@@ -29,6 +29,9 @@ const FOODICS_SLOTS = [
   { kind: "modifiers", label: "Modifiers", hint: "The choice groups." },
   { kind: "modifierOptions", label: "Modifier options", hint: "The choices and their prices." },
   { kind: "productModifiers", label: "Product modifiers", hint: "Which choices each dish offers, and how many to pick." },
+  { kind: "priceTags", label: "Price tags", hint: "Optional: the aggregators' price tags (Talabat, Breadfast…)." },
+  { kind: "priceTagProducts", label: "Price tag products", hint: "Optional: each dish's price under each tag." },
+  { kind: "priceTagOptions", label: "Price tag modifier options", hint: "Optional: each choice's price under each tag." },
 ] as const;
 type FoodicsSlot = (typeof FOODICS_SLOTS)[number]["kind"];
 

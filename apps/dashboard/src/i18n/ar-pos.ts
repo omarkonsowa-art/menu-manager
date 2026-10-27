@@ -106,6 +106,15 @@ export const POS: Dictionary = {
   "The choice groups.": "مجموعات الاختيارات.",
   "The choices and their prices.": "الاختيارات وأسعارها.",
   "Which choices each dish offers, and how many to pick.": "الاختيارات التي يقدمها كل صنف، وكم يختار الضيف منها.",
+  "Price tags": "علامات الأسعار",
+  "Price tag products": "أسعار الأصناف في علامات الأسعار",
+  "Price tag modifier options": "أسعار الاختيارات في علامات الأسعار",
+  "Optional: the aggregators' price tags (Talabat, Breadfast…).": "اختياري: علامات أسعار تطبيقات التوصيل (طلبات، بريد فاست…).",
+  "Optional: each dish's price under each tag.": "اختياري: سعر كل صنف في كل علامة.",
+  "Optional: each choice's price under each tag.": "اختياري: سعر كل اختيار في كل علامة.",
+  "If you imported price tags, their files get each aggregator's current prices too.": "إذا استوردت علامات الأسعار، تُكتب في ملفاتها أيضًا الأسعار الحالية لكل تطبيق توصيل.",
+  "Download price tag products file": "تنزيل ملف أسعار الأصناف في علامات الأسعار",
+  "Download price tag modifier options file": "تنزيل ملف أسعار الاختيارات في علامات الأسعار",
   'The products price is every branch\'s price, and products ending in "- Breadfast" are the Breadfast price of the same dish. Choices Foodics repeats ("1st Sandwich", "2nd Sandwich"…) are offered for merging. You\'ll review everything before anything changes.':
     "سعر الأصناف هو سعر كل الفروع، والأصناف التي تنتهي بـ \"- Breadfast\" هي سعر بريد فاست لنفس الصنف. الاختيارات التي يكررها فودكس (\"1st Sandwich\"، \"2nd Sandwich\"…) تُعرض عليك لدمجها. ستراجع كل شيء قبل أن يتغير أي شيء.",
   "Repeated choices": "اختيارات مكررة",
@@ -148,8 +157,8 @@ export const POS: Dictionary = {
   "Foodics price": "سعر فودكس",
   "The price in this file becomes the dish price at every branch, and branch prices that were the same are cleared. Breadfast prices are kept for exporting back to Foodics; guests always see the dine-in price.":
     "السعر في هذا الملف يصبح سعر الصنف في كل الفروع، وتُحذف أسعار الفروع التي كانت بنفس القيمة. أسعار بريد فاست تُحفظ لتصديرها إلى فودكس مرة أخرى؛ الضيوف يرون دائمًا سعر الصالة.",
-  'Foodics exports one price for all branches, and products ending in "- Breadfast" as the Breadfast price of the same dish.':
-    "فودكس يصدّر سعرًا واحدًا لكل الفروع، والأصناف التي تنتهي بـ \"- Breadfast\" كسعر بريد فاست لنفس الصنف.",
+  'Foodics exports one price for all branches, products ending in "- Breadfast" as the Breadfast price of the same dish, and price tags as an aggregator\'s own prices. Pick the channel each price tag is for.':
+    "فودكس يصدّر سعرًا واحدًا لكل الفروع، والأصناف التي تنتهي بـ \"- Breadfast\" كسعر بريد فاست لنفس الصنف، وعلامات الأسعار كأسعار خاصة بتطبيق توصيل. اختر القناة التي تخص كل علامة سعر.",
   "Excel sheet": "ملف إكسل",
   "Deyafa menu export": "ملف المنيو المصدَّر من ضيافة",
   "PDF or photo": "ملف PDF أو صورة",

@@ -2,8 +2,8 @@ import { normalizeArabic } from "./deyafa/match";
 import { readDeyafaMenu, writeDeyafaPrices, type DeyafaMenu } from "./deyafa/deyafa";
 import { FOODICS_PRICE_LIST, looksLikeFoodics, readFoodicsMenu, writeFoodicsPrices, type FoodicsMenu } from "./foodics/foodics";
 import {
-  readFoodicsCategories, readFoodicsModifierOptions, readFoodicsModifiers, readFoodicsProductModifiers, unpackFoodics,
-  type FoodicsBundle, type FoodicsCategory, type FoodicsPriceFile,
+  readFoodicsCategories, readFoodicsModifierOptions, readFoodicsModifiers, readFoodicsPriceTags, readFoodicsProductModifiers, readFoodicsTagPrices, skuKey, unpackFoodics, writeFoodicsTagPrices,
+  type FoodicsBundle, type FoodicsCategory, type FoodicsPriceFile, type FoodicsTagPrice,
 } from "./foodics/files";
 import { addFoodicsModifiers } from "./foodics/modifiers";
 
@@ -156,19 +156,66 @@ export function foodicsToPosMenu(m: FoodicsMenu, categories: FoodicsCategory[] =
   };
 }
 
-/** Every file of a Foodics import as one menu: products and their prices, category names, and modifiers as choices. */
+/** Every file of a Foodics import as one menu: products and their prices, category names, modifiers as choices, and price tags as channel price lists. */
 export function foodicsBundleToPosMenu(b: FoodicsBundle): PosMenu {
   const products = readFoodicsMenu(b.products!.data);
-  const menu = foodicsToPosMenu(products, b.categories ? readFoodicsCategories(b.categories.data) : []);
-  if (!b.modifierOptions && !b.productModifiers) return menu;
-  return addFoodicsModifiers(
-    menu,
-    products.products,
-    b.modifiers ? readFoodicsModifiers(b.modifiers.data) : [],
-    b.modifierOptions ? readFoodicsModifierOptions(b.modifierOptions.data) : [],
-    b.productModifiers ? readFoodicsProductModifiers(b.productModifiers.data) : [],
-  );
+  let menu = foodicsToPosMenu(products, b.categories ? readFoodicsCategories(b.categories.data) : []);
+  if (b.modifierOptions || b.productModifiers) {
+    menu = addFoodicsModifiers(
+      menu,
+      products.products,
+      b.modifiers ? readFoodicsModifiers(b.modifiers.data) : [],
+      b.modifierOptions ? readFoodicsModifierOptions(b.modifierOptions.data) : [],
+      b.productModifiers ? readFoodicsProductModifiers(b.productModifiers.data) : [],
+    );
+  }
+  const tagPrices = [
+    ...(b.priceTagProducts ? readFoodicsTagPrices(b.priceTagProducts.data, "priceTagProducts") : []),
+    ...(b.priceTagOptions ? readFoodicsTagPrices(b.priceTagOptions.data, "priceTagOptions") : []),
+  ];
+  return tagPrices.length ? addFoodicsPriceTags(menu, foodicsSkus(b), b.priceTags ? readFoodicsPriceTags(b.priceTags.data) : [], tagPrices) : menu;
 }
+
+/** Each item code's Foodics SKU: products (a "- Breadfast" row's SKU stands for its plain dish too) and modifier options. */
+function foodicsSkus(b: FoodicsBundle): Map<string, string> {
+  const products = b.products ? readFoodicsMenu(b.products.data).products : [];
+  const out = new Map<string, string>();
+  // A "- Breadfast" row is its own item only when the file has no plain row for the dish.
+  const plain = new Set(products.filter((p) => !p.channel).map((p) => p.nameEn.toLowerCase()));
+  for (const p of products) if (p.sku && (!p.channel || !plain.has(p.channel.baseName.toLowerCase()))) out.set(p.id, p.sku);
+  for (const o of b.modifierOptions ? readFoodicsModifierOptions(b.modifierOptions.data) : []) if (o.sku) out.set(o.id, o.sku);
+  return out;
+}
+
+/**
+ * A channel from a price tag's names: a known aggregator when one is named ("up-talabat", order tag
+ * "Talabat"), else the tag's own name as a channel for the person to rename in the review.
+ */
+export function priceTagChannel(names: string[]): string {
+  const guessed = guessChannel(names.join(" ").toLowerCase());
+  if (guessed !== "dine_in") return guessed;
+  return names.map((n) => n.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")).find(Boolean)?.slice(0, 32) ?? "price_tag";
+}
+
+/** Price tags as price lists charged at every branch on their own channel, priced by SKU. */
+function addFoodicsPriceTags(menu: PosMenu, skuOf: Map<string, string>, tags: { id: string; nameEn: string; nameAr: string; orderTag: string }[], rows: FoodicsTagPrice[]): PosMenu {
+  const codeOfSku = new Map<string, string>();
+  for (const [code, sku] of skuOf) codeOfSku.set(skuKey(sku), code);
+  const known = new Map(tags.map((t) => [t.id, t]));
+  for (const r of rows) if (!known.has(r.tagId)) known.set(r.tagId, { id: r.tagId, nameEn: r.tagName, nameAr: r.tagNameAr, orderTag: "" });
+  const used = new Set(rows.map((r) => r.tagId));
+  const prices = [...menu.prices];
+  for (const r of rows) {
+    const code = codeOfSku.get(skuKey(r.sku));
+    if (code) prices.push({ listId: r.tagId, itemCode: code, price: r.price });
+  }
+  const lists = [...known.values()]
+    .filter((t) => used.has(t.id))
+    .map((t) => ({ id: t.id, name: `Foodics price tag: ${t.nameEn || t.nameAr}`, allBranches: true, channel: priceTagChannel([t.orderTag, t.nameEn, t.nameAr]) }));
+  return { ...menu, priceLists: [...menu.priceLists, ...lists], prices };
+}
+
+const MISSING: Record<FoodicsPriceFile, string> = { products: "products", modifierOptions: "modifier options", priceTagProducts: "price tag products", priceTagOptions: "price tag modifier options" };
 
 export const POS_ADAPTERS: Record<PosProvider, PosAdapter | null> = {
   deyafa: {
@@ -185,11 +232,14 @@ export const POS_ADAPTERS: Record<PosProvider, PosAdapter | null> = {
     extension: ".csv",
     contentType: "text/csv; charset=utf-8",
     stored: { extension: ".foodics", contentType: "application/octet-stream" },
-    priceFiles: ["products", "modifierOptions"] satisfies FoodicsPriceFile[],
+    priceFiles: ["products", "modifierOptions", "priceTagProducts", "priceTagOptions"] satisfies FoodicsPriceFile[],
     read: (stored) => foodicsBundleToPosMenu(unpackFoodics(stored)),
     write: (stored, changes, file = "products") => {
-      const part = unpackFoodics(stored)[file as FoodicsPriceFile];
-      if (!part) throw new Error(file === "modifierOptions" ? "The last Foodics import had no modifier options file." : "The last Foodics import had no products file.");
+      const bundle = unpackFoodics(stored);
+      const kind = file as FoodicsPriceFile;
+      const part = bundle[kind];
+      if (!part) throw new Error(`The last Foodics import had no ${MISSING[kind]} file.`);
+      if (kind === "priceTagProducts" || kind === "priceTagOptions") return { ...writeFoodicsTagPrices(part.data, kind, changes, foodicsSkus(bundle)), fileName: part.name };
       return { ...writeFoodicsPrices(part.data, changes), fileName: part.name };
     },
   },

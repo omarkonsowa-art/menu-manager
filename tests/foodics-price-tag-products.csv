@@ -1,0 +1,104 @@
+﻿price_tag_id,price_tag_name,price_tag_name_localized,product_name,product_name_localized,product_sku,price
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Kufta (18 cm)","كفتة (١٨ سم)",sk-0001,115
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Cherry Kufta (18 cm)","كفتة كرز (١٨ سم)",sk-0002,115
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Sogo2 Mabroom (18 cm)","سجق مبروم (18 سم)",sk-0003,115
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Shish Tawook (18 cm)","شيش طاووق  (١٨ سم)",sk-0004,115
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Basterma & Cheese (18 cm)","بسطرمة بالجبنة  (١٨ سم)",sk-0005,125
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Mini Hawawshi","ميني حواوشي",sk-0006,115
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Mini Hawawshi Mabroom","ميني حواوشي مبروم",sk-0007,125
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Tarb (18 cm)","طرب (18 سم)",sk-0008,155
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Filetto (18 cm)","فلتو  (١٨ سم)",sk-0009,160
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,Chips,شيبسي,sk-0010,35
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Smoked Tomeya","ثومية مدخنة",sk-0011,17
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Mabroom Sauce","صوص مبروم",sk-0012,17
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,Teheena,طحينة,sk-0013,22
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Pickled Cucumbers","خيار مخلل",sk-0014,15
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Zabady Na3 Na3","زبادي نع نع",sk-0015,62
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Coke Machine","كولا ماشين",sk-0016,45
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Sa7aba Fosdo2","سحابة فستق",sk-0017,40
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Mineral Water","مياه معدنية",sk-1071,17
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Coca Cola Can","كوكا كولا",sk-1072,40
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,Combo,كومبو,sk-1073,65
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Mabroom Combo","كومبو مبروم",sk-1074,80
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Tomeya Spicy","ثومية سبايسي",sk-1079,17
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Coca Cola Zero Can","كوكا كولا زيرو",sk-1082,40
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Sprite Can",سبرايت,sk-1083,40
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Sprite Zero Can","سبرايت زيرو",sk-1084,40
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Fanta Red Apple Can","فانتا تفاح احمر",sk-1085,40
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Fanta Orange Can","فانتا برتقال",sk-1086,40
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Fayrouz Pineapple Can","فيروز اناناس",sk-1087,45
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Fayrouz Apple Can","فيروز تفاح",sk-1088,45
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"No, Thank You",,sk-1090,0
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Mixed Pickles","مخلل مشكل",sk-1095,17
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Lemon Passion Tart","ليمون باشون تارت",sk-1096,50
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Brisket (18 cm)",بريسكت,sk-1097,170
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Shish Mango (18 cm)","شيش مانجو",sk-1098,115
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,Falafel,فلافل,sk-1099,55
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,Avocado,افوكادو,sk-1100,35
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Cherry Mayo","شيري مايونيز",sk-1101,35
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Lamoun Me3asfar","ليمون معصفر",sk-1102,22
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"El Itally",الايطالي,sk-1103,22
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,Mangawy,مانجاوي,sk-1104,35
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,Sakalans,سكلانس,sk-1106,90
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Cherry Sakalans","سكلانس كرز",sk-1107,90
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Tamr w Tehina","تمر وطحينة",sk-1108,90
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Crème Brûlée with Grilled Peach","كريم بروليه بالخوخ المشوي",sk-1109,85
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Mango Cream","مانجو بالكريمة",sk-1110,85
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Mabroom's Banana Caramel","موز كاراميل مبروم",sk-1111,90
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Shata w Lamoun","شطة ولمون",sk-1112,22
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Mabroom 3ala Adak - Breadfast","مبروم علي قدك - بريدفاست",sk-1113,210
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Mabroom Plus - Breadfast","مبروم بلاس - بريدفاست",sk-1135,395
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Lamet Mabroom - Breadfast","لمة مبروم - بريدفاست",sk-1136,580
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Hawawshi OG","حواوشي او جي",sk-1137,145
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,"Hawawshi Mabroom OG","حواوشي مبروم او جي",sk-1138,150
+a2d2587a-4ff6-428a-80e8-0b5c7aa9faff,Breadfast,بريدفاست,Machine,ماشين,sk-1189,45
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Kufta (18 cm)","كفتة (١٨ سم)",sk-0001,120
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Cherry Kufta (18 cm)","كفتة كرز (١٨ سم)",sk-0002,120
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Sogo2 Mabroom (18 cm)","سجق مبروم (18 سم)",sk-0003,120
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Shish Tawook (18 cm)","شيش طاووق  (١٨ سم)",sk-0004,120
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Basterma & Cheese (18 cm)","بسطرمة بالجبنة  (١٨ سم)",sk-0005,130
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Mini Hawawshi","ميني حواوشي",sk-0006,120
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Mini Hawawshi Mabroom","ميني حواوشي مبروم",sk-0007,130
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Tarb (18 cm)","طرب (18 سم)",sk-0008,150
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Filetto (18 cm)","فلتو  (١٨ سم)",sk-0009,165
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,Chips,شيبسي,sk-0010,35
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Smoked Tomeya","ثومية مدخنة",sk-0011,20
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Mabroom Sauce","صوص مبروم",sk-0012,20
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,Teheena,طحينة,sk-0013,20
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Pickled Cucumbers","خيار مخلل",sk-0014,20
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Zabady Na3 Na3","زبادي نع نع",sk-0015,65
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Coke Machine","كولا ماشين",sk-0016,55
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Sa7aba Fosdo2","سحابة فستق",sk-0017,50
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Mineral Water","مياه معدنية",sk-1071,20
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Coca Cola Can","كوكا كولا",sk-1072,45
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,Combo,كومبو,sk-1073,70
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Mabroom Combo","كومبو مبروم",sk-1074,90
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Tomeya Spicy","ثومية سبايسي",sk-1079,20
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Coca Cola Zero Can","كوكا كولا زيرو",sk-1082,45
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Sprite Can",سبرايت,sk-1083,45
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Sprite Zero Can","سبرايت زيرو",sk-1084,45
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Fanta Red Apple Can","فانتا تفاح احمر",sk-1085,45
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Fanta Orange Can","فانتا برتقال",sk-1086,45
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Fayrouz Pineapple Can","فيروز اناناس",sk-1087,50
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Fayrouz Apple Can","فيروز تفاح",sk-1088,50
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"No, Thank You",,sk-1090,0
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Sauces - Box","صوصات بوكس",sk-1094,0
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Mixed Pickles","مخلل مشكل",sk-1095,20
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Lemon Passion Tart","ليمون باشون تارت",sk-1096,60
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Brisket (18 cm)",بريسكت,sk-1097,180
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Shish Mango (18 cm)","شيش مانجو",sk-1098,130
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,Falafel,فلافل,sk-1099,50
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,Avocado,افوكادو,sk-1100,35
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Cherry Mayo","شيري مايونيز",sk-1101,25
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Lamoun Me3asfar","ليمون معصفر",sk-1102,25
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"El Itally",الايطالي,sk-1103,25
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,Mangawy,مانجاوي,sk-1104,35
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,Sakalans,سكلانس,sk-1106,85
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Mango Cream","مانجو بالكريمة",sk-1110,90
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Shata w Lamoun","شطة ولمون",sk-1112,25
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Mabroom 3ala Adak - Breadfast","مبروم علي قدك - بريدفاست",sk-1113,275
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Mabroom Plus - Breadfast","مبروم بلاس - بريدفاست",sk-1135,512.5
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Lamet Mabroom - Breadfast","لمة مبروم - بريدفاست",sk-1136,750
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Hawawshi OG","حواوشي او جي",sk-1137,155
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,"Hawawshi Mabroom OG","حواوشي مبروم او جي",sk-1138,190
+a1d0fcd8-9c49-4679-80cd-93d67c4c4d11,up-talabat,,Machine,ماشين,sk-1189,55

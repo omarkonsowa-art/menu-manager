@@ -18,6 +18,14 @@ const CHANNELS: Record<string, string> = {
   mrsool: "Mrsool",
 };
 const NOT_ON_MENU = "";
+/** The Foodics products file's own price list (FOODICS_PRICE_LIST): always the dine-in price. */
+const FOODICS_OWN_PRICE = "price";
+const channelChoices = (current: string) =>
+  Object.entries({ ...CHANNELS, ...(CHANNELS[current] ? {} : { [current]: current }) }).map(([k, v]) => (
+    <option key={k} value={k}>
+      {t(v)}
+    </option>
+  ));
 const NEW_DISH = "new";
 /** newGroups name a dish this import adds as "new:<item code>". */
 const NEW_PREFIX = "new:";
@@ -182,7 +190,16 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
               {l.allBranches ? (
                 <>
                   <td>{t("All branches")}</td>
-                  <td>{t(CHANNELS[l.channel] ?? l.channel)}</td>
+                  <td>
+                    {/* The products file's own price is the dish price; a price tag or "- Breadfast" list can be any channel. */}
+                    {l.listId === FOODICS_OWN_PRICE ? (
+                      t(CHANNELS[l.channel] ?? l.channel)
+                    ) : (
+                      <Select value={l.channel} disabled={busy} onChange={(e) => void remap(l.listId, { channel: e.target.value })} aria-label={t("Channel")}>
+                        {channelChoices(l.channel)}
+                      </Select>
+                    )}
+                  </td>
                 </>
               ) : (
                 <>
@@ -205,14 +222,7 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
                   </td>
                   <td>
                     <Select value={l.channel} disabled={busy} onChange={(e) => void remap(l.listId, { channel: e.target.value })} aria-label={t("Channel")}>
-                      {Object.entries({
-                        ...CHANNELS,
-                        ...(CHANNELS[l.channel] ? {} : { [l.channel]: l.channel }),
-                      }).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {t(v)}
-                        </option>
-                      ))}
+                      {channelChoices(l.channel)}
                     </Select>
                   </td>
                 </>
@@ -244,7 +254,7 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
       <h3>{t("Price lists")}</h3>
       <p className="muted small">
         {foodics
-          ? t("Foodics exports one price for all branches, and products ending in \"- Breadfast\" as the Breadfast price of the same dish.")
+          ? t("Foodics exports one price for all branches, products ending in \"- Breadfast\" as the Breadfast price of the same dish, and price tags as an aggregator's own prices. Pick the channel each price tag is for.")
           : t("Say which branch and channel each Deyafa price list is for. Lists for other brands' branches are used when importing for that brand.")}
       </p>
       {listTable(mine)}
