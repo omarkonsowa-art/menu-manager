@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import {
-  POS_ADAPTERS, applyMerges, buildPosPreview, combinedPrice, commonPrice, guessChannel, nameTokens, posChoiceCategories,
+  NEW_DISH, POS_ADAPTERS, applyMerges, buildPosPreview, combinedPrice, commonPrice, guessChannel, nameTokens, normalizeArabic, posChoiceCategories,
   type PosMerges, type CatalogDishRef, type CatalogOptionRef, type PosImportPreview, type PosListMapping, type PosMenu, type PosPriceChange, type PosProvider, type PosTarget,
 } from "@menu/importer";
 import { schema, type Db } from "@menu/db";
@@ -15,7 +15,7 @@ import type { MenuStore } from "./store";
  * writes the platform's current prices back into that same file for the POS to load.
  */
 
-const { brands, branches, products, optionGroups, options, branchProducts, branchOptionPrices, importJobs, posFiles, posPriceLists, posCodeAliases, channelPrices } = schema;
+const { brands, branches, products, categories, placements, optionGroups, options, branchProducts, branchOptionPrices, importJobs, posFiles, posPriceLists, posCodeAliases, channelPrices } = schema;
 
 export const DINE_IN = "dine_in";
 
@@ -191,6 +191,8 @@ export interface PosAcceptBody {
   links?: Record<string, PosTarget | null>;
   /** Choice groups to add, as "itemCode:categoryCode". Missing: all of them. */
   groups?: string[];
+  /** Codes of unlinked items to add as new dishes. Missing: the ones the preview proposes (create). */
+  create?: string[];
 }
 
 export interface PosAcceptResult {
@@ -199,6 +201,9 @@ export interface PosAcceptResult {
   branchPrices: number;
   channelPrices: number;
   groupsAdded: number;
+  /** New dishes added from the POS, and the sections made for them. */
+  created: number;
+  categoriesCreated: number;
   /** Prices for branches where the dish isn't on the menu: left alone. */
   notOnBranch: number;
 }
@@ -207,7 +212,9 @@ export interface PosAcceptResult {
  * Apply a POS import. The POS is the source of truth for prices: each dish gets the price most of
  * the brand's branches charge as its master price, other branches get an override, and delivery
  * channel prices are stored per branch. Links (posRef) are saved so the next import and every
- * export find the same dishes. Dishes the POS doesn't list are left alone; nothing is activated.
+ * export find the same dishes. Dishes the POS doesn't list are left alone, and existing dishes are
+ * never activated. POS items with no dish here are added as new dishes (the review says which), in
+ * a section named like the POS category and switched on at the branches the POS sells them at.
  */
 export async function acceptPosImport(db: Db, jobId: string, body: PosAcceptBody, by: AuditActor): Promise<PosAcceptResult> {
   return db.transaction(async (tx) => {
@@ -231,7 +238,7 @@ export async function acceptPosImport(db: Db, jobId: string, body: PosAcceptBody
     const channelNow = new Map(
       branchIds.length ? (await tx.select().from(channelPrices).where(inArray(channelPrices.branchId, branchIds))).map((r) => [`${r.branchId}/${r.channel}/${r.productId}/${r.optionId}`, r.price]) : [],
     );
-    const result: PosAcceptResult = { linked: 0, priceChanges: [], branchPrices: 0, channelPrices: 0, groupsAdded: 0, notOnBranch: 0 };
+    const result: PosAcceptResult = { linked: 0, priceChanges: [], branchPrices: 0, channelPrices: 0, groupsAdded: 0, created: 0, categoriesCreated: 0, notOnBranch: 0 };
 
     // Dish prices as this import leaves them, for options whose POS price includes the dish's.
     const masterNow = new Map(dishes.map((d) => [d.id, d.price ?? 0]));
@@ -310,6 +317,50 @@ export async function acceptPosImport(db: Db, jobId: string, body: PosAcceptBody
       if (!valid(t)) throw new HTTPException(400, { message: `"${it.name}" is linked to a dish that isn't in this brand.` });
       links.push({ it, t, combined: combinedPrice(it.role, t.optionId ? optionById.get(t.optionId)!.kind : undefined) });
     }
+
+    // New dishes: items nobody linked that the person (or the preview) chose to add.
+    const linkedCodes = new Set(links.map((l) => l.it.code));
+    const wantNew = body.create ? new Set(body.create) : new Set(preview.items.filter((i) => i.create).map((i) => i.code));
+    const newItems = preview.items.filter((i) => wantNew.has(i.code) && i.role === "dish" && !linkedCodes.has(i.code));
+    const createdIds = new Map<string, string>();
+    if (newItems.length) {
+      const sections = await tx.select().from(categories).where(and(eq(categories.brandId, brandId), isNull(categories.archivedAt)));
+      const sectionKey = (ar: string, en: string) => normalizeArabic(ar) || en.trim().toLowerCase();
+      const sectionIds = new Map(sections.map((c) => [sectionKey(c.nameAr, c.nameEn), c.id]));
+      let sectionSort = Math.max(-1, ...sections.map((c) => c.sort)) + 1;
+      const placed = sections.length ? await tx.select().from(placements).where(inArray(placements.categoryId, sections.map((c) => c.id))) : [];
+      const nextSort = new Map<string, number>();
+      for (const pl of placed) nextSort.set(pl.categoryId, Math.max(nextSort.get(pl.categoryId) ?? 0, pl.sort + 1));
+      for (const it of newItems) {
+        // Items the POS keeps in no category go in one "Other" section.
+        const sectionAr = it.categoryName.trim() || "أخرى";
+        const sectionEn = it.categoryName.trim() ? (it.categoryNameEn ?? "") : "Other";
+        const key = sectionKey(sectionAr, sectionEn);
+        let categoryId = sectionIds.get(key);
+        if (!categoryId) {
+          categoryId = newId("cat");
+          await tx.insert(categories).values({ id: categoryId, brandId, nameEn: sectionEn, nameAr: sectionAr, sort: sectionSort++ });
+          sectionIds.set(key, categoryId);
+          result.categoriesCreated++;
+        }
+        const productId = newId("prd");
+        const price = commonPrice(Object.values(it.prices[DINE_IN] ?? {}));
+        await tx.insert(products).values({ id: productId, brandId, nameEn: it.nameEn ?? "", nameAr: it.name, price });
+        const sort = nextSort.get(categoryId) ?? 0;
+        await tx.insert(placements).values({ categoryId, productId, sort });
+        nextSort.set(categoryId, sort + 1);
+        // On at every branch the POS sells it at (any channel), at the master price until its prices are set below.
+        const sold = [...new Set(Object.values(it.prices).flatMap((byBranch) => Object.keys(byBranch)))].filter((b) => branchIds.includes(b));
+        if (sold.length) await tx.insert(branchProducts).values(sold.map((branchId) => ({ branchId, productId })));
+        for (const b of sold) overrides.set(`${b}/${productId}`, null);
+        const dish: CatalogDishRef = { id: productId, nameEn: it.nameEn ?? "", nameAr: it.name, price, posRef: null, options: [] };
+        dishById.set(productId, dish);
+        masterNow.set(productId, price ?? 0);
+        createdIds.set(it.code, productId);
+        links.push({ it, t: { productId }, combined: false });
+        result.created++;
+      }
+    }
     // Dishes first, so options priced on top of a dish see its new price.
     for (const { it, t, combined } of [...links.filter((l) => !l.combined), ...links.filter((l) => l.combined)]) {
       await linkRef(it.code, t);
@@ -322,19 +373,27 @@ export async function acceptPosImport(db: Db, jobId: string, body: PosAcceptBody
     const wanted = body.groups ? new Set(body.groups) : null;
     for (const g of preview.newGroups) {
       if (wanted && !wanted.has(`${g.itemCode}:${g.categoryCode}`)) continue;
-      // The dish link may have been changed or removed in review.
-      const chosen = body.links && g.itemCode in body.links ? body.links[g.itemCode] : byCode.get(g.itemCode)?.match;
-      if (!chosen || chosen.optionId || chosen.productId !== g.productId) continue;
+      let productId = g.productId;
+      if (productId.startsWith(NEW_DISH)) {
+        // Only for a dish this import added.
+        const id = createdIds.get(g.itemCode);
+        if (!id) continue;
+        productId = id;
+      } else {
+        // The dish link may have been changed or removed in review.
+        const chosen = body.links && g.itemCode in body.links ? body.links[g.itemCode] : byCode.get(g.itemCode)?.match;
+        if (!chosen || chosen.optionId || chosen.productId !== productId) continue;
+      }
       const groupId = newId("grp");
-      const existing = (await tx.select({ id: optionGroups.id }).from(optionGroups).where(eq(optionGroups.productId, g.productId))).length;
-      await tx.insert(optionGroups).values({ id: groupId, productId: g.productId, kind: g.kind, nameEn: g.nameEn ?? "", nameAr: g.nameAr, minChoices: g.minChoices, maxChoices: g.maxChoices, sort: existing });
+      const existing = (await tx.select({ id: optionGroups.id }).from(optionGroups).where(eq(optionGroups.productId, productId))).length;
+      await tx.insert(optionGroups).values({ id: groupId, productId, kind: g.kind, nameEn: g.nameEn ?? "", nameAr: g.nameAr, minChoices: g.minChoices, maxChoices: g.maxChoices, sort: existing });
       for (const [i, o] of g.options.entries()) {
         const item = byCode.get(o.code);
         const optionId = newId("opt");
         const price = commonPrice(Object.values(item?.prices[DINE_IN] ?? {})) ?? 0;
         await tx.insert(options).values({ id: optionId, groupId, nameEn: o.nameEn ?? "", nameAr: o.nameAr, price, sort: i, posRef: o.code });
-        optionById.set(optionId, { id: optionId, groupId, kind: g.kind, nameEn: o.nameEn ?? "", nameAr: o.nameAr, price, posRef: o.code, productId: g.productId });
-        if (item) await setPrices({ productId: g.productId, optionId }, item.prices, o.nameAr);
+        optionById.set(optionId, { id: optionId, groupId, kind: g.kind, nameEn: o.nameEn ?? "", nameAr: o.nameAr, price, posRef: o.code, productId });
+        if (item) await setPrices({ productId, optionId }, item.prices, o.nameAr);
       }
       result.groupsAdded++;
     }

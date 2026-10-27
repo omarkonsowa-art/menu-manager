@@ -4,8 +4,8 @@ import type { Dictionary } from "./phrase";
 export const POS: Dictionary = {
   "Menu file (.xlsx, a Deyafa .xls, PDF, or a photo)": "ملف المنيو (‎.xlsx، أو ملف ‎.xls من ضيافة، أو PDF، أو صورة)",
   "Spreadsheet (.xlsx, or a Deyafa .xls)": "شيت إكسل (‎.xlsx، أو ملف ‎.xls من ضيافة)",
-  "Deyafa prices imported: {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.":
-    "تم استيراد أسعار ضيافة: ربط {linked} صنف واختيار، و{prices} تغيير في السعر الأساسي، و{branch} سعر خاص بالفروع، و{channel} سعر لطلبات وبريد فاست، وإضافة {groups} مجموعة اختيارات. التغييرات في المسودة.",
+  "Deyafa imported: {created} new dishes, {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.":
+    "تم الاستيراد من ضيافة: إضافة {created} صنف جديد، وربط {linked} صنف واختيار، و{prices} تغيير في السعر الأساسي، و{branch} سعر خاص بالفروع، و{channel} سعر لطلبات وبريد فاست، وإضافة {groups} مجموعة اختيارات. التغييرات في المسودة.",
   "Deyafa menu file": "ملف منيو ضيافة",
   "Prices in this file replace the dish prices: each dish gets the price most branches charge, and branches that charge differently get their own branch price. Talabat and Breadfast prices are kept for exporting back to Deyafa; guests always see the dine-in price.":
     "الأسعار في هذا الملف تحل محل أسعار الأصناف: كل صنف يأخذ السعر الذي تبيع به أغلب الفروع، والفروع التي تبيع بسعر مختلف يكون لها سعر خاص بالفرع. أسعار طلبات وبريد فاست تُحفظ لتصديرها إلى ضيافة مرة أخرى؛ الضيوف يرون دائمًا سعر الصالة.",
@@ -38,14 +38,17 @@ export const POS: Dictionary = {
     other: "راجع {n} اسمًا متشابهًا",
   },
   "These look like the same dish with a different spelling. Untick any that aren't.": "تبدو هذه نفس الأصناف بكتابة مختلفة. ألغِ التحديد عن أي صنف ليس كذلك.",
-  "{n} POS items aren't on our menu": {
-    one: "صنف واحد في نظام الكاشير غير موجود في المنيو",
-    two: "صنفان في نظام الكاشير غير موجودين في المنيو",
-    few: "{n} أصناف في نظام الكاشير غير موجودة في المنيو",
-    other: "{n} صنفًا في نظام الكاشير غير موجود في المنيو",
+  "{n} POS items aren't on our menu yet": {
+    one: "صنف واحد في نظام الكاشير غير موجود في المنيو بعد",
+    two: "صنفان في نظام الكاشير غير موجودين في المنيو بعد",
+    few: "{n} أصناف في نظام الكاشير غير موجودة في المنيو بعد",
+    other: "{n} صنفًا في نظام الكاشير غير موجود في المنيو بعد",
   },
-  "Nothing is created for these. If one is a dish we have under another name, pick it and its prices are imported too.":
-    "لن يُنشأ شيء لهذه الأصناف. إذا كان أحدها صنفًا موجودًا عندنا باسم آخر، اختره وستُستورد أسعاره أيضًا.",
+  "New dishes are added with their section, names, prices and choices, and switched on at the branches that sell them. If one is a dish we have under another name, pick it instead; pick \"Not on our menu\" to leave it out.":
+    "تُضاف الأصناف الجديدة بقسمها وأسمائها وأسعارها واختياراتها، وتُفعَّل في الفروع التي تبيعها. إذا كان أحدها صنفًا موجودًا عندنا باسم آخر، اختره بدلًا من ذلك؛ واختر \"غير موجود في المنيو\" لاستبعاده.",
+  "Add as a new dish": "إضافة كصنف جديد",
+  "new dishes": "أصناف جديدة",
+  new: "جديد",
   "Not on our menu": "غير موجود في المنيو",
   "Closest names": "أقرب الأسماء",
   "All dishes": "كل الأصناف",
@@ -139,8 +142,8 @@ export const POS: Dictionary = {
     "ينزّل آخر ملفات فودكس قمت باستيرادها بعد كتابة الأسعار الحالية فيها: أسعار الأصناف وبريد فاست في ملف الأصناف، وأسعار الاختيارات في ملف اختيارات الإضافات (الاختيارات المدمجة تكتب سعرها في كل نسخة). باقي الملفات يبقى كما صنعه فودكس تمامًا، فيمكن استيرادها في فودكس مباشرة. الأسعار مأخوذة من المنيو الأساسي، بما فيها التغييرات التي لم تُنشر بعد.",
   "Download products file": "تنزيل ملف الأصناف",
   "Download modifier options file": "تنزيل ملف اختيارات الإضافات",
-  "Foodics prices imported: {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.":
-    "تم استيراد أسعار فودكس: ربط {linked} صنف واختيار، و{prices} تغيير في السعر الأساسي، و{branch} سعر خاص بالفروع، و{channel} سعر لطلبات وبريد فاست، وإضافة {groups} مجموعة اختيارات. التغييرات في المسودة.",
+  "Foodics imported: {created} new dishes, {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.":
+    "تم الاستيراد من فودكس: إضافة {created} صنف جديد، وربط {linked} صنف واختيار، و{prices} تغيير في السعر الأساسي، و{branch} سعر خاص بالفروع، و{channel} سعر لطلبات وبريد فاست، وإضافة {groups} مجموعة اختيارات. التغييرات في المسودة.",
   "Foodics products file": "ملف أصناف فودكس",
   "Foodics price": "سعر فودكس",
   "The price in this file becomes the dish price at every branch, and branch prices that were the same are cleared. Breadfast prices are kept for exporting back to Foodics; guests always see the dine-in price.":

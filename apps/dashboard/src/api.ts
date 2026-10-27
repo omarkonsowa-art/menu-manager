@@ -446,12 +446,17 @@ export interface PosImportJob {
     items: {
       code: string;
       name: string;
+      nameEn?: string;
       categoryName: string;
+      categoryNameEn?: string;
       role: "dish" | "option";
       match: (PosTarget & { how: "pos_ref" | "name" | "suggested"; score: number }) | null;
       suggestions: (PosTarget & { score: number })[];
       prices: Record<string, Record<string, number>>;
+      /** Proposed as a new dish (nothing in the catalog looks like it). */
+      create?: boolean;
     }[];
+    /** A productId starting "new:" is the dish added from the item with that code. */
     newGroups: { itemCode: string; productId: string; categoryCode: string; nameAr: string; nameEn?: string; kind: "size" | "choice" | "extra"; minChoices: number | null; maxChoices: number | null; options: { code: string; nameAr: string; nameEn?: string }[] }[];
     unmatchedProducts: { productId: string; nameEn: string; nameAr: string }[];
     stats: { items: number; matched: number; suggested: number; unmatched: number; lists: number };
@@ -483,6 +488,8 @@ export interface PosAcceptResult {
   branchPrices: number;
   channelPrices: number;
   groupsAdded: number;
+  created: number;
+  categoriesCreated: number;
   notOnBranch: number;
 }
 

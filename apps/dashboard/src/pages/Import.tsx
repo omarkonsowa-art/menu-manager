@@ -309,8 +309,8 @@ export function Import() {
       {posDone && (
         <Notice kind="success">
           {posDone.provider === "foodics"
-            ? t("Foodics prices imported: {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.", { linked: posDone.linked, prices: posDone.priceChanges.length, branch: posDone.branchPrices, channel: posDone.channelPrices, groups: posDone.groupsAdded })
-            : t("Deyafa prices imported: {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.", { linked: posDone.linked, prices: posDone.priceChanges.length, branch: posDone.branchPrices, channel: posDone.channelPrices, groups: posDone.groupsAdded })}{" "}
+            ? t("Foodics imported: {created} new dishes, {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.", { created: posDone.created ?? 0, linked: posDone.linked, prices: posDone.priceChanges.length, branch: posDone.branchPrices, channel: posDone.channelPrices, groups: posDone.groupsAdded })
+            : t("Deyafa imported: {created} new dishes, {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.", { created: posDone.created ?? 0, linked: posDone.linked, prices: posDone.priceChanges.length, branch: posDone.branchPrices, channel: posDone.channelPrices, groups: posDone.groupsAdded })}{" "}
           <PublishLink brandId={brandId!} />
         </Notice>
       )}
