@@ -1,7 +1,9 @@
+import { groupLimits } from "./options";
 import type {
   BranchProductState,
   CatalogProduct,
   Minor,
+  OptionGroupKind,
   SnapshotOptionGroup,
   SnapshotProduct,
 } from "./types";
@@ -70,6 +72,40 @@ export function resolveBranchProduct(
 export function fromPriceOptions<T extends { availability?: "sold_out" }>(sizes: { options: T[] }): T[] {
   const open = sizes.options.filter((o) => o.availability !== "sold_out");
   return open.length ? open : sizes.options;
+}
+
+/**
+ * The least a guest can pay for a dish: the cheapest size (or the dish's own price), plus the
+ * cheapest picks each required group asks for. A dish priced by its choices, like a box with no
+ * price of its own, shows this on its card. `from` is true when other picks cost more.
+ * `priceOf` gives an option's price now (offers, branch prices); sold-out options are skipped
+ * unless every option in the group is sold out. Null when the dish has no price and its required
+ * picks cost nothing.
+ */
+export function cheapestPrice<O extends { price: Minor; availability?: "sold_out" }>(
+  base: Minor | null,
+  groups: { kind: OptionGroupKind; min?: number | null; max?: number | null; options: O[] }[],
+  priceOf: (o: O) => Minor = (o) => o.price,
+): { price: Minor | null; from: boolean } {
+  let price = base;
+  let from = false;
+  const sizes = groups.find((g) => g.kind === "size" && g.options.length);
+  if (sizes) {
+    const prices = fromPriceOptions(sizes).map(priceOf);
+    price = Math.min(...prices);
+    from = prices.some((p) => p !== price);
+  }
+  for (const g of groups) {
+    const { min, max } = groupLimits(g);
+    if (g.kind === "size" || min === 0 || !g.options.length) continue;
+    const prices = fromPriceOptions(g).map(priceOf).sort((a, b) => a - b);
+    const least = prices.slice(0, min).reduce((a, b) => a + b, 0);
+    const varies = prices.some((p) => p !== prices[0]) || ((max === null || max > min) && prices[prices.length - 1]! > 0);
+    if (price === null && least === 0 && !varies) continue;
+    price = (price ?? 0) + least;
+    from ||= varies;
+  }
+  return { price, from };
 }
 
 /** Format minor units for display, e.g. 27000 -> "270" or "270.50". Digits stay Latin in both languages. */

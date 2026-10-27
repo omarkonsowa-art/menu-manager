@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { BADGES, BADGE_LABELS, DIETARY, DIETARY_LABELS, type Badge, type Dietary } from "@menu/core";
+import { BADGES, BADGE_LABELS, DIETARY, DIETARY_LABELS, cheapestPrice, type Badge, type Dietary } from "@menu/core";
 import { api, type EditorProduct } from "../api";
 import { useSession } from "../session";
 import { scheduleText } from "../schedule";
@@ -52,6 +52,8 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
 
   const set = (k: "nameEn" | "nameAr" | "descriptionEn" | "descriptionAr" | "price" | "sku" | "posRef") => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const sizes = sizeGroup(product);
+  /** A dish with no price of its own whose required choices carry the price (a box): its card price. */
+  const byChoices = !sizes && !Number(form.price.trim() || 0) ? cheapestPrice(null, product.optionGroups).price : null;
   /** A value from the item's history, back in the form for the person to check and save. */
   const restore = (v: Restorable) => {
     if ("price" in v) return editPrice && !sizes && setForm((f) => ({ ...f, price: toPounds(v.price) }));
@@ -174,9 +176,10 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
             ) : (
               <label className="narrow">
                 {t("Master price (EGP)")}
-                <input inputMode="decimal" value={form.price} onChange={set("price")} disabled={!editPrice} placeholder={t("No price")} className={form.price.trim() ? "num-input" : "num-input missing"} />
+                <input inputMode="decimal" value={form.price} onChange={set("price")} disabled={!editPrice} placeholder={t("No price")} className={form.price.trim() || byChoices !== null ? "num-input" : "num-input missing"} />
               </label>
             )}
+            {byChoices !== null && <small className="muted block">{t("Priced by its choices: guests see “from {price}”, the cheapest full pick.", { price: money(byChoices) })}</small>}
             <small className="muted block">{t("Branches without their own price use this. Master price changes need approval before they publish.")}</small>
           </DrawerSection>
 

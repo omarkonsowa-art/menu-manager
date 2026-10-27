@@ -285,8 +285,9 @@ export const CATALOG: Dictionary = {
   Extras: "إضافات",
   'Guests pick exactly one size. Each size carries the full price of the dish, and the card shows the cheapest as a "from" price.':
     "يختار الضيف حجمًا واحدًا فقط. كل حجم يحمل السعر الكامل للصنف، والبطاقة تعرض الأرخص كسعر «يبدأ من».",
-  "Guests pick from these, for example a sauce or a side. Prices are added to the dish price (often 0). Leave min and max empty for exactly one.":
-    "يختار الضيف منها، مثلًا صوص أو طبق جانبي. الأسعار تُضاف لسعر الصنف (غالبًا 0). اترك الحد الأدنى والأقصى فارغين لاختيار واحد بالضبط.",
+  'Guests pick from these, for example a sauce or a side. Prices are added to the dish price (often 0). Leave min and max empty for exactly one. A dish with no price of its own, like a box, is priced by its choices: the card shows the cheapest full pick as a "from" price.':
+    "يختار الضيف منها، مثلًا صوص أو طبق جانبي. الأسعار تُضاف لسعر الصنف (غالبًا 0). اترك الحد الأدنى والأقصى فارغين لاختيار واحد بالضبط. الصنف الذي ليس له سعر خاص، مثل البوكس، يُسعَّر من اختياراته: البطاقة تعرض أرخص اختيار كامل كسعر «يبدأ من».",
+  "Priced by its choices: guests see “from {price}”, the cheapest full pick.": "يُسعَّر من اختياراته: يرى الضيف «يبدأ من {price}»، وهو أرخص اختيار كامل.",
   "Optional add-ons. Prices are added to the dish price. Leave max empty for no limit.": "إضافات اختيارية. الأسعار تُضاف لسعر الصنف. اترك الحد الأقصى فارغًا لعدم وجود حد.",
   'Saved sizes and extras for "{name}". Guests see them after each branch publishes.': "تم حفظ الأحجام والإضافات لـ «{name}». يراها الضيوف بعد نشر كل فرع.",
   "{group}: the minimum must be a whole number": "{group}: الحد الأدنى يجب أن يكون رقمًا صحيحًا",

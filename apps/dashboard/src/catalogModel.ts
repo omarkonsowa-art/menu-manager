@@ -1,4 +1,4 @@
-import { BADGE_LABELS, DIETARY_LABELS, missingTextsOf, type Badge, type Dietary } from "@menu/core";
+import { BADGE_LABELS, DIETARY_LABELS, cheapestPrice, missingTextsOf, type Badge, type Dietary } from "@menu/core";
 import type { EditorCatalog, EditorProduct, Product } from "./api";
 import { lang } from "./i18n";
 
@@ -57,11 +57,13 @@ export const BUILT_IN_VIEWS: SavedView[] = [
 
 export const sizeGroup = (p: Product) => p.optionGroups.find((g) => g.kind === "size" && g.options.length);
 
-/** The item's guest price: its master price, or the cheapest size. Null when it has neither. */
+/**
+ * The item's guest card price: its master price or cheapest size, plus the cheapest required
+ * choices (a box priced by its choices). Null when it has none of them.
+ */
 export function basePrice(p: Product): { amount: number | null; from: boolean } {
-  const s = sizeGroup(p);
-  if (s) return { amount: Math.min(...s.options.map((o) => o.price)), from: true };
-  return { amount: p.price, from: false };
+  const { price, from } = cheapestPrice(p.price, p.optionGroups);
+  return { amount: price, from };
 }
 
 export function tagKeys(p: Product): string[] {

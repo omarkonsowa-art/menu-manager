@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
+import { cheapestPrice } from "@menu/core";
 import { SAVED_EVENT, api, get, type BranchProduct, type Catalog, type DraftPreview, type Promotion } from "../api";
 import { PendingItemsProvider, UnpublishedTag, usePendingItems } from "../UnpublishedChanges";
 import { useConfirm } from "../Confirm";
@@ -457,7 +458,8 @@ function BranchRow({
   const hasOptions = p.optionGroups.some((g) => g.options.length);
   const optionOverrides = Object.keys(p.optionPriceOverrides ?? {}).length;
   const optionsOut = Object.keys(p.optionAvailability ?? {}).length;
-  const masterLabel = sizeGroup ? t("from {price}", { price: money(Math.min(...sizeGroup.options.map((o) => o.price))) }) : money(p.price);
+  const card = cheapestPrice(p.price, p.optionGroups);
+  const masterLabel = card.from ? t("from {price}", { price: money(card.price) }) : money(card.price);
   const state: Availability = (p.availability ?? "available") as Availability;
   // Availability has its own column, so the status column only adds what that one does not say.
   const status = !p.active ? null : hasPriceOverride(p) ? "override" : undefined;

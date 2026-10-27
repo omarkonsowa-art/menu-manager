@@ -208,7 +208,7 @@ describe("guest choices on the Order", () => {
     expect(toggleOption(sides!, sel[sides!.id]!, fries!.id)).toEqual(sel[sides!.id]);
     const tahini = extras!.options[0]!;
     sel = { ...sel, [extras!.id]: toggleOption(extras!, [], tahini.id) };
-    expect(unitPrice(p, sel, { ...now, displayPrice: p.displayPrice })).toBe(p.displayPrice! + tahini.price);
+    expect(unitPrice(p, sel, { ...now, displayPrice: p.displayPrice, base: p.displayPrice })).toBe(p.displayPrice! + tahini.price);
     expect(selectionNames(p, sel, "en")).toEqual(["Rice", "Salad", "Tahini"]);
   });
 

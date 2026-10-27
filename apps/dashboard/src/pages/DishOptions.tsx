@@ -28,7 +28,7 @@ interface GroupRow {
 const KIND_LABEL: Record<Kind, string> = { size: "Sizes", choice: "Choice", extra: "Extras" };
 const KIND_HELP: Record<Kind, string> = {
   size: "Guests pick exactly one size. Each size carries the full price of the dish, and the card shows the cheapest as a \"from\" price.",
-  choice: "Guests pick from these, for example a sauce or a side. Prices are added to the dish price (often 0). Leave min and max empty for exactly one.",
+  choice: "Guests pick from these, for example a sauce or a side. Prices are added to the dish price (often 0). Leave min and max empty for exactly one. A dish with no price of its own, like a box, is priced by its choices: the card shows the cheapest full pick as a \"from\" price.",
   extra: "Optional add-ons. Prices are added to the dish price. Leave max empty for no limit.",
 };
 const NEW_NAME: Record<Kind, [string, string]> = { size: ["Size", "الحجم"], choice: ["Choose", "اختر"], extra: ["Extras", "إضافات"] };

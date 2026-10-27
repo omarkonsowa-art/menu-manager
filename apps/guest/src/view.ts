@@ -168,6 +168,8 @@ export interface PriceShown {
   /** optionId -> price now, for options an offer lowers. */
   optionPrices: Record<string, Minor>;
   promotionIds: string[];
+  /** The dish's own price now, before sizes and choices: what a guest's picks are added to. */
+  base: Minor | null;
 }
 export const priceShown = (p: SnapshotProduct, at: Date, tz: string): PriceShown => priceAt(p, at, tz);
 
@@ -460,7 +462,7 @@ export function defaultSelection(p: SnapshotProduct): Record<string, string[]> {
     const avail = g.options.filter(open);
     const { min, max } = groupLimits(g);
     if (g.kind === "size") sel[g.id] = avail.length ? [avail.reduce((a, b) => (b.price < a.price ? b : a)).id] : [];
-    else if (min === 1 && max === 1 && avail.length) sel[g.id] = [avail[0]!.id];
+    else if (min === 1 && max === 1 && avail.length) sel[g.id] = [avail.reduce((a, b) => (b.price < a.price ? b : a)).id];
     else sel[g.id] = [];
   }
   return sel;
@@ -528,7 +530,7 @@ export const optionPrice = (o: { id: string; price: Minor }, now: PriceShown) =>
 export function unitPrice(p: SnapshotProduct, sel: Record<string, string[]>, now: PriceShown): number {
   const size = p.optionGroups.find((g) => g.kind === "size" && g.options.length);
   const picked = size?.options.find((o) => sel[size.id]?.includes(o.id));
-  let total = picked ? optionPrice(picked, now) : (now.displayPrice ?? 0);
+  let total = picked ? optionPrice(picked, now) : (now.base ?? 0);
   for (const g of p.optionGroups) {
     if (g === size) continue;
     for (const o of g.options) if (sel[g.id]?.includes(o.id)) total += optionPrice(o, now);

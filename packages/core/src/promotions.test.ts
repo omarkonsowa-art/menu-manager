@@ -54,6 +54,21 @@ describe("discount arithmetic (PRD section 5 example)", () => {
 });
 
 describe("offers in the published menu", () => {
+  it("shows a box priced by its choices from its cheapest full pick, and a percentage offer lowers its choices", () => {
+    const box: CatalogProduct = {
+      id: "box", name: L("Box"), description: L(""), price: null, imageUrl: null,
+      optionGroups: [{ id: "g-sw", kind: "choice", name: L("Sandwiches"), min: 2, max: 2, options: [{ id: "a", name: L("A"), price: 9000 }, { id: "b", name: L("B"), price: 8000 }, { id: "c", name: L("C"), price: 12000 }] }],
+    };
+    const states = (ids: string[]) => ids.map((productId) => ({ productId, availability: "available" as const, priceOverride: null, optionPriceOverrides: {} }));
+    const plain = buildSnapshot({ ...input([]), products: [filetto, pizza, eggs, box], branchStates: states(["filetto", "pizza", "eggs", "box"]), categories: [{ id: "mains", name: L("Mains"), productIds: ["box"] }] });
+    expect(priceAt(plain.products.box!, new Date(), CAIRO)).toMatchObject({ displayPrice: 17000, priceIsFrom: true, wasPrice: null, base: null });
+
+    const src = { ...input([promo({ id: "ten", kind: "percent_off", value: 10, productIds: ["box"] }), promo({ id: "fix", kind: "fixed_price", value: 5000, productIds: ["box"] })]), products: [filetto, pizza, eggs, box], branchStates: states(["filetto", "pizza", "eggs", "box"]), categories: [{ id: "mains", name: L("Mains"), productIds: ["box"] }] };
+    const offered = buildSnapshot(src);
+    expect(priceAt(offered.products.box!, new Date(), CAIRO)).toMatchObject({ displayPrice: 15300, priceIsFrom: true, wasPrice: 17000, optionPrices: { a: 8100, b: 7200, c: 10800 } });
+    expect(checkSource(src).warnings.some((w) => w.promotionId === "fix" && w.text.includes("only a percentage"))).toBe(true);
+  });
+
   it("shows the branch price struck through beside the offer price, and names the promotion", () => {
     const snap = buildSnapshot(input([promo({ id: "ten", kind: "percent_off", value: 10, productIds: ["filetto"] })]));
     const now = priceAt(snap.products.filetto!, new Date(), CAIRO);
