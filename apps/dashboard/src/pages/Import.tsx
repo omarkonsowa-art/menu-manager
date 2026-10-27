@@ -107,7 +107,7 @@ export function Import() {
   // Foodics photos an import offered that didn't make it into their dishes (page left mid-copy, or a failed copy).
   const canPhotos = can("catalog.edit") && can("media.upload");
   const missing = useLoad(() => (canPhotos ? get<{ photos: PosPhoto[] }>(`/brands/${brandId}/pos-photos`) : Promise.resolve({ photos: [] })), [brandId, canPhotos]);
-  const [photoCopy, setPhotoCopy] = useState<{ done: number; total: number; added?: number; failed?: number } | null>(null);
+  const [photoCopy, setPhotoCopy] = useState<{ done: number; total: number; added?: number; failed?: number; reason?: string } | null>(null);
   const copyMissing = async () => {
     const photos = missing.data?.photos ?? [];
     setPhotoCopy({ done: 0, total: photos.length });
@@ -387,6 +387,7 @@ export function Import() {
             : t("Deyafa imported: {created} new dishes, {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.", { created: posDone.created ?? 0, linked: posDone.linked, prices: posDone.priceChanges.length, branch: posDone.branchPrices, channel: posDone.channelPrices, groups: posDone.groupsAdded })}{" "}
           {!!posDone.photosAdded && `${tn(posDone.photosAdded, "{n} photo copied from Foodics.", "{n} photos copied from Foodics.")} `}
           {!!posDone.photosFailed && `${tn(posDone.photosFailed, "{n} photo couldn't be copied; add it on the dish.", "{n} photos couldn't be copied; add them on the dishes.")} `}
+          {posDone.photosReason && `(${posDone.photosReason}) `}
           <PublishLink brandId={brandId!} />
         </Notice>
       )}
@@ -410,6 +411,7 @@ export function Import() {
             <Notice kind={photoCopy.failed ? "error" : "success"}>
               {!!photoCopy.added && `${tn(photoCopy.added, "{n} photo copied from Foodics.", "{n} photos copied from Foodics.")} `}
               {!!photoCopy.failed && `${tn(photoCopy.failed, "{n} photo couldn't be copied; add it on the dish.", "{n} photos couldn't be copied; add them on the dishes.")} `}
+              {photoCopy.reason && `(${photoCopy.reason}) `}
               <PublishLink brandId={brandId!} />
             </Notice>
           )}

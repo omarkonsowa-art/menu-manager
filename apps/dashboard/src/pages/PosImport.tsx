@@ -142,9 +142,9 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
     );
     if (!r) return;
     if (r.photos.length) setCopying({ done: 0, total: r.photos.length });
-    const { added, failed } = await copyPosPhotos(r.photos, (done) => setCopying({ done, total: r.photos.length }));
+    const { added, failed, reason } = await copyPosPhotos(r.photos, (done) => setCopying({ done, total: r.photos.length }));
     setCopying(null);
-    onDone({ ...r, photosAdded: added, photosFailed: failed });
+    onDone({ ...r, photosAdded: added, photosFailed: failed, photosReason: reason });
   };
   const withPhotos = p.items.filter((i) => i.imageUrl && (i.match || adding(i))).length;
 
