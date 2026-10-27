@@ -496,6 +496,8 @@ export interface PosAcceptResult {
   /** Filled in by the dashboard after copying them. */
   photosAdded?: number;
   photosFailed?: number;
+  /** Why the first photo copy failed, as the server said it. */
+  photosReason?: string;
   notOnBranch: number;
 }
 

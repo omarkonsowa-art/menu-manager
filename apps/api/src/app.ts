@@ -7,7 +7,7 @@ import { loadBranchStates, loadCatalog, getBranchProduct, getBranchWithBrand } f
 import { nextRestock } from "./restock";
 import { forgetNextRelease } from "./release-timer";
 import { acceptImport, createImportJob } from "./imports";
-import { acceptPosImport, createPosImport, exportPos, fetchPosPhoto, mergePosImport, remapPosImport, type PosAcceptBody } from "./pos";
+import { acceptPosImport, createPosImport, exportPos, fetchPosPhoto, mergePosImport, missingPosPhotos, remapPosImport, type PosAcceptBody } from "./pos";
 import { FOODICS_FILE_KINDS, FoodicsFilesError, POS_ADAPTERS, bundleFoodics, detectPos, packFoodics, type FoodicsBundle, type FoodicsFileKind, type PosMerges, type PosProvider } from "@menu/importer";
 import { DEFAULT_AI_CONFIG, aiBudget, createAiImportJob, creditsFor, estimateAiImport, importContext, mediaTypeOf } from "./ai-import";
 import { draftSnapshot, publishAvailability } from "./publish";
@@ -250,6 +250,16 @@ export function createApi(deps: ApiDeps) {
     const body = await c.req.json<{ merges?: PosMerges }>();
     if (!body.merges || typeof body.merges !== "object") throw new HTTPException(400, { message: "Send the merges" });
     return c.json(await mergePosImport(db, deps.store, c.req.param("id"), body.merges, actorOf(p)));
+  });
+
+  /** The brand's dishes still without a photo whose POS item has one, for the dashboard to copy (?provider=, default foodics). */
+  app.get("/brands/:brandId/pos-photos", async (c) => {
+    const p = merchant(c);
+    const t = await brandTarget(db, p, c.req.param("brandId"));
+    demand(p, ["catalog.edit", "media.upload"], t);
+    const provider = c.req.query("provider") ?? "foodics";
+    if (!(provider in POS_ADAPTERS)) throw new HTTPException(404, { message: "Unknown POS" });
+    return c.json({ photos: await missingPosPhotos(db, deps.store, t.orgId, t.brandId!, provider as PosProvider) });
   });
 
   /**
