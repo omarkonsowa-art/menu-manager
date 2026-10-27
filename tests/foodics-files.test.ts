@@ -6,13 +6,16 @@ import {
   type FoodicsFileKind, type PosMenu,
 } from "@menu/importer";
 
-/** Foodics menus come as five exports: products, categories, modifiers, modifier options and product modifiers. */
+/** Foodics menus come as five exports (products, categories, modifiers, modifier options and product modifiers), plus three optional price tag exports. */
 const FILES: Record<FoodicsFileKind, string> = {
   products: "foodics-sample.csv",
   categories: "foodics-categories.csv",
   modifiers: "foodics-modifiers.csv",
   modifierOptions: "foodics-modifier-options.csv",
   productModifiers: "foodics-product-modifiers.csv",
+  priceTags: "foodics-price-tags.csv",
+  priceTagProducts: "foodics-price-tag-products.csv",
+  priceTagOptions: "foodics-price-tag-options.csv",
 };
 const read = (n: string) => ({ name: n, data: new Uint8Array(readFileSync(fileURLToPath(new URL(`./${n}`, import.meta.url)))) });
 const all = () => Object.values(FILES).map(read);
@@ -95,5 +98,47 @@ describe("Foodics exports", () => {
     expect(r.fileName).toBe(FILES.modifierOptions);
     expect(new TextDecoder().decode(r.file)).toBe(new TextDecoder().decode(options).replace("Avocado,sk-1145,32,", "Avocado,sk-1145,35,"));
     expect(readFoodicsMenu(POS_ADAPTERS.foodics!.write(stored, []).file).products).toHaveLength(55);
+  });
+});
+
+describe("Foodics price tags", () => {
+  const TALABAT = "a1d0fcd8-9c49-4679-80cd-93d67c4c4d11";
+  const BREADFAST = "a2d2587a-4ff6-428a-80e8-0b5c7aa9faff";
+
+  it("are price lists at every branch, on the aggregator's channel", () => {
+    const m = menuOf();
+    expect(m.priceLists.filter((l) => l.id === TALABAT || l.id === BREADFAST)).toEqual([
+      { id: TALABAT, name: "Foodics price tag: up-talabat", allBranches: true, channel: "talabat" },
+      { id: BREADFAST, name: "Foodics price tag: Breadfast", allBranches: true, channel: "breadfast" },
+    ]);
+    const kufta = item(m, "Kufta (18 cm)").code;
+    expect(m.prices.filter((p) => p.itemCode === kufta && (p.listId === TALABAT || p.listId === BREADFAST))).toEqual([
+      { listId: BREADFAST, itemCode: kufta, price: 115 },
+      { listId: TALABAT, itemCode: kufta, price: 120 },
+    ]);
+    // A "- Breadfast" product with no plain row is its own item, so its tag prices are too.
+    const plus = item(m, "Mabroom Plus").code;
+    expect(m.prices.find((p) => p.itemCode === plus && p.listId === TALABAT)!.price).toBe(512.5);
+    // Modifier options are priced by their SKU.
+    const basterma = m.items.find((i) => i.nameEn === "Basterma & Cheese (18 cm)" && m.categories.find((c) => c.code === i.categoryCode)?.nameEn === "4th Sandwich")!.code;
+    expect(m.prices.find((p) => p.itemCode === basterma && p.listId === TALABAT)!.price).toBe(130);
+  });
+
+  it("are optional, and work without the tags file", () => {
+    const without = all().filter((f) => !f.name.includes("price-tag"));
+    expect(menuOf(without).priceLists.some((l) => l.id === TALABAT)).toBe(false);
+    const noTagsFile = all().filter((f) => f.name !== FILES.priceTags);
+    expect(menuOf(noTagsFile).priceLists.find((l) => l.id === TALABAT)).toMatchObject({ channel: "talabat" });
+  });
+
+  it("get the platform's prices written back into the tag files", () => {
+    const stored = packFoodics(bundleFoodics(all()));
+    const m = POS_ADAPTERS.foodics!.read(stored);
+    const kufta = item(m, "Kufta (18 cm)").code;
+    const out = POS_ADAPTERS.foodics!.write(stored, [{ listId: TALABAT, itemCode: kufta, price: 125 }, { listId: "price", itemCode: kufta, price: 105 }], "priceTagProducts");
+    expect(out.written).toEqual([{ listId: TALABAT, itemCode: kufta, price: 125 }]);
+    expect(out.fileName).toBe(FILES.priceTagProducts);
+    const before = new TextDecoder().decode(read(FILES.priceTagProducts).data);
+    expect(new TextDecoder().decode(out.file)).toBe(before.replace('"Kufta (18 cm)","كفتة (١٨ سم)",sk-0001,120', '"Kufta (18 cm)","كفتة (١٨ سم)",sk-0001,125'));
   });
 });

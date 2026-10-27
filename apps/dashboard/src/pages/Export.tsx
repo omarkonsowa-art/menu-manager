@@ -62,7 +62,14 @@ export function Export() {
                 "Downloads the last Foodics files you imported with the current prices written in: dish and Breadfast prices in the products file, choice prices in the modifier options file (merged choices write their price to every copy). Everything else stays exactly as Foodics made it, so the files can be imported straight back into Foodics. Prices are taken from the catalog, including changes not published yet.",
               )}
             </p>
+            <p className="muted small">{t("If you imported price tags, their files get each aggregator's current prices too.")}</p>
             <div className="row-end">
+              <a className="button ghost" href={`/api/pos/foodics/export?brandId=${id}&file=priceTagOptions`} download>
+                {t("Download price tag modifier options file")}
+              </a>
+              <a className="button ghost" href={`/api/pos/foodics/export?brandId=${id}&file=priceTagProducts`} download>
+                {t("Download price tag products file")}
+              </a>
               <a className="button ghost" href={`/api/pos/foodics/export?brandId=${id}&file=modifierOptions`} download>
                 {t("Download modifier options file")}
               </a>

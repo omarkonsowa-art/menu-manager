@@ -1,16 +1,17 @@
-import { looksLikeFoodics, records } from "./foodics";
+import { looksLikeFoodics, records, table } from "./foodics";
 
 /**
  * Foodics exports a menu as several CSV files: products (with prices), categories, modifiers (choice
  * groups), modifier options (the choices, with prices) and product modifiers (which groups each
- * product offers, and how many to pick). An import takes them together as one bundle; only the
- * products file is required. Combos have no export: they are dishes with choice groups here.
+ * product offers, and how many to pick), and optionally price tags (an aggregator's own prices, such
+ * as Talabat's) with their product and modifier option prices. An import takes them together as one
+ * bundle; only the products file is required. Combos have no export: they are dishes with choice groups here.
  */
-export type FoodicsFileKind = "products" | "categories" | "modifiers" | "modifierOptions" | "productModifiers";
-export const FOODICS_FILE_KINDS: FoodicsFileKind[] = ["products", "categories", "modifiers", "modifierOptions", "productModifiers"];
+export type FoodicsFileKind = "products" | "categories" | "modifiers" | "modifierOptions" | "productModifiers" | "priceTags" | "priceTagProducts" | "priceTagOptions";
+export const FOODICS_FILE_KINDS: FoodicsFileKind[] = ["products", "categories", "modifiers", "modifierOptions", "productModifiers", "priceTags", "priceTagProducts", "priceTagOptions"];
 
 /** The files whose prices an export writes back. */
-export const FOODICS_PRICE_FILES = ["products", "modifierOptions"] as const satisfies FoodicsFileKind[];
+export const FOODICS_PRICE_FILES = ["products", "modifierOptions", "priceTagProducts", "priceTagOptions"] as const satisfies FoodicsFileKind[];
 export type FoodicsPriceFile = (typeof FOODICS_PRICE_FILES)[number];
 
 /** Columns each export must have, and what to call it in an error. */
@@ -20,7 +21,28 @@ const SHAPE: Record<FoodicsFileKind, { required: string[]; what: string }> = {
   modifiers: { required: ["id", "name"], what: "a Foodics modifiers export" },
   modifierOptions: { required: ["id", "modifier_name", "name", "price"], what: "a Foodics modifier options export" },
   productModifiers: { required: ["product_sku", "modifier_name"], what: "a Foodics product modifiers export" },
+  priceTags: { required: ["id", "name"], what: "a Foodics price tags export" },
+  priceTagProducts: { required: ["price_tag_id", "product_sku", "price"], what: "a Foodics price tag products export" },
+  priceTagOptions: { required: ["price_tag_id", "modifier_option_sku", "price"], what: "a Foodics price tag modifier options export" },
 };
+
+/** A price tag: prices an aggregator (Talabat, Breadfast…) charges instead of the products' own. */
+export interface FoodicsPriceTag {
+  id: string;
+  nameEn: string;
+  nameAr: string;
+  /** The order tag it applies to, e.g. "Talabat". */
+  orderTag: string;
+}
+
+/** One product's or modifier option's price under a price tag, by its SKU. */
+export interface FoodicsTagPrice {
+  tagId: string;
+  tagName: string;
+  tagNameAr: string;
+  sku: string;
+  price: number | null;
+}
 
 /** A modifier (choice group). Options and product links name it by reference when it has one, else by name. */
 export interface FoodicsModifier {
@@ -85,7 +107,10 @@ export function foodicsFileKind(file: Uint8Array): FoodicsFileKind | null {
   const has = (...c: string[]) => c.every((x) => cols.includes(x));
   if (has("product_sku", "modifier_name", "minimum_options", "maximum_options")) return "productModifiers";
   if (has("id", "modifier_name", "name", "sku", "price")) return "modifierOptions";
+  if (has("price_tag_id", "product_sku", "price")) return "priceTagProducts";
+  if (has("price_tag_id", "modifier_option_sku", "price")) return "priceTagOptions";
   if (cols.includes("price")) return null;
+  if (has("id", "name", "order_tag_name")) return "priceTags";
   // Categories and modifiers share id, name, name_localized and reference; only categories have an image.
   if (has("id", "name", "reference", "image")) return "categories";
   if (has("id", "name", "reference")) return "modifiers";
@@ -159,6 +184,50 @@ export function readFoodicsProductModifiers(file: Uint8Array): FoodicsProductMod
     });
 }
 
+export function readFoodicsPriceTags(file: Uint8Array): FoodicsPriceTag[] {
+  return records(file, SHAPE.priceTags.required, SHAPE.priceTags.what)
+    .filter((r) => r.id)
+    .map((r) => ({ id: r.id!, nameEn: r.name ?? "", nameAr: r.name_localized ?? "", orderTag: r.order_tag_name ?? "" }));
+}
+
+const TAG_SKU: Record<"priceTagProducts" | "priceTagOptions", string> = { priceTagProducts: "product_sku", priceTagOptions: "modifier_option_sku" };
+
+export function readFoodicsTagPrices(file: Uint8Array, kind: "priceTagProducts" | "priceTagOptions"): FoodicsTagPrice[] {
+  return records(file, SHAPE[kind].required, SHAPE[kind].what)
+    .filter((r) => r.price_tag_id && r[TAG_SKU[kind]])
+    .map((r) => {
+      const n = Number(r.price);
+      return { tagId: r.price_tag_id!, tagName: r.price_tag_name ?? "", tagNameAr: r.price_tag_name_localized ?? "", sku: r[TAG_SKU[kind]]!, price: r.price && Number.isFinite(n) && n >= 0 ? n : null };
+    });
+}
+
+/**
+ * Writes price tag prices into a price tag products or modifier options export. Changes name a price
+ * tag (listId) and an item code; skuOf gives each code's SKU. Anything not in the file is skipped.
+ */
+export function writeFoodicsTagPrices(original: Uint8Array, kind: "priceTagProducts" | "priceTagOptions", changes: { listId: string; itemCode: string; price: number }[], skuOf: Map<string, string>) {
+  const { text, header, rows } = table(original, SHAPE[kind].required, SHAPE[kind].what);
+  const tagCol = header.indexOf("price_tag_id");
+  const skuCol = header.indexOf(TAG_SKU[kind]);
+  const priceCol = header.indexOf("price");
+  const rowOf = new Map(rows.map((r) => [`${r[tagCol]?.value.trim()}|${skuKey(r[skuCol]?.value ?? "")}`, r]));
+  const edits: { start: number; end: number; text: string }[] = [];
+  const written: typeof changes = [];
+  const skipped: (typeof changes[number] & { reason: string })[] = [];
+  for (const c of changes) {
+    const sku = skuOf.get(c.itemCode);
+    const cell = sku ? rowOf.get(`${c.listId}|${skuKey(sku)}`)?.[priceCol] : undefined;
+    if (!cell) skipped.push({ ...c, reason: "Not priced by this tag in the file" });
+    else {
+      edits.push({ start: cell.start, end: cell.end, text: Number.isInteger(c.price) ? String(c.price) : String(Math.round(c.price * 100) / 100) });
+      written.push(c);
+    }
+  }
+  let out = text;
+  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  return { file: new TextEncoder().encode(out), written, skipped };
+}
+
 /** The files of one Foodics import, as uploaded. */
 export type FoodicsBundle = Partial<Record<FoodicsFileKind, { name: string; data: Uint8Array }>>;
 
@@ -193,7 +262,7 @@ export function bundleFoodics(files: { kind?: FoodicsFileKind; name: string; dat
   const bundle: FoodicsBundle = {};
   for (const { kind: given, ...f } of files) {
     const kind = given ?? foodicsFileKind(f.data);
-    if (!kind) throw new Error(`"${f.name}" isn't a Foodics products, categories, modifiers, modifier options or product modifiers export.`);
+    if (!kind) throw new Error(`"${f.name}" isn't a Foodics products, categories, modifiers, modifier options, product modifiers or price tag export.`);
     checkFoodicsFile(kind, f.data);
     if (bundle[kind]) throw new Error(`"${bundle[kind]!.name}" and "${f.name}" are the same kind of Foodics export. Upload one of them.`);
     bundle[kind] = f;

@@ -246,3 +246,47 @@ describe("Foodics first import into an empty brand", () => {
     expect((await owner<{ photos: unknown[] }>("POST", `/imports/${job.id}/accept`, { photos: false })).photos).toEqual([]);
   });
 });
+
+describe("Foodics price tags", () => {
+  const files = {
+    products: "foodics-sample.csv", categories: "foodics-categories.csv", modifiers: "foodics-modifiers.csv", modifierOptions: "foodics-modifier-options.csv", productModifiers: "foodics-product-modifiers.csv",
+    priceTags: "foodics-price-tags.csv", priceTagProducts: "foodics-price-tag-products.csv", priceTagOptions: "foodics-price-tag-options.csv",
+  };
+  const TALABAT = "a1d0fcd8-9c49-4679-80cd-93d67c4c4d11";
+  let brandId: string;
+  let branchIds: string[];
+  const kuftaCode = "a1c0e3cf-f0d0-43dc-af83-2a8dcdf4fd32";
+
+  beforeAll(async () => {
+    brandId = (await owner<{ id: string }>("POST", "/brands", { slug: "mabroom-tags", nameEn: "Mabroom Tags", nameAr: "مبروم علامات" })).id;
+    branchIds = [];
+    for (const slug of ["tags-a", "tags-b"]) branchIds.push((await owner<{ id: string }>("POST", `/brands/${brandId}/branches`, { slug, nameEn: slug, nameAr: slug })).id);
+    const form = new FormData();
+    for (const [slot, name] of Object.entries(files)) form.set(slot, new File([readFileSync(fileURLToPath(new URL(`./${name}`, import.meta.url)))], name));
+    job = await owner<typeof job>("POST", `/brands/${brandId}/imports`, form);
+  });
+
+  it("lists each price tag with the channel it guessed, and the person can change it", async () => {
+    expect(job.preview.lists.find((l) => l.listId === TALABAT)).toMatchObject({ allBranches: true, channel: "talabat" });
+    expect(item(kuftaCode)!.prices.talabat).toEqual({ [branchIds[0]!]: 12000, [branchIds[1]!]: 12000 });
+    job = await owner<typeof job>("PUT", `/imports/${job.id}/pos-lists`, { lists: [{ listId: TALABAT, branchId: null, channel: "careem" }] });
+    expect(item(kuftaCode)!.prices.careem).toEqual({ [branchIds[0]!]: 12000, [branchIds[1]!]: 12000 });
+    expect(item(kuftaCode)!.prices.talabat).toBeUndefined();
+    job = await owner<typeof job>("PUT", `/imports/${job.id}/pos-lists`, { lists: [{ listId: TALABAT, branchId: null, channel: "talabat" }] });
+  });
+
+  it("stores the tag prices as channel prices, and exports them back into the tag file", async () => {
+    await owner("POST", `/imports/${job.id}/accept`, {});
+    const catalog = await owner<Catalog>("GET", `/brands/${brandId}/catalog`);
+    const kufta = catalog.products.find((p) => p.name.en === "Kufta (18 cm)")!.id;
+    for (const b of branchIds) {
+      const r = await owner<{ rows: { productId: string; optionId: string; prices: Record<string, number> }[] }>("GET", `/branches/${b}/channel-prices`);
+      expect(r.rows.find((x) => x.productId === kufta && !x.optionId)!.prices).toMatchObject({ talabat: 12000, breadfast: 11500 });
+      await owner("PUT", `/branches/${b}/channel-prices`, { changes: [{ productId: kufta, channel: "talabat", price: 12500 }] });
+    }
+    const res = await api.request(`/api/pos/foodics/export?brandId=${brandId}&file=priceTagProducts`, { headers: { authorization: `Bearer ${ownerToken}` } });
+    expect(res.status).toBe(200);
+    const out = new TextDecoder().decode(await res.arrayBuffer());
+    expect(out).toContain(`${TALABAT},up-talabat,,"Kufta (18 cm)","كفتة (١٨ سم)",sk-0001,125`);
+  });
+});
