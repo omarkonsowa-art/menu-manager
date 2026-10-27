@@ -75,6 +75,8 @@ export const brands = core.table("brands", {
   design: jsonb("design"),
   /** Goes up on every design save; saves must name the revision they started from. */
   designRevision: integer("design_revision").notNull().default(0),
+  /** The brand kit: colour palettes and fonts that Menu Design picks from (see @menu/core brand-kit.ts). Null until first saved. */
+  brandKit: jsonb("brand_kit"),
   /** The brand QR opens a page where guests pick a branch. Off by default; branch QR codes never go through it. */
   branchPicker: boolean("branch_picker").notNull().default(false),
   /** Random token in the brand QR's link, made the first time the picker is switched on and kept after, so printed codes stay valid. */

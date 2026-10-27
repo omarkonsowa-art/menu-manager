@@ -1664,3 +1664,16 @@ kbd { display: inline-block; min-inline-size: 1.4em; padding: 0 5px; font: 600 0
   .ld-queue, .ld-panel { max-block-size: none; }
 }
 .dispatch-pin { font-size: 1.8rem; letter-spacing: 0.3em; font-variant-numeric: tabular-nums; }
+
+/* Branding (brand kit) */
+.kit-palette { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; display: grid; gap: 10px; justify-items: start; }
+.kit-palette > .card-head { width: 100%; }
+.kit-palette-name { font-weight: 600; max-width: 320px; }
+.kit-colors { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); width: 100%; }
+.kit-color { display: flex; gap: 8px; align-items: center; }
+.kit-color input { flex: 1; min-width: 0; }
+.kit-sample { display: block; margin-top: 6px; font-size: 1rem; }
+.media-use { margin-inline-start: 0; justify-self: start; }
+.color-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.color-swatch { width: 22px; height: 22px; min-width: 0; padding: 0; border-radius: 6px; border: 1px solid rgba(0, 0, 0, 0.2); }
+.color-swatch.on { outline: 2px solid var(--brand-accent); outline-offset: 1px; }

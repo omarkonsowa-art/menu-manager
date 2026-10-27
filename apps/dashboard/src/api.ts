@@ -643,7 +643,7 @@ export type { MenuSnapshot };
 /* ----- brand design ----- */
 
 export type { Banner, Branding, DesignDraft, FontInfo, Layout, Palette, Template } from "@menu/core";
-import type { Banner, DesignDraft, FontInfo, Template } from "@menu/core";
+import type { Banner, BrandKit, DesignDraft, FontInfo, Template } from "@menu/core";
 
 export interface DesignState {
   revision: number;
@@ -711,4 +711,12 @@ export interface NotificationPreference {
   description: string;
   inApp: true;
   email: boolean;
+}
+
+/** The brand kit (Branding page): palettes and fonts Menu Design picks from; logos are the library's Logos folder. */
+export interface BrandKitState {
+  kit: BrandKit;
+  canEdit: boolean;
+  /** Library paths the draft design shows as its main, dark and icon logos. */
+  logosInUse: { main: string | null; dark: string | null; icon: string | null };
 }

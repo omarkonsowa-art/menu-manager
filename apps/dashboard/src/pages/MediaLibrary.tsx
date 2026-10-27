@@ -42,9 +42,9 @@ function uploadForm(file: File, folder: MediaFolder) {
  * to pick again for logos, banners and page backgrounds. Archiving hides an image here; menus that
  * already show it keep showing it.
  */
-export function MediaLibraryCard({ brandId }: { brandId: string }) {
+export function MediaLibraryCard({ brandId, only, labels }: { brandId: string; only?: MediaFolder; labels?: Record<string, string> }) {
   const ask = useConfirm();
-  const [folder, setFolder] = useState<MediaFolder | "all">("all");
+  const [folder, setFolder] = useState<MediaFolder | "all">(only ?? "all");
   const [archived, setArchived] = useState(false);
   const list = useLoad(() => get<Library>(`/brands/${brandId}/media${archived ? "?archived=1" : ""}`), [brandId, archived]);
   const { busy, error, run } = useAction();
@@ -57,7 +57,7 @@ export function MediaLibraryCard({ brandId }: { brandId: string }) {
   return (
     <section className="card">
       <div className="card-head">
-        <h2>{t("Media library")}</h2>
+        <h2>{only ? t(FOLDERS.find(([k]) => k === only)![1]) : t("Media library")}</h2>
         {canEdit && !archived && (
           <label className="button asset-upload">
             {t("Upload")}
@@ -77,8 +77,13 @@ export function MediaLibraryCard({ brandId }: { brandId: string }) {
           </label>
         )}
       </div>
-      <p className="muted small">{t("Upload an image once and pick it again for logos, banners and the page background. PNG, JPG or WebP, up to 2 MB.")}</p>
+      <p className="muted small">
+        {only === "logos"
+          ? t("Every version of the logo in one place. Menu Design picks the main, dark and icon logos from here. PNG, JPG or WebP, up to 2 MB.")
+          : t("Upload an image once and pick it again for logos, banners and the page background. PNG, JPG or WebP, up to 2 MB.")}
+      </p>
       <div className="media-bar">
+        {!only && (
         <div className="segmented" role="group" aria-label={t("Folder")}>
           {([["all", "All"], ...FOLDERS] as [MediaFolder | "all", string][]).map(([k, label]) => (
             <button key={k} className={folder === k ? "on" : ""} aria-pressed={folder === k} onClick={() => setFolder(k)}>
@@ -86,6 +91,7 @@ export function MediaLibraryCard({ brandId }: { brandId: string }) {
             </button>
           ))}
         </div>
+        )}
         <label className="check small">
           <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
           {t("Show archived")}
@@ -106,6 +112,7 @@ export function MediaLibraryCard({ brandId }: { brandId: string }) {
               <strong className="small media-name" title={i.name}>
                 {i.name || t("Untitled")}
               </strong>
+              {labels?.[i.path] && <span className="pill media-use">{labels[i.path]}</span>}
               <span className="muted small">
                 <bdi dir="ltr">
                   {i.width} × {i.height} · {kb(i.bytes)}

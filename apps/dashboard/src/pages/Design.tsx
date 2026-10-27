@@ -1,9 +1,9 @@
 import { Select } from "../Select";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { arabicFontId, contrastChecks, DEFAULT_SIMPLE, type Components, derivePalettes, designTokens, fontById, fontsUrl, PALETTE_KEYS, type Palette, type SimpleColors } from "@menu/core";
+import { arabicFontId, contrastChecks, DEFAULT_SIMPLE, type Components, derivePalettes, designTokens, fontById, fontsUrl, kitSwatches, type KitFonts, PALETTE_KEYS, type Palette, type SimpleColors } from "@menu/core";
 import { usePreviewPage } from "../guestPreview";
-import { ApiError, api, get, type Branding, type DesignDraft, type DesignLibrary, type DesignState, type DraftPreview, type Layout } from "../api";
+import { ApiError, api, get, type Branding, type DesignDraft, type DesignLibrary, type BrandKitState, type DesignState, type DraftPreview, type Layout } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { useConfirm } from "../Confirm";
@@ -81,6 +81,10 @@ export function Design() {
   const brand = brands.find((b) => b.id === brandId);
   const { can } = useSession();
   const library = useLoad(() => get<DesignLibrary>("/design/templates"), []);
+  // The brand kit (Branding page): its colours show as swatches in every picker, its fonts first in the font lists.
+  const kitState = useLoad(() => get<BrandKitState>(`/brands/${brandId}/brand-kit`), [brandId]);
+  const kit = kitState.data?.kit;
+  const swatches = kitSwatches(kit);
   const state = useLoad(() => get<DesignState>(`/brands/${brandId}/design`), [brandId]);
   const [draft, setDraft] = useState<DesignDraft | null>(null);
   const { branches } = useOrg();
@@ -254,6 +258,9 @@ export function Design() {
   // Picking an English-only font keeps the Arabic text in the Arabic font it showed before.
   const setEnglishFont = (role: "display" | "body", id: string) =>
     setBranding({ fonts: { ...fonts, [role]: id, displayAr: arabicFontId(fonts, "display"), bodyAr: arabicFontId(fonts, "body"), ...(fontById(id)?.arabic && linkedFonts ? { displayAr: null, bodyAr: null } : {}) } });
+  // The kit's fonts as the design's, when the kit names English ones; Arabic the kit leaves out stays as it is.
+  const kitFonts = kit?.fonts.display && kit.fonts.body ? { display: kit.fonts.display, body: kit.fonts.body, displayAr: kit.fonts.displayAr ?? fonts.displayAr ?? null, bodyAr: kit.fonts.bodyAr ?? fonts.bodyAr ?? null } : null;
+  const kitFontsApplied = !!kitFonts && (["display", "body"] as const).every((r) => kitFonts[r] === fonts[r] && arabicFontId(kitFonts, r) === arabicFontId(fonts, r));
   const fontName = (id: string) => library.data!.fonts.find((f) => f.id === id)?.family ?? id;
   const fontStack = (id: string) => library.data!.fonts.find((f) => f.id === id)?.stack;
   const colorMode = colorModeChoice ?? (draft.branding.simple ? "simple" : "advanced");
@@ -403,7 +410,14 @@ export function Design() {
           {tab === "typography" && (
             <>
             <section className="card">
-              <h2>{t("Typography")}</h2>
+              <div className="card-head">
+                <h2>{t("Typography")}</h2>
+                {kitFonts && (
+                  <button className="ghost" disabled={kitFontsApplied} onClick={() => setBranding({ fonts: kitFonts })}>
+                    {kitFontsApplied ? t("Brand fonts in use") : t("Use brand fonts")}
+                  </button>
+                )}
+              </div>
               <p className="muted small">{t("Arabic is set on its own: pick Arabic fonts, or link them to the English ones. Check both languages with EN | AR above the preview.")}</p>
               <div className="type-block">
                 <h3 className="eyebrow">{t("English")}</h3>
@@ -411,7 +425,7 @@ export function Design() {
                   {(["display", "body"] as const).map((role) => (
                     <label key={role}>
                       {role === "display" ? t("Heading font") : t("Body font")}
-                      <FontSelect fonts={library.data!.fonts} script="en" role={role} value={fonts[role]} onChange={(v) => setEnglishFont(role, v)} />
+                      <FontSelect fonts={library.data!.fonts} brand={kit?.fonts} script="en" role={role} value={fonts[role]} onChange={(v) => setEnglishFont(role, v)} />
                     </label>
                   ))}
                 </div>
@@ -448,6 +462,7 @@ export function Design() {
                         {role === "displayAr" ? t("Heading font") : t("Body font")}
                         <FontSelect
                           fonts={library.data!.fonts}
+                          brand={kit?.fonts}
                           script="ar"
                           role={role === "displayAr" ? "display" : "body"}
                           value={arabicFontId(fonts, role === "displayAr" ? "display" : "body")}
@@ -528,7 +543,7 @@ export function Design() {
                 <div className="stack">
                   <div className="field-row">
                     <span className="field-label">{t("Brand accent")}</span>
-                    <ColorField label={t("Brand accent")} value={simple.accent} onChange={(v) => setSimple({ ...simple, accent: v })} />
+                    <ColorField label={t("Brand accent")} value={simple.accent} swatches={swatches} onChange={(v) => setSimple({ ...simple, accent: v })} />
                     <span className="muted small">{t("Used for prices on offer, the Order button and selected states, the same in light and dark.")}</span>
                   </div>
                   <div className="field-row">
@@ -578,11 +593,11 @@ export function Design() {
                       <div key={k} className="color-row" role="row">
                         <span role="rowheader">{t(COLOR_LABELS[k])}</span>
                         <span role="cell">
-                          <ColorField label={`${t(COLOR_LABELS[k])} (${t("light")})`} value={draft.branding.light[k]} onOpen={() => setPreviewScheme("light")} onChange={(v) => setColor("light", k, v)} />
+                          <ColorField label={`${t(COLOR_LABELS[k])} (${t("light")})`} value={draft.branding.light[k]} swatches={swatches} onOpen={() => setPreviewScheme("light")} onChange={(v) => setColor("light", k, v)} />
                         </span>
                         <span role="cell">
                           {draft.branding.dark ? (
-                            <ColorField label={`${t(COLOR_LABELS[k])} (${t("dark")})`} value={draft.branding.dark[k]} onOpen={() => setPreviewScheme("dark")} onChange={(v) => setColor("dark", k, v)} />
+                            <ColorField label={`${t(COLOR_LABELS[k])} (${t("dark")})`} value={draft.branding.dark[k]} swatches={swatches} onOpen={() => setPreviewScheme("dark")} onChange={(v) => setColor("dark", k, v)} />
                           ) : (
                             i === 0 && (
                               <button className="small-button" onClick={() => setBranding({ dark: structuredClone(draft.branding.light), simple: null })}>
@@ -852,10 +867,13 @@ function MenuPreview({ branchId, draft, live, scheme, lang, device, fallback }: 
 }
 
 /** English fonts for English text and Arabic fonts for Arabic text; a font picked before stays listed. */
-function FontSelect({ fonts, script, role, value, onChange }: { fonts: DesignLibrary["fonts"]; script: "en" | "ar"; role: "display" | "body"; value: string; onChange: (id: string) => void }) {
+function FontSelect({ fonts, brand, script, role, value, onChange }: { fonts: DesignLibrary["fonts"]; brand?: KitFonts; script: "en" | "ar"; role: "display" | "body"; value: string; onChange: (id: string) => void }) {
   const fits = (f: DesignLibrary["fonts"][number]) => (script === "en" ? f.latin : f.arabic) && (f.role === "both" || f.role === role);
-  const shown = fonts.filter(fits);
-  const current = fonts.find((f) => f.id === value && !fits(f));
+  // The brand kit's fonts for this script come first, in any role (a kit's text font may head a menu).
+  const brandIds = new Set(brand ? (script === "en" ? [brand.display, brand.body] : [brand.displayAr, brand.bodyAr]).filter((id): id is string => !!id) : []);
+  const brandFonts = fonts.filter((f) => brandIds.has(f.id));
+  const shown = fonts.filter((f) => fits(f) && !brandIds.has(f.id));
+  const current = fonts.find((f) => f.id === value && !fits(f) && !brandIds.has(f.id));
   const serif = (f: DesignLibrary["fonts"][number]) => /serif/.test(f.stack) && !/sans-serif/.test(f.stack);
   const group = (label: string, list: DesignLibrary["fonts"]) =>
     list.length > 0 && (
@@ -870,6 +888,7 @@ function FontSelect({ fonts, script, role, value, onChange }: { fonts: DesignLib
   return (
     <Select value={value} onChange={(e) => onChange(e.target.value)}>
       {current && group("In use now", [current])}
+      {group("Brand fonts", brandFonts)}
       {/* The in-page Select reads <option>/<optgroup> children directly, so no fragment here. */}
       {script === "en" && group("Serif", shown.filter(serif))}
       {script === "en" && group("Sans serif", shown.filter((f) => !serif(f)))}
