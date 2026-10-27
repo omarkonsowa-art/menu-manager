@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  POS_ADAPTERS, applyMerges, bundleFoodics, foodicsFileKind, packFoodics, readFoodicsMenu, unpackFoodics,
+  FoodicsFilesError, POS_ADAPTERS, applyMerges, bundleFoodics, foodicsFileKind, packFoodics, readFoodicsMenu, unpackFoodics,
   type FoodicsFileKind, type PosMenu,
 } from "@menu/importer";
 
@@ -43,6 +43,23 @@ describe("Foodics exports", () => {
     expect(() => bundleFoodics([read(FILES.categories)])).toThrow(/products export/);
     expect(() => bundleFoodics([read(FILES.products), read(FILES.products)])).toThrow(/same kind/);
     expect(() => bundleFoodics([{ kind: "productModifiers", ...read(FILES.categories) }])).toThrow(/product_sku/);
+  });
+
+  it("names the file and slot of every file that can't be used, and where it belongs", () => {
+    const wrong = { kind: "modifiers" as const, ...read(FILES.productModifiers), name: "Foodics product modifier exprt.csv" };
+    const dup = { kind: "categories" as const, ...read(FILES.categories) };
+    let err: unknown;
+    try {
+      bundleFoodics([read(FILES.products), wrong, dup, { ...read(FILES.categories), name: "again.csv" }]);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(FoodicsFilesError);
+    const [modifiers, same] = (err as FoodicsFilesError).problems;
+    expect(modifiers).toMatchObject({ slot: "modifiers", fileName: "Foodics product modifier exprt.csv", looksLike: "productModifiers" });
+    expect(modifiers!.missing!.length).toBeGreaterThan(0);
+    expect(modifiers!.message).toMatch(/"Foodics product modifier exprt\.csv" \(in Modifiers\).*put it under Product modifiers/);
+    expect(same).toMatchObject({ fileName: "again.csv", sameAs: FILES.categories });
   });
 
   it("reads category names, modifiers as choices with their options, and each product's pick rules", () => {
