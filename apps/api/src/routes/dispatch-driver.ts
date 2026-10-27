@@ -7,6 +7,7 @@ import { schema } from "@menu/db";
 import { audit } from "../audit";
 import { branchTarget, demand } from "../auth/access";
 import { getDriver, recordLocations, shiftAction, startShift, type LocationPoint } from "../dispatch";
+import { DRIVER_TASK_ACTIONS, driverRuns, driverTaskAction, type DriverTaskAction } from "../dispatch-driver-run";
 import { driverTasksOnTheWay } from "../dispatch-track";
 import { DRIVER_COOKIE, driverHome, driverSignIn, endDriverSession, issueDriverPin, resolveDriverSession, revokeDriverSessions, type DriverRow } from "../dispatch-driver";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
@@ -31,7 +32,7 @@ export function registerDriverRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       return await fn();
     } catch (err) {
       const status = (err as { status?: number }).status;
-      if (status === 400 || status === 404 || status === 409 || status === 429) throw new HTTPException(status, { message: (err as Error).message });
+      if (status === 400 || status === 404 || status === 409 || status === 422 || status === 429) throw new HTTPException(status, { message: (err as Error).message });
       throw err;
     }
   };
@@ -125,6 +126,26 @@ export function registerDriverRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await service(() => shiftAction(db, driver.organizationId, open.id, b.action!));
     noteBranches([open.branchId]);
     return c.json(await driverHome(db, driver));
+  });
+
+  /** The driver's locked and active runs with their stops in order. Planned (soft) runs never show. */
+  app.get("/driver/runs", async (c) => c.json({ runs: await driverRuns(db, await driverOf(c)) }));
+
+  /**
+   * The driver's own steps on an order of theirs: arrived at pickup, picked up, arrived at the
+   * customer, delivered (with the delivery PIN when the order needs one, 422 when it's wrong).
+   * `version` is the order's, so a step on a stale screen is refused with 409.
+   */
+  app.post("/driver/tasks/:taskId/actions", async (c) => {
+    const driver = await driverOf(c);
+    const b = await body<{ action: DriverTaskAction; version: number; pin: string }>(c);
+    if (typeof b.action !== "string" || !(DRIVER_TASK_ACTIONS as readonly string[]).includes(b.action)) throw new HTTPException(400, { message: `action must be one of ${DRIVER_TASK_ACTIONS.join(", ")}` });
+    if (!Number.isInteger(b.version)) throw new HTTPException(400, { message: "version must be the order's version" });
+    const taskId = c.req.param("taskId");
+    const done = await service(() => driverTaskAction(db, driver, taskId, b.action!, b.version!, b.pin));
+    noteBranches([done.branchId]);
+    noteTasks([taskId]);
+    return c.json({ state: done.state, version: done.version });
   });
 
   /**

@@ -1,14 +1,16 @@
 import { StrictMode, useCallback, useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { api, ApiError, type Branch, type Home, type ShiftAction } from "./api";
+import { api, ApiError, type Branch, type Home, type Run, type ShiftAction } from "./api";
 import { useGps, type GpsState } from "./gps";
+import { RunScreen } from "./RunScreen";
 import { initialLang, saveLang, translate, type Lang, type Phrase } from "./i18n";
 import "./styles.css";
 
 /*
  * Crumb Dispatch driver app (Driver App PRD): sign in with phone and PIN, then start a shift, take
- * a break and end it. While they're on shift and working the phone shares its location. One screen
- * at a time, big buttons, little typing (PRD section 3).
+ * a break and end it. While they're on shift and working the phone shares its location, and a run
+ * the dispatcher has locked for them takes over the screen. One screen at a time, big buttons,
+ * little typing (PRD section 3).
  */
 
 type T = (key: Phrase, vars?: Record<string, string>) => string;
@@ -188,8 +190,32 @@ function OnShift({ t, lang, home, onChange, onReload }: { t: T; lang: Lang; home
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<Phrase | null>(null);
   const onBreak = shift.state === "on_break";
-  // Shared only while working: a break pauses it, ending the shift stops it.
-  const gps = useGps(!onBreak, () => void onReload());
+  // undefined until the first answer; only locked and active runs ever come back.
+  const [runs, setRuns] = useState<Run[] | undefined>(undefined);
+  const run = runs?.[0];
+  // Shared only while working: a break pauses it (unless a run is still going), ending the shift stops it.
+  const gps = useGps(!onBreak || !!run, () => void onReload());
+
+  const loadRuns = useCallback(async () => {
+    try {
+      setRuns((await api.runs()).runs);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) void onReload();
+      // Otherwise keep showing the last run we had: no signal shouldn't blank the screen.
+    }
+  }, [onReload]);
+
+  useEffect(() => {
+    void loadRuns();
+    // Until the driver's live updates arrive, look for new or changed runs every 20 seconds.
+    const timer = setInterval(() => document.visibilityState === "visible" && void loadRuns(), 20_000);
+    const onVisible = () => document.visibilityState === "visible" && void loadRuns();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [loadRuns]);
   const since = new Date(shift.startedAt).toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-GB", { hour: "2-digit", minute: "2-digit" });
 
   const act = async (action: ShiftAction) => {
@@ -204,6 +230,15 @@ function OnShift({ t, lang, home, onChange, onReload }: { t: T; lang: Lang; home
       setConfirming(false);
     }
   };
+
+  if (run)
+    return (
+      <>
+        <GpsLine t={t} state={gps} />
+        <RunScreen t={t} lang={lang} run={run} onChanged={loadRuns} />
+        {runs!.length > 1 && <p className="muted">{t("moreRuns", { n: String(runs!.length - 1) })}</p>}
+      </>
+    );
 
   return (
     <section className="card">

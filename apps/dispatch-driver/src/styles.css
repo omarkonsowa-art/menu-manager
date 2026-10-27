@@ -200,3 +200,76 @@ button.link {
 .gps-needed p {
   margin: 6px 0 0;
 }
+.eyebrow {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.big-line {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.address {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+.address dt {
+  color: var(--muted);
+}
+.address dd {
+  margin: 0;
+  font-weight: 600;
+}
+.notice {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  font-weight: 600;
+}
+.pay {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+.pay.cod {
+  color: var(--warn);
+}
+.pay.prepaid {
+  color: var(--ok);
+}
+.row {
+  display: flex;
+  gap: 12px;
+}
+.row > * {
+  flex: 1;
+}
+a.button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  text-decoration: none;
+  border-radius: 14px;
+  font-weight: 600;
+}
+.then h2 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--muted);
+}
+.then ol {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+.confirm-cash {
+  font-size: 18px;
+  font-weight: 700;
+}

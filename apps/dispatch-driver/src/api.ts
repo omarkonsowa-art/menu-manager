@@ -23,6 +23,38 @@ export interface LocationPoint {
   recordedAt: string;
 }
 
+export type DeliveryState = "planning" | "assigned" | "at_pickup" | "picked_up" | "at_customer" | "delivered" | "failed" | "cancelled";
+
+export interface RunTask {
+  id: string;
+  version: number;
+  state: DeliveryState;
+  orderRef: string;
+}
+
+/** One stop of a run: a pickup at a branch, or a drop-off at one customer. Money is in piasters. */
+export interface Stop {
+  id: string;
+  sequence: number;
+  kind: "pickup" | "dropoff";
+  arrivedAt: string | null;
+  completedAt: string | null;
+  branch?: { id: string; nameEn: string; nameAr: string; address: string | null; lat: number | null; lng: number | null };
+  tasks?: RunTask[];
+  task?: RunTask & { codAmount: number; paymentType: string | null; total: number; pinNeeded: boolean; notes: string | null };
+  customer?: { name: string | null; phone: string | null };
+  address?: { text: string | null; area: string | null; notes: string | null; lat: number | null; lng: number | null; instructions: { floor?: string; apartment?: string; landmark?: string; callOnArrival?: boolean } };
+}
+
+export interface Run {
+  id: string;
+  state: "locked" | "active";
+  version: number;
+  stops: Stop[];
+}
+
+export type TaskStep = "ARRIVE_PICKUP" | "PICK_UP" | "ARRIVE_CUSTOMER" | "COMPLETE_DELIVERY";
+
 export type ShiftAction = "START_BREAK" | "END_BREAK" | "END_SHIFT";
 
 /** A refused call. The app words it from the status, in the driver's language. */
@@ -53,5 +85,7 @@ export const api = {
   me: () => call<Home>("GET", "/me"),
   startShift: (branchId: string) => call<Home>("POST", "/shift", { branchId }),
   shiftAction: (action: ShiftAction) => call<Home>("POST", "/shift/actions", { action }),
+  runs: () => call<{ runs: Run[] }>("GET", "/runs"),
+  taskStep: (taskId: string, action: TaskStep, version: number, pin?: string) => call<{ state: DeliveryState; version: number }>("POST", `/tasks/${taskId}/actions`, { action, version, pin }),
   sendLocations: (points: LocationPoint[]) => call<{ recorded: number }>("POST", "/locations", { points }),
 };
