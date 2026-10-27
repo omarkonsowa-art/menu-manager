@@ -44,7 +44,7 @@ describe("Foodics exports", () => {
 
   it("reads category names, modifiers as choices with their options, and each product's pick rules", () => {
     const m = menuOf();
-    expect(m.categories).toContainEqual({ code: "dri", name: "مشروبات" });
+    expect(m.categories).toContainEqual({ code: "dri", name: "مشروبات", nameEn: "Drinks" });
     expect(m.categories.filter((c) => c.choice)).toHaveLength(13);
     // 55 products and 110 options.
     expect(m.items).toHaveLength(165);

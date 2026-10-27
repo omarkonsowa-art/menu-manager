@@ -129,6 +129,7 @@ export function deyafaToPosMenu(m: DeyafaMenu): PosMenu {
  */
 export function foodicsToPosMenu(m: FoodicsMenu, categories: FoodicsCategory[] = []): PosMenu {
   const categoryName = new Map(categories.map((c) => [c.reference, c.nameAr || c.nameEn]));
+  const categoryNameEn = new Map(categories.filter((c) => c.nameEn).map((c) => [c.reference, c.nameEn]));
   const plainByName = new Map(m.products.filter((p) => !p.channel).map((p) => [p.nameEn.toLowerCase(), p]));
   const items: PosItem[] = [];
   const prices: PosMenu["prices"] = [];
@@ -146,7 +147,7 @@ export function foodicsToPosMenu(m: FoodicsMenu, categories: FoodicsCategory[] =
   }
   return {
     provider: "foodics",
-    categories: [...new Set(m.products.map((p) => p.categoryRef))].map((code) => ({ code, name: categoryName.get(code) ?? code })),
+    categories: [...new Set(m.products.map((p) => p.categoryRef))].map((code) => ({ code, name: categoryName.get(code) ?? code, ...(categoryNameEn.has(code) ? { nameEn: categoryNameEn.get(code)! } : {}) })),
     items,
     priceLists: [
       { id: FOODICS_PRICE_LIST, name: "Foodics price", allBranches: true, channel: "dine_in" },
