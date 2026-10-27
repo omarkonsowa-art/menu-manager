@@ -47,13 +47,21 @@ export const isEditable = (state: RunDetail["run"]["state"]) => state === "draft
  * allowed: stops already done stay where they are, and a drop-off never moves ahead of every
  * pickup still to come. (The server holds each drop-off to its own branch's pickup.)
  */
-export function moveStop(order: string[], stops: RunStop[], index: number, dir: -1 | 1): string[] | null {
-  const to = index + dir;
-  if (to < 0 || to >= order.length) return null;
+export const moveStop = (order: string[], stops: RunStop[], index: number, dir: -1 | 1): string[] | null => placeStop(order, stops, index, index + dir);
+
+/**
+ * The stop order with the stop at `from` dragged to position `to`, or null when that isn't allowed
+ * (the same rules as moving it a place at a time: done stops stay put, no drop-off ahead of every
+ * pickup still to come).
+ */
+export function placeStop(order: string[], stops: RunStop[], from: number, to: number): string[] | null {
+  if (from === to || from < 0 || to < 0 || from >= order.length || to >= order.length) return null;
   const byId = (id: string) => stops.find((s) => s.id === id);
-  if (byId(order[index]!)?.completedAt || byId(order[to]!)?.completedAt) return null;
+  const [lo, hi] = from < to ? [from, to] : [to, from];
+  if (order.slice(lo, hi + 1).some((id) => byId(id)?.completedAt)) return null;
   const next = [...order];
-  [next[index], next[to]] = [next[to]!, next[index]!];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved!);
   let pickedUp = stops.some((s) => s.kind === "pickup" && s.completedAt);
   for (const id of next) {
     const s = byId(id);

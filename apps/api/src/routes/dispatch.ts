@@ -11,6 +11,7 @@ import { approveDiscrepancy, branchCod, codExposure, codWarning, recordCashMovem
 import { branchExceptions, exceptionAction, exceptionSubject, getException, openException, type ExceptionInput } from "../dispatch-exceptions";
 import { branchBatches, recommendForTask, runSequence } from "../dispatch-recommend";
 import { assertGroup, branchSettings, createPool, getPool, listPools, protectionWarning, putSetting, updatePool, type PoolInput } from "../dispatch-fleet";
+import { searchOrders } from "../dispatch-search";
 import { snapshotTravel } from "../dispatch-travel";
 import { assertPhoneFree, issueDriverPin, normalizePhone } from "../dispatch-driver";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
@@ -120,6 +121,14 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     // New orders get their one maps lookup here; a failure only means the flat travel setting for now.
     await snapshotTravel(db, deps.maps?.provider ?? straightLineMaps, orgId, branchId).catch((err) => console.warn("travel snapshot failed:", (err as Error).message));
     return c.json(await service(() => openTasks(db, orgId, branchId)));
+  });
+
+  /** The console's search over the branch's open orders: number, customer phone, name, area or address. */
+  app.get("/dispatch/branches/:branchId/search", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    await demandOn(p, "dispatch.view", [branchId]);
+    return c.json(await service(() => searchOrders(db, orgId, branchId, c.req.query("q") ?? "")));
   });
 
   app.get("/dispatch/branches/:branchId/drivers", async (c) => {

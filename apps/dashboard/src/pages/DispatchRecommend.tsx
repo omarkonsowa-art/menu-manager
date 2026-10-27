@@ -5,7 +5,7 @@ import { useLoad } from "../ui";
 import { clock, type PanelActions } from "./DispatchPanel";
 import { partnerOf, routeOf, wholeMinutes, type BatchProposal, type Candidate, type ExclusionReason, type Factor, type PlanStop, type Recommendation } from "./dispatchRecommend";
 
-const EXCLUDED_LABEL: Record<ExclusionReason, string> = {
+export const EXCLUDED_LABEL: Record<ExclusionReason, string> = {
   unavailable: "Off shift",
   on_break: "On break",
   gps_stale: "No recent location",
@@ -43,12 +43,12 @@ function factorText(f: Factor): string {
 }
 
 /** "9 min to spare" before the SLA target, or "3 min late". */
-const margin = (n: number) => (n >= 0 ? t("{n} min to spare", { n: Math.round(n) }) : t("{n} min late", { n: wholeMinutes(-n) }));
+export const margin = (n: number) => (n >= 0 ? t("{n} min to spare", { n: Math.round(n) }) : t("{n} min late", { n: wholeMinutes(-n) }));
 
 /** The one Crumb mark every recommendation carries. */
 export const CrumbMark = () => <span className="ld-crumb-mark" aria-hidden="true" />;
 
-function Route({ stops, refOf }: { stops: PlanStop[]; refOf: (taskId: string) => string }) {
+export function Route({ stops, refOf }: { stops: PlanStop[]; refOf: (taskId: string) => string }) {
   return (
     <span className="ld-route">
       {routeOf(stops, refOf).map((s, i) => (
@@ -131,7 +131,7 @@ export function CrumbRecommends({ taskId, stamp, pair, refOf, act, fallback }: {
               </button>
             )}
             {mayApprove(best) && (
-              <button type="button" className="primary small-button" disabled={act.busy} onClick={() => approve(best)}>
+              <button type="button" className="primary small-button" data-shortcut="assign" disabled={act.busy} onClick={() => approve(best)}>
                 {buttonLabel(best, t("Approve"))}
               </button>
             )}

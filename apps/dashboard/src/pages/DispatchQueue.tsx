@@ -4,6 +4,7 @@ import { money } from "../ui";
 import { GROUPS, nextScheduled, readyInMinutes, slaBar, sortSection, type DispatchTask, type Queue, type SlaState } from "./dispatchModel";
 import { CrumbMark } from "./DispatchRecommend";
 import { partnerOf, type BatchProposal } from "./dispatchRecommend";
+import { DRAG_TYPE } from "./dispatchSearch";
 
 const SECTION_LABEL: Record<Queue, string> = {
   at_risk: "At risk",
@@ -92,8 +93,10 @@ export function DispatchQueue(props: {
   canPick: (x: DispatchTask) => boolean;
   onSelect: (taskId: string) => void;
   onPick: (taskId: string) => void;
+  /** A waiting order picked up to drop on a driver, and null when it's let go. */
+  onDrag: (taskId: string | null) => void;
 }) {
-  const { tasks, now, selected, picked, moved, pairs, canPick, onSelect, onPick } = props;
+  const { tasks, now, selected, picked, moved, pairs, canPick, onSelect, onPick, onDrag } = props;
   const refOf = (id: string) => {
     const x = tasks.find((y) => y.task.id === id);
     return x ? orderRef(x) : `#${id.slice(-6)}`;
@@ -136,8 +139,16 @@ export function DispatchQueue(props: {
                       return (
                         <article
                           key={x.task.id}
-                          className={`ld-card ${x.sla ? SLA_TONE[x.sla.state] : ""}${selected === x.task.id ? " selected" : ""}${isPicked ? " picked" : ""}`}
+                          className={`ld-card ${x.sla ? SLA_TONE[x.sla.state] : ""}${selected === x.task.id ? " selected" : ""}${isPicked ? " picked" : ""}${canPick(x) ? " draggable" : ""}`}
                           onClick={() => onSelect(x.task.id)}
+                          // A waiting order can be dragged onto a driver; Crumb shows the effect before anything is sent.
+                          draggable={canPick(x)}
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData(DRAG_TYPE, x.task.id);
+                            e.dataTransfer.effectAllowed = "move";
+                            onDrag(x.task.id);
+                          }}
+                          onDragEnd={() => onDrag(null)}
                         >
                           <div className="ld-card-row">
                             {canPick(x) && (
