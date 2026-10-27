@@ -1,0 +1,127 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { eq } from "drizzle-orm";
+import { schema } from "@menu/db";
+import { createLocalDb } from "@menu/db/local";
+import { createApi } from "../apps/api/src/app";
+import { DRIVER_COOKIE } from "../apps/api/src/dispatch-driver";
+import { MemoryMailer } from "../apps/api/src/email/mailer";
+import { ingestOrder, type OrderInput } from "../apps/api/src/orders";
+import { acceptInvite, client, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail, type ApiCall } from "../scripts/seed";
+import { memoryStore } from "./helpers";
+
+/** The driver app's run screens: only committed runs, ordered stops, and the driver's own pickup and delivery steps. */
+const xlsx = fileURLToPath(new URL("./seekh-mashwy-test-prices.xlsx", import.meta.url));
+let dbHandle: Awaited<ReturnType<typeof createLocalDb>>;
+let api: ReturnType<typeof createApi>;
+let mailer: MemoryMailer;
+let accounts: Awaited<ReturnType<typeof seedAccounts>>;
+let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+let dispatcher: ApiCall;
+const pos = { kind: "integration" as const, id: "foodics" };
+
+beforeAll(async () => {
+  dbHandle = await createLocalDb();
+  mailer = new MemoryMailer();
+  api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", secureCookies: false });
+  accounts = await seedAccounts(api, dbHandle.db, mailer);
+  seed = await seedSeekhMashwy(accounts.owner, xlsx);
+  await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
+  const roles = await accounts.owner<{ id: string; starterKey: string | null }[]>("GET", "/team/roles");
+  await accounts.owner("POST", "/team/members", { email: "dispatcher@local.test", name: "dispatcher", grants: [{ roleId: roles.find((r) => r.starterKey === "dispatcher")!.id, scopeType: "brand", scopeId: seed.brandId }] });
+  dispatcher = client(api, await acceptInvite(api, tokenFromEmail(mailer, "dispatcher@local.test", "invite"), LOCAL_PASSWORD));
+});
+afterAll(() => dbHandle.close());
+
+/** A signed-in driver app on shift at branch A, keeping its cookie like the phone's browser. */
+async function driverOnShift(name: string, phone: string) {
+  const made = await accounts.owner<{ id: string; pin: string }>("POST", "/dispatch/drivers", { staff: { name, phone }, homeBranchId: seed.branchA.id });
+  let cookie = "";
+  const app = async (method: string, path: string, body?: unknown) => {
+    const res = await api.request(`/api${path}`, { method, headers: { "content-type": "application/json", cookie: `${DRIVER_COOKIE}=${cookie}` }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const set = res.headers.get("set-cookie")?.match(new RegExp(`${DRIVER_COOKIE}=([^;]*)`));
+    if (set) cookie = set[1]!;
+    return { status: res.status, json: (await res.json()) as Record<string, any> };
+  };
+  await app("POST", "/driver/auth/login", { phone, pin: made.pin });
+  expect((await app("POST", "/driver/shift", {})).status).toBe(201);
+  return { id: made.id, app };
+}
+
+let ref = 0;
+const order = async (paymentType: OrderInput["paymentType"]) => {
+  const o: OrderInput = { source: "foodics", externalRef: `RUN-${++ref}`, branchId: seed.branchA.id, channel: "delivery", state: "accepted", placedAt: new Date().toISOString(), subtotal: 10000, deliveryFee: 1000, total: 11000, paymentType, customer: { name: "Mona", phone: "0100 555 6666" }, address: { text: "12 Roushdy St", area: "Roushdy", lat: 31.22, lng: 29.94 }, items: [{ name: "Filetto", quantity: 1, unitPrice: 10000 }] };
+  const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, o, pos);
+  return (await dbHandle.db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.orderId, orderId)))[0]!;
+};
+
+describe("Driver run screens", () => {
+  it("shows only locked runs, with ordered stops and just what each stop needs", async () => {
+    const driver = await driverOnShift("Ahmed", "01011112222");
+    const a = await order("cash");
+    const b = await order("online");
+    const { id: runId } = await dispatcher<{ id: string }>("POST", "/dispatch/runs", { driverId: driver.id, taskIds: [a.id, b.id] });
+
+    // Planned (soft) work never reaches the driver.
+    expect((await driver.app("GET", "/driver/runs")).json).toEqual({ runs: [] });
+    expect((await driver.app("POST", `/driver/tasks/${a.id}/actions`, { action: "PICK_UP", version: a.version })).status).toBe(404);
+
+    await dispatcher("POST", `/dispatch/runs/${runId}/actions`, { action: "LOCK", version: 1 });
+    const { runs } = (await driver.app("GET", "/driver/runs")).json as { runs: any[] };
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ id: runId, state: "locked" });
+    const stops = runs[0].stops;
+    expect(stops.map((s: { kind: string }) => s.kind)).toEqual(["pickup", "dropoff", "dropoff"]);
+    expect(stops[0].branch.id).toBe(seed.branchA.id);
+    expect(stops[0].tasks.map((t: { id: string }) => t.id).sort()).toEqual([a.id, b.id].sort());
+    const cash = stops.find((s: any) => s.task?.id === a.id);
+    expect(cash).toMatchObject({ task: { codAmount: 11000, paymentType: "cash", state: "assigned", pinNeeded: false }, customer: { name: "Mona" }, address: { text: "12 Roushdy St", area: "Roushdy", lat: 31.22 } });
+    expect(stops.find((s: any) => s.task?.id === b.id).task.codAmount).toBe(0);
+
+    // Another driver can't see or touch these orders.
+    const other = await driverOnShift("Karim", "01033334444");
+    expect((await other.app("GET", "/driver/runs")).json).toEqual({ runs: [] });
+    expect((await other.app("POST", `/driver/tasks/${a.id}/actions`, { action: "PICK_UP", version: cash.task.version })).status).toBe(404);
+  });
+
+  it("takes the driver from pickup to delivered, refusing stale screens and wrong PINs", async () => {
+    await accounts.owner("PUT", "/dispatch/settings", { key: "dispatch.pin_rule", level: "branch", scopeId: seed.branchA.id, value: "always" });
+    const driver = await driverOnShift("Hossam", "01055556666");
+    const t = await order("cash");
+    const { id: runId } = await dispatcher<{ id: string }>("POST", "/dispatch/runs", { driverId: driver.id, taskIds: [t.id] });
+    await dispatcher("POST", `/dispatch/runs/${runId}/actions`, { action: "LOCK", version: 1 });
+    const version = async () => (await dbHandle.db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.id, t.id)))[0]!.version;
+    const step = (action: string, v: number, pin?: string) => driver.app("POST", `/driver/tasks/${t.id}/actions`, { action, version: v, pin });
+
+    expect((await step("FAIL_DELIVERY", await version())).status).toBe(400);
+    const arrived = await step("ARRIVE_PICKUP", await version());
+    expect(arrived.json).toMatchObject({ state: "at_pickup" });
+    expect((await step("PICK_UP", arrived.json.version - 1)).status).toBe(409);
+    const picked = await step("PICK_UP", arrived.json.version);
+    expect(picked.json.state).toBe("picked_up");
+
+    const run = ((await driver.app("GET", "/driver/runs")).json.runs as any[])[0];
+    expect(run.state).toBe("active");
+    const drop = run.stops.find((s: any) => s.kind === "dropoff");
+    expect(drop.task.pinNeeded).toBe(true);
+    const row = (await dbHandle.db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.id, t.id)))[0]!;
+    // The driver never sees the PIN itself.
+    expect(JSON.stringify(run)).not.toContain(`"${row.deliveryPin}"`);
+
+    const there = await step("ARRIVE_CUSTOMER", picked.json.version);
+    expect(there.json.state).toBe("at_customer");
+    expect((await step("COMPLETE_DELIVERY", there.json.version)).status).toBe(422);
+    const wrong = row.deliveryPin === "0000" ? "1111" : "0000";
+    expect((await step("COMPLETE_DELIVERY", there.json.version, wrong)).status).toBe(422);
+    const done = await step("COMPLETE_DELIVERY", there.json.version, row.deliveryPin!);
+    expect(done.json.state).toBe("delivered");
+
+    // The run is finished and leaves the driver's screen; the cash is on their shift; the driver is the actor.
+    expect((await driver.app("GET", "/driver/runs")).json).toEqual({ runs: [] });
+    const cod = await dbHandle.db.select().from(schema.dispatchCodEntries).where(eq(schema.dispatchCodEntries.deliveryTaskId, t.id));
+    expect(cod).toMatchObject([{ kind: "collected", amount: 11000, driverId: driver.id }]);
+    const events = await dbHandle.db.select().from(schema.coreEvents).where(eq(schema.coreEvents.entityId, t.orderId));
+    expect(events.find((e) => e.type === "DELIVERY_COMPLETED")!.actorKind).toBe("staff");
+    await accounts.owner("PUT", "/dispatch/settings", { key: "dispatch.pin_rule", level: "branch", scopeId: seed.branchA.id, value: "never" });
+  });
+});
