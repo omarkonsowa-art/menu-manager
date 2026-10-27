@@ -186,14 +186,28 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(out);
 }
 
-export function buildRequest(file: { bytes: Uint8Array; mediaType: SourceMediaType }, model: string, maxTokens: number): MessageRequest {
+/** Longest note the person importing can add for Claude. */
+export const MAX_CONTEXT_CHARS = 1000;
+
+/** The file to read, and an optional note from the person importing it ("prices include VAT", "page 2 is breakfast"). */
+export interface ExtractionFile {
+  bytes: Uint8Array;
+  mediaType: SourceMediaType;
+  context?: string;
+}
+
+export function buildRequest(file: ExtractionFile, model: string, maxTokens: number): MessageRequest {
   const data = toBase64(file.bytes);
   const source = file.mediaType === PDF_TYPE ? { type: "document", source: { type: "base64", media_type: PDF_TYPE, data } } : { type: "image", source: { type: "base64", media_type: file.mediaType, data } };
+  const note = file.context?.trim();
+  const ask = note
+    ? `The person importing this menu added this note to help you read it. Use it to interpret the menu, but the rules still apply: record only what is printed.\n<note>\n${note}\n</note>\n\nTranscribe this menu with record_menu.`
+    : "Transcribe this menu with record_menu.";
   return {
     model,
     max_tokens: maxTokens,
     system: SYSTEM_PROMPT,
-    messages: [{ role: "user", content: [source, { type: "text", text: "Transcribe this menu with record_menu." }] }],
+    messages: [{ role: "user", content: [source, { type: "text", text: ask }] }],
     tools: [EXTRACT_TOOL],
     tool_choice: { type: "auto", disable_parallel_tool_use: true },
   };
@@ -280,7 +294,7 @@ export interface ExtractOptions {
 }
 
 /** Run the extraction with bounded retries. Every billed attempt is reported through onUsage. */
-export async function extractMenu(client: ExtractionClient, file: { bytes: Uint8Array; mediaType: SourceMediaType }, opts: ExtractOptions): Promise<{ menu: ExtractedMenu; attempts: number }> {
+export async function extractMenu(client: ExtractionClient, file: ExtractionFile, opts: ExtractOptions): Promise<{ menu: ExtractedMenu; attempts: number }> {
   const req = buildRequest(file, opts.model, opts.maxTokens);
   let last: Error = new Error("No attempt made");
   for (let attempt = 1; attempt <= 1 + opts.maxRetries; attempt++) {

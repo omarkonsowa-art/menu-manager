@@ -9,7 +9,7 @@ import { forgetNextRelease } from "./release-timer";
 import { acceptImport, createImportJob } from "./imports";
 import { acceptPosImport, createPosImport, exportPos, mergePosImport, remapPosImport, type PosAcceptBody } from "./pos";
 import { FOODICS_FILE_KINDS, POS_ADAPTERS, bundleFoodics, detectPos, packFoodics, type FoodicsBundle, type FoodicsFileKind, type PosMerges, type PosProvider } from "@menu/importer";
-import { DEFAULT_AI_CONFIG, aiBudget, createAiImportJob, creditsFor, estimateAiImport, mediaTypeOf } from "./ai-import";
+import { DEFAULT_AI_CONFIG, aiBudget, createAiImportJob, creditsFor, estimateAiImport, importContext, mediaTypeOf } from "./ai-import";
 import { draftSnapshot, publishAvailability } from "./publish";
 import { audit } from "./audit";
 import { newQrToken, newId } from "./ids";
@@ -220,8 +220,10 @@ export function createApi(deps: ApiDeps) {
     }
     if (mediaTypeOf(file)) {
       if (!deps.ai) throw new HTTPException(503, { message: "Reading PDFs and photos isn't set up yet. Upload a spreadsheet instead." });
-      if (form.get("estimate") === "1") return c.json(await estimateAiImport(db, deps.ai, t.orgId, t.brandId!, file));
-      return c.json(await createAiImportJob(db, deps.ai, t.orgId, t.brandId!, file, actorOf(p)), 201);
+      // An optional note from the person for Claude ("prices include VAT", "page 2 is breakfast").
+      const context = importContext(form.get("context"));
+      if (form.get("estimate") === "1") return c.json(await estimateAiImport(db, deps.ai, t.orgId, t.brandId!, file, context));
+      return c.json(await createAiImportJob(db, deps.ai, t.orgId, t.brandId!, file, actorOf(p), context), 201);
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
     const pos = detectPos(bytes, file.name);

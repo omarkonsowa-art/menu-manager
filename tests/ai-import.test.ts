@@ -249,3 +249,31 @@ describe("pieces", () => {
     expect(seen[0]).toMatchObject({ url: "https://api.anthropic.com/v1/messages", headers: { "x-api-key": "test-key", "anthropic-version": "2023-06-01" } });
   });
 });
+
+describe("a note for Claude", () => {
+  it("sends the note with the file, as context inside the rules, and reads again when the note changes", async () => {
+    const claude = new FakeClaude();
+    // Its own job allowance: the budget tests above use up the month.
+    const api = apiWith(claude, { jobsPerBranchPerMonth: 100 });
+    const note = "Prices are in EGP; the second column is the family size.";
+    const res = await upload(api, pdf("menu-a"), { context: `  ${note}  ` });
+    expect(res.status).toBe(201);
+    // menu-a was read before without a note: a note makes a fresh reading, not the cached one.
+    expect(res.body.cost.cached).toBe(false);
+    const ask = claude.calls[0]!.messages[0]!.content.at(-1) as { text: string };
+    expect(ask.text).toContain(`<note>\n${note}\n</note>`);
+    expect(ask.text).toMatch(/record only what is printed/);
+    expect(ask.text).toContain("record_menu");
+    // The same file and the same note come from the cache.
+    const again = await upload(api, pdf("menu-a"), { context: note, estimate: "1" });
+    expect(again.body).toMatchObject({ cached: true, maxCredits: 0 });
+  });
+
+  it("refuses a note over 1000 characters", async () => {
+    const claude = new FakeClaude();
+    const res = await upload(apiWith(claude, { jobsPerBranchPerMonth: 100 }), pdf("menu-long"), { context: "x".repeat(1001), estimate: "1" });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/1000 characters/);
+    expect(claude.calls).toHaveLength(0);
+  });
+});

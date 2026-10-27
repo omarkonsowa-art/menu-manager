@@ -9,6 +9,7 @@ import {
   extractionToRows,
   extractMenu,
   isAiMediaType,
+  MAX_CONTEXT_CHARS,
   PDF_TYPE,
   PROMPT_VERSION,
   type ExtractedMenu,
@@ -163,11 +164,22 @@ interface Prepared {
   bytes: Uint8Array;
   mediaType: SourceMediaType;
   hash: string;
+  /** The person's note for Claude, if any. */
+  context: string;
+  /** What an earlier reading is stored under: the file, plus the note when there is one. */
+  cacheKey: string;
   cached: ExtractedMenu | null;
   estimate: AiEstimate;
 }
 
-async function prepare(db: Db, ai: AiImport, orgId: string, brandId: string, file: File): Promise<Prepared> {
+/** The note sent with a file: trimmed, and refused when longer than Claude is given. */
+export function importContext(raw: unknown): string {
+  const context = typeof raw === "string" ? raw.trim() : "";
+  if (context.length > MAX_CONTEXT_CHARS) throw new HTTPException(400, { message: `Keep the note for Claude under ${MAX_CONTEXT_CHARS} characters.` });
+  return context;
+}
+
+async function prepare(db: Db, ai: AiImport, orgId: string, brandId: string, file: File, context: string): Promise<Prepared> {
   const c = ai.config;
   const mediaType = mediaTypeOf(file);
   if (!mediaType) throw new HTTPException(400, { message: "Upload a PDF, a photo (JPEG, PNG or WebP) or an .xlsx spreadsheet" });
@@ -177,17 +189,19 @@ async function prepare(db: Db, ai: AiImport, orgId: string, brandId: string, fil
   if (pages !== null && pages > c.maxPages) throw new HTTPException(400, { message: `The PDF has ${pages} pages; the limit is ${c.maxPages}. Split it and import the parts.` });
 
   const hash = await fileHash(bytes);
+  // A reading with a note is its own result: the same file with another note (or none) is read again.
+  const cacheKey = context ? await fileHash(new TextEncoder().encode(`${hash}\n${context}`)) : hash;
   const { spentMicros, ...budget } = await aiBudget(db, ai, orgId, brandId);
   const [hit] = await db
     .select()
     .from(aiExtractions)
-    .where(and(eq(aiExtractions.organizationId, orgId), eq(aiExtractions.fileHash, hash), eq(aiExtractions.model, c.model), eq(aiExtractions.promptVersion, PROMPT_VERSION)));
+    .where(and(eq(aiExtractions.organizationId, orgId), eq(aiExtractions.fileHash, cacheKey), eq(aiExtractions.model, c.model), eq(aiExtractions.promptVersion, PROMPT_VERSION)));
   if (hit) {
-    return { bytes, mediaType, hash, cached: hit.result as ExtractedMenu, estimate: { cached: true, pages, inputTokens: null, maxCredits: 0, likelyMaxCredits: 0, allowed: true, reason: null, reasonCode: null, budget } };
+    return { bytes, mediaType, hash, context, cacheKey, cached: hit.result as ExtractedMenu, estimate: { cached: true, pages, inputTokens: null, maxCredits: 0, likelyMaxCredits: 0, allowed: true, reason: null, reasonCode: null, budget } };
   }
 
   // Counting tokens is free and exact, so the job is priced before anything is paid.
-  const { max_tokens: _, ...countable } = buildRequest({ bytes, mediaType }, c.model, c.maxTokens);
+  const { max_tokens: _, ...countable } = buildRequest({ bytes, mediaType, context }, c.model, c.maxTokens);
   const { input_tokens } = await ai.client.countTokens(countable);
   const perAttempt = costMicros(c, { input_tokens, output_tokens: c.maxTokens });
   const remaining = micro(c.orgMonthlyCeilingUsd) - spentMicros;
@@ -205,6 +219,8 @@ async function prepare(db: Db, ai: AiImport, orgId: string, brandId: string, fil
     bytes,
     mediaType,
     hash,
+    context,
+    cacheKey,
     cached: null,
     estimate: {
       cached: false,
@@ -221,8 +237,8 @@ async function prepare(db: Db, ai: AiImport, orgId: string, brandId: string, fil
 }
 
 /** What importing this file would cost, without paying for anything. */
-export async function estimateAiImport(db: Db, ai: AiImport, orgId: string, brandId: string, file: File): Promise<AiEstimate> {
-  return (await prepare(db, ai, orgId, brandId, file)).estimate;
+export async function estimateAiImport(db: Db, ai: AiImport, orgId: string, brandId: string, file: File, context = ""): Promise<AiEstimate> {
+  return (await prepare(db, ai, orgId, brandId, file, context)).estimate;
 }
 
 /**
@@ -230,9 +246,9 @@ export async function estimateAiImport(db: Db, ai: AiImport, orgId: string, bran
  * could go over budget, retries a limited number of times, records every billed attempt on the
  * job (including failed jobs), and reuses an earlier result for the same file.
  */
-export async function createAiImportJob(db: Db, ai: AiImport, orgId: string, brandId: string, file: File, by: AuditActor) {
+export async function createAiImportJob(db: Db, ai: AiImport, orgId: string, brandId: string, file: File, by: AuditActor, context = "") {
   const c = ai.config;
-  const prep = await prepare(db, ai, orgId, brandId, file);
+  const prep = await prepare(db, ai, orgId, brandId, file, context);
   if (!prep.estimate.allowed) throw new HTTPException(402, { message: prep.estimate.reason! });
 
   const id = newId("imp");
@@ -243,7 +259,7 @@ export async function createAiImportJob(db: Db, ai: AiImport, orgId: string, bra
     const monthLeft = micro(c.orgMonthlyCeilingUsd) - budget.spentMicros;
     const perAttempt = costMicros(c, { input_tokens: prep.estimate.inputTokens ?? 0, output_tokens: c.maxTokens });
     try {
-      const out = await extractMenu(ai.client, { bytes: prep.bytes, mediaType: prep.mediaType }, {
+      const out = await extractMenu(ai.client, { bytes: prep.bytes, mediaType: prep.mediaType, context: prep.context }, {
         model: c.model,
         maxTokens: c.maxTokens,
         maxRetries: c.maxRetries,
@@ -262,7 +278,7 @@ export async function createAiImportJob(db: Db, ai: AiImport, orgId: string, bra
         },
       });
       menu = out.menu;
-      await db.insert(aiExtractions).values({ id: newId("aix"), organizationId: orgId, fileHash: prep.hash, model: c.model, promptVersion: PROMPT_VERSION, result: menu }).onConflictDoNothing();
+      await db.insert(aiExtractions).values({ id: newId("aix"), organizationId: orgId, fileHash: prep.cacheKey, model: c.model, promptVersion: PROMPT_VERSION, result: menu }).onConflictDoNothing();
     } catch (e) {
       const message = (e as Error).message;
       await db.insert(importJobs).values({
@@ -288,6 +304,6 @@ export async function createAiImportJob(db: Db, ai: AiImport, orgId: string, bra
     aiAttempts: spent.attempts, aiInputTokens: spent.input, aiOutputTokens: spent.output, aiCostMicroUsd: spent.micros, createdBy: by.actor,
   };
   await db.insert(importJobs).values(job);
-  await audit(db, { ...by, action: "import.ai", entity: "brand", entityId: brandId, after: { jobId: id, fileName: file.name, cached: !!prep.cached, attempts: spent.attempts, credits: creditsFor(c, spent.micros), products: preview.stats.products } });
+  await audit(db, { ...by, action: "import.ai", entity: "brand", entityId: brandId, after: { jobId: id, fileName: file.name, context: prep.context || null, cached: !!prep.cached, attempts: spent.attempts, credits: creditsFor(c, spent.micros), products: preview.stats.products } });
   return { id, preview, cost: { credits: creditsFor(c, spent.micros), inputTokens: spent.input, outputTokens: spent.output, attempts: spent.attempts, cached: !!prep.cached } };
 }

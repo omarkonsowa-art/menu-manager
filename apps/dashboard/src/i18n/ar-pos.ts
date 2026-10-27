@@ -150,6 +150,8 @@ export const POS: Dictionary = {
   "Excel sheet": "ملف إكسل",
   "Deyafa menu export": "ملف المنيو المصدَّر من ضيافة",
   "PDF or photo": "ملف PDF أو صورة",
+  "Notes for Claude (optional)": "ملاحظات لـ Claude (اختياري)",
+  "For example: prices are in EGP, the second column is the family size, ignore the drinks page.": "مثال: الأسعار بالجنيه المصري، العمود الثاني هو الحجم العائلي، تجاهل صفحة المشروبات.",
   "Download the blank template": "تنزيل النموذج الفارغ",
   "The menu export from Deyafa, as it comes. You'll match its price lists to your branches, then review the dishes before anything changes.":
     "ملف المنيو المصدَّر من ضيافة كما هو. ستربط قوائم أسعاره بفروعك، ثم تراجع الأصناف قبل أن يتغير أي شيء.",
