@@ -3,6 +3,7 @@ import { api, get, type Catalog, type PosAcceptResult, type PosDuplicateSet, typ
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { PublishLink } from "../PublishLink";
+import { preparePhoto } from "./DishPhoto";
 import { Select } from "../Select";
 import { Notice, money, useAction, useLoad } from "../ui";
 import { nm, t, tn } from "../i18n";
@@ -49,6 +50,8 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
   const [skipGroups, setSkipGroups] = useState<Set<string>>(new Set());
   // Item code → add it as a new dish or not, where the person changed the preview's proposal.
   const [create, setCreate] = useState<Record<string, boolean>>({});
+  const [usePhotos, setUsePhotos] = useState(true);
+  const [copying, setCopying] = useState<{ done: number; total: number } | null>(null);
   const { busy, error, run } = useAction();
   const catalog = useLoad(() => get<Catalog>(`/brands/${brandId}/catalog`), [brandId]);
   const p = job.preview;
@@ -126,10 +129,29 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
         links,
         groups,
         create: newDishes.map((i) => i.code),
+        photos: usePhotos,
       }),
     );
-    if (r) onDone(r);
+    if (!r) return;
+    // The POS photos go through the same resizing as a photo picked by hand.
+    let added = 0;
+    let failed = 0;
+    for (const [i, ph] of r.photos.entries()) {
+      setCopying({ done: i, total: r.photos.length });
+      try {
+        const res = await fetch(`/api/products/${ph.productId}/pos-photo?url=${encodeURIComponent(ph.url)}`, { credentials: "same-origin" });
+        if (!res.ok) throw new Error(String(res.status));
+        const blob = await res.blob();
+        await api("POST", `/products/${ph.productId}/photo`, await preparePhoto(new File([blob], "photo", { type: blob.type })));
+        added++;
+      } catch {
+        failed++;
+      }
+    }
+    setCopying(null);
+    onDone({ ...r, photosAdded: added, photosFailed: failed });
   };
+  const withPhotos = p.items.filter((i) => i.imageUrl && (i.match || adding(i))).length;
 
   const dishChoices = (it: Item) => (
     <>
@@ -449,13 +471,21 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
         </details>
       )}
 
+      {withPhotos > 0 && (
+        <label className="pos-pick">
+          <input type="checkbox" checked={usePhotos} onChange={(e) => setUsePhotos(e.target.checked)} />
+          {t("Use the Foodics photos for dishes that don't have one")}
+        </label>
+      )}
+
       <Notice kind="error">{error ?? catalog.error}</Notice>
+      {copying && <Notice kind="info">{t("Copying photos from Foodics: {done} of {total}…", copying)}</Notice>}
       <div className="row-end">
         <button className="ghost" onClick={onDiscard}>
           {t("Discard")}
         </button>
         {can("catalog.edit") && can("price.edit") && can("branch.price.edit") ? (
-          <button className="primary" disabled={busy} onClick={() => void accept()}>
+          <button className="primary" disabled={busy || !!copying} onClick={() => void accept()}>
             {busy ? t("Importing…") : t("Accept into the draft")}
           </button>
         ) : (

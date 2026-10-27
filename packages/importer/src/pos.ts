@@ -33,6 +33,8 @@ export interface PosItem {
   nameEn?: string;
   /** How many to pick from each choice category, when the POS sets it per category (Foodics) rather than per item. */
   choiceRules?: Record<string, { min: number; max: number | null }>;
+  /** Link to the item's photo, when the POS keeps one (Foodics). */
+  imageUrl?: string;
 }
 
 /**
@@ -142,7 +144,7 @@ export function foodicsToPosMenu(m: FoodicsMenu, categories: FoodicsCategory[] =
     } else prices.push({ listId: FOODICS_PRICE_LIST, itemCode: p.id, price: p.price });
     const nameAr = p.channel ? p.channel.baseNameAr : p.nameAr;
     const nameEn = p.channel ? p.channel.baseName : p.nameEn;
-    items.push({ code: p.id, name: nameAr || nameEn, nameEn, categoryCode: p.categoryRef, choiceCategories: [], choiceRequired: false, maxChoices: null, hidden: !p.active, placeholder: false });
+    items.push({ code: p.id, name: nameAr || nameEn, nameEn, categoryCode: p.categoryRef, choiceCategories: [], choiceRequired: false, maxChoices: null, hidden: !p.active, placeholder: false, ...(p.image ? { imageUrl: p.image } : {}) });
   }
   return {
     provider: "foodics",

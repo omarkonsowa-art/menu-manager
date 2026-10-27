@@ -5,6 +5,7 @@ import {
   type PosMerges, type CatalogDishRef, type CatalogOptionRef, type PosImportPreview, type PosListMapping, type PosMenu, type PosPriceChange, type PosProvider, type PosTarget,
 } from "@menu/importer";
 import { schema, type Db } from "@menu/db";
+import { contentTypeOf, PHOTO_LIMITS, sniffImage } from "@menu/core";
 import { newId } from "./ids";
 import { audit, type AuditActor } from "./audit";
 import type { MenuStore } from "./store";
@@ -111,6 +112,33 @@ async function previewFor(db: Db, brandId: string, menu: PosMenu, lists: PosList
   return menu.duplicates?.length ? { ...preview, duplicates: menu.duplicates, merges } : preview;
 }
 
+/** Photo links the POS keeps that the API fetches for the dashboard: Foodics' image store only, over https. */
+export function isPosPhotoUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" && !u.username && !u.password && !u.port && /^foodics-[a-z0-9-]+\.s3(\.[a-z0-9-]+)?\.amazonaws\.com$/.test(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** A POS photo's bytes, checked to be a JPG, PNG or WebP within the photo limits. */
+export async function fetchPosPhoto(raw: string, fetchImpl: typeof fetch = fetch): Promise<{ bytes: Uint8Array; contentType: string }> {
+  if (!isPosPhotoUrl(raw)) throw new HTTPException(400, { message: "Only photos stored by Foodics can be copied." });
+  let res: Response;
+  try {
+    res = await fetchImpl(raw, { redirect: "error" });
+  } catch {
+    throw new HTTPException(502, { message: "Couldn't reach the Foodics photo." });
+  }
+  if (!res.ok) throw new HTTPException(502, { message: `The Foodics photo answered ${res.status}.` });
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length > PHOTO_LIMITS.bytes) throw new HTTPException(413, { message: "The Foodics photo is larger than 10 MB." });
+  const head = sniffImage(bytes);
+  if (!head) throw new HTTPException(415, { message: "The Foodics photo isn't a JPG, PNG or WebP image." });
+  return { bytes, contentType: contentTypeOf(head.format) };
+}
+
 /** Upload: keep the file, save its price lists, and preview the match against the brand's catalog. */
 export async function createPosImport(db: Db, store: MenuStore, orgId: string, brandId: string, provider: PosProvider, fileName: string, bytes: Uint8Array, by: AuditActor) {
   const adapter = adapterFor(provider);
@@ -193,6 +221,8 @@ export interface PosAcceptBody {
   groups?: string[];
   /** Codes of unlinked items to add as new dishes. Missing: the ones the preview proposes (create). */
   create?: string[];
+  /** Offer the POS photos of dishes that have none (default true). */
+  photos?: boolean;
 }
 
 export interface PosAcceptResult {
@@ -204,6 +234,8 @@ export interface PosAcceptResult {
   /** New dishes added from the POS, and the sections made for them. */
   created: number;
   categoriesCreated: number;
+  /** Dishes with no photo whose POS item has one: the dashboard copies each into the dish's photo. */
+  photos: { productId: string; url: string }[];
   /** Prices for branches where the dish isn't on the menu: left alone. */
   notOnBranch: number;
 }
@@ -238,7 +270,7 @@ export async function acceptPosImport(db: Db, jobId: string, body: PosAcceptBody
     const channelNow = new Map(
       branchIds.length ? (await tx.select().from(channelPrices).where(inArray(channelPrices.branchId, branchIds))).map((r) => [`${r.branchId}/${r.channel}/${r.productId}/${r.optionId}`, r.price]) : [],
     );
-    const result: PosAcceptResult = { linked: 0, priceChanges: [], branchPrices: 0, channelPrices: 0, groupsAdded: 0, created: 0, categoriesCreated: 0, notOnBranch: 0 };
+    const result: PosAcceptResult = { linked: 0, priceChanges: [], branchPrices: 0, channelPrices: 0, groupsAdded: 0, created: 0, categoriesCreated: 0, photos: [], notOnBranch: 0 };
 
     // Dish prices as this import leaves them, for options whose POS price includes the dish's.
     const masterNow = new Map(dishes.map((d) => [d.id, d.price ?? 0]));
@@ -396,6 +428,15 @@ export async function acceptPosImport(db: Db, jobId: string, body: PosAcceptBody
         if (item) await setPrices({ productId, optionId }, item.prices, o.nameAr);
       }
       result.groupsAdded++;
+    }
+
+    if (body.photos !== false) {
+      const want = new Map<string, string>();
+      for (const { it, t } of links) if (!t.optionId && it.imageUrl && isPosPhotoUrl(it.imageUrl)) want.set(t.productId, it.imageUrl);
+      if (want.size) {
+        const bare = await tx.select({ id: products.id }).from(products).where(and(inArray(products.id, [...want.keys()]), isNull(products.photo), isNull(products.imageUrl)));
+        result.photos = bare.map((r) => ({ productId: r.id, url: want.get(r.id)! }));
+      }
     }
 
     // Codes merged into another code's option, so exports write that option's price to every copy.
