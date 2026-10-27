@@ -35,6 +35,28 @@ const FOODICS_SLOTS = [
   { kind: "priceTagOptions", label: "Price tag modifier options", hint: "Optional: each choice's price under each tag." },
 ] as const;
 type FoodicsSlot = (typeof FOODICS_SLOTS)[number]["kind"];
+const slotLabel = (kind: FoodicsSlot) => t(FOODICS_SLOTS.find((s) => s.kind === kind)!.label);
+
+/** A Foodics file the server couldn't use, as it names it. */
+interface FoodicsFileProblem {
+  slot?: FoodicsSlot;
+  fileName: string;
+  missing?: string[];
+  looksLike?: FoodicsSlot | null;
+  sameAs?: string;
+  message: string;
+}
+
+/** Why a Foodics file can't be used, naming the file and the slot it was put in. */
+function fileProblem(p: FoodicsFileProblem): string {
+  if (p.sameAs) return t("\"{file}\" and \"{other}\" are the same kind of Foodics export. Upload one of them.", { file: p.fileName, other: p.sameAs });
+  if (p.slot && p.missing?.length) {
+    const why = t("\"{file}\" isn't the {slot} export: it has no {columns} column.", { file: p.fileName, slot: slotLabel(p.slot), columns: p.missing.join(", ") });
+    if (!p.looksLike || p.looksLike === p.slot) return why;
+    return `${why} ${t("It looks like the {kind} export: put it under {kind}.", { kind: slotLabel(p.looksLike) })}`;
+  }
+  return p.message;
+}
 
 /** Why a file can't be read, in the reader's language; the server's English when the reason is new. */
 function refusal(e: AiEstimate) {
@@ -72,6 +94,8 @@ export function Import() {
   // For Foodics, the products file; the other Foodics files are in foodicsFiles.
   const [file, setFile] = useState<File | null>(null);
   const [foodicsFiles, setFoodicsFiles] = useState<Partial<Record<Exclude<FoodicsSlot, "products">, File>>>({});
+  // Why a Foodics file can't be used, shown under the slot it was put in.
+  const [slotProblems, setSlotProblems] = useState<Partial<Record<FoodicsSlot, string>>>({});
   const [estimate, setEstimate] = useState<AiEstimate | null>(null);
   // An optional note sent to Claude with a PDF or photo, to help it read the menu.
   const [context, setContext] = useState("");
@@ -106,6 +130,7 @@ export function Import() {
     if (!f) {
       setInputKey((k) => k + 1);
       setFoodicsFiles({});
+      setSlotProblems({});
     }
   };
 
@@ -120,6 +145,19 @@ export function Import() {
     try {
       return await api<ImportJob | AiEstimate>("POST", `/brands/${brandId}/imports`, form);
     } catch (e) {
+      const problems = e instanceof ApiError && Array.isArray(e.body.fileProblems) ? (e.body.fileProblems as FoodicsFileProblem[]) : null;
+      if (problems?.length) {
+        const bySlot: Partial<Record<FoodicsSlot, string>> = {};
+        const rest: string[] = [];
+        for (const p of problems) {
+          if (p.slot) bySlot[p.slot] = bySlot[p.slot] ? `${bySlot[p.slot]} ${fileProblem(p)}` : fileProblem(p);
+          else rest.push(fileProblem(p));
+        }
+        setSlotProblems(bySlot);
+        const files = Object.keys(bySlot) as FoodicsSlot[];
+        const lead = files.length ? t("Check these files: {slots}. The reason is under each one.", { slots: files.map(slotLabel).join(", ") }) : "";
+        throw new Error([lead, ...rest].filter(Boolean).join(" "));
+      }
       throw new Error(isSheet ? (e instanceof Error ? e.message : String(e)) : aiError(e));
     }
   };
@@ -232,8 +270,10 @@ export function Import() {
                   key={`${s.kind}-${inputKey}`}
                   type="file"
                   accept={ACCEPT.foodics}
+                  aria-invalid={slotProblems[s.kind] ? true : undefined}
                   onChange={(e) => {
                     const f = e.target.files?.[0] ?? null;
+                    setSlotProblems(({ [s.kind]: _, ...rest }) => rest);
                     if (s.kind === "products") {
                       current.current = f;
                       setFile(f);
@@ -247,7 +287,7 @@ export function Import() {
                       });
                   }}
                 />
-                <small className="muted">{t(s.hint)}</small>
+                {slotProblems[s.kind] ? <small className="error-text">{slotProblems[s.kind]}</small> : <small className="muted">{t(s.hint)}</small>}
               </label>
             ))}
           </div>

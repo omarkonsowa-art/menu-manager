@@ -8,7 +8,7 @@ import { nextRestock } from "./restock";
 import { forgetNextRelease } from "./release-timer";
 import { acceptImport, createImportJob } from "./imports";
 import { acceptPosImport, createPosImport, exportPos, fetchPosPhoto, mergePosImport, missingPosPhotos, remapPosImport, type PosAcceptBody } from "./pos";
-import { FOODICS_FILE_KINDS, POS_ADAPTERS, bundleFoodics, detectPos, packFoodics, type FoodicsBundle, type FoodicsFileKind, type PosMerges, type PosProvider } from "@menu/importer";
+import { FOODICS_FILE_KINDS, FoodicsFilesError, POS_ADAPTERS, bundleFoodics, detectPos, packFoodics, type FoodicsBundle, type FoodicsFileKind, type PosMerges, type PosProvider } from "@menu/importer";
 import { DEFAULT_AI_CONFIG, aiBudget, createAiImportJob, creditsFor, estimateAiImport, importContext, mediaTypeOf } from "./ai-import";
 import { draftSnapshot, publishAvailability } from "./publish";
 import { audit } from "./audit";
@@ -214,6 +214,8 @@ export function createApi(deps: ApiDeps) {
       try {
         bundle = bundleFoodics(parts);
       } catch (e) {
+        // Each file's problem, so the page can show it under the slot it was uploaded in.
+        if (e instanceof FoodicsFilesError) return c.json({ error: e.message, fileProblems: e.problems }, 400);
         throw new HTTPException(400, { message: e instanceof Error ? e.message : String(e) });
       }
       return c.json(await createPosImport(db, deps.store, t.orgId, t.brandId!, "foodics", bundle.products!.name, packFoodics(bundle), actorOf(p)), 201);

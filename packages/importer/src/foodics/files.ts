@@ -122,6 +122,39 @@ export function checkFoodicsFile(kind: FoodicsFileKind, file: Uint8Array) {
   records(file, SHAPE[kind].required, SHAPE[kind].what);
 }
 
+/** What each export is called on the Import page, for errors that name the slot. */
+export const FOODICS_FILE_LABELS: Record<FoodicsFileKind, string> = {
+  products: "Products",
+  categories: "Categories",
+  modifiers: "Modifiers",
+  modifierOptions: "Modifier options",
+  productModifiers: "Product modifiers",
+  priceTags: "Price tags",
+  priceTagProducts: "Price tag products",
+  priceTagOptions: "Price tag modifier options",
+};
+
+/** One file that can't be used, and why, so the page can show it next to its slot. */
+export interface FoodicsFileProblem {
+  /** The slot it was uploaded in; missing when it came without one. */
+  slot?: FoodicsFileKind;
+  fileName: string;
+  /** The columns the slot's export needs that the file lacks. */
+  missing?: string[];
+  /** The export the file looks like instead, from its columns. */
+  looksLike?: FoodicsFileKind | null;
+  /** Another file of the same kind was uploaded too. */
+  sameAs?: string;
+  message: string;
+}
+
+/** Every file of an upload that can't be used, each naming its slot and file. */
+export class FoodicsFilesError extends Error {
+  constructor(readonly problems: FoodicsFileProblem[]) {
+    super(problems.map((p) => p.message).join(" "));
+  }
+}
+
 /** Foodics SKUs are written "sk-1136-2", but some rows lose the prefix ("1136-2"). */
 export const skuKey = (sku: string) => sku.trim().toLowerCase().replace(/^sk-/, "");
 
@@ -260,13 +293,35 @@ export function unpackFoodics(stored: Uint8Array): FoodicsBundle {
  */
 export function bundleFoodics(files: { kind?: FoodicsFileKind; name: string; data: Uint8Array }[]): FoodicsBundle {
   const bundle: FoodicsBundle = {};
+  const problems: FoodicsFileProblem[] = [];
   for (const { kind: given, ...f } of files) {
-    const kind = given ?? foodicsFileKind(f.data);
-    if (!kind) throw new Error(`"${f.name}" isn't a Foodics products, categories, modifiers, modifier options, product modifiers or price tag export.`);
-    checkFoodicsFile(kind, f.data);
-    if (bundle[kind]) throw new Error(`"${bundle[kind]!.name}" and "${f.name}" are the same kind of Foodics export. Upload one of them.`);
+    const looksLike = foodicsFileKind(f.data);
+    const kind = given ?? looksLike;
+    if (!kind) {
+      problems.push({ fileName: f.name, looksLike: null, message: `"${f.name}" isn't a Foodics products, categories, modifiers, modifier options, product modifiers or price tag export.` });
+      continue;
+    }
+    const where = given ? ` (in ${FOODICS_FILE_LABELS[given]})` : "";
+    const cols = header(f.data);
+    const missing = SHAPE[kind].required.filter((c) => !cols.includes(c));
+    if (missing.length) {
+      const hint = looksLike && looksLike !== kind ? ` It looks like the ${FOODICS_FILE_LABELS[looksLike]} export: put it under ${FOODICS_FILE_LABELS[looksLike]}.` : "";
+      problems.push({ ...(given ? { slot: given } : {}), fileName: f.name, missing, looksLike, message: `"${f.name}"${where} isn't ${SHAPE[kind].what}: it has no ${missing.join(", ")} column.${hint}` });
+      continue;
+    }
+    try {
+      checkFoodicsFile(kind, f.data);
+    } catch (e) {
+      problems.push({ ...(given ? { slot: given } : {}), fileName: f.name, message: `"${f.name}"${where}: ${e instanceof Error ? e.message : String(e)}` });
+      continue;
+    }
+    if (bundle[kind]) {
+      problems.push({ ...(given ? { slot: given } : {}), fileName: f.name, sameAs: bundle[kind]!.name, message: `"${bundle[kind]!.name}" and "${f.name}" are the same kind of Foodics export. Upload one of them.` });
+      continue;
+    }
     bundle[kind] = f;
   }
+  if (problems.length) throw new FoodicsFilesError(problems);
   if (!bundle.products) throw new Error("Add the Foodics products export: it holds the prices.");
   return bundle;
 }
