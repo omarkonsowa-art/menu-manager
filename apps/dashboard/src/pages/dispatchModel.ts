@@ -57,8 +57,11 @@ export interface DispatchException {
   state: "open" | "acknowledged" | "resolved";
   deliveryTaskId: string | null;
   driverId: string | null;
+  runId?: string | null;
+  details?: string | null;
   recommendedAction: string;
   openedAt: string;
+  version?: number;
 }
 
 /**

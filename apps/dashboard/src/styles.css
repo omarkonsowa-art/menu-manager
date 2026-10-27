@@ -1391,7 +1391,7 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .ld-alerts.alerts-critical { color: var(--danger); border-color: var(--danger-line); background: var(--danger-soft); }
 
 /* Queue wide enough for a full card; the panel narrow until something is selected, a strip when folded. */
-.ld-columns { display: grid; grid-template-columns: minmax(340px, 420px) minmax(0, 1fr) 280px; gap: 10px; block-size: max(520px, calc(100dvh - 190px)); transition: grid-template-columns 0.18s ease; }
+.ld-columns { position: relative; display: grid; grid-template-columns: minmax(340px, 420px) minmax(0, 1fr) 280px; gap: 10px; block-size: max(520px, calc(100dvh - 190px)); transition: grid-template-columns 0.18s ease; }
 .ld-columns.panel-wide { grid-template-columns: minmax(340px, 420px) minmax(0, 1fr) 400px; }
 .ld-columns.panel-folded { grid-template-columns: minmax(340px, 420px) minmax(0, 1fr) 40px; }
 .ld-queue, .ld-panel, .ld-map { background: var(--surface); border: 1px solid var(--line); border-radius: var(--ld-radius); min-block-size: 0; overflow: auto; }
@@ -1549,6 +1549,24 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .ld-compare tr.has-notes td { border-bottom: 0; padding-block-end: 2px; }
 .ld-compare-notes td { color: var(--warn); font-size: 0.78rem; padding-block-start: 0; white-space: normal; }
 .ld-compare td:first-child { inline-size: 100%; }
+/* Exception drawer and Rescue mode */
+.ld-drawer { position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 20; inline-size: min(400px, 100%); display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; overflow-y: auto; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--ld-radius); box-shadow: var(--lift, 0 8px 28px rgb(0 0 0 / 0.18)); }
+.ld-drawer-head { display: flex; align-items: baseline; gap: 8px; }
+.ld-drawer-head h2 { margin: 0; font-size: 1rem; }
+.ld-exception-list { display: flex; flex-direction: column; gap: 8px; }
+.ld-exception-list .ld-exception { align-items: stretch; text-align: start; border: 1px solid var(--line); border-inline-start: 3px solid var(--faint); border-radius: var(--ld-card-radius); padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; }
+.ld-exception-list li.ld-exception:last-child { border-bottom: 1px solid var(--line); }
+.ld-exception p { margin: 0; }
+.ld-exception.severity-warning { border-inline-start-color: var(--warn); }
+.ld-exception.severity-action_required, .ld-exception.severity-critical { border-inline-start-color: var(--danger); }
+.ld-exception.acknowledged { opacity: 0.85; }
+.ld-exception-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.ld-severity.severity-warning { color: var(--warn); font-weight: 600; }
+.ld-severity.severity-action_required, .ld-severity.severity-critical { color: var(--danger); font-weight: 600; }
+.ld-exception-details { color: var(--text-2); }
+.ld-resolve { gap: 6px; }
+.ld-rescue-block { border-top-color: var(--danger-line, var(--line)); }
+.ld-rescue-block h3 { color: var(--danger); }
 /* Run detail and route editor */
 .ld-stops { list-style: none; margin: 0; padding: 0; counter-reset: stop; }
 .ld-stop { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 0.86rem; border-bottom: 1px solid var(--line); }

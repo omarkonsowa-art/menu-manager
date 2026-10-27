@@ -7,7 +7,8 @@ import { locale, nm, t } from "../i18n";
 import { Loading, Notice, useAction, useLoad } from "../ui";
 import { DispatchMap } from "./DispatchMap";
 import { DispatchPanel, rememberFold, rememberedFold, type Feedback, type LocationUpdate, type PanelActions, type Selection } from "./DispatchPanel";
-import { DispatchQueue } from "./DispatchQueue";
+import { DispatchQueue, orderRef } from "./DispatchQueue";
+import { ExceptionDrawer } from "./DispatchExceptions";
 import type { MapSetup } from "./dispatchBasemap";
 import { assignConflict, createPositions, createRefresher, isStale, positionFrom, type Positions } from "./dispatchLive";
 import { alertLevel, fleetSummary, type DispatchDriver, type DispatchException, type DispatchTask, type MapPoints } from "./dispatchModel";
@@ -243,8 +244,19 @@ export function Dispatch() {
     setSelection(s);
     if (folded) fold(false);
   };
+  // The exception drawer, over the map; E opens and closes it.
+  const [drawer, setDrawer] = useState(false);
+  const drawerOpen = useRef(drawer);
+  drawerOpen.current = drawer;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && clear();
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName));
+      if (e.key === "Escape") {
+        // Escape closes the drawer first, then clears the selection.
+        if (drawerOpen.current) setDrawer(false);
+        else clear();
+      } else if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "e" || e.key === "E")) setDrawer((open) => !open);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [clear]);
@@ -330,6 +342,12 @@ export function Dispatch() {
     assign: (driverId, taskIds) => void assign({ driverId, taskIds }),
     join: (driverId, runId, taskId) => void assign({ driverId, taskIds: [taskId], runId }),
     reorder: (runId, stopIds, version) => change(() => api("PUT", `/dispatch/runs/${runId}/stops`, { stopIds, version })),
+    unassign: (runId, taskId, why) =>
+      change(async () => {
+        const { run } = await get<{ run: { version: number } }>(`/dispatch/runs/${runId}`);
+        await api("POST", `/dispatch/runs/${runId}/tasks/${taskId}/remove`, { version: run.version, ...(why ? { reason: why } : {}) });
+      }),
+    exception: (e, a, resolve) => change(() => api("POST", `/dispatch/exceptions/${e.id}/actions`, { action: a, version: e.version ?? 1, ...resolve })),
     kitchen: (x, a) => change(() => api("POST", `/dispatch/tasks/${x.task.id}/kitchen`, { action: a, version: x.task.version })),
     pin: (taskId, a, why) => change(() => api("POST", `/dispatch/tasks/${taskId}/pin`, { action: a, ...(why ? { reason: why } : {}) })),
     decideMove: (m, a) => change(() => api("POST", `/dispatch/location-updates/${m.id}/actions`, { action: a })),
@@ -339,10 +357,12 @@ export function Dispatch() {
 
   const fleet = fleetSummary(data.tasks, data.drivers, now, data.points.runs);
   const connection = live ? "live" : online ? "reconnecting" : "offline";
-  // The exception drawer comes later; until then the summary in Live Details lists them.
-  const showExceptions = () => {
-    clear();
-    if (folded) fold(false);
+  const showExceptions = () => setDrawer((open) => !open);
+  /** Who or what an exception is about, in the drawer: the order's number and the driver's name. */
+  const subjectOf = (e: DispatchException) => {
+    const x = e.deliveryTaskId ? data.tasks.find((y) => y.task.id === e.deliveryTaskId) : undefined;
+    const d = e.driverId ? data.drivers.find((y) => y.driver.id === e.driverId) : undefined;
+    return [x && orderRef(x), d?.name].filter(Boolean).join(" · ") || null;
   };
   const alerts = alertLevel(data.exceptions);
   const openExceptions = data.exceptions.filter((e) => e.state !== "resolved").length;
@@ -362,7 +382,7 @@ export function Dispatch() {
           <span className="ld-condition">{t("Normal")}</span>
         </span>
         <span className="spacer" />
-        <button type="button" className={`ld-alerts alerts-${alerts}`} onClick={showExceptions}>
+        <button type="button" className={`ld-alerts alerts-${alerts}`} onClick={showExceptions} aria-expanded={drawer} title={t("Exceptions (E)")}>
           <span aria-hidden="true">⚠</span> {t("Exceptions")} <strong>{openExceptions}</strong>
         </button>
         <span className={`ld-live ${connection}`} title={t("Last update {time}", { time: lastUpdate(data.at) })} role="status">
@@ -431,6 +451,19 @@ export function Dispatch() {
           selection={selection}
           onSelect={select}
         />
+        {drawer && (
+          <ExceptionDrawer
+            exceptions={data.exceptions}
+            subjectOf={subjectOf}
+            now={now}
+            act={act}
+            onStep={(s) => {
+              setDrawer(false);
+              select(s);
+            }}
+            onClose={() => setDrawer(false)}
+          />
+        )}
         <DispatchPanel
           data={data}
           selection={selection}

@@ -5,6 +5,8 @@ import { money } from "../ui";
 import { orderRef, slaText } from "./DispatchQueue";
 import { isFree, readyInMinutes, type DispatchDriver, type DispatchException, type DispatchTask, type DriverStatus, type MapPoints, type Rescue, type Selection } from "./dispatchModel";
 import { RunPanel } from "./DispatchRun";
+import { ExceptionRow } from "./DispatchExceptions";
+import { exceptionsFor, lateBy } from "./dispatchExceptions";
 import { CrumbMark, CrumbRecommends } from "./DispatchRecommend";
 import type { BatchProposal } from "./dispatchRecommend";
 
@@ -63,7 +65,7 @@ export const DRIVER_LABEL: Record<DriverStatus, string> = {
   gps_stale: "No recent location",
 };
 const VEHICLE_LABEL: Record<string, string> = { motorbike: "Motorbike", car: "Car", bicycle: "Bicycle", on_foot: "On foot" };
-const CATEGORY_LABEL: Record<string, string> = {
+export const CATEGORY_LABEL: Record<string, string> = {
   gps_lost: "Driver location lost",
   driver_breakdown: "Driver breakdown",
   customer_unreachable: "Customer unreachable",
@@ -76,10 +78,10 @@ const CATEGORY_LABEL: Record<string, string> = {
   capacity_problem: "Not enough drivers",
   cancelled_after_pickup: "Cancelled after pickup",
 };
-const SEVERITY_LABEL: Record<DispatchException["severity"], string> = { information: "Information", warning: "Warning", action_required: "Action needed", critical: "Critical" };
+export const SEVERITY_LABEL: Record<DispatchException["severity"], string> = { information: "Information", warning: "Warning", action_required: "Action needed", critical: "Critical" };
 
 export const clock = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) : "—");
-const minutesAgo = (iso: string, now: Date) => Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000));
+export const minutesAgo = (iso: string, now: Date) => Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000));
 const distance = (m: number) => (m < 1000 ? t("{n} m", { n: Math.round(m / 10) * 10 }) : t("{n} km", { n: Math.round(m / 100) / 10 }));
 
 /** What the customer added on the tracking page, in one line. */
@@ -103,6 +105,10 @@ export interface PanelActions {
   join: (driverId: string, runId: string, taskId: string) => void;
   /** Saves a new order of the run's stops (every stop id). */
   reorder: (runId: string, stopIds: string[], version: number) => void;
+  /** Takes an order off its run, back to the queue; a locked run needs a reason. */
+  unassign: (runId: string, taskId: string, reason?: string) => void;
+  /** Acknowledges an exception, or resolves it saying how. */
+  exception: (e: DispatchException, action: "ACKNOWLEDGE" | "RESOLVE", resolve?: { resolution: string; note?: string }) => void;
   kitchen: (x: DispatchTask, act: "START_PREPARATION" | "MARK_READY") => void;
   pin: (taskId: string, act: "REQUIRE" | "WAIVE", why?: string) => void;
   decideMove: (m: LocationUpdate, act: "APPROVE" | "REJECT") => void;
@@ -150,8 +156,80 @@ function DriverChoice({ drivers, taskIds, branchId, act }: { drivers: DispatchDr
   );
 }
 
-function OrderPanel({ x, tasks, drivers, moves, pair, run, stamp, picked, branchId, now, act, onSelect }: { x: DispatchTask; tasks: DispatchTask[]; drivers: DispatchDriver[]; moves: LocationUpdate[]; pair: BatchProposal | undefined; run: MapPoints["runs"][number] | undefined; stamp: number; picked: string[]; branchId: string; now: Date; act: PanelActions; onSelect: (s: Selection) => void }) {
+/** The selection's own open exceptions, each with its next step, Acknowledge and Resolve. */
+function ContextExceptions({ list, subject, now, act, onSelect }: { list: DispatchException[]; subject: (e: DispatchException) => string | null; now: Date; act: PanelActions; onSelect: (s: Selection) => void }) {
+  if (!list.length) return null;
+  return (
+    <Block title={t("Exceptions")}>
+      <ul className="plain-list ld-exception-list">
+        {list.map((e) => (
+          <ExceptionRow key={e.id} e={e} subject={subject(e)} now={now} act={act} onStep={onSelect} />
+        ))}
+      </ul>
+    </Block>
+  );
+}
+
+/**
+ * Rescue mode (section 9) for an order in danger: when it should arrive against its target, why
+ * Crumb flagged it, and what can be done. A waiting order gets Crumb's driver options below; one
+ * on a run that hasn't left can come off it and go back to the queue to be planned again.
+ */
+function Rescue({ x, run, driverName, act }: { x: DispatchTask; run: MapPoints["runs"][number] | undefined; driverName: string; act: PanelActions }) {
+  const [why, setWhy] = useState<string | null>(null);
+  const late = lateBy(x);
+  const offable = run && act.mayAssign && (x.task.deliveryState === "assigned" || x.task.deliveryState === "at_pickup");
+  const locked = run?.state !== "draft";
+  return (
+    <section className="ld-block ld-rescue-block">
+      <h3>{t("Rescue")}</h3>
+      <p className="ld-rescue">
+        {t(RESCUE_LABEL[x.rescue!])}
+        {x.rescue === "ready_wait" && x.readyWaitMinutes != null ? ` · ${tn(x.readyWaitMinutes, "{n} minute", "{n} minutes")}` : ""}
+      </p>
+      <Line label={t("Arrives about")} tone={late != null && late > 0 ? "danger" : undefined}>
+        {clock(x.predictedDeliveryAt)}
+        {late != null && late > 0 ? ` · ${t("{n} min late", { n: late })}` : ""}
+      </Line>
+      {x.task.slaTargetAt && <Line label={t("SLA target")}>{clock(x.task.slaTargetAt)}</Line>}
+      {x.task.deliveryState === "planning" ? (
+        <p className="small muted">{t("Crumb's options for a driver are below.")}</p>
+      ) : x.task.deliveryState === "picked_up" || x.task.deliveryState === "at_customer" ? (
+        <p className="small muted">{t("It's with {driver}. Call them and the customer about the new time.", { driver: driverName })}</p>
+      ) : offable && why === null ? (
+        <div className="stack small">
+          <span>{t("Taking it off {driver}'s run puts it back in the queue, where Crumb plans it again.", { driver: driverName })}</span>
+          <div className="row-end inline">
+            <button type="button" className="ghost small-button" disabled={act.busy} onClick={() => (locked ? setWhy("") : act.unassign(run.id, x.task.id))}>
+              {t("Take off the run")}
+            </button>
+          </div>
+        </div>
+      ) : offable ? (
+        <form
+          className="row-end inline"
+          onSubmit={(e) => {
+            e.preventDefault();
+            act.unassign(run.id, x.task.id, why!.trim());
+            setWhy(null);
+          }}
+        >
+          <input value={why ?? ""} onChange={(e) => setWhy(e.target.value)} placeholder={t("Why it's coming off")} aria-label={t("Why it's coming off")} required />
+          <button className="primary small-button" disabled={act.busy || !why?.trim()}>
+            {t("Take off the run")}
+          </button>
+          <button type="button" className="ghost small-button" onClick={() => setWhy(null)}>
+            {t("Cancel")}
+          </button>
+        </form>
+      ) : null}
+    </section>
+  );
+}
+
+function OrderPanel({ x, tasks, drivers, moves, pair, run, exceptions, stamp, picked, branchId, now, act, onSelect }: { x: DispatchTask; tasks: DispatchTask[]; drivers: DispatchDriver[]; moves: LocationUpdate[]; pair: BatchProposal | undefined; run: MapPoints["runs"][number] | undefined; exceptions: DispatchException[]; stamp: number; picked: string[]; branchId: string; now: Date; act: PanelActions; onSelect: (s: Selection) => void }) {
   const [skipWhy, setSkipWhy] = useState<string | null>(null);
+  const runDriver = run ? (drivers.find((d) => d.driver.id === run.driverId)?.name ?? t("the driver")) : t("the driver");
   const readyIn = readyInMinutes(x, now);
   const tone = x.sla?.state === "warning" ? "warn" : x.sla?.state === "critical" || x.sla?.state === "late" ? "danger" : undefined;
   // Assigning from an order that's picked with others hands over the whole batch.
@@ -164,12 +242,8 @@ function OrderPanel({ x, tasks, drivers, moves, pair, run, stamp, picked, branch
         <h2>{t("Order {ref}", { ref: orderRef(x) })}</h2>
         <span className="muted small">{t("Placed {time}", { time: clock(x.order.placedAt) })} · {money(x.order.total)}</span>
       </header>
-      {x.rescue && (
-        <p className="ld-rescue">
-          {t(RESCUE_LABEL[x.rescue])}
-          {x.rescue === "ready_wait" && x.readyWaitMinutes != null ? ` · ${tn(x.readyWaitMinutes, "{n} minute", "{n} minutes")}` : ""}
-        </p>
-      )}
+      {x.rescue && <Rescue x={x} run={run} driverName={runDriver} act={act} />}
+      <ContextExceptions list={exceptionsFor({ kind: "order", id: x.task.id }, exceptions)} subject={() => null} now={now} act={act} onSelect={onSelect} />
 
       <Block title={t("Kitchen")}>
         <Line label={t("State")}>{t(KITCHEN_LABEL[x.task.kitchenState] ?? x.task.kitchenState)}</Line>
@@ -299,7 +373,7 @@ function OrderPanel({ x, tasks, drivers, moves, pair, run, stamp, picked, branch
   );
 }
 
-function DriverPanel({ d, runs, picked, branchId, now, act, onSelect }: { d: DispatchDriver; runs: MapPoints["runs"]; picked: string[]; branchId: string; now: Date; act: PanelActions; onSelect: (s: Selection) => void }) {
+function DriverPanel({ d, runs, exceptions, tasks, picked, branchId, now, act, onSelect }: { d: DispatchDriver; runs: MapPoints["runs"]; exceptions: DispatchException[]; tasks: DispatchTask[]; picked: string[]; branchId: string; now: Date; act: PanelActions; onSelect: (s: Selection) => void }) {
   const seen = d.location ? minutesAgo(d.location.recordedAt, now) : null;
   return (
     <>
@@ -307,6 +381,16 @@ function DriverPanel({ d, runs, picked, branchId, now, act, onSelect }: { d: Dis
         <h2>{d.name}</h2>
         <span className={`ld-status status-${d.status}`}>{t(d.returning && d.status === "available" ? "Returning" : DRIVER_LABEL[d.status])}</span>
       </header>
+      <ContextExceptions
+        list={exceptionsFor({ kind: "driver", id: d.driver.id }, exceptions)}
+        subject={(e) => {
+          const x = e.deliveryTaskId ? tasks.find((y) => y.task.id === e.deliveryTaskId) : undefined;
+          return x ? orderRef(x) : null;
+        }}
+        now={now}
+        act={act}
+        onSelect={onSelect}
+      />
       <Block title={t("Driver")}>
         {d.driver.vehicle && <Line label={t("Vehicle")}>{t(VEHICLE_LABEL[d.driver.vehicle] ?? d.driver.vehicle)}</Line>}
         <Line label={t("Home branch")}>{d.driver.homeBranchId === branchId ? t("This branch") : t("Another branch")}</Line>
@@ -558,6 +642,7 @@ export function DispatchPanel(props: {
           moves={data.moves.filter((m) => m.deliveryTaskId === order.task.id)}
           pair={data.pairs.get(order.task.id)}
           run={data.points.runs.find((r) => r.stops.some((s) => s.kind === "dropoff" && s.id === order.task.id))}
+          exceptions={data.exceptions}
           onSelect={onSelect}
           stamp={data.at.getTime()}
           picked={picked}
@@ -566,7 +651,7 @@ export function DispatchPanel(props: {
           act={act}
         />
       ) : driver ? (
-        <DriverPanel d={driver} runs={data.points.runs.filter((r) => r.driverId === driver.driver.id)} picked={picked} branchId={branchId} now={now} act={act} onSelect={onSelect} />
+        <DriverPanel d={driver} runs={data.points.runs.filter((r) => r.driverId === driver.driver.id)} exceptions={data.exceptions} tasks={data.tasks} picked={picked} branchId={branchId} now={now} act={act} onSelect={onSelect} />
       ) : run ? (
         <RunPanel
           key={run}
