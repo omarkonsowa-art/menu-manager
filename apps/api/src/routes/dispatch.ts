@@ -697,11 +697,12 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return c.json(await service(() => branchBatches(db, orgId, branchId)));
   });
 
-  /** The recommended stop order for a draft or locked run, next to its current one. */
+  /** The recommended stop order for a draft or locked run, next to its current one, and next to ?stopIds=a,b,c when given. */
   app.get("/dispatch/runs/:runId/sequence", async (c) => {
     const { p, orgId } = ctx(c);
     const runId = c.req.param("runId");
+    const proposal = c.req.query("stopIds")?.split(",").filter(Boolean);
     await demandOn(p, "dispatch.view", await service(() => runBranchIds(db, orgId, runId)));
-    return c.json(await service(() => runSequence(db, orgId, runId)));
+    return c.json(await service(() => runSequence(db, orgId, runId, new Date(), proposal)));
   });
 }

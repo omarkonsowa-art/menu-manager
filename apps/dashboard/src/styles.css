@@ -1549,6 +1549,25 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .ld-compare tr.has-notes td { border-bottom: 0; padding-block-end: 2px; }
 .ld-compare-notes td { color: var(--warn); font-size: 0.78rem; padding-block-start: 0; white-space: normal; }
 .ld-compare td:first-child { inline-size: 100%; }
+/* Run detail and route editor */
+.ld-stops { list-style: none; margin: 0; padding: 0; counter-reset: stop; }
+.ld-stop { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 0.86rem; border-bottom: 1px solid var(--line); }
+.ld-stop:last-child { border-bottom: 0; }
+.ld-stop-mark { flex: none; inline-size: 9px; block-size: 9px; border-radius: 50%; border: 2px solid var(--text-2); background: var(--surface); }
+.ld-stop.stop-pickup .ld-stop-mark { border-radius: 2px; background: var(--text); border-color: var(--text); }
+.ld-stop.done { color: var(--muted); }
+.ld-stop.done .ld-stop-mark { background: var(--faint); border-color: var(--faint); }
+.ld-stop-what { flex: 1; min-inline-size: 0; }
+.ld-stop-what button.link { font-weight: 600; color: var(--text); }
+.ld-stop-when { font-size: 0.8rem; color: var(--text-2); }
+.ld-stop-when.tone-danger { color: var(--danger); font-weight: 600; }
+.ld-stop-move { display: inline-flex; gap: 2px; }
+.ld-stop-move button { min-height: 26px; min-inline-size: 26px; padding: 0 4px; line-height: 1; }
+.ld-impact ul { margin: 0 0 6px; }
+.ld-impact li { padding: 1px 0; }
+.ld-impact .tone-warn { color: var(--warn); }
+.ld-impact .tone-danger { color: var(--danger); font-weight: 600; }
+.ld-impact.not-recommended .ld-verdict strong { color: var(--danger); }
 .ld-crumb-tag { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: 6px; font-size: 0.7rem; color: var(--accent-ink); font-weight: 600; white-space: nowrap; }
 
 /* Fleet bar */

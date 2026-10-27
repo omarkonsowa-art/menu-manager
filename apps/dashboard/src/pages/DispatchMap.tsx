@@ -3,7 +3,7 @@ import { Popover, useStored } from "../ui";
 import { lang, t } from "../i18n";
 import { loadBasemap, type Basemap, type MapSetup } from "./dispatchBasemap";
 import { withPositions, type Positions } from "./dispatchLive";
-import { carrying, driverActivity, initials, mapDriverState, mapFocus, plot, type DispatchDriver, type DispatchTask, type DriverActivity, type MapPoints, type PlotPoint } from "./dispatchModel";
+import { carrying, driverActivity, initials, mapDriverState, mapFocus, plot, type DispatchDriver, type DispatchTask, type DriverActivity, type MapPoints, type PlotPoint, type Selection } from "./dispatchModel";
 import { orderRef } from "./DispatchQueue";
 
 /**
@@ -29,7 +29,6 @@ const EMPTY_FLEET = {
   waiting_for_location: "Waiting for driver location…",
 } as const;
 
-type Selection = { kind: "order" | "driver"; id: string } | null;
 
 /** Typing in a field shouldn't move the map. */
 const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));

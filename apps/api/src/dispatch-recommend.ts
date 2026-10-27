@@ -198,9 +198,11 @@ export async function branchBatches(db: Db, organizationId: string, branchId: st
 
 /**
  * The best stop order for a draft or locked run from where its driver is now, next to the current
- * order. The dispatcher applies it with PUT /dispatch/runs/:runId/stops.
+ * order, and next to the dispatcher's own order when `proposal` is given (every stop id of the run,
+ * in the new order), so the route editor can show its effect before saving. The dispatcher
+ * applies an order with PUT /dispatch/runs/:runId/stops.
  */
-export async function runSequence(db: Db, organizationId: string, runId: string, now = new Date()) {
+export async function runSequence(db: Db, organizationId: string, runId: string, now = new Date(), proposal?: string[]) {
   const [run] = await db.select().from(dispatchRuns).where(and(eq(dispatchRuns.id, runId), eq(dispatchRuns.organizationId, organizationId)));
   if (!run) throw fail(404, "Run not found");
   if (run.state !== "draft" && run.state !== "locked") throw fail(409, `This run is ${run.state} and can't be changed`);
@@ -227,11 +229,26 @@ export async function runSequence(db: Db, organizationId: string, runId: string,
   const rest = (ids: string[]) => [...ids, ...stops.map((x) => x.id).filter((id) => !ids.includes(id))];
   const currentIds = rest(current.map(idOf));
   const bestIds = rest(best.stops.map(idOf));
+  let proposed: (ReturnType<typeof summary> & { stopIds: string[] }) | null = null;
+  if (proposal) {
+    if (proposal.length !== stops.length || new Set(proposal).size !== stops.length || proposal.some((id) => !stops.some((x) => x.id === id))) throw fail(400, "Send every stop of the run exactly once");
+    // The same remaining stops as now, in the dispatcher's order; stops already done stay out of it.
+    const order = (s: PlanStop) => proposal.indexOf(idOf(s));
+    const mine = [...current].sort((a, b) => order(a) - order(b));
+    for (const s of mine) {
+      if (s.kind !== "dropoff") continue;
+      const t = plan.find((x) => x.id === s.taskId)!;
+      const pickup = mine.findIndex((x) => x.kind === "pickup" && x.branchId === t.branchId);
+      if (pickup > mine.indexOf(s)) throw fail(409, "A drop-off can't come before its pickup");
+    }
+    proposed = { stopIds: proposal, ...summary(simulate(start, now, mine, plan, vehicle)) };
+  }
   return {
     runId,
     version: run.version,
     current: { stopIds: currentIds, ...summary(simulate(start, now, current, plan, vehicle)) },
     recommended: { stopIds: bestIds, ...summary(best.simulation) },
+    proposed,
     changed: bestIds.join() !== currentIds.join(),
   };
 }

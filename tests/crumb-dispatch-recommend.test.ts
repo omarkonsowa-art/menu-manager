@@ -140,4 +140,24 @@ describe("Dispatch recommendations", () => {
     expect(after.stops.map((s) => s.deliveryTaskId)).toEqual([null, near.id, far.id]);
     expect((await dispatcher<Sequence>("GET", `/dispatch/runs/${runId}/sequence`)).changed).toBe(false);
   });
+
+  it("score the dispatcher's own stop order before it's saved, and refuse one that drops off before the pickup", async () => {
+    const near = await taskAt("P-1", east1);
+    const far = await taskAt("P-2", east2);
+    const { id: runId } = await dispatcher<{ id: string }>("POST", "/dispatch/runs", { driverId: drivers.Karim, taskIds: [near.id, far.id] });
+    const { stops } = await dispatcher<{ stops: { id: string; kind: string; deliveryTaskId: string | null }[] }>("GET", `/dispatch/runs/${runId}`);
+    const pickup = stops.find((x) => x.kind === "pickup")!.id;
+    const stopOf = (taskId: string) => stops.find((x) => x.deliveryTaskId === taskId)!.id;
+    type Leg = { stopIds: string[]; drivingMinutes: number; tasks: Record<string, { marginMinutes: number }> };
+    type Sequence = { current: Leg; recommended: Leg; proposed: Leg | null };
+    expect((await dispatcher<Sequence>("GET", `/dispatch/runs/${runId}/sequence`)).proposed).toBeNull();
+    const farFirst = [pickup, stopOf(far.id), stopOf(near.id)];
+    const seq = await dispatcher<Sequence>("GET", `/dispatch/runs/${runId}/sequence?stopIds=${farFirst.join(",")}`);
+    expect(seq.proposed!.stopIds).toEqual(farFirst);
+    expect(seq.proposed!.drivingMinutes).toBeGreaterThan(seq.recommended.drivingMinutes);
+    // Going far first leaves the near customer waiting longer.
+    expect(seq.proposed!.tasks[near.id]!.marginMinutes).toBeLessThan(seq.current.tasks[near.id]!.marginMinutes);
+    expect(await status(dispatcher("GET", `/dispatch/runs/${runId}/sequence?stopIds=${[stopOf(near.id), pickup, stopOf(far.id)].join(",")}`))).toBe(409);
+    expect(await status(dispatcher("GET", `/dispatch/runs/${runId}/sequence?stopIds=${pickup}`))).toBe(400);
+  });
 });

@@ -112,18 +112,20 @@ function useOnline(): boolean {
 /** "22:56:14": when the console last heard from the server. */
 const lastUpdate = (at: Date) => at.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-/** The selected order or driver lives in the address (?order=… or ?driver=…), so refresh, back and shared links keep it. */
+/** The selected order, driver or run lives in the address (?order=…, ?driver=… or ?run=…), so refresh, back and shared links keep it. */
 function useSelection(): [Selection, (s: Selection) => void] {
   const [params, setParams] = useSearchParams();
   const order = params.get("order");
   const driver = params.get("driver");
-  const selection: Selection = order ? { kind: "order", id: order } : driver ? { kind: "driver", id: driver } : null;
+  const run = params.get("run");
+  const selection: Selection = order ? { kind: "order", id: order } : driver ? { kind: "driver", id: driver } : run ? { kind: "run", id: run } : null;
   const select = useCallback(
     (s: Selection) =>
       setParams((p) => {
         const next = new URLSearchParams(p);
         next.delete("order");
         next.delete("driver");
+        next.delete("run");
         if (s) next.set(s.kind, s.id);
         return next;
       }),
@@ -327,6 +329,7 @@ export function Dispatch() {
     mayBatch,
     assign: (driverId, taskIds) => void assign({ driverId, taskIds }),
     join: (driverId, runId, taskId) => void assign({ driverId, taskIds: [taskId], runId }),
+    reorder: (runId, stopIds, version) => change(() => api("PUT", `/dispatch/runs/${runId}/stops`, { stopIds, version })),
     kitchen: (x, a) => change(() => api("POST", `/dispatch/tasks/${x.task.id}/kitchen`, { action: a, version: x.task.version })),
     pin: (taskId, a, why) => change(() => api("POST", `/dispatch/tasks/${taskId}/pin`, { action: a, ...(why ? { reason: why } : {}) })),
     decideMove: (m, a) => change(() => api("POST", `/dispatch/location-updates/${m.id}/actions`, { action: a })),
@@ -440,6 +443,7 @@ export function Dispatch() {
           folded={folded}
           onFold={fold}
           onClose={clear}
+          onSelect={select}
         />
       </div>
 
