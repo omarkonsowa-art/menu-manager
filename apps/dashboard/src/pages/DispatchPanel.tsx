@@ -3,7 +3,8 @@ import { Link } from "react-router";
 import { locale, t, tn } from "../i18n";
 import { money } from "../ui";
 import { orderRef, slaText } from "./DispatchQueue";
-import { isFree, readyInMinutes, type DispatchDriver, type DispatchException, type DispatchTask, type DriverStatus, type Rescue } from "./dispatchModel";
+import { isFree, readyInMinutes, type DispatchDriver, type DispatchException, type DispatchTask, type DriverStatus, type MapPoints, type Rescue, type Selection } from "./dispatchModel";
+import { RunPanel } from "./DispatchRun";
 import { CrumbMark, CrumbRecommends } from "./DispatchRecommend";
 import type { BatchProposal } from "./dispatchRecommend";
 
@@ -51,6 +52,7 @@ const RESCUE_LABEL: Record<Rescue, string> = {
 };
 const KITCHEN_LABEL: Record<string, string> = { queued: "Queued", preparing: "Preparing", ready: "Ready", handed_off: "Handed to driver", cancelled: "Cancelled" };
 const DELIVERY_LABEL: Record<string, string> = { planning: "Not assigned", assigned: "Assigned", at_pickup: "Driver at the branch", picked_up: "Picked up", at_customer: "At the customer" };
+const RUN_STATE_LABEL: Record<MapPoints["runs"][number]["state"], string> = { draft: "Planned, not sent yet", locked: "Given to the driver", active: "Under way" };
 export const DRIVER_LABEL: Record<DriverStatus, string> = {
   available: "Available",
   reserved: "Reserved",
@@ -99,6 +101,8 @@ export interface PanelActions {
   assign: (driverId: string, taskIds: string[]) => void;
   /** Adds the order to the driver's run, in the stop order Crumb planned. */
   join: (driverId: string, runId: string, taskId: string) => void;
+  /** Saves a new order of the run's stops (every stop id). */
+  reorder: (runId: string, stopIds: string[], version: number) => void;
   kitchen: (x: DispatchTask, act: "START_PREPARATION" | "MARK_READY") => void;
   pin: (taskId: string, act: "REQUIRE" | "WAIVE", why?: string) => void;
   decideMove: (m: LocationUpdate, act: "APPROVE" | "REJECT") => void;
@@ -146,7 +150,7 @@ function DriverChoice({ drivers, taskIds, branchId, act }: { drivers: DispatchDr
   );
 }
 
-function OrderPanel({ x, tasks, drivers, moves, pair, stamp, picked, branchId, now, act }: { x: DispatchTask; tasks: DispatchTask[]; drivers: DispatchDriver[]; moves: LocationUpdate[]; pair: BatchProposal | undefined; stamp: number; picked: string[]; branchId: string; now: Date; act: PanelActions }) {
+function OrderPanel({ x, tasks, drivers, moves, pair, run, stamp, picked, branchId, now, act, onSelect }: { x: DispatchTask; tasks: DispatchTask[]; drivers: DispatchDriver[]; moves: LocationUpdate[]; pair: BatchProposal | undefined; run: MapPoints["runs"][number] | undefined; stamp: number; picked: string[]; branchId: string; now: Date; act: PanelActions; onSelect: (s: Selection) => void }) {
   const [skipWhy, setSkipWhy] = useState<string | null>(null);
   const readyIn = readyInMinutes(x, now);
   const tone = x.sla?.state === "warning" ? "warn" : x.sla?.state === "critical" || x.sla?.state === "late" ? "danger" : undefined;
@@ -196,6 +200,13 @@ function OrderPanel({ x, tasks, drivers, moves, pair, stamp, picked, branchId, n
         <Line label={t("Cash on delivery")}>{x.task.codAmount > 0 ? money(x.task.codAmount) : t("Paid")}</Line>
         {instructions && <Line label={t("From the customer")}>{instructions}</Line>}
         {x.task.customerComingAt && <p className="small"><span className="pill ok">{t("Customer is coming")}</span></p>}
+        {run && (
+          <Line label={t("Run")}>
+            <button type="button" className="link" onClick={() => onSelect({ kind: "run", id: run.id })}>
+              {t("{driver}'s run", { driver: drivers.find((d) => d.driver.id === run.driverId)?.name ?? t("Driver") })}
+            </button>
+          </Line>
+        )}
       </Block>
 
       {/* One order: Crumb's plan, with the plain driver list as the fallback. Several picked: the dispatcher's own batch. */}
@@ -288,7 +299,7 @@ function OrderPanel({ x, tasks, drivers, moves, pair, stamp, picked, branchId, n
   );
 }
 
-function DriverPanel({ d, picked, branchId, now, act }: { d: DispatchDriver; picked: string[]; branchId: string; now: Date; act: PanelActions }) {
+function DriverPanel({ d, runs, picked, branchId, now, act, onSelect }: { d: DispatchDriver; runs: MapPoints["runs"]; picked: string[]; branchId: string; now: Date; act: PanelActions; onSelect: (s: Selection) => void }) {
   const seen = d.location ? minutesAgo(d.location.recordedAt, now) : null;
   return (
     <>
@@ -309,6 +320,23 @@ function DriverPanel({ d, picked, branchId, now, act }: { d: DispatchDriver; pic
           </Line>
         )}
       </Block>
+      {runs.length > 0 && (
+        <Block title={t("Runs")}>
+          <ul className="plain-list ld-choices">
+            {runs.map((r) => (
+              <li key={r.id}>
+                <span>
+                  {t(RUN_STATE_LABEL[r.state])}
+                  <span className="muted small block">{tn(r.stops.filter((s) => s.kind === "dropoff" && !s.done).length, "{n} drop-off to go", "{n} drop-offs to go")}</span>
+                </span>
+                <button type="button" className="ghost small-button" onClick={() => onSelect({ kind: "run", id: r.id })}>
+                  {t("Open run")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Block>
+      )}
       <Block title={t("Location")}>
         {seen === null ? <p className="muted small">{t("No location shared yet.")}</p> : <Line label={t("Last update")} tone={d.status === "gps_stale" ? "warn" : undefined}>{seen === 0 ? t("Just now") : t("{n} min ago", { n: seen })}</Line>}
       </Block>
@@ -450,9 +478,11 @@ export interface PanelData {
   pairs: Map<string, BatchProposal>;
   /** When the console last loaded, so a recommendation reloads with it. */
   at: Date;
+  /** The branch's runs as the map draws them, to find a driver's or an order's run. */
+  points: MapPoints;
 }
 
-export type Selection = { kind: "order" | "driver"; id: string } | null;
+export type { Selection };
 
 /** Whether this device keeps the panel folded away while nothing is selected. */
 const FOLDED = "crumb-dispatch:panel-folded";
@@ -490,8 +520,10 @@ export function DispatchPanel(props: {
   folded: boolean;
   onFold: (folded: boolean) => void;
   onClose: () => void;
+  onSelect: (s: Selection) => void;
 }) {
-  const { data, selection, picked, branchId, branchName, now, act, mayManageDrivers, folded, onFold, onClose } = props;
+  const { data, selection, picked, branchId, branchName, now, act, mayManageDrivers, folded, onFold, onClose, onSelect } = props;
+  const run = selection?.kind === "run" ? selection.id : null;
   const order = selection?.kind === "order" ? data.tasks.find((x) => x.task.id === selection.id) : undefined;
   const driver = selection?.kind === "driver" ? data.drivers.find((d) => d.driver.id === selection.id) : undefined;
   if (folded) {
@@ -506,9 +538,9 @@ export function DispatchPanel(props: {
     );
   }
   return (
-    <aside className={`ld-panel${order || driver ? " wide" : ""}`} aria-label={t("Live details")}>
+    <aside className={`ld-panel${order || driver || run ? " wide" : ""}`} aria-label={t("Live details")}>
       <div className="ld-panel-tools">
-        {(order || driver) && (
+        {(order || driver || run) && (
           <button type="button" className="ghost small-button" onClick={onClose}>
             {t("Close")}
           </button>
@@ -525,6 +557,8 @@ export function DispatchPanel(props: {
           drivers={data.drivers}
           moves={data.moves.filter((m) => m.deliveryTaskId === order.task.id)}
           pair={data.pairs.get(order.task.id)}
+          run={data.points.runs.find((r) => r.stops.some((s) => s.kind === "dropoff" && s.id === order.task.id))}
+          onSelect={onSelect}
           stamp={data.at.getTime()}
           picked={picked}
           branchId={branchId}
@@ -532,7 +566,18 @@ export function DispatchPanel(props: {
           act={act}
         />
       ) : driver ? (
-        <DriverPanel d={driver} picked={picked} branchId={branchId} now={now} act={act} />
+        <DriverPanel d={driver} runs={data.points.runs.filter((r) => r.driverId === driver.driver.id)} picked={picked} branchId={branchId} now={now} act={act} onSelect={onSelect} />
+      ) : run ? (
+        <RunPanel
+          key={run}
+          runId={run}
+          stamp={data.at.getTime()}
+          tasks={data.tasks}
+          drivers={data.drivers}
+          branchName={(id) => (id === branchId ? branchName : t("another branch"))}
+          act={act}
+          onSelectOrder={(id) => onSelect({ kind: "order", id })}
+        />
       ) : (
         <Overview data={data} picked={picked} branchId={branchId} branchName={branchName} now={now} act={act} mayManageDrivers={mayManageDrivers} />
       )}

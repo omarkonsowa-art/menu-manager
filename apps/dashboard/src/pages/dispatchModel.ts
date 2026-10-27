@@ -255,6 +255,9 @@ export interface MapPoints {
 export const carrying = (points: MapPoints, driverId: string) =>
   points.runs.filter((r) => r.driverId === driverId && r.state !== "draft").reduce((n, r) => n + r.stops.filter((s) => s.kind === "dropoff" && !s.done).length, 0);
 
+/** What Live Details shows, kept in the address (?order=, ?driver= or ?run=). */
+export type Selection = { kind: "order" | "driver" | "run"; id: string } | null;
+
 export interface MapFocus {
   drivers: Set<string>;
   tasks: Set<string>;
@@ -265,9 +268,9 @@ export interface MapFocus {
 /**
  * What stays bright on the map for a selection; the rest fades. An order brings its branch, the run
  * carrying it and that run's driver; a driver brings their runs, those runs' stops and their home
- * branch. Null with nothing selected: everything shows normally.
+ * branch; a run brings its driver and stops. Null with nothing selected: everything shows normally.
  */
-export function mapFocus(selection: { kind: "order" | "driver"; id: string } | null, points: MapPoints, drivers: DispatchDriver[], branchId: string): MapFocus | null {
+export function mapFocus(selection: Selection, points: MapPoints, drivers: DispatchDriver[], branchId: string): MapFocus | null {
   if (!selection) return null;
   const f: MapFocus = { drivers: new Set(), tasks: new Set(), branches: new Set(), runs: new Set() };
   const addRun = (r: MapPoints["runs"][number]) => {
@@ -279,6 +282,8 @@ export function mapFocus(selection: { kind: "order" | "driver"; id: string } | n
     f.tasks.add(selection.id);
     f.branches.add(branchId);
     points.runs.filter((r) => r.stops.some((s) => s.kind === "dropoff" && s.id === selection.id)).forEach(addRun);
+  } else if (selection.kind === "run") {
+    points.runs.filter((r) => r.id === selection.id).forEach(addRun);
   } else {
     f.drivers.add(selection.id);
     const home = drivers.find((d) => d.driver.id === selection.id)?.driver.homeBranchId;
