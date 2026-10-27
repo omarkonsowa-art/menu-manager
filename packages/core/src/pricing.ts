@@ -75,9 +75,10 @@ export function fromPriceOptions<T extends { availability?: "sold_out" }>(sizes:
 }
 
 /**
- * The least a guest can pay for a dish: the cheapest size (or the dish's own price), plus the
- * cheapest picks each required group asks for. A dish priced by its choices, like a box with no
- * price of its own, shows this on its card. `from` is true when other picks cost more.
+ * The price on a dish's card: its own price, or the cheapest size. A dish with neither (no price,
+ * or 0), like a box, is priced by its choices: the cheapest picks each required group asks for.
+ * `from` is true when other sizes or picks cost more. Dishes with a price of their own keep it,
+ * so a paid sauce choice doesn't turn every card into a "from" price.
  * `priceOf` gives an option's price now (offers, branch prices); sold-out options are skipped
  * unless every option in the group is sold out. Null when the dish has no price and its required
  * picks cost nothing.
@@ -95,6 +96,7 @@ export function cheapestPrice<O extends { price: Minor; availability?: "sold_out
     price = Math.min(...prices);
     from = prices.some((p) => p !== price);
   }
+  if (sizes || price) return { price, from };
   for (const g of groups) {
     const { min, max } = groupLimits(g);
     if (g.kind === "size" || min === 0 || !g.options.length) continue;

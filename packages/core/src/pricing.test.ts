@@ -55,12 +55,11 @@ describe("cheapestPrice (dishes priced by their choices)", () => {
     expect(cheapestPrice(null, box)).toEqual({ price: 8000 + 8500 + 9000 + 9500, from: true });
     expect(cheapestPrice(0, box)).toEqual({ price: 35000, from: true });
   });
-  it("adds required picks to the dish's own price or its cheapest size, skipping sold-out ones", () => {
-    const groups = [
-      { kind: "size" as const, options: [opt(10000), opt(14000)] },
-      { kind: "choice" as const, options: [opt(500, "sold_out"), opt(1000)] },
-    ];
-    expect(cheapestPrice(7000, groups)).toEqual({ price: 11000, from: true });
+  it("skips sold-out picks, and keeps a dish's own price or cheapest size without adding choices", () => {
+    const choice = { kind: "choice" as const, options: [opt(500, "sold_out"), opt(1000), opt(2000)] };
+    expect(cheapestPrice(null, [choice])).toEqual({ price: 1000, from: true });
+    expect(cheapestPrice(7000, [choice])).toEqual({ price: 7000, from: false });
+    expect(cheapestPrice(null, [{ kind: "size", options: [opt(10000), opt(14000)] }, choice])).toEqual({ price: 10000, from: true });
   });
   it("leaves a plain dish, free choices and optional extras as they were", () => {
     expect(cheapestPrice(14000, [{ kind: "choice", options: [opt(0), opt(0)] }, { kind: "extra", options: [opt(2000)] }])).toEqual({ price: 14000, from: false });
