@@ -69,6 +69,8 @@ export function Import() {
   const [file, setFile] = useState<File | null>(null);
   const [foodicsFiles, setFoodicsFiles] = useState<Partial<Record<Exclude<FoodicsSlot, "products">, File>>>({});
   const [estimate, setEstimate] = useState<AiEstimate | null>(null);
+  // An optional note sent to Claude with a PDF or photo, to help it read the menu.
+  const [context, setContext] = useState("");
   const [job, setJob] = useState<ImportJob | null>(null);
   const [posJob, setPosJob] = useState<PosImportJob | null>(null);
   const [posDone, setPosDone] = useState<(PosAcceptResult & { provider: PosImportJob["preview"]["provider"] }) | null>(null);
@@ -98,6 +100,7 @@ export function Import() {
       form.set("products", file!);
       for (const [slot, f] of Object.entries(foodicsFiles)) form.set(slot, f);
     } else form.set("file", file!);
+    if (source === "ai" && context.trim()) form.set("context", context.trim());
     if (estimateOnly) form.set("estimate", "1");
     try {
       return await api<ImportJob | AiEstimate>("POST", `/brands/${brandId}/imports`, form);
@@ -250,6 +253,22 @@ export function Import() {
         {source === "deyafa" && <small className="muted">{t("The menu export from Deyafa, as it comes. You'll match its price lists to your branches, then review the dishes before anything changes.")}</small>}
         {source === "foodics" && <small className="muted">{t("The products price is every branch's price, and products ending in \"- Breadfast\" are the Breadfast price of the same dish. Choices Foodics repeats (\"1st Sandwich\", \"2nd Sandwich\"…) are offered for merging. You'll review everything before anything changes.")}</small>}
         {source === "ai" && <small className="muted">{t("Photos and PDFs are read by Claude and every dish must be checked against the original.")}</small>}
+        {source === "ai" && (
+          <label>
+            {t("Notes for Claude (optional)")}
+            <textarea
+              rows={3}
+              maxLength={1000}
+              value={context}
+              placeholder={t("For example: prices are in EGP, the second column is the family size, ignore the drinks page.")}
+              onChange={(e) => {
+                setContext(e.target.value);
+                // The note changes what Claude reads, so an earlier price no longer applies.
+                setEstimate(null);
+              }}
+            />
+          </label>
+        )}
 
         {estimate && (
           <Notice kind={estimate.allowed ? "info" : "error"}>
