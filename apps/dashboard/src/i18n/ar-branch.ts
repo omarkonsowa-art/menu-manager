@@ -410,4 +410,11 @@ export const BRANCH: Dictionary = {
   'Saved "{name}". Branches running it show the change after they publish.': "تم حفظ «{name}». الفروع التي تشغّله تعرض التغيير بعد النشر.",
   "Edit menu": "تعديل المنيو",
   "Sections in this menu ({n})": "الأقسام في هذا المنيو ({n})",
+
+  // Renaming a branch
+  "Rename branch": "إعادة تسمية الفرع",
+  "Rename {branch}": "إعادة تسمية {branch}",
+  "Its QR codes and menu link stay the same. Guests see the new name after the branch's next publish.": "أكواد QR ورابط المنيو كما هي. يرى الضيوف الاسم الجديد بعد النشر التالي للفرع.",
+  "The branch is renamed. Guests see the new name after the branch's next publish.": "تمت إعادة تسمية الفرع. يرى الضيوف الاسم الجديد بعد النشر التالي للفرع.",
+  "Name (Arabic)": "الاسم (بالعربية)",
 };

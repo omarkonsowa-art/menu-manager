@@ -25,6 +25,7 @@ export function Branches() {
   const [cloning, setCloning] = useState(false);
   const [copyTo, setCopyTo] = useState<Branch | null>(null);
   const [contactOf, setContactOf] = useState<Branch | null>(null);
+  const [renaming, setRenaming] = useState<Branch | null>(null);
   const [done, setDone] = useState<{ text: string; branchId?: string } | null>(null);
 
   return (
@@ -73,6 +74,11 @@ export function Branches() {
               <td className="muted small">{[b.phone && t("Phone {phone}", { phone: b.phone }), b.whatsapp && t("WhatsApp {phone}", { phone: b.whatsapp }), (b.hoursEn || b.hoursAr) && t("Hours"), b.wifiName && t("Wi-Fi")].filter(Boolean).join(" · ") || t("None")}</td>
               <td className="actions">
                 {can("branch.manage") && (
+                  <button className="ghost" onClick={() => setRenaming(b)}>
+                    {t("Rename")}
+                  </button>
+                )}
+                {can("branch.manage") && (
                   <button className="ghost" onClick={() => setContactOf(b)}>
                     {t("Edit contact and info")}
                   </button>
@@ -106,6 +112,17 @@ export function Branches() {
           onDone={async () => {
             setDone({ text: t("{branch}'s contact is saved. Guests see it after the branch's next publish.", { branch: nm(contactOf) }), branchId: contactOf.id });
             setContactOf(null);
+            await reload();
+          }}
+        />
+      )}
+      {renaming && (
+        <RenameBranch
+          branch={renaming}
+          onClose={() => setRenaming(null)}
+          onDone={async () => {
+            setDone({ text: t("The branch is renamed. Guests see the new name after the branch's next publish."), branchId: renaming.id });
+            setRenaming(null);
             await reload();
           }}
         />
@@ -348,6 +365,44 @@ function EditContact({ branch, onClose, onDone }: { branch: Branch; onClose: () 
             {t("Cancel")}
           </button>
           <button className="primary" disabled={busy}>
+            {t("Save")}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** Rename a branch in English and Arabic. Its QR codes and links stay the same; guests see the new name with the next publish. */
+function RenameBranch({ branch, onClose, onDone }: { branch: Branch; onClose: () => void; onDone: () => void }) {
+  const [nameEn, setNameEn] = useState(branch.nameEn);
+  const [nameAr, setNameAr] = useState(branch.nameAr);
+  const { busy, error, run } = useAction();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (await run(() => api("PATCH", `/branches/${branch.id}`, { nameEn: nameEn.trim(), nameAr: nameAr.trim() }))) onDone();
+  };
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={t("Rename branch")}>
+        <h2>{t("Rename {branch}", { branch: nm(branch) })}</h2>
+        <p className="muted small">{t("Its QR codes and menu link stay the same. Guests see the new name after the branch's next publish.")}</p>
+        <div className="grid-2">
+          <label>
+            {t("Name (English)")}
+            <input value={nameEn} maxLength={80} required onChange={(e) => setNameEn(e.target.value)} />
+          </label>
+          <label>
+            {t("Name (Arabic)")}
+            <input dir="rtl" lang="ar" value={nameAr} maxLength={80} required onChange={(e) => setNameAr(e.target.value)} />
+          </label>
+        </div>
+        <Notice kind="error">{error}</Notice>
+        <div className="row-end">
+          <button type="button" className="ghost" onClick={onClose}>
+            {t("Cancel")}
+          </button>
+          <button className="primary" disabled={busy || !nameEn.trim() || !nameAr.trim()}>
             {t("Save")}
           </button>
         </div>

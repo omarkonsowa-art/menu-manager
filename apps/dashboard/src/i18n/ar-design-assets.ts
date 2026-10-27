@@ -21,6 +21,7 @@ export const DESIGN_ASSETS: Dictionary = {
   "Logo size ({n}px tall)": "حجم اللوجو (ارتفاع {n}px)",
   "Logo size": "حجم اللوجو",
   "Branch name size": "حجم اسم الفرع",
+  Bold: "عريض",
   "{n}px. The branch name shows under the header.": "{n}px. يظهر اسم الفرع أسفل الرأس.",
   "{n}px tall. Position and clear space are under Brand Assets.": "ارتفاع {n}px. الموضع والمسافة حوله في هوية البراند.",
   "Clear space around it ({n}px)": "مساحة فارغة حوله ({n}px)",
