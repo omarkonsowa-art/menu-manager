@@ -6,6 +6,7 @@ import { schema } from "@menu/db";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
+import type { LiveMessage, LiveUpdates } from "../apps/api/src/live";
 import { DRIVER_COOKIE, MAX_FAILED_PINS, newPin, normalizePhone } from "../apps/api/src/dispatch-driver";
 import { acceptInvite, client, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail, type ApiCall } from "../scripts/seed";
 import { memoryStore } from "./helpers";
@@ -21,11 +22,13 @@ let dispatcher: ApiCall;
 let driverId: string;
 let staffId: string;
 let pin: string;
+const published: { topic: string; messages: LiveMessage[] }[] = [];
+const live: LiveUpdates = { publish: async (topic, messages) => void published.push({ topic, messages }), connect: async () => new Response("socket") };
 
 beforeAll(async () => {
   dbHandle = await createLocalDb();
   mailer = new MemoryMailer();
-  api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", secureCookies: false });
+  api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", secureCookies: false, live });
   accounts = await seedAccounts(api, dbHandle.db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
   await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
@@ -154,6 +157,47 @@ describe("Driver sign-in", () => {
     await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: false });
     expect((await app("GET", "/driver/me")).status).toBe(401);
     await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
+  });
+});
+
+describe("Driver GPS on shift", () => {
+  it("keeps the phone's points only while the driver is on shift, and shows them on the console live", async () => {
+    const made = await accounts.owner<{ id: string; pin: string }>("POST", "/dispatch/drivers", { staff: { name: "Walid", phone: "01009998888" }, homeBranchId: seed.branchA.id });
+    const app = driverApp();
+    await app("POST", "/driver/auth/login", { phone: "01009998888", pin: made.pin });
+    const point = (lat: number, recordedAt: string) => ({ lat, lng: 29.95, accuracyM: 12, heading: 90, speedKmh: 20, recordedAt });
+    const t1 = new Date(Date.now() - 60_000).toISOString();
+    const t2 = new Date().toISOString();
+
+    // Off shift: nothing kept.
+    expect((await app("POST", "/driver/locations", { points: [point(31.2, t1)] })).status).toBe(409);
+    expect(await dbHandle.db.select().from(schema.dispatchDriverLocations).where(eq(schema.dispatchDriverLocations.driverId, made.id))).toEqual([]);
+
+    // Clocking in reaches the branch's console.
+    published.length = 0;
+    expect((await app("POST", "/driver/shift", {})).status).toBe(201);
+    expect(published).toEqual([{ topic: `branch:${seed.branchA.id}`, messages: [{ type: "changed", branchId: seed.branchA.id, events: [] }] }]);
+
+    expect((await app("POST", "/driver/locations", { points: [] })).status).toBe(400);
+    published.length = 0;
+    const sent = await app("POST", "/driver/locations", { points: [point(31.2, t1), point(31.21, t2), point(200, t2)] });
+    expect(sent).toEqual({ status: 200, json: { recorded: 2 } });
+    // Only the newest point goes to the map, and a GPS post isn't a change worth a reload.
+    expect(published).toEqual([{ topic: `branch:${seed.branchA.id}`, messages: [expect.objectContaining({ type: "driver.location", ephemeral: true, driverId: made.id, lat: 31.21, recordedAt: t2 })] }]);
+    const kept = await dbHandle.db.select().from(schema.dispatchDriverLocations).where(eq(schema.dispatchDriverLocations.driverId, made.id));
+    expect(kept.map((r) => r.recordedAt.toISOString()).sort()).toEqual([t1, t2]);
+
+    // The console sees it as the driver's last position.
+    const drivers = await accounts.owner<{ driver: { id: string }; location: { lat: number } | null }[]>("GET", `/dispatch/branches/${seed.branchA.id}/drivers`);
+    expect(drivers.find((d) => d.driver.id === made.id)?.location?.lat).toBe(31.21);
+
+    published.length = 0;
+    expect((await app("POST", "/driver/shift/actions", { action: "END_SHIFT" })).status).toBe(200);
+    expect(published.map((p) => p.topic)).toEqual([`branch:${seed.branchA.id}`]);
+    expect((await app("POST", "/driver/locations", { points: [point(31.22, new Date().toISOString())] })).status).toBe(409);
+
+    // Signed out: no GPS at all.
+    expect((await driverApp()("POST", "/driver/locations", { points: [point(31.2, t2)] })).status).toBe(401);
   });
 });
 

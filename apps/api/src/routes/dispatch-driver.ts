@@ -6,11 +6,16 @@ import { SHIFT, type ShiftAction } from "@crumb/dispatch";
 import { schema } from "@menu/db";
 import { audit } from "../audit";
 import { branchTarget, demand } from "../auth/access";
-import { getDriver, shiftAction, startShift } from "../dispatch";
+import { getDriver, recordLocations, shiftAction, startShift, type LocationPoint } from "../dispatch";
+import { driverTasksOnTheWay } from "../dispatch-track";
 import { DRIVER_COOKIE, driverHome, driverSignIn, endDriverSession, issueDriverPin, resolveDriverSession, revokeDriverSessions, type DriverRow } from "../dispatch-driver";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
+import { liveChanges, noteBranches, noteLocation, noteTasks } from "../live";
 
 const { dispatchShifts } = schema;
+
+/** GPS points one upload may carry: a phone that was out of signal for a while sends its backlog. */
+const MAX_POINTS = 500;
 
 /**
  * The driver app's API (Driver App PRD), under /driver/*, and the manager side of driver sign-in
@@ -66,6 +71,9 @@ export function registerDriverRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
 
   /* ----- driver side ----- */
 
+  // What a driver does reaches the dispatcher console live, like a dispatcher's own changes.
+  app.use("/driver/*", liveChanges(deps.live));
+
   app.post("/driver/auth/login", async (c) => {
     const b = await body<{ phone: string; pin: string }>(c);
     const { token, expiresAt } = await service(() => driverSignIn(db, b.phone, b.pin, c.req.header("user-agent")));
@@ -88,6 +96,11 @@ export function registerDriverRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return driver;
   };
 
+  const openShift = async (driverId: string) => {
+    const [open] = await db.select({ id: dispatchShifts.id, branchId: dispatchShifts.branchId }).from(dispatchShifts).where(and(eq(dispatchShifts.driverId, driverId), ne(dispatchShifts.state, "ended")));
+    return open;
+  };
+
   app.get("/driver/me", async (c) => c.json(await driverHome(db, await driverOf(c))));
 
   /** Clocks in at the home branch, or another branch the driver is approved for (PRD section 9). */
@@ -95,7 +108,9 @@ export function registerDriverRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const driver = await driverOf(c);
     const b = await c.req.json<{ branchId?: unknown }>().catch(() => ({}) as { branchId?: unknown });
     if (b.branchId !== undefined && typeof b.branchId !== "string") throw new HTTPException(400, { message: "branchId must be a branch id" });
-    await service(() => startShift(db, driver.organizationId, driver.id, (b.branchId as string | undefined) ?? driver.homeBranchId));
+    const branchId = (b.branchId as string | undefined) ?? driver.homeBranchId;
+    await service(() => startShift(db, driver.organizationId, driver.id, branchId));
+    noteBranches([branchId]);
     return c.json(await driverHome(db, driver), 201);
   });
 
@@ -105,9 +120,31 @@ export function registerDriverRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const b = await body<{ action: ShiftAction }>(c);
     const actions = Object.keys(SHIFT.actions) as ShiftAction[];
     if (typeof b.action !== "string" || !actions.includes(b.action)) throw new HTTPException(400, { message: `action must be one of ${actions.join(", ")}` });
-    const [open] = await db.select({ id: dispatchShifts.id }).from(dispatchShifts).where(and(eq(dispatchShifts.driverId, driver.id), ne(dispatchShifts.state, "ended")));
+    const open = await openShift(driver.id);
     if (!open) throw new HTTPException(409, { message: "You're not on shift" });
     await service(() => shiftAction(db, driver.organizationId, open.id, b.action!));
+    noteBranches([open.branchId]);
     return c.json(await driverHome(db, driver));
+  });
+
+  /**
+   * The phone's GPS while the driver is on shift (PRD sections 65 to 70). Off shift nothing is
+   * kept and the answer is 409, so the app stops sharing. `recordedAt` is when the phone took the
+   * point, which may be a while before it arrives.
+   */
+  app.post("/driver/locations", async (c) => {
+    const driver = await driverOf(c);
+    const b = await body<{ points: LocationPoint[] }>(c);
+    if (!Array.isArray(b.points) || !b.points.length) throw new HTTPException(400, { message: "Send at least one point" });
+    if (b.points.length > MAX_POINTS) throw new HTTPException(400, { message: `Send at most ${MAX_POINTS} points at a time` });
+    const points = b.points.filter((pt): pt is LocationPoint => !!pt && typeof pt.lat === "number" && typeof pt.lng === "number" && typeof pt.recordedAt === "string");
+    const recorded = await service(() => recordLocations(db, driver.organizationId, driver.id, points));
+    if (recorded && deps.live) {
+      const open = await openShift(driver.id);
+      if (open) noteBranches([open.branchId]);
+      for (const pt of points) if (Math.abs(pt.lat) <= 90 && Math.abs(pt.lng) <= 180 && !Number.isNaN(Date.parse(pt.recordedAt))) noteLocation(driver.id, pt);
+      noteTasks(await driverTasksOnTheWay(db, driver.id), "gps");
+    }
+    return c.json({ recorded });
   });
 }

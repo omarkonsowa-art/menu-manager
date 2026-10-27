@@ -33,6 +33,14 @@ const S = {
   cancel: { en: "Cancel", ar: "إلغاء" },
   stillOnRun: { en: "You still have a delivery run. Finish it before ending your shift.", ar: "لديك توصيلة لم تنتهِ بعد. أكملها قبل إنهاء الوردية." },
   wrongBranch: { en: "You aren't approved for this branch. Ask your manager.", ar: "أنت غير مسجّل في هذا الفرع. تواصل مع مديرك." },
+  gpsStarting: { en: "Finding your location…", ar: "جارٍ تحديد موقعك…" },
+  gpsSharing: { en: "Sharing your location with dispatch", ar: "موقعك ظاهر لفريق التوزيع" },
+  gpsWeak: { en: "Weak GPS signal", ar: "إشارة الموقع ضعيفة" },
+  gpsUnavailable: { en: "Can't find your location. Check that location is on.", ar: "تعذّر تحديد موقعك. تأكد أن خدمة الموقع مفعّلة." },
+  gpsPaused: { en: "Location sharing is paused during your break", ar: "مشاركة الموقع متوقفة أثناء الاستراحة" },
+  gpsNeeded: { en: "Location access required", ar: "مطلوب السماح بالوصول للموقع" },
+  gpsWhy: { en: "Crumb Dispatch needs your location while you're on shift so dispatch can assign and track deliveries. It stops when your shift ends.", ar: "يحتاج كرمب لموقعك أثناء الوردية حتى يتمكن فريق التوزيع من إسناد التوصيلات ومتابعتها. تتوقف المشاركة عند انتهاء الوردية." },
+  gpsHowTo: { en: "Allow location for this site in your browser settings, then come back.", ar: "اسمح بالوصول للموقع لهذا الموقع من إعدادات المتصفح ثم ارجع." },
   switchLang: { en: "العربية", ar: "English" },
 } satisfies Record<string, Record<Lang, string>>;
 
