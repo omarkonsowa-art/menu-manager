@@ -1,0 +1,26 @@
+﻿product_name,product_name_localized,product_sku,modifier_name,modifier_name_localized,modifier_reference,minimum_options,maximum_options,free_options,default_options,unique_options
+"Mabroom 3ala Adak - Breadfast","مبروم علي قدك - بريدفاست",sk-1113,Dips,صوصات,,0,1,0,,No
+"Mabroom Plus - Breadfast","مبروم بلاس - بريدفاست",sk-1135,Dips,صوصات,,0,1,0,,No
+"Lamet Mabroom - Breadfast","لمة مبروم - بريدفاست",sk-1136,Dips,صوصات,,0,1,0,,No
+"Mabroom 3ala Adak - Breadfast","مبروم علي قدك - بريدفاست",sk-1113,"1st Sandwich","السندوتش الاول",snd-1,1,1,0,,No
+"Mabroom Plus - Breadfast","مبروم بلاس - بريدفاست",sk-1135,"1st Sandwich","السندوتش الاول",snd-1,1,1,0,,No
+"Lamet Mabroom - Breadfast","لمة مبروم - بريدفاست",sk-1136,"1st Sandwich","السندوتش الاول",snd-1,1,1,0,,No
+"Mabroom Plus - Breadfast","مبروم بلاس - بريدفاست",sk-1135,"Chips (Box 4)","شيبسي (بوكس ٤)",,1,1,1,sk-1125,No
+"Mabroom 3ala Adak - Breadfast","مبروم علي قدك - بريدفاست",sk-1113,Drinks,مشروبات,,0,1,0,,No
+"Mabroom Plus - Breadfast","مبروم بلاس - بريدفاست",sk-1135,Drinks,مشروبات,,0,2,0,,No
+"Lamet Mabroom - Breadfast","لمة مبروم - بريدفاست",sk-1136,Drinks,مشروبات,,0,3,0,,No
+"Mabroom 3ala Adak - Breadfast","مبروم علي قدك - بريدفاست",sk-1113,"2nd Sandwitch","السندوتش الثاني",snd-2,1,1,0,,No
+"Mabroom Plus - Breadfast","مبروم بلاس - بريدفاست",sk-1135,"2nd Sandwitch","السندوتش الثاني",snd-2,1,1,0,,No
+"Lamet Mabroom - Breadfast","لمة مبروم - بريدفاست",sk-1136,"2nd Sandwitch","السندوتش الثاني",snd-2,1,1,0,,No
+"Mabroom Plus - Breadfast","مبروم بلاس - بريدفاست",sk-1135,"3rd Sandwich","السندوتش الثالث",snd-3,1,1,0,,No
+"Lamet Mabroom - Breadfast","لمة مبروم - بريدفاست",sk-1136,"3rd Sandwich","السندوتش الثالث",snd-3,1,1,0,,No
+"Mabroom Plus - Breadfast","مبروم بلاس - بريدفاست",sk-1135,"4th Sandwich","السندوتش الرابع",snd-4,1,1,0,,No
+"Lamet Mabroom - Breadfast","لمة مبروم - بريدفاست",sk-1136,"4th Sandwich","السندوتش الرابع",snd-4,1,1,0,,No
+"Lamet Mabroom - Breadfast","لمة مبروم - بريدفاست",sk-1136,"5th Sandwich","السندوتش الخامس",snd-5,1,1,0,,No
+"Lamet Mabroom - Breadfast","لمة مبروم - بريدفاست",sk-1136,"6th Sandwich","السندوتش السادس",snd-6,1,1,0,,No
+"Mabroom 3ala Adak - Breadfast","مبروم علي قدك - بريدفاست",sk-1113,"Chips (Box 2)","شيبسي (بوكس ٢)",,1,1,0,,No
+"Lamet Mabroom - Breadfast","لمة مبروم - بريدفاست",sk-1136,"Chips (Box 6)","شيبسي (بوكس ٦)",,1,1,0,,No
+"Mabroom 3ala Adak - Breadfast","مبروم علي قدك - بريدفاست",sk-1113,Dessert,الحلو,,0,1,0,,No
+"Mabroom Plus - Breadfast","مبروم بلاس - بريدفاست",sk-1135,Dessert,الحلو,,0,2,0,,No
+"Lamet Mabroom - Breadfast","لمة مبروم - بريدفاست",sk-1136,Dessert,الحلو,,0,3,0,,No
+Machine,ماشين,sk-1189,"Pick You'r Flavor","اخطار طعمك",,1,1,0,,No

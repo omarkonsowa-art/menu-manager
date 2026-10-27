@@ -22,6 +22,16 @@ const ACCEPT: Record<Source, string> = {
   foodics: ".csv,text/csv",
   ai: AI_TYPES,
 };
+/** Foodics exports a menu as several files; only the products file (it holds the prices) is required. */
+const FOODICS_SLOTS = [
+  { kind: "products", label: "Products", hint: "Required: it holds the prices." },
+  { kind: "categories", label: "Categories", hint: "Gives the sections their names." },
+  { kind: "modifiers", label: "Modifiers", hint: "The choice groups." },
+  { kind: "modifierOptions", label: "Modifier options", hint: "The choices and their prices." },
+  { kind: "productModifiers", label: "Product modifiers", hint: "Which choices each dish offers, and how many to pick." },
+] as const;
+type FoodicsSlot = (typeof FOODICS_SLOTS)[number]["kind"];
+
 /** Why a file can't be read, in the reader's language; the server's English when the reason is new. */
 function refusal(e: AiEstimate) {
   const b = e.budget;
@@ -55,7 +65,9 @@ export function Import() {
   const { can } = useSession();
   const budget = useLoad(() => get<AiBudget>(`/brands/${brandId}/imports/ai-budget`), [brandId]);
   const [source, setSource] = useState<Source>("excel");
+  // For Foodics, the products file; the other Foodics files are in foodicsFiles.
   const [file, setFile] = useState<File | null>(null);
+  const [foodicsFiles, setFoodicsFiles] = useState<Partial<Record<Exclude<FoodicsSlot, "products">, File>>>({});
   const [estimate, setEstimate] = useState<AiEstimate | null>(null);
   const [job, setJob] = useState<ImportJob | null>(null);
   const [posJob, setPosJob] = useState<PosImportJob | null>(null);
@@ -74,12 +86,18 @@ export function Import() {
     setFile(f);
     setEstimate(null);
     setError(null);
-    if (!f) setInputKey((k) => k + 1);
+    if (!f) {
+      setInputKey((k) => k + 1);
+      setFoodicsFiles({});
+    }
   };
 
   const send = async (estimateOnly: boolean) => {
     const form = new FormData();
-    form.set("file", file!);
+    if (source === "foodics") {
+      form.set("products", file!);
+      for (const [slot, f] of Object.entries(foodicsFiles)) form.set(slot, f);
+    } else form.set("file", file!);
     if (estimateOnly) form.set("estimate", "1");
     try {
       return await api<ImportJob | AiEstimate>("POST", `/brands/${brandId}/imports`, form);
@@ -183,10 +201,44 @@ export function Import() {
             <option value="foodics">{t("Foodics POS (.csv)")}</option>
           </Select>
         </label>
-        <label>
-          {source === "excel" ? t("Excel sheet") : source === "deyafa" ? t("Deyafa menu export") : source === "foodics" ? t("Foodics products export") : t("PDF or photo")}
-          <input key={inputKey} type="file" accept={ACCEPT[source]} onChange={(e) => pick(e.target.files?.[0] ?? null)} />
-        </label>
+        {source === "foodics" ? (
+          <div className="stack">
+            <small className="muted">{t("Foodics exports the menu as several files. Add the ones you have; only the products file is needed.")}</small>
+            {FOODICS_SLOTS.map((s) => (
+              <label key={s.kind}>
+                <span>
+                  {t(s.label)}
+                  {s.kind === "products" && <span className="muted"> *</span>}
+                </span>
+                <input
+                  key={`${s.kind}-${inputKey}`}
+                  type="file"
+                  accept={ACCEPT.foodics}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] ?? null;
+                    if (s.kind === "products") {
+                      current.current = f;
+                      setFile(f);
+                      setError(null);
+                    } else
+                      setFoodicsFiles((x) => {
+                        const n = { ...x };
+                        if (f) n[s.kind] = f;
+                        else delete n[s.kind];
+                        return n;
+                      });
+                  }}
+                />
+                <small className="muted">{t(s.hint)}</small>
+              </label>
+            ))}
+          </div>
+        ) : (
+          <label>
+            {source === "excel" ? t("Excel sheet") : source === "deyafa" ? t("Deyafa menu export") : t("PDF or photo")}
+            <input key={inputKey} type="file" accept={ACCEPT[source]} onChange={(e) => pick(e.target.files?.[0] ?? null)} />
+          </label>
+        )}
         {source === "excel" && (
           <div className="template-row">
             <small className="muted">{t("Sheet columns: Category English/Arabic, Plate English/Arabic Name, English/Arabic Description, Price, then Addition name/Arabic/price groups.")}</small>
@@ -196,7 +248,7 @@ export function Import() {
           </div>
         )}
         {source === "deyafa" && <small className="muted">{t("The menu export from Deyafa, as it comes. You'll match its price lists to your branches, then review the dishes before anything changes.")}</small>}
-        {source === "foodics" && <small className="muted">{t("The products export from Foodics (Menu → Products → Export), as it comes. Its price is every branch's price, and products ending in \"- Breadfast\" are the Breadfast price of the same dish. You'll review the dishes before anything changes.")}</small>}
+        {source === "foodics" && <small className="muted">{t("The products price is every branch's price, and products ending in \"- Breadfast\" are the Breadfast price of the same dish. Choices Foodics repeats (\"1st Sandwich\", \"2nd Sandwich\"…) are offered for merging. You'll review everything before anything changes.")}</small>}
         {source === "ai" && <small className="muted">{t("Photos and PDFs are read by Claude and every dish must be checked against the original.")}</small>}
 
         {estimate && (

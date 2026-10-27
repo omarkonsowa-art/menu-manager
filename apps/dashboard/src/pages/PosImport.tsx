@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { api, get, type Catalog, type PosAcceptResult, type PosImportJob, type PosTarget } from "../api";
+import { api, get, type Catalog, type PosAcceptResult, type PosDuplicateSet, type PosImportJob, type PosMergeChoice, type PosTarget } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { PublishLink } from "../PublishLink";
@@ -89,6 +89,22 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
       }),
     );
     if (next) setJob(next);
+  };
+
+  /** Merge a set of repeated choices or not, or pick the price a merged option takes; then match again. */
+  const merge = async (set: PosDuplicateSet, change: Partial<PosMergeChoice>) => {
+    const now = p.merges?.[set.id] ?? { merge: true };
+    const choice = { ...now, ...change, prices: { ...now.prices, ...change.prices } };
+    const next = await run(() => api<PosImportJob>("PUT", `/imports/${job.id}/pos-merges`, { merges: { ...p.merges, [set.id]: choice } }));
+    if (next) setJob(next);
+  };
+  /** The price a merged option takes: the person's pick, else the one most copies have (ties: the lowest). */
+  const mergedPrice = (set: PosDuplicateSet, o: PosDuplicateSet["options"][number]) => {
+    const picked = p.merges?.[set.id]?.prices?.[o.codes[0]!];
+    if (picked !== undefined) return picked;
+    const n = new Map<number, number>();
+    for (const v of o.prices) if (v !== null) n.set(v, (n.get(v) ?? 0) + 1);
+    return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 0;
   };
 
   const accept = async () => {
@@ -286,10 +302,65 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
         </details>
       )}
 
+      {(p.duplicates ?? []).length > 0 && (
+        <>
+          <h3>{t("Repeated choices")}</h3>
+          <p className="muted small">{t("The POS repeats these choices under several names. Merged, each dish offers them once and guests pick as many as all the copies together. Exporting writes the merged price to every copy.")}</p>
+          <ul className="plain-list">
+            {p.duplicates!.map((set) => {
+              const merged = p.merges?.[set.id]?.merge !== false;
+              const differ = set.options.filter((o) => new Set(o.prices).size > 1);
+              return (
+                <li key={set.id} className="stack">
+                  <label className="pos-pick">
+                    <input type="checkbox" checked={merged} disabled={busy} onChange={(e) => void merge(set, { merge: e.target.checked })} />
+                    <strong>{tn(set.categoryNames.length, "Merge {n} copy into one: {name}", "Merge {n} copies into one: {name}", { name: nm({ nameEn: set.mergedNameEn ?? set.mergedName, nameAr: set.mergedName }) })}</strong>
+                    <small className="muted" dir="rtl">
+                      {set.categoryNames.join("، ")}
+                    </small>
+                    <small className="muted">{tn(set.options.length, "{n} choice each", "{n} choices each")}</small>
+                  </label>
+                  {merged && differ.length > 0 && (
+                    <>
+                      <small className="muted">{t("Some copies have different prices. Pick the price each choice keeps:")}</small>
+                      <ul className="plain-list">
+                        {differ.map((o) => (
+                          <li key={o.codes[0]}>
+                            <span className="grow">{nm({ nameEn: o.nameEn ?? o.name, nameAr: o.name })}</span>
+                            <Select
+                              value={String(mergedPrice(set, o))}
+                              disabled={busy}
+                              onChange={(e) => void merge(set, { prices: { [o.codes[0]!]: Number(e.target.value) } })}
+                              aria-label={t("Price")}
+                            >
+                              {[...new Set(o.prices.filter((v): v is number => v !== null))]
+                                .sort((a, b) => a - b)
+                                .map((v) => (
+                                  <option key={v} value={v}>
+                                    {money(Math.round(v * 100))} ({tn(o.prices.filter((x) => x === v).length, "{n} copy", "{n} copies")})
+                                  </option>
+                                ))}
+                            </Select>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+
       {p.newGroups.length > 0 && (
         <>
           <h3>{t("Choices to add")}</h3>
-          <p className="muted small">{t("The POS offers these choices with dishes that have none here yet. Their names are in Arabic only; add English names in the catalog.")}</p>
+          <p className="muted small">
+            {foodics
+              ? t("Foodics offers these choices with dishes that have none here yet. They come with their English and Arabic names, prices and how many to pick.")
+              : t("The POS offers these choices with dishes that have none here yet. Their names are in Arabic only; add English names in the catalog.")}
+          </p>
           <ul className="plain-list">
             {p.newGroups.map((g) => (
               <li key={groupKey(g)}>
@@ -307,6 +378,7 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
                     }
                   />
                   <strong>{label({ productId: g.productId })}</strong> <span dir="rtl">{g.nameAr}</span>
+                  {g.minChoices !== null && g.minChoices > 1 && g.minChoices === g.maxChoices && <small className="muted">{tn(g.minChoices, "pick {n}", "pick {n}")}</small>}
                   <small className="muted" dir="rtl">
                     {g.options.map((o) => o.nameAr).join("، ")}
                   </small>

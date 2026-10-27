@@ -7,8 +7,8 @@ import { loadBranchStates, loadCatalog, getBranchProduct, getBranchWithBrand } f
 import { nextRestock } from "./restock";
 import { forgetNextRelease } from "./release-timer";
 import { acceptImport, createImportJob } from "./imports";
-import { acceptPosImport, createPosImport, exportPos, remapPosImport, type PosAcceptBody } from "./pos";
-import { POS_ADAPTERS, detectPos, type PosProvider } from "@menu/importer";
+import { acceptPosImport, createPosImport, exportPos, mergePosImport, remapPosImport, type PosAcceptBody } from "./pos";
+import { FOODICS_FILE_KINDS, POS_ADAPTERS, bundleFoodics, detectPos, packFoodics, type FoodicsBundle, type FoodicsFileKind, type PosMerges, type PosProvider } from "@menu/importer";
 import { DEFAULT_AI_CONFIG, aiBudget, createAiImportJob, creditsFor, estimateAiImport, mediaTypeOf } from "./ai-import";
 import { draftSnapshot, publishAvailability } from "./publish";
 import { audit } from "./audit";
@@ -202,8 +202,22 @@ export function createApi(deps: ApiDeps) {
     const t = await brandTarget(db, p, c.req.param("brandId"));
     demand(p, "import.run", t);
     const form = await c.req.formData();
-    const file = form.get("file");
-    if (!(file instanceof File)) throw new HTTPException(400, { message: "Upload a file in the 'file' field" });
+    const files = form.getAll("file").filter((f): f is File => f instanceof File);
+    // Foodics exports a menu as several CSV files, sent together, each in its own field (products, categories...).
+    const slotted = FOODICS_FILE_KINDS.flatMap((kind) => form.getAll(kind).filter((f): f is File => f instanceof File).map((f) => ({ kind, f })));
+    const file = files[0] ?? slotted[0]?.f;
+    if (!file) throw new HTTPException(400, { message: "Upload a file in the 'file' field" });
+    if (slotted.length || files.length > 1 || /\.csv$/i.test(file.name)) {
+      const all: { kind?: FoodicsFileKind; f: File }[] = [...slotted, ...files.map((f) => ({ f }))];
+      const parts = await Promise.all(all.map(async ({ kind, f }) => ({ ...(kind ? { kind } : {}), name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
+      let bundle: FoodicsBundle;
+      try {
+        bundle = bundleFoodics(parts);
+      } catch (e) {
+        throw new HTTPException(400, { message: e instanceof Error ? e.message : String(e) });
+      }
+      return c.json(await createPosImport(db, deps.store, t.orgId, t.brandId!, "foodics", bundle.products!.name, packFoodics(bundle), actorOf(p)), 201);
+    }
     if (mediaTypeOf(file)) {
       if (!deps.ai) throw new HTTPException(503, { message: "Reading PDFs and photos isn't set up yet. Upload a spreadsheet instead." });
       if (form.get("estimate") === "1") return c.json(await estimateAiImport(db, deps.ai, t.orgId, t.brandId!, file));
@@ -225,6 +239,15 @@ export function createApi(deps: ApiDeps) {
     return c.json(await remapPosImport(db, deps.store, c.req.param("id"), body.lists, actorOf(p)));
   });
 
+  /** POS imports: { merges: { [setId]: { merge, prices? } } } — which repeated choices to merge, then match again. */
+  app.put("/imports/:id/pos-merges", async (c) => {
+    const p = merchant(c);
+    demand(p, "import.run", await importTarget(db, p, c.req.param("id")));
+    const body = await c.req.json<{ merges?: PosMerges }>();
+    if (!body.merges || typeof body.merges !== "object") throw new HTTPException(400, { message: "Send the merges" });
+    return c.json(await mergePosImport(db, deps.store, c.req.param("id"), body.merges, actorOf(p)));
+  });
+
   /**
    * The latest uploaded POS file with the platform's current prices written in, for the brands the
    * person can import for (?brandId= narrows it to one). Load it into the POS as is.
@@ -238,7 +261,7 @@ export function createApi(deps: ApiDeps) {
     const orgBrands = await db.select({ id: brands.id }).from(brands).where(eq(brands.organizationId, orgId));
     const brandIds = orgBrands.map((b) => b.id).filter((id) => (!only || id === only) && can(p, "import.run", { orgId, brandId: id }));
     if (!brandIds.length) throw new HTTPException(403, { message: "You can't export menus for this organization" });
-    const x = await exportPos(db, deps.store, orgId, provider as PosProvider, brandIds);
+    const x = await exportPos(db, deps.store, orgId, provider as PosProvider, brandIds, c.req.query("file") || undefined);
     await audit(db, { ...actorOf(p), action: "pos.export", entity: "organization", entityId: orgId, brandId: only ?? null, branchId: null, after: { provider, brandIds, baseFile: x.baseFile, changed: x.changed, skipped: x.skipped } });
     return c.body(x.file as Uint8Array<ArrayBuffer>, 200, {
       "content-type": x.contentType,

@@ -790,6 +790,22 @@ export const posPriceLists = pgTable(
 );
 
 /**
+ * POS codes merged into another code's option on import (Foodics repeats the same choices as
+ * "1st Sandwich", "2nd Sandwich"...). Exports write the kept code's price to every alias too.
+ */
+export const posCodeAliases = pgTable(
+  "pos_code_aliases",
+  {
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    pos: text("pos", { enum: POS_PROVIDERS }).notNull(),
+    code: text("code").notNull(),
+    keptCode: text("kept_code").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.pos, t.code] })],
+);
+
+/**
  * Prices for other sales channels (delivery apps such as Talabat or Breadfast) per branch, for a dish
  * (optionId "") or one of its options. Kept for the POS only: guests always see the dine-in price.
  */

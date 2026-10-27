@@ -1,5 +1,6 @@
 import { nameScore, nameTokens, normalizeArabic } from "./deyafa/match";
-import type { PosMenu, PosProvider } from "./pos";
+import type { PosDuplicateSet, PosMenu, PosProvider } from "./pos";
+import type { PosMerges } from "./posMerge";
 
 /**
  * Matches a POS menu export to a brand's catalog and works out the prices it carries for each
@@ -67,10 +68,12 @@ export interface PosNewGroup {
   productId: string;
   categoryCode: string;
   nameAr: string;
+  /** Set when the POS keeps English names (Foodics). */
+  nameEn?: string;
   kind: "size" | "choice" | "extra";
   minChoices: number | null;
   maxChoices: number | null;
-  options: { code: string; nameAr: string }[];
+  options: { code: string; nameAr: string; nameEn?: string }[];
 }
 
 export interface PosImportPreview {
@@ -82,6 +85,11 @@ export interface PosImportPreview {
   /** Brand dishes no POS item points to. */
   unmatchedProducts: { productId: string; nameEn: string; nameAr: string }[];
   stats: { items: number; matched: number; suggested: number; unmatched: number; lists: number };
+  /** Repeated choice categories found in the file, and what the person decided about merging them. */
+  duplicates?: PosDuplicateSet[];
+  merges?: PosMerges;
+  /** Codes merged into another code's option: alias → kept code. Saved on accept for exports. */
+  aliases?: Record<string, string>;
 }
 
 const DINE_IN = "dine_in";
@@ -94,6 +102,7 @@ export function buildPosPreview(menu: PosMenu, lists: PosListMapping[], brandBra
   const mapped = new Map(lists.filter((l) => l.branchId && brandBranches.has(l.branchId)).map((l) => [l.listId, l]));
   const everywhere = new Map(lists.filter((l) => l.allBranches).map((l) => [l.listId, l.channel || DINE_IN]));
   const catName = new Map(menu.categories.map((c) => [c.code, c.name]));
+  const catNameEn = new Map(menu.categories.filter((c) => c.nameEn).map((c) => [c.code, c.nameEn!]));
 
   // Items sold at this brand's branches, with their prices by channel and branch.
   const prices = new Map<string, Record<string, Record<string, number>>>();
@@ -210,17 +219,25 @@ export function buildPosPreview(menu: PosMenu, lists: PosListMapping[], brandBra
       if (dish.options.length || opts.some((o) => o.match?.productId === dish.id && o.match.optionId)) continue;
       const name = catName.get(cat) ?? "";
       const src = itemByCode.get(it.code)!;
+      // Foodics sets how many to pick per choice; Deyafa per item.
+      const rule = src.choiceRules?.[cat];
+      const required = rule ? rule.min > 0 : src.choiceRequired;
       const priced = opts.some((o) => Object.values(o.prices.dine_in ?? {}).some((p) => p > 0));
-      const kind = /^اوزان/.test(normalizeArabic(name)) ? "size" : priced && !src.choiceRequired ? "extra" : "choice";
+      const kind = /^اوزان/.test(normalizeArabic(name)) ? "size" : priced && !required ? "extra" : "choice";
+      const nameEn = catNameEn.get(cat);
       newGroups.push({
         itemCode: it.code,
         productId: dish.id,
         categoryCode: cat,
         nameAr: name.replace(/^\s*(اختيارات|اختيار|اختار)\s+/, "").trim() || name,
+        ...(nameEn ? { nameEn } : {}),
         kind,
-        minChoices: kind === "size" ? null : src.choiceRequired ? 1 : 0,
-        maxChoices: kind === "size" ? null : src.maxChoices,
-        options: opts.map((o) => ({ code: o.code, nameAr: o.name })),
+        minChoices: kind === "size" ? null : rule ? rule.min : required ? 1 : 0,
+        maxChoices: kind === "size" ? null : rule ? rule.max : src.maxChoices,
+        options: opts.map((o) => {
+          const en = itemByCode.get(o.code)!.nameEn;
+          return { code: o.code, nameAr: o.name, ...(en ? { nameEn: en } : {}) };
+        }),
       });
     }
   }
@@ -236,12 +253,13 @@ export function buildPosPreview(menu: PosMenu, lists: PosListMapping[], brandBra
     newGroups,
     unmatchedProducts: dishes.filter((d) => !linked.has(d.id)).map((d) => ({ productId: d.id, nameEn: d.nameEn, nameAr: d.nameAr })),
     stats: { items: out.length, matched, suggested, unmatched: out.length - matched - suggested, lists: mapped.size + (brandBranchIds.length ? everywhere.size : 0) },
+    ...(menu.aliases && Object.keys(menu.aliases).length ? { aliases: menu.aliases } : {}),
   };
 }
 
 /** Categories whose items are choices of other items (bread, sides, weights): their items are options, not dishes. */
 export function posChoiceCategories(menu: PosMenu): Set<string> {
-  return new Set(menu.items.filter((i) => !i.placeholder).flatMap((i) => i.choiceCategories));
+  return new Set([...menu.items.filter((i) => !i.placeholder).flatMap((i) => i.choiceCategories), ...menu.categories.filter((c) => c.choice).map((c) => c.code)]);
 }
 
 /**
