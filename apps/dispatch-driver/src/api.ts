@@ -94,3 +94,52 @@ export const api = {
   cash: () => call<{ held: number; pending: number }>("GET", "/cash"),
   sendLocations: (points: LocationPoint[]) => call<{ recorded: number }>("POST", "/locations", { points }),
 };
+
+/**
+ * Follows the driver's live updates: `onChange` whenever dispatch changes their runs or shift (or
+ * after reconnecting, when something may have been missed), `onState` as the socket opens and
+ * drops. Reconnects with a growing wait; returns a function that stops it.
+ */
+export function followLive(onChange: () => void, onState: (live: boolean) => void): () => void {
+  let ws: WebSocket | null = null;
+  let stopped = false;
+  let retry = 1000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let ping: ReturnType<typeof setInterval> | undefined;
+  const open = () => {
+    if (stopped) return;
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    ws = new WebSocket(`${proto}//${location.host}/api/driver/live`);
+    ws.onopen = () => {
+      retry = 1000;
+      onState(true);
+      ping = setInterval(() => ws?.readyState === WebSocket.OPEN && ws.send("ping"), 30_000);
+    };
+    ws.onmessage = (e) => {
+      const m = (() => {
+        try {
+          return JSON.parse(String(e.data)) as { type?: string };
+        } catch {
+          return null;
+        }
+      })();
+      // "hello" and "reset" also mean: load afresh, something may have been missed.
+      if (m && (m.type === "changed" || m.type === "reset" || m.type === "hello")) onChange();
+    };
+    ws.onclose = (e) => {
+      clearInterval(ping);
+      onState(false);
+      // 4001: the hour is up, come back through the API, which checks the session again.
+      if (stopped) return;
+      timer = setTimeout(open, e.code === 4001 ? 0 : retry);
+      retry = Math.min(retry * 2, 60_000);
+    };
+  };
+  open();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    clearInterval(ping);
+    ws?.close();
+  };
+}

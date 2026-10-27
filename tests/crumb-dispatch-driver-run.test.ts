@@ -6,6 +6,7 @@ import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { DRIVER_COOKIE } from "../apps/api/src/dispatch-driver";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
+import type { LiveMessage, LiveUpdates } from "../apps/api/src/live";
 import { ingestOrder, type OrderInput } from "../apps/api/src/orders";
 import { acceptInvite, client, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail, type ApiCall } from "../scripts/seed";
 import { memoryStore } from "./helpers";
@@ -19,11 +20,21 @@ let accounts: Awaited<ReturnType<typeof seedAccounts>>;
 let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
 let dispatcher: ApiCall;
 const pos = { kind: "integration" as const, id: "foodics" };
+const published: { topic: string; messages: LiveMessage[] }[] = [];
+const connected: string[] = [];
+const live: LiveUpdates = {
+  publish: async (topic, messages) => void published.push({ topic, messages }),
+  connect: async (topic) => {
+    connected.push(topic);
+    return new Response("socket");
+  },
+};
+const heard = (topic: string) => published.filter((p) => p.topic === topic).flatMap((p) => p.messages);
 
 beforeAll(async () => {
   dbHandle = await createLocalDb();
   mailer = new MemoryMailer();
-  api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", secureCookies: false });
+  api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", secureCookies: false, live });
   accounts = await seedAccounts(api, dbHandle.db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
   await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
@@ -37,11 +48,11 @@ afterAll(() => dbHandle.close());
 async function driverOnShift(name: string, phone: string) {
   const made = await accounts.owner<{ id: string; pin: string }>("POST", "/dispatch/drivers", { staff: { name, phone }, homeBranchId: seed.branchA.id });
   let cookie = "";
-  const app = async (method: string, path: string, body?: unknown) => {
-    const res = await api.request(`/api${path}`, { method, headers: { "content-type": "application/json", cookie: `${DRIVER_COOKIE}=${cookie}` }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const app = async (method: string, path: string, body?: unknown, extra: Record<string, string> = {}) => {
+    const res = await api.request(`/api${path}`, { method, headers: { "content-type": "application/json", cookie: `${DRIVER_COOKIE}=${cookie}`, ...extra }, body: body === undefined ? undefined : JSON.stringify(body) });
     const set = res.headers.get("set-cookie")?.match(new RegExp(`${DRIVER_COOKIE}=([^;]*)`));
     if (set) cookie = set[1]!;
-    return { status: res.status, json: (await res.json()) as Record<string, any> };
+    return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, any> };
   };
   await app("POST", "/driver/auth/login", { phone, pin: made.pin });
   expect((await app("POST", "/driver/shift", {})).status).toBe(201);
@@ -152,5 +163,36 @@ describe("Driver run screens", () => {
     expect(crash.status).toBe(201);
     const row = (await dbHandle.db.select().from(schema.dispatchExceptions).where(eq(schema.dispatchExceptions.id, crash.json.id)))[0]!;
     expect(row).toMatchObject({ category: "driver_breakdown", severity: "critical", driverId: driver.id, details: "Accident or safety problem" });
+  });
+
+  it("tells the driver's app live when dispatch commits, changes or takes away their work, and never about plans", async () => {
+    const driver = await driverOnShift("Nader", "01012121212");
+    const topic = `driver:${driver.id}`;
+    // Only the signed-in driver, and only as a WebSocket, on their own topic.
+    expect((await driver.app("GET", "/driver/live")).status).toBe(426);
+    expect((await driver.app("GET", "/driver/live", undefined, { upgrade: "websocket" })).status).toBe(200);
+    expect(connected.at(-1)).toBe(topic);
+
+    const a = await order("cash");
+    const b = await order("online");
+    published.length = 0;
+    const { id: runId } = await dispatcher<{ id: string }>("POST", "/dispatch/runs", { driverId: driver.id, taskIds: [a.id, b.id] });
+    expect(heard(topic)).toEqual([]);
+
+    await dispatcher("POST", `/dispatch/runs/${runId}/actions`, { action: "LOCK", version: 1 });
+    expect(heard(topic)).toEqual([{ type: "changed" }]);
+
+    published.length = 0;
+    const run = await dispatcher<{ run: { version: number } }>("GET", `/dispatch/runs/${runId}`);
+    await accounts.owner("POST", `/dispatch/runs/${runId}/tasks/${b.id}/remove`, { version: run.run.version, reason: "Customer cancelled" });
+    expect(heard(topic)).toEqual([{ type: "changed" }]);
+    // Nothing on it about other drivers or customers.
+    expect(published.filter((p) => p.topic.startsWith("driver:")).map((p) => p.topic)).toEqual([topic]);
+
+    // A break or clock-out from the console reaches the app too.
+    const shift = (await dbHandle.db.select().from(schema.dispatchShifts).where(eq(schema.dispatchShifts.driverId, driver.id)))[0]!;
+    published.length = 0;
+    await dispatcher("POST", `/dispatch/shifts/${shift.id}/actions`, { action: "START_BREAK" });
+    expect(heard(topic)).toEqual([{ type: "changed" }]);
   });
 });

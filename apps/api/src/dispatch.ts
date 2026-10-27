@@ -671,9 +671,14 @@ export async function runBranchIds(db: Db, organizationId: string, runId: string
 }
 
 export async function shiftBranchId(db: Db, organizationId: string, shiftId: string): Promise<string> {
-  const [shift] = await db.select({ branchId: dispatchShifts.branchId }).from(dispatchShifts).where(and(eq(dispatchShifts.id, shiftId), eq(dispatchShifts.organizationId, organizationId)));
+  return (await shiftPlace(db, organizationId, shiftId)).branchId;
+}
+
+/** Whose shift it is and where. */
+export async function shiftPlace(db: Db, organizationId: string, shiftId: string): Promise<{ branchId: string; driverId: string }> {
+  const [shift] = await db.select({ branchId: dispatchShifts.branchId, driverId: dispatchShifts.driverId }).from(dispatchShifts).where(and(eq(dispatchShifts.id, shiftId), eq(dispatchShifts.organizationId, organizationId)));
   if (!shift) throw fail(404, "Shift not found");
-  return shift.branchId;
+  return shift;
 }
 
 /** Where the driver is working now: the open shift's branch, otherwise the home branch. */

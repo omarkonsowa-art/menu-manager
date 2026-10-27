@@ -103,6 +103,18 @@ export function registerDriverRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return open;
   };
 
+  /**
+   * The driver's live updates over a WebSocket: "changed" whenever dispatch changes one of their
+   * runs or their shift, and the app reloads. Nothing else goes out on it. Reconnect with
+   * ?since=<last seq>; sockets close after an hour (code 4001) so the session is checked again.
+   */
+  app.get("/driver/live", async (c) => {
+    const driver = await driverOf(c);
+    if (c.req.header("upgrade")?.toLowerCase() !== "websocket") throw new HTTPException(426, { message: "Open this as a WebSocket" });
+    if (!deps.live) throw new HTTPException(503, { message: "Live updates aren't set up here" });
+    return deps.live.connect(`driver:${driver.id}`, c.req.raw);
+  });
+
   app.get("/driver/me", async (c) => c.json(await driverHome(db, await driverOf(c))));
 
   /** Clocks in at the home branch, or another branch the driver is approved for (PRD section 9). */

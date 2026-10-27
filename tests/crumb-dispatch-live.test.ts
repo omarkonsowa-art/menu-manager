@@ -261,7 +261,9 @@ describe("Dispatch live updates in the API", () => {
     const run = await dispatcher<{ run: { version: number } }>("GET", `/dispatch/runs/${runId}`);
     published.length = 0;
     await dispatcher("POST", `/dispatch/runs/${runId}/actions`, { action: "LOCK", version: run.run.version });
-    expect(published.map((p) => p.topic)).toEqual([`branch:${seed.branchA.id}`, `track:${task.id}`]);
+    // The driver's app hears it too, on their own topic.
+    expect(published.map((p) => p.topic)).toEqual([`branch:${seed.branchA.id}`, `track:${task.id}`, `driver:${driverId}`]);
+    expect(published[2]!.messages).toEqual([{ type: "changed" }]);
     const [changed] = published[0]!.messages;
     expect(changed).toMatchObject({ type: "changed", branchId: seed.branchA.id });
     expect((changed!.events as { type: string; entityId: string }[]).map((e) => [e.type, e.entityId])).toEqual([["DRIVER_ASSIGNED", orderId]]);
