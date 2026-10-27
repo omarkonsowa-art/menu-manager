@@ -276,4 +276,10 @@ export const DISPATCH: Dictionary = {
   "Zoom out": "تصغير",
   "Map layers": "طبقات الخريطة",
   Traffic: "حركة المرور",
+  "Assigning…": "جارٍ التعيين…",
+  "Order {order} was assigned moments ago. We've refreshed the queue.": "تم تعيين الطلب {order} قبل لحظات. حدّثنا قائمة الطلبات.",
+  "Order {order} left the queue moments ago. We've refreshed it.": "خرج الطلب {order} من القائمة قبل لحظات. حدّثناها.",
+  "{driver} was assigned to another run moments ago. We've refreshed the drivers.": "تم تعيين {driver} لرحلة أخرى قبل لحظات. حدّثنا قائمة الطيارين.",
+  "{driver} became unavailable moments ago. We've refreshed the drivers.": "أصبح {driver} غير متاح قبل لحظات. حدّثنا قائمة الطيارين.",
+  "This changed moments ago, so we've refreshed it. Check it and try again.": "تغيّر هذا قبل لحظات، فحدّثناه. راجعه وحاول مرة أخرى.",
 };

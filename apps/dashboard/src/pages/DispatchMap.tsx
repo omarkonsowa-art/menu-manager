@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Popover, useStored } from "../ui";
 import { lang, t } from "../i18n";
 import { loadBasemap, type Basemap, type MapSetup } from "./dispatchBasemap";
+import { withPositions, type Positions } from "./dispatchLive";
 import { carrying, initials, mapDriverState, mapFocus, plot, type DispatchDriver, type DispatchTask, type DriverStatus, type MapPoints, type PlotPoint } from "./dispatchModel";
 import { orderRef } from "./DispatchQueue";
 
@@ -138,12 +139,16 @@ export function DispatchMap(props: {
   points: MapPoints;
   tasks: DispatchTask[];
   drivers: DispatchDriver[];
+  /** Newer GPS points from the live socket; only the map listens to them. */
+  positions: Positions;
   branchId: string;
   branchName: (id: string) => string;
   selection: Selection;
   onSelect: (s: { kind: "order" | "driver"; id: string }) => void;
 }) {
-  const { setup, points, tasks, drivers, branchId, branchName, selection, onSelect } = props;
+  const { setup, points, tasks, branchId, branchName, selection, onSelect } = props;
+  const gps = useSyncExternalStore(props.positions.subscribe, props.positions.get);
+  const drivers = withPositions(props.drivers, gps);
   const placed = drivers.filter((d) => d.shift && d.location);
   const all: PlotPoint[] = [
     ...points.branches.map((b) => ({ id: `b:${b.id}`, ...b.point })),
