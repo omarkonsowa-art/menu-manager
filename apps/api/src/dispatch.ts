@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { makeEvent, newId, type Actor, type CrumbEvent } from "@crumb/core";
-import { ASSIGNMENT, DELIVERY, KITCHEN, RETURN_WINDOW_MS, RUN, SHIFT, TransitionError, canTransition, driverStatus, isReturning, isTerminal, predictedDeliveryAt, queueOf, readyWaitMinutes, rescueCause, slaSnapshot, slaStatus, transition, type DeliveryAction, type DeliveryState, type KitchenAction, type RunAction, type ShiftAction } from "@crumb/dispatch";
+import { ASSIGNMENT, DELIVERY, KITCHEN, RETURN_WINDOW_MS, RUN, SHIFT, TransitionError, canTransition, driverStatus, isReturning, isTerminal, predictedDeliveryAt, queueOf, readyWaitMinutes, rescueCause, scheduledAhead, slaAnchor, slaSnapshot, slaStatus, transition, type DeliveryAction, type DeliveryState, type KitchenAction, type RunAction, type ShiftAction } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
 import { recordEvents } from "./events";
 import { createStaff } from "./staff";
@@ -217,23 +217,17 @@ export async function recordLocations(db: Db, organizationId: string, driverId: 
  * collect the total at the door) and cancels it when the order is cancelled before pickup.
  * Called inside the order's own transaction when the organization has Crumb Dispatch on.
  */
-export async function syncDeliveryTask(tx: Tx, order: { id: string; organizationId: string; branchId: string; channel: string; commercialState: string; total: number; paymentType: string | null; placedAt: Date }): Promise<void> {
+export async function syncDeliveryTask(tx: Tx, order: { id: string; organizationId: string; branchId: string; channel: string; commercialState: string; total: number; paymentType: string | null; placedAt: Date; scheduledFor: Date | null }): Promise<void> {
   const [task] = await tx.select().from(dispatchDeliveryTasks).where(eq(dispatchDeliveryTasks.orderId, order.id));
   if (!task) {
     if (order.channel !== "delivery" || order.commercialState === "cancelled") return;
-    // The SLA is fixed now, from the branch's policy at this moment (PRD section 13).
-    const settings = await settingValues(tx, order.organizationId, order.branchId);
-    const sla = slaSnapshot(order.placedAt, { targetMinutes: settings["dispatch.sla_target_minutes"], warningMinutes: settings["dispatch.sla_warning_minutes"], criticalMinutes: settings["dispatch.sla_critical_minutes"] });
     await tx.insert(dispatchDeliveryTasks).values({
       id: newId("deliveryTask"),
       organizationId: order.organizationId,
       branchId: order.branchId,
       orderId: order.id,
       codAmount: order.paymentType === "cash" ? order.total : 0,
-      predictedReadyAt: new Date(order.placedAt.getTime() + settings["dispatch.prep_minutes"] * 60_000),
-      slaTargetAt: sla.targetAt,
-      slaWarningAt: sla.warningAt,
-      slaCriticalAt: sla.criticalAt,
+      ...(await taskTiming(tx, order)),
     });
     return;
   }
@@ -241,7 +235,26 @@ export async function syncDeliveryTask(tx: Tx, order: { id: string; organization
   if (order.commercialState === "cancelled" && canTransition(DELIVERY, task.deliveryState, "CANCEL")) {
     await tx.update(dispatchDeliveryTasks).set({ deliveryState: "cancelled", kitchenState: isTerminal(KITCHEN, task.kitchenState) ? task.kitchenState : "cancelled", version: sql`${dispatchDeliveryTasks.version} + 1`, updatedAt: new Date() }).where(eq(dispatchDeliveryTasks.id, task.id));
     await tx.update(dispatchAssignments).set({ state: "cancelled", reason: "Order cancelled", updatedAt: new Date() }).where(and(eq(dispatchAssignments.deliveryTaskId, task.id), inArray(dispatchAssignments.state, ["proposed", "soft", "locked", "active"])));
+    return;
   }
+  // A scheduled order moved to another time takes its timing along, until the kitchen starts on it or a driver has it.
+  if (order.scheduledFor && order.commercialState !== "cancelled" && task.deliveryState === "planning" && task.kitchenState === "queued") {
+    const timing = await taskTiming(tx, order);
+    if (timing.slaTargetAt.getTime() !== task.slaTargetAt?.getTime()) {
+      await tx.update(dispatchDeliveryTasks).set({ ...timing, version: sql`${dispatchDeliveryTasks.version} + 1`, updatedAt: new Date() }).where(eq(dispatchDeliveryTasks.id, task.id));
+    }
+  }
+}
+
+/**
+ * A task's SLA and predicted ready time, fixed from the branch's policy now (PRD section 13). A
+ * scheduled order counts from its promised time less the target, so the target is the promised time.
+ */
+async function taskTiming(tx: Tx, order: { organizationId: string; branchId: string; placedAt: Date; scheduledFor: Date | null }) {
+  const settings = await settingValues(tx, order.organizationId, order.branchId);
+  const anchor = slaAnchor(order.placedAt, order.scheduledFor, settings["dispatch.sla_target_minutes"]);
+  const sla = slaSnapshot(anchor, { targetMinutes: settings["dispatch.sla_target_minutes"], warningMinutes: settings["dispatch.sla_warning_minutes"], criticalMinutes: settings["dispatch.sla_critical_minutes"] });
+  return { predictedReadyAt: new Date(anchor.getTime() + settings["dispatch.prep_minutes"] * 60_000), slaTargetAt: sla.targetAt, slaWarningAt: sla.warningAt, slaCriticalAt: sla.criticalAt };
 }
 
 async function taskOf(tx: Tx, organizationId: string, taskId: string) {
@@ -456,7 +469,7 @@ export async function getRun(db: Db, organizationId: string, runId: string) {
 export async function openTasks(db: Db, organizationId: string, branchId: string, now = new Date()) {
   const settings = await settingValues(db, organizationId, branchId);
   const rows = await db
-    .select({ task: dispatchDeliveryTasks, order: { id: coreOrders.id, externalRef: coreOrders.externalRef, total: coreOrders.total, placedAt: coreOrders.placedAt, addressId: coreOrders.addressId } })
+    .select({ task: dispatchDeliveryTasks, order: { id: coreOrders.id, externalRef: coreOrders.externalRef, total: coreOrders.total, placedAt: coreOrders.placedAt, scheduledFor: coreOrders.scheduledFor, addressId: coreOrders.addressId } })
     .from(dispatchDeliveryTasks)
     .innerJoin(coreOrders, eq(coreOrders.id, dispatchDeliveryTasks.orderId))
     .where(and(eq(dispatchDeliveryTasks.organizationId, organizationId), eq(dispatchDeliveryTasks.branchId, branchId), inArray(dispatchDeliveryTasks.deliveryState, ["planning", "assigned", "at_pickup", "picked_up", "at_customer"])))
@@ -466,11 +479,13 @@ export async function openTasks(db: Db, organizationId: string, branchId: string
     const predicted = predictedDeliveryAt(t, now, travelMinutes(t, settings["dispatch.travel_minutes"]));
     const readyWait = readyWaitMinutes(t, now);
     const out = { ...r, task: withoutPin(t) };
-    if (!t.slaTargetAt || !t.slaWarningAt || !t.slaCriticalAt) return { ...out, sla: null, predictedDeliveryAt: predicted, readyWaitMinutes: readyWait, rescue: null, queue: queueOf(t, null) };
+    // A scheduled order waits in Scheduled until it's due, and can't be at risk before then.
+    const ahead = scheduledAhead(r.order.scheduledFor, now, settings["dispatch.sla_target_minutes"]);
+    if (!t.slaTargetAt || !t.slaWarningAt || !t.slaCriticalAt) return { ...out, sla: null, predictedDeliveryAt: predicted, readyWaitMinutes: readyWait, rescue: null, queue: queueOf(t, null, ahead) };
     const snapshot = { targetAt: t.slaTargetAt, warningAt: t.slaWarningAt, criticalAt: t.slaCriticalAt };
     const sla = slaStatus(snapshot, now);
-    const rescue = rescueCause(sla, predicted, snapshot, readyWait, settings["dispatch.max_ready_wait_minutes"]);
-    return { ...out, sla, predictedDeliveryAt: predicted, readyWaitMinutes: readyWait, rescue, queue: queueOf(t, rescue) };
+    const rescue = ahead ? null : rescueCause(sla, predicted, snapshot, readyWait, settings["dispatch.max_ready_wait_minutes"]);
+    return { ...out, sla, predictedDeliveryAt: predicted, readyWaitMinutes: readyWait, rescue, queue: queueOf(t, rescue, ahead) };
   });
 }
 

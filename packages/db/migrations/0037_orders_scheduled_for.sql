@@ -1,0 +1,1 @@
+ALTER TABLE "core"."orders" ADD COLUMN "scheduled_for" timestamp with time zone;

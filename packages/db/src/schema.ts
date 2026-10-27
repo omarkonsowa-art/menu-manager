@@ -1004,6 +1004,8 @@ export const coreOrders = core.table(
     paymentType: text("payment_type", { enum: ["cash", "card", "online", "other"] }),
     notes: text("notes"),
     placedAt: timestamp("placed_at", { withTimezone: true }).notNull(),
+    /** When the customer asked for it, for an order placed ahead; null means as soon as possible. */
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

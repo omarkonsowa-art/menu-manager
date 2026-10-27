@@ -18,6 +18,8 @@ export interface OrderInput {
   channel: OrderChannel;
   state: "accepted" | "cancelled" | "completed";
   placedAt: string;
+  /** When the customer wants it, for an order placed ahead. Leave out for as soon as possible. */
+  scheduledFor?: string | null;
   subtotal: number;
   discount?: number;
   deliveryFee?: number;
@@ -58,6 +60,7 @@ function check(input: OrderInput) {
   if (!input.externalRef?.trim()) throw bad("Order needs its source reference");
   if (!money(input.subtotal) || !money(input.total) || !money(input.discount ?? 0) || !money(input.deliveryFee ?? 0)) throw bad("Amounts must be whole, non-negative minor units");
   if (Number.isNaN(Date.parse(input.placedAt))) throw bad("placedAt must be a date");
+  if (input.scheduledFor != null && Number.isNaN(Date.parse(input.scheduledFor))) throw bad("scheduledFor must be a date");
   for (const i of input.items) if (!Number.isInteger(i.quantity) || i.quantity < 1 || !money(i.unitPrice)) throw bad(`Bad quantity or price on ${i.name}`);
 }
 
@@ -139,6 +142,7 @@ export async function ingestOrder(db: Db, organizationId: string, input: OrderIn
       paymentType: input.paymentType ?? null,
       notes: input.notes ?? null,
       placedAt: new Date(input.placedAt),
+      scheduledFor: input.scheduledFor == null ? null : new Date(input.scheduledFor),
     };
     const [existing] = await tx.select().from(coreOrders).where(and(eq(coreOrders.organizationId, organizationId), eq(coreOrders.source, input.source), eq(coreOrders.externalRef, values.externalRef)));
     const orderId = existing?.id ?? newId("order");
@@ -150,7 +154,7 @@ export async function ingestOrder(db: Db, organizationId: string, input: OrderIn
     }
     if (lines.length) await tx.insert(coreOrderItems).values(lines.map((l) => ({ id: newId("orderItem"), orderId, ...l })));
 
-    const summary = (o: { commercialState: string; total: number; channel: string }) => ({ state: o.commercialState, total: o.total, channel: o.channel });
+    const summary = (o: { commercialState: string; total: number; channel: string; scheduledFor: Date | null }) => ({ state: o.commercialState, total: o.total, channel: o.channel, ...(o.scheduledFor ? { scheduledFor: o.scheduledFor.toISOString() } : {}) });
     const type = !existing ? "ORDER_CREATED" : input.state === "cancelled" && existing.commercialState !== "cancelled" ? "ORDER_CANCELLED" : "ORDER_UPDATED";
     const changed = !existing || JSON.stringify(summary(existing)) !== JSON.stringify(summary(values));
     const events: CrumbEvent[] = changed

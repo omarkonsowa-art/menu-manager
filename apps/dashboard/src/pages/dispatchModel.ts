@@ -4,7 +4,7 @@
  * (vault: specs/Crumb Dispatch console layout).
  */
 
-export type Queue = "at_risk" | "ready_unassigned" | "preparing" | "assigned" | "on_route";
+export type Queue = "at_risk" | "ready_unassigned" | "preparing" | "scheduled" | "assigned" | "on_route";
 export type SlaState = "healthy" | "warning" | "critical" | "late";
 export type Rescue = "predicted_late" | "sla_critical" | "ready_wait";
 
@@ -26,7 +26,8 @@ export interface DispatchTask {
     /** Whether the order needs the customer's delivery PIN; staff never see the PIN itself. */
     pin: { needed: boolean; waived: boolean; verified: boolean; attempts: number } | null;
   };
-  order: { id: string; externalRef: string | null; total: number; placedAt: string };
+  /** `scheduledFor`: when the customer wants it, for an order placed ahead. */
+  order: { id: string; externalRef: string | null; total: number; placedAt: string; scheduledFor?: string | null };
   sla: { state: SlaState; remainingMinutes: number } | null;
   predictedDeliveryAt: string;
   readyWaitMinutes: number | null;
@@ -72,7 +73,14 @@ export const GROUPS: { key: "needs_action" | "upcoming" | "active"; sections: { 
       { key: "ready_unassigned", open: true },
     ],
   },
-  { key: "upcoming", sections: [{ key: "preparing", open: true }] },
+  {
+    key: "upcoming",
+    sections: [
+      { key: "preparing", open: true },
+      // Orders placed ahead shape later demand; closed, its heading says when the next one is due.
+      { key: "scheduled", open: false },
+    ],
+  },
   {
     key: "active",
     sections: [
@@ -103,6 +111,7 @@ export function sortSection(queue: Queue, rows: DispatchTask[], now: Date): Disp
   const key = (x: DispatchTask): number => {
     if (queue === "ready_unassigned") return -(x.readyWaitMinutes ?? 0);
     if (queue === "preparing") return readyInMinutes(x, now) ?? Number.POSITIVE_INFINITY;
+    if (queue === "scheduled") return at(x.order.scheduledFor) ?? Number.POSITIVE_INFINITY;
     return remaining(x);
   };
   return [...rows].sort((a, b) => key(a) - key(b) || placed(a) - placed(b));
@@ -166,7 +175,8 @@ export function fleetSummary(tasks: DispatchTask[], drivers: DispatchDriver[], n
     /** Runs given to a driver (locked) or under way; drafts are still Crumb's plan. */
     activeRuns: runs.filter((r) => r.state !== "draft").length,
     onBreak: onShift.filter((d) => d.status === "on_break").length,
-    active: tasks.length,
+    /** Orders in play now; scheduled ones not yet due wait apart. */
+    active: tasks.filter((x) => x.queue !== "scheduled").length,
     atRisk: tasks.filter((x) => x.queue === "at_risk").length,
     /** Orders not yet picked up whose food is ready now or predicted within 15 minutes. */
     readySoon: tasks.filter((x) => x.task.deliveryState === "planning" && (readyInMinutes(x, now) ?? Number.POSITIVE_INFINITY) <= 15).length,
@@ -276,4 +286,10 @@ export function mapFocus(selection: { kind: "order" | "driver"; id: string } | n
     points.runs.filter((r) => r.driverId === selection.id).forEach(addRun);
   }
   return f;
+}
+
+/** When the next scheduled order not yet due is wanted (the Scheduled heading's "Next 20:30"), or null. */
+export function nextScheduled(tasks: DispatchTask[]): string | null {
+  const due = tasks.filter((x) => x.queue === "scheduled" && x.order.scheduledFor).map((x) => x.order.scheduledFor!);
+  return due.length ? due.reduce((a, b) => (at(a)! <= at(b)! ? a : b)) : null;
 }
