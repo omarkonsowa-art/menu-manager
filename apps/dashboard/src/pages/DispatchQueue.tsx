@@ -2,6 +2,8 @@ import { useState } from "react";
 import { locale, t, tn } from "../i18n";
 import { money } from "../ui";
 import { GROUPS, nextScheduled, readyInMinutes, slaBar, sortSection, type DispatchTask, type Queue, type SlaState } from "./dispatchModel";
+import { CrumbMark } from "./DispatchRecommend";
+import { partnerOf, type BatchProposal } from "./dispatchRecommend";
 
 const SECTION_LABEL: Record<Queue, string> = {
   at_risk: "At risk",
@@ -85,11 +87,17 @@ export function DispatchQueue(props: {
   picked: string[];
   /** Order ids a customer moved and a dispatcher still has to decide on. */
   moved: Set<string>;
+  /** Crumb's batch for each order that pairs well with another: the card's one recommendation. */
+  pairs: Map<string, BatchProposal>;
   canPick: (x: DispatchTask) => boolean;
   onSelect: (taskId: string) => void;
   onPick: (taskId: string) => void;
 }) {
-  const { tasks, now, selected, picked, moved, canPick, onSelect, onPick } = props;
+  const { tasks, now, selected, picked, moved, pairs, canPick, onSelect, onPick } = props;
+  const refOf = (id: string) => {
+    const x = tasks.find((y) => y.task.id === id);
+    return x ? orderRef(x) : `#${id.slice(-6)}`;
+  };
   const [open, setOpen] = useState(rememberedSections);
   const toggle = (q: Queue, isOpen: boolean) => {
     const next = { ...open, [q]: !isOpen };
@@ -165,6 +173,12 @@ export function DispatchQueue(props: {
                           </div>
                           {(moved.has(x.task.id) || x.task.customerComingAt) && (
                             <div className="ld-card-row small ld-card-flag">{moved.has(x.task.id) ? t("New drop-off point to check") : t("Customer is coming")}</div>
+                          )}
+                          {pairs.has(x.task.id) && x.task.deliveryState === "planning" && (
+                            <div className="ld-card-row small ld-card-crumb">
+                              <CrumbMark />
+                              <span>{t("Best plan: {driver} + {order}", { driver: pairs.get(x.task.id)!.name ?? t("Driver"), order: refOf(partnerOf(pairs.get(x.task.id)!, x.task.id)) })}</span>
+                            </div>
                           )}
                         </article>
                       );
