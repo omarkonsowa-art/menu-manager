@@ -87,18 +87,25 @@ function parseCsv(text: string): Cell[][] {
 // ignoreBOM keeps the byte order mark in the text, so a written file still starts with it.
 const decode = (file: Uint8Array) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(file);
 
-function table(file: Uint8Array) {
+/** The file's header and rows; throws when it isn't UTF-8 or lacks one of the required columns. */
+export function table(file: Uint8Array, required: string[] = REQUIRED, what = "a Foodics products export") {
   let text: string;
   try {
     text = decode(file);
   } catch {
-    throw new Error("This file isn't a Foodics products export: it isn't UTF-8 text.");
+    throw new Error(`This file isn't ${what}: it isn't UTF-8 text.`);
   }
   const rows = parseCsv(text);
   const header = (rows[0] ?? []).map((c) => c.value.trim());
-  const missing = REQUIRED.filter((h) => !header.includes(h));
-  if (missing.length) throw new Error(`This file isn't a Foodics products export: it has no ${missing.join(", ")} column.`);
+  const missing = required.filter((h) => !header.includes(h));
+  if (missing.length) throw new Error(`This file isn't ${what}: it has no ${missing.join(", ")} column.`);
   return { text, header, rows: rows.slice(1) };
+}
+
+/** Each row as { column: value }, trimmed. */
+export function records(file: Uint8Array, required: string[], what: string): Record<string, string>[] {
+  const { header, rows } = table(file, required, what);
+  return rows.map((r) => Object.fromEntries(header.map((h, i) => [h, (r[i]?.value ?? "").trim()])));
 }
 
 const priceOf = (v: string) => {
@@ -200,7 +207,8 @@ export function looksLikeFoodics(file: Uint8Array): boolean {
     // Not fatal: the first 4 KB may end inside a multi-byte character.
     const head = new TextDecoder().decode(file.subarray(0, 4096)).split(/\r?\n/, 1)[0]!.replace(BOM, "");
     const cols = head.split(",").map((c) => c.trim());
-    return ["id", "name", "sku", "price", "name_localized"].every((c) => cols.includes(c));
+    // Modifier options have the same columns plus the modifier they belong to.
+    return ["id", "name", "sku", "price", "name_localized"].every((c) => cols.includes(c)) && !cols.includes("modifier_name");
   } catch {
     return false;
   }

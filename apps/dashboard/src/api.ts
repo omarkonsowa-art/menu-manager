@@ -452,10 +452,29 @@ export interface PosImportJob {
       suggestions: (PosTarget & { score: number })[];
       prices: Record<string, Record<string, number>>;
     }[];
-    newGroups: { itemCode: string; productId: string; categoryCode: string; nameAr: string; kind: "size" | "choice" | "extra"; options: { code: string; nameAr: string }[] }[];
+    newGroups: { itemCode: string; productId: string; categoryCode: string; nameAr: string; nameEn?: string; kind: "size" | "choice" | "extra"; minChoices: number | null; maxChoices: number | null; options: { code: string; nameAr: string; nameEn?: string }[] }[];
     unmatchedProducts: { productId: string; nameEn: string; nameAr: string }[];
     stats: { items: number; matched: number; suggested: number; unmatched: number; lists: number };
+    /** Choices the POS repeats ("1st Sandwich" … "6th Sandwich"), offered for merging. */
+    duplicates?: PosDuplicateSet[];
+    merges?: Record<string, PosMergeChoice>;
   };
+}
+
+/** See PosDuplicateSet in @menu/importer. */
+export interface PosDuplicateSet {
+  id: string;
+  categoryCodes: string[];
+  categoryNames: string[];
+  mergedName: string;
+  mergedNameEn?: string;
+  options: { name: string; nameEn?: string; codes: string[]; prices: (number | null)[] }[];
+}
+
+export interface PosMergeChoice {
+  merge: boolean;
+  /** Major units, by the option's first code. */
+  prices?: Record<string, number>;
 }
 
 export interface PosAcceptResult {

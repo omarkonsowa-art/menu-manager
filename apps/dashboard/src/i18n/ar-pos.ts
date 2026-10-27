@@ -91,9 +91,54 @@ export const POS: Dictionary = {
   "PDF or photos of the printed menu": "ملف PDF أو صور المنيو المطبوع",
   "PDF or photos (not switched on yet)": "ملف PDF أو صور (غير مفعّل بعد)",
   "Foodics POS (.csv)": "نظام فودكس (.csv)",
-  "Foodics products export": "ملف الأصناف المصدَّر من فودكس",
-  'The products export from Foodics (Menu → Products → Export), as it comes. Its price is every branch\'s price, and products ending in "- Breadfast" are the Breadfast price of the same dish. You\'ll review the dishes before anything changes.':
-    "ملف الأصناف المصدَّر من فودكس (المنيو ← الأصناف ← تصدير) كما هو. سعره هو سعر كل الفروع، والأصناف التي تنتهي بـ \"- Breadfast\" هي سعر بريد فاست لنفس الصنف. ستراجع الأصناف قبل أن يتغير أي شيء.",
+  "Foodics exports the menu as several files. Add the ones you have; only the products file is needed.":
+    "فودكس يصدّر المنيو في عدة ملفات. أضف ما لديك منها؛ ملف الأصناف وحده هو المطلوب.",
+  Products: "الأصناف",
+  Categories: "الأقسام",
+  Modifiers: "الإضافات",
+  "Modifier options": "اختيارات الإضافات",
+  "Product modifiers": "إضافات الأصناف",
+  "Required: it holds the prices.": "مطلوب: فيه الأسعار.",
+  "Gives the sections their names.": "يعطي الأقسام أسماءها.",
+  "The choice groups.": "مجموعات الاختيارات.",
+  "The choices and their prices.": "الاختيارات وأسعارها.",
+  "Which choices each dish offers, and how many to pick.": "الاختيارات التي يقدمها كل صنف، وكم يختار الضيف منها.",
+  'The products price is every branch\'s price, and products ending in "- Breadfast" are the Breadfast price of the same dish. Choices Foodics repeats ("1st Sandwich", "2nd Sandwich"…) are offered for merging. You\'ll review everything before anything changes.':
+    "سعر الأصناف هو سعر كل الفروع، والأصناف التي تنتهي بـ \"- Breadfast\" هي سعر بريد فاست لنفس الصنف. الاختيارات التي يكررها فودكس (\"1st Sandwich\"، \"2nd Sandwich\"…) تُعرض عليك لدمجها. ستراجع كل شيء قبل أن يتغير أي شيء.",
+  "Repeated choices": "اختيارات مكررة",
+  "The POS repeats these choices under several names. Merged, each dish offers them once and guests pick as many as all the copies together. Exporting writes the merged price to every copy.":
+    "نظام الكاشير يكرر هذه الاختيارات بأكثر من اسم. بعد الدمج يعرضها كل صنف مرة واحدة ويختار الضيف منها بعدد كل النسخ معًا. التصدير يكتب السعر بعد الدمج في كل نسخة.",
+  "Some copies have different prices. Pick the price each choice keeps:": "بعض النسخ بأسعار مختلفة. اختر السعر الذي يبقى لكل اختيار:",
+  "Foodics offers these choices with dishes that have none here yet. They come with their English and Arabic names, prices and how many to pick.":
+    "فودكس يعرض هذه الاختيارات مع أصناف ليس لها اختيارات هنا بعد. تأتي بأسمائها بالعربية والإنجليزية وأسعارها وعدد ما يُختار منها.",
+  "Merge {n} copies into one: {name}": {
+    one: "دمج نسخة واحدة في واحد: {name}",
+    two: "دمج النسختين في واحد: {name}",
+    few: "دمج {n} نسخ في واحد: {name}",
+    other: "دمج {n} نسخة في واحد: {name}",
+  },
+  "{n} choices each": {
+    one: "اختيار واحد في كل نسخة",
+    two: "اختياران في كل نسخة",
+    few: "{n} اختيارات في كل نسخة",
+    other: "{n} اختيارًا في كل نسخة",
+  },
+  "{n} copies": {
+    one: "نسخة واحدة",
+    two: "نسختان",
+    few: "{n} نسخ",
+    other: "{n} نسخة",
+  },
+  "pick {n}": {
+    one: "يختار واحدًا",
+    two: "يختار اثنين",
+    few: "يختار {n}",
+    other: "يختار {n}",
+  },
+  "Downloads the last Foodics files you imported with the current prices written in: dish and Breadfast prices in the products file, choice prices in the modifier options file (merged choices write their price to every copy). Everything else stays exactly as Foodics made it, so the files can be imported straight back into Foodics. Prices are taken from the catalog, including changes not published yet.":
+    "ينزّل آخر ملفات فودكس قمت باستيرادها بعد كتابة الأسعار الحالية فيها: أسعار الأصناف وبريد فاست في ملف الأصناف، وأسعار الاختيارات في ملف اختيارات الإضافات (الاختيارات المدمجة تكتب سعرها في كل نسخة). باقي الملفات يبقى كما صنعه فودكس تمامًا، فيمكن استيرادها في فودكس مباشرة. الأسعار مأخوذة من المنيو الأساسي، بما فيها التغييرات التي لم تُنشر بعد.",
+  "Download products file": "تنزيل ملف الأصناف",
+  "Download modifier options file": "تنزيل ملف اختيارات الإضافات",
   "Foodics prices imported: {linked} dishes and options linked, {prices} master price changes, {branch} branch prices, {channel} Talabat and Breadfast prices, {groups} choices added. Changes are in the draft.":
     "تم استيراد أسعار فودكس: ربط {linked} صنف واختيار، و{prices} تغيير في السعر الأساسي، و{branch} سعر خاص بالفروع، و{channel} سعر لطلبات وبريد فاست، وإضافة {groups} مجموعة اختيارات. التغييرات في المسودة.",
   "Foodics products file": "ملف أصناف فودكس",
@@ -102,9 +147,6 @@ export const POS: Dictionary = {
     "السعر في هذا الملف يصبح سعر الصنف في كل الفروع، وتُحذف أسعار الفروع التي كانت بنفس القيمة. أسعار بريد فاست تُحفظ لتصديرها إلى فودكس مرة أخرى؛ الضيوف يرون دائمًا سعر الصالة.",
   'Foodics exports one price for all branches, and products ending in "- Breadfast" as the Breadfast price of the same dish.':
     "فودكس يصدّر سعرًا واحدًا لكل الفروع، والأصناف التي تنتهي بـ \"- Breadfast\" كسعر بريد فاست لنفس الصنف.",
-  "Downloads the last Foodics products file you imported with the current dish prices and Breadfast prices written in. Everything else in the file stays exactly as Foodics made it, so it can be imported straight back into Foodics. Prices are taken from the catalog, including changes not published yet.":
-    "ينزّل آخر ملف أصناف فودكس قمت باستيراده بعد كتابة أسعار الأصناف وأسعار بريد فاست الحالية فيه. باقي الملف يبقى كما صنعه فودكس تمامًا، فيمكن استيراده في فودكس مباشرة. الأسعار مأخوذة من المنيو الأساسي، بما فيها التغييرات التي لم تُنشر بعد.",
-  "Download Foodics file": "تنزيل ملف فودكس",
   "Excel sheet": "ملف إكسل",
   "Deyafa menu export": "ملف المنيو المصدَّر من ضيافة",
   "PDF or photo": "ملف PDF أو صورة",

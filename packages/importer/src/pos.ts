@@ -1,6 +1,11 @@
 import { normalizeArabic } from "./deyafa/match";
 import { readDeyafaMenu, writeDeyafaPrices, type DeyafaMenu } from "./deyafa/deyafa";
 import { FOODICS_PRICE_LIST, looksLikeFoodics, readFoodicsMenu, writeFoodicsPrices, type FoodicsMenu } from "./foodics/foodics";
+import {
+  readFoodicsCategories, readFoodicsModifierOptions, readFoodicsModifiers, readFoodicsProductModifiers, unpackFoodics,
+  type FoodicsBundle, type FoodicsCategory, type FoodicsPriceFile,
+} from "./foodics/files";
+import { addFoodicsModifiers } from "./foodics/modifiers";
 
 /**
  * Provider-neutral view of a POS menu export. Each POS (Deyafa now, Foodics next) has an adapter
@@ -26,16 +31,38 @@ export interface PosItem {
   placeholder: boolean;
   /** English name, when the POS keeps one apart from the Arabic name above. */
   nameEn?: string;
+  /** How many to pick from each choice category, when the POS sets it per category (Foodics) rather than per item. */
+  choiceRules?: Record<string, { min: number; max: number | null }>;
+}
+
+/**
+ * Choice categories the POS repeats with the same options ("1st Sandwich" … "6th Sandwich"), which the
+ * person is asked to merge into one. Each option lists its copies, first copy first.
+ */
+export interface PosDuplicateSet {
+  /** The first category's code; the merged category keeps it. */
+  id: string;
+  categoryCodes: string[];
+  categoryNames: string[];
+  /** Name for the merged category: the first one's, without its ordinal ("Sandwich"). */
+  mergedName: string;
+  mergedNameEn?: string;
+  options: { name: string; nameEn?: string; codes: string[]; prices: (number | null)[] }[];
 }
 
 export interface PosMenu {
   provider: PosProvider;
-  categories: { code: string; name: string }[];
+  /** choice: the category's items are choices offered with other items (a Foodics modifier). */
+  categories: { code: string; name: string; nameEn?: string; choice?: boolean }[];
   items: PosItem[];
   /** Price lists: one per branch and sales channel, as the POS names them. */
   priceLists: { id: string; name: string; allBranches?: boolean; channel?: string }[];
   /** Price of each item in each list, in major units (EGP), as the POS stores them. */
   prices: { listId: string; itemCode: string; price: number | null }[];
+  /** Repeated choice categories to offer merging (Foodics). */
+  duplicates?: PosDuplicateSet[];
+  /** POS codes that stand for another code's item after a merge: alias → kept code. */
+  aliases?: Record<string, string>;
 }
 
 export interface PosPriceChange {
@@ -46,6 +73,8 @@ export interface PosPriceChange {
 
 export interface PosWriteResult {
   file: Uint8Array;
+  /** The written file's name as uploaded, when the import held several files. */
+  fileName?: string;
   written: PosPriceChange[];
   skipped: (PosPriceChange & { reason: string })[];
 }
@@ -57,8 +86,14 @@ export interface PosAdapter {
   /** File extension of both the upload and the export, e.g. ".xls" or ".csv". */
   extension: string;
   contentType: string;
-  read(file: Uint8Array): PosMenu;
-  write(original: Uint8Array, changes: PosPriceChange[]): PosWriteResult;
+  /** How the import is stored when it isn't the uploaded file itself (Foodics keeps several files in one bundle). */
+  stored?: { extension: string; contentType: string };
+  /** Reads what was stored for an import: the file, or the bundle of files. */
+  read(stored: Uint8Array): PosMenu;
+  /** Files an export can write prices into, when the import holds several (Foodics); the first is the default. */
+  priceFiles?: readonly string[];
+  /** Writes prices into the stored import's price file (or the named one of priceFiles) and returns that file. */
+  write(stored: Uint8Array, changes: PosPriceChange[], file?: string): PosWriteResult;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : Number(v ?? 0) || 0);
@@ -92,7 +127,8 @@ export function deyafaToPosMenu(m: DeyafaMenu): PosMenu {
  * charges. A "<dish> - Breadfast" product is Breadfast's price for that dish: it joins the dish's
  * item as a Breadfast price, or stands in for the dish when the file has no plain row for it.
  */
-export function foodicsToPosMenu(m: FoodicsMenu): PosMenu {
+export function foodicsToPosMenu(m: FoodicsMenu, categories: FoodicsCategory[] = []): PosMenu {
+  const categoryName = new Map(categories.map((c) => [c.reference, c.nameAr || c.nameEn]));
   const plainByName = new Map(m.products.filter((p) => !p.channel).map((p) => [p.nameEn.toLowerCase(), p]));
   const items: PosItem[] = [];
   const prices: PosMenu["prices"] = [];
@@ -110,7 +146,7 @@ export function foodicsToPosMenu(m: FoodicsMenu): PosMenu {
   }
   return {
     provider: "foodics",
-    categories: [...new Set(m.products.map((p) => p.categoryRef))].map((code) => ({ code, name: code })),
+    categories: [...new Set(m.products.map((p) => p.categoryRef))].map((code) => ({ code, name: categoryName.get(code) ?? code })),
     items,
     priceLists: [
       { id: FOODICS_PRICE_LIST, name: "Foodics price", allBranches: true, channel: "dine_in" },
@@ -118,6 +154,20 @@ export function foodicsToPosMenu(m: FoodicsMenu): PosMenu {
     ],
     prices,
   };
+}
+
+/** Every file of a Foodics import as one menu: products and their prices, category names, and modifiers as choices. */
+export function foodicsBundleToPosMenu(b: FoodicsBundle): PosMenu {
+  const products = readFoodicsMenu(b.products!.data);
+  const menu = foodicsToPosMenu(products, b.categories ? readFoodicsCategories(b.categories.data) : []);
+  if (!b.modifierOptions && !b.productModifiers) return menu;
+  return addFoodicsModifiers(
+    menu,
+    products.products,
+    b.modifiers ? readFoodicsModifiers(b.modifiers.data) : [],
+    b.modifierOptions ? readFoodicsModifierOptions(b.modifierOptions.data) : [],
+    b.productModifiers ? readFoodicsProductModifiers(b.productModifiers.data) : [],
+  );
 }
 
 export const POS_ADAPTERS: Record<PosProvider, PosAdapter | null> = {
@@ -134,8 +184,14 @@ export const POS_ADAPTERS: Record<PosProvider, PosAdapter | null> = {
     label: "Foodics",
     extension: ".csv",
     contentType: "text/csv; charset=utf-8",
-    read: (file) => foodicsToPosMenu(readFoodicsMenu(file)),
-    write: (original, changes) => writeFoodicsPrices(original, changes),
+    stored: { extension: ".foodics", contentType: "application/octet-stream" },
+    priceFiles: ["products", "modifierOptions"] satisfies FoodicsPriceFile[],
+    read: (stored) => foodicsBundleToPosMenu(unpackFoodics(stored)),
+    write: (stored, changes, file = "products") => {
+      const part = unpackFoodics(stored)[file as FoodicsPriceFile];
+      if (!part) throw new Error(file === "modifierOptions" ? "The last Foodics import had no modifier options file." : "The last Foodics import had no products file.");
+      return { ...writeFoodicsPrices(part.data, changes), fileName: part.name };
+    },
   },
 };
 

@@ -1,8 +1,8 @@
 import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import {
-  POS_ADAPTERS, buildPosPreview, combinedPrice, commonPrice, guessChannel, nameTokens, posChoiceCategories,
-  type CatalogDishRef, type CatalogOptionRef, type PosImportPreview, type PosListMapping, type PosMenu, type PosPriceChange, type PosProvider, type PosTarget,
+  POS_ADAPTERS, applyMerges, buildPosPreview, combinedPrice, commonPrice, guessChannel, nameTokens, posChoiceCategories,
+  type PosMerges, type CatalogDishRef, type CatalogOptionRef, type PosImportPreview, type PosListMapping, type PosMenu, type PosPriceChange, type PosProvider, type PosTarget,
 } from "@menu/importer";
 import { schema, type Db } from "@menu/db";
 import { newId } from "./ids";
@@ -15,7 +15,7 @@ import type { MenuStore } from "./store";
  * writes the platform's current prices back into that same file for the POS to load.
  */
 
-const { brands, branches, products, optionGroups, options, branchProducts, branchOptionPrices, importJobs, posFiles, posPriceLists, channelPrices } = schema;
+const { brands, branches, products, optionGroups, options, branchProducts, branchOptionPrices, importJobs, posFiles, posPriceLists, posCodeAliases, channelPrices } = schema;
 
 export const DINE_IN = "dine_in";
 
@@ -105,8 +105,10 @@ async function brandBranchIds(db: Db, brandId: string) {
   return (await db.select({ id: branches.id }).from(branches).where(eq(branches.brandId, brandId))).map((b) => b.id);
 }
 
-async function previewFor(db: Db, brandId: string, menu: PosMenu, lists: PosListMapping[]): Promise<PosImportPreview> {
-  return buildPosPreview(menu, lists, await brandBranchIds(db, brandId), await loadDishes(db, brandId));
+/** The preview of a file as read, with the repeated choices the person chose to merge folded together. */
+async function previewFor(db: Db, brandId: string, menu: PosMenu, lists: PosListMapping[], merges: PosMerges = {}): Promise<PosImportPreview> {
+  const preview = buildPosPreview(applyMerges(menu, merges), lists, await brandBranchIds(db, brandId), await loadDishes(db, brandId));
+  return menu.duplicates?.length ? { ...preview, duplicates: menu.duplicates, merges } : preview;
 }
 
 /** Upload: keep the file, save its price lists, and preview the match against the brand's catalog. */
@@ -114,8 +116,9 @@ export async function createPosImport(db: Db, store: MenuStore, orgId: string, b
   const adapter = adapterFor(provider);
   const menu = readMenu(provider, bytes);
   const hash = await hashBytes(bytes);
-  const key = fileKey(orgId, provider, hash, adapter.extension);
-  if (!(await store.r2.head(key))) await store.r2.put(key, bytes, { httpMetadata: { contentType: adapter.contentType } });
+  const stored = adapter.stored ?? adapter;
+  const key = fileKey(orgId, provider, hash, stored.extension);
+  if (!(await store.r2.head(key))) await store.r2.put(key, bytes, { httpMetadata: { contentType: stored.contentType } });
   await db.insert(posFiles).values({ id: newId("pos"), organizationId: orgId, pos: provider, fileName, fileHash: hash, fileKey: key, uploadedBy: by.actor });
   const lists = await syncLists(db, orgId, provider, menu);
   const preview = await previewFor(db, brandId, menu, lists);
@@ -153,9 +156,33 @@ export async function remapPosImport(db: Db, store: MenuStore, jobId: string, ch
       .where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider), eq(posPriceLists.listId, c.listId)));
   }
   const lists = await syncLists(db, orgId, provider, menu);
-  const preview = await previewFor(db, job.brandId, menu, lists);
+  const preview = await previewFor(db, job.brandId, menu, lists, (job.preview as PosImportPreview).merges);
   await db.update(importJobs).set({ preview }).where(eq(importJobs.id, jobId));
   await audit(db, { ...by, action: "pos.lists", entity: "brand", entityId: job.brandId, after: { provider, changes } });
+  return { id: jobId, kind: "deyafa" as const, fileName: job.fileName, status: job.status, preview };
+}
+
+/** Say which repeated choices to merge, and the price a merged option takes, then match again. */
+export async function mergePosImport(db: Db, store: MenuStore, jobId: string, merges: PosMerges, by: AuditActor) {
+  const { job, orgId, provider, menu } = await jobFile(db, store, jobId);
+  if (job.status !== "previewed") throw new HTTPException(409, { message: `Import already ${job.status}` });
+  const sets = new Map((menu.duplicates ?? []).map((d) => [d.id, d]));
+  const clean: PosMerges = {};
+  for (const [id, m] of Object.entries(merges ?? {})) {
+    const set = sets.get(id);
+    if (!set || typeof m?.merge !== "boolean") throw new HTTPException(400, { message: "Unknown repeated choices" });
+    const firstCodes = new Set(set.options.map((o) => o.codes[0]!));
+    const prices: Record<string, number> = {};
+    for (const [code, price] of Object.entries(m.prices ?? {})) {
+      if (!firstCodes.has(code) || typeof price !== "number" || !Number.isFinite(price) || price < 0) throw new HTTPException(400, { message: "Pick a price from the file for each merged choice" });
+      prices[code] = price;
+    }
+    clean[id] = { merge: m.merge, ...(Object.keys(prices).length ? { prices } : {}) };
+  }
+  const lists = await syncLists(db, orgId, provider, menu);
+  const preview = await previewFor(db, job.brandId, menu, lists, clean);
+  await db.update(importJobs).set({ preview }).where(eq(importJobs.id, jobId));
+  await audit(db, { ...by, action: "pos.merges", entity: "brand", entityId: job.brandId, after: { provider, merges: clean } });
   return { id: jobId, kind: "deyafa" as const, fileName: job.fileName, status: job.status, preview };
 }
 
@@ -300,16 +327,28 @@ export async function acceptPosImport(db: Db, jobId: string, body: PosAcceptBody
       if (!chosen || chosen.optionId || chosen.productId !== g.productId) continue;
       const groupId = newId("grp");
       const existing = (await tx.select({ id: optionGroups.id }).from(optionGroups).where(eq(optionGroups.productId, g.productId))).length;
-      await tx.insert(optionGroups).values({ id: groupId, productId: g.productId, kind: g.kind, nameEn: "", nameAr: g.nameAr, minChoices: g.minChoices, maxChoices: g.maxChoices, sort: existing });
+      await tx.insert(optionGroups).values({ id: groupId, productId: g.productId, kind: g.kind, nameEn: g.nameEn ?? "", nameAr: g.nameAr, minChoices: g.minChoices, maxChoices: g.maxChoices, sort: existing });
       for (const [i, o] of g.options.entries()) {
         const item = byCode.get(o.code);
         const optionId = newId("opt");
         const price = commonPrice(Object.values(item?.prices[DINE_IN] ?? {})) ?? 0;
-        await tx.insert(options).values({ id: optionId, groupId, nameEn: "", nameAr: o.nameAr, price, sort: i, posRef: o.code });
-        optionById.set(optionId, { id: optionId, groupId, kind: g.kind, nameEn: "", nameAr: o.nameAr, price, posRef: o.code, productId: g.productId });
+        await tx.insert(options).values({ id: optionId, groupId, nameEn: o.nameEn ?? "", nameAr: o.nameAr, price, sort: i, posRef: o.code });
+        optionById.set(optionId, { id: optionId, groupId, kind: g.kind, nameEn: o.nameEn ?? "", nameAr: o.nameAr, price, posRef: o.code, productId: g.productId });
         if (item) await setPrices({ productId: g.productId, optionId }, item.prices, o.nameAr);
       }
       result.groupsAdded++;
+    }
+
+    // Codes merged into another code's option, so exports write that option's price to every copy.
+    // Codes this file lists on their own aren't aliases (any more).
+    const [org] = await tx.select({ id: brands.organizationId }).from(brands).where(eq(brands.id, brandId));
+    const own = preview.items.map((i) => i.code);
+    if (own.length) await tx.delete(posCodeAliases).where(and(eq(posCodeAliases.organizationId, org!.id), eq(posCodeAliases.pos, preview.provider), inArray(posCodeAliases.code, own)));
+    for (const [code, keptCode] of Object.entries(preview.aliases ?? {})) {
+      await tx
+        .insert(posCodeAliases)
+        .values({ organizationId: org!.id, pos: preview.provider, code, keptCode })
+        .onConflictDoUpdate({ target: [posCodeAliases.organizationId, posCodeAliases.pos, posCodeAliases.code], set: { keptCode, updatedAt: new Date() } });
     }
 
     await tx.update(importJobs).set({ status: "accepted" }).where(eq(importJobs.id, jobId));
@@ -323,8 +362,9 @@ export async function acceptPosImport(db: Db, jobId: string, body: PosAcceptBody
  * one, for the price lists mapped to branches of the given brands. Other lists, items and columns
  * stay exactly as the POS wrote them.
  */
-export async function exportPos(db: Db, store: MenuStore, orgId: string, provider: PosProvider, brandIds: string[]) {
+export async function exportPos(db: Db, store: MenuStore, orgId: string, provider: PosProvider, brandIds: string[], part?: string) {
   const adapter = adapterFor(provider);
+  if (part && !adapter.priceFiles?.includes(part)) throw new HTTPException(400, { message: `Unknown ${adapter.label} file` });
   const [file] = await db.select().from(posFiles).where(and(eq(posFiles.organizationId, orgId), eq(posFiles.pos, provider))).orderBy(desc(posFiles.createdAt)).limit(1);
   if (!file) throw new HTTPException(404, { message: `Import a ${adapter.label} file first: the export is written into it.` });
   const obj = await store.r2.get(file.fileKey);
@@ -343,6 +383,14 @@ export async function exportPos(db: Db, store: MenuStore, orgId: string, provide
     for (const d of await loadDishes(db, brandId)) {
       if (d.posRef) refs.set(`${brandId}/${d.posRef}`, { productId: d.id, price: d.price, dishPrice: d.price });
       for (const o of d.options) if (o.posRef) refs.set(`${brandId}/${o.posRef}`, { productId: d.id, optionId: o.id, kind: o.kind, price: o.price, dishPrice: d.price });
+    }
+  }
+  // Copies merged on import take the kept option's price.
+  const aliases = await db.select().from(posCodeAliases).where(and(eq(posCodeAliases.organizationId, orgId), eq(posCodeAliases.pos, provider)));
+  for (const brandId of brandIds) {
+    for (const a of aliases) {
+      const kept = refs.get(`${brandId}/${a.keptCode}`);
+      if (kept && !refs.has(`${brandId}/${a.code}`)) refs.set(`${brandId}/${a.code}`, kept);
     }
   }
   const choiceCats = posChoiceCategories(menu);
@@ -395,7 +443,12 @@ export async function exportPos(db: Db, store: MenuStore, orgId: string, provide
     if (ours === null || ours === undefined) continue;
     if (p.price === null || Math.round(p.price * 100) !== ours) changes.push({ listId: p.listId, itemCode: p.itemCode, price: ours / 100 });
   }
-  const written = adapter.write(original, changes);
-  const stem = file.fileName.replace(/\.[^.]+$/, "");
+  let written: ReturnType<typeof adapter.write>;
+  try {
+    written = adapter.write(original, changes, part);
+  } catch (e) {
+    throw new HTTPException(404, { message: e instanceof Error ? e.message : String(e) });
+  }
+  const stem = (written.fileName ?? file.fileName).replace(/\.[^.]+$/, "");
   return { file: written.file, fileName: `${stem} - ${new Date().toISOString().slice(0, 10)}${adapter.extension}`, contentType: adapter.contentType, changed: written.written.length, skipped: written.skipped.length, baseFile: file.fileName };
 }

@@ -64,8 +64,8 @@ describe("Foodics products export", () => {
     expect([...r.file.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(out).toBe(
       text
-        .replace(/(a2f6eaa1-5418-4a8e-8086-78389946a66b,Machine,sk-1189,,,No,Yes,No,)40,/, "$145,")
-        .replace(/(a28623e1-8fc6-4439-98ee-d00f269f1d39,"Mabroom Plus - Breadfast",sk-1135,,,No,Yes,No,)395,/, "$1410.75,"),
+        .replace(/(a2f6eaa1-5418-4a8e-8086-78389946a66b,Machine,sk-1189,dri,,No,Yes,No,)40,/, "$145,")
+        .replace(/(a28623e1-8fc6-4439-98ee-d00f269f1d39,"Mabroom Plus - Breadfast",sk-1135,bxs,,No,Yes,No,)395,/, "$1410.75,"),
     );
     const before = readFoodicsMenu(sample).products;
     const after = readFoodicsMenu(r.file).products;

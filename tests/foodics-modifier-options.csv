@@ -1,0 +1,111 @@
+﻿id,modifier_reference,modifier_name,modifier_name_localized,tax_group_reference,name,sku,price,cost,calories,name_localized,is_active
+a2f6ee0a-761d-4864-b906-561188995c65,,"Pick You'r Flavor","اخطار طعمك",,"Fanta Orange",sk-1193,0,,,"فانتا برتقال",Yes
+a2f6edca-5f19-45db-9b67-151508a5b4bb,,"Pick You'r Flavor","اخطار طعمك",,Sprite,sk-1192,0,,,سبرايت,Yes
+a2f6edad-dc3c-462f-bb24-5f82982f6200,,"Pick You'r Flavor","اخطار طعمك",,"Coke Zero",sk-1191,0,,,"كولا زيرو",Yes
+a2f6ed8b-875c-494b-8889-f89043364a30,,"Pick You'r Flavor","اخطار طعمك",,Coke,sk-1190,0,,,كولا,Yes
+a2a0b964-f65a-4891-9f67-5fe3f9222718,,Dessert,الحلو,,Sakalans,sk-1152,85,,,سكالانس,Yes
+a2a0b902-ad23-4396-8170-04be6d35db20,,Dessert,الحلو,,"Mango Cream",sk-1151,80,,,"مانجو بالكريمة",Yes
+a2a0b8d2-885c-4a0d-902a-fc06cdeb5e60,,Dessert,الحلو,,"Lemon Passion Tart",sk-1150,45,,,"ليمون باشون تارت",Yes
+a2a0b172-0d6e-4728-a39e-95e7cb4f905b,,"Chips (Box 6)","شيبسي (بوكس ٦)",,"3 Chips",sk-1149,50,,,"٣ شيبسي",Yes
+a2a0b141-84bd-4c17-94e0-26e1f3ac5c1e,,"Chips (Box 6)","شيبسي (بوكس ٦)",,"2 Chips",sk-1148,25,,,"٢ شيبسي",Yes
+a2a0b112-f7ab-48fc-9d04-bb988837878d,,"Chips (Box 6)","شيبسي (بوكس ٦)",,"1 Chips",sk-1147,0,,,"١ شيبسي",Yes
+a2a0b007-5929-4757-95c7-d770e15ae4b6,,"Chips (Box 2)","شيبسي (بوكس ٢)",,"1 Chips",sk-1146,0,,,"١ شيبسي",Yes
+a2a0afe0-ca0c-4981-864f-c231c53f8b4a,,Dips,صوصات,,Avocado,sk-1145,32,,,افوكادو,Yes
+a2a0afad-5741-4bfc-9271-75a071b28238,,Dips,صوصات,,"Cherry Mayo",sk-1144,32,,,"شيري مايونيز",Yes
+a2a0af14-d2c6-4230-a845-5c78da44056c,,Dips,صوصات,,"Lamoun Me3asfar",sk-1143,20,,,"لمون معصفز",Yes
+a2a0aeb2-30be-456e-93b1-4f12b30e330b,,Dips,صوصات,,"El Itally",sk-1142,20,,,الاطالي,Yes
+a2a0ae88-ab3e-40a8-889d-d736d4298408,,Dips,صوصات,,Mangawy,sk-1141,32,,,منجاوي,Yes
+a2a0ae47-3ffd-4b4d-8e07-e2fe56a8a1d5,,Dips,صوصات,,"Shata w Lamoun",sk-1140,20,,,"شطة و لمون",Yes
+a2a0ae41-b78d-4125-b075-0807c7c3ac79,,"Chips (Box 4)","شيبسي (بوكس ٤)",,"2 Chips",sk-1139,25,,,"٢ شيبسي",Yes
+a2940c47-b196-4138-95c7-107d62fa46fb,snd-1,"1st Sandwich","السندوتش الاول",,"Hawawshi OG",sk-1135-1,35,,,"حواوشي او جي",Yes
+a2940c47-b78a-493c-92d9-7184f4b86b6e,snd-1,"1st Sandwich","السندوتش الاول",,"Hawawshi Mabroom OG",sk-1136-1,50,,,"حواوشي مبروم او جي",Yes
+a2940a89-a9f6-4900-a704-26124faca567,snd-2,"2nd Sandwitch","السندوتش الثاني",,"Shish Mango (18 cm)",sk-1124-2,0,,,"شيش منجو",Yes
+a2940a89-ae5e-46f1-968a-0b9c8e89b49d,snd-2,"2nd Sandwitch","السندوتش الثاني",,"Brisket (18 cm)",sk-1123-2,60,,,بريسكت,Yes
+a2940a89-b421-46ec-a2be-14f001bae403,snd-2,"2nd Sandwitch","السندوتش الثاني",,"Filetto (18 cm)",sk-1122-2,50,,,فليتو,Yes
+a2940a89-bb53-4c5e-85bc-896d85b16546,snd-2,"2nd Sandwitch","السندوتش الثاني",,"Tarb (18 cm)",sk-1121-2,45,,,طرب,Yes
+a2940a89-c1cf-4227-adcb-fca09a6a0b32,snd-2,"2nd Sandwitch","السندوتش الثاني",,"Mini Hawawshi Mabroom",sk-1120-2,15,,,"ميني حواوشي مبروم",Yes
+a2940a89-c673-49cf-b4a6-2fb3ba3bec01,snd-2,"2nd Sandwitch","السندوتش الثاني",,"Mini Hawawshi",sk-1119-2,0,,,"ميني حواوشي",Yes
+a2940a89-cbcc-4c49-aafb-d9f7bb9590ba,snd-2,"2nd Sandwitch","السندوتش الثاني",,"Basterma & Cheese (18 cm)",sk-1118-2,15,,,"بسطرمة بالجبنة",Yes
+a2940a89-d320-4f2a-98eb-f5949b63cb7f,snd-2,"2nd Sandwitch","السندوتش الثاني",,"Cherry Kufta (18 cm)",sk-1117-2,0,,,"كفتة كرز",Yes
+a2940a89-dafe-46b4-a28c-28395fda3b54,snd-2,"2nd Sandwitch","السندوتش الثاني",,"Sogo2 Mabroom (18 cm)",sk-1116-2,0,,,"سجق مبروم",Yes
+a2940a89-e24a-4e2d-9268-4274ad81f51c,snd-2,"2nd Sandwitch","السندوتش الثاني",,"Shish Tawook (18 cm)",sk-1115-2,0,,,"شيش طوك",Yes
+a2940a89-e8a4-4c37-9882-82336c7fb6a6,snd-2,"2nd Sandwitch","السندوتش الثاني",,"Kufta (18 cm)",sk-1114-2,0,,,كفتة,Yes
+a2940a89-ed8c-4825-949c-0b3f51c9a957,snd-2,"2nd Sandwitch","السندوتش الثاني",,"Hawawshi OG",sk-1135-2,35,,,"حواوشي او جي",Yes
+a2940a89-f31f-49bb-9ad7-d9a13816eec2,snd-2,"2nd Sandwitch","السندوتش الثاني",,"Hawawshi Mabroom OG",1136-2,60,,,"حواوشي مبروم او جي",Yes
+a2940a89-fa1a-45f6-b35f-4d006d88e3c4,snd-3,"3rd Sandwich","السندوتش الثالث",,"Shish Mango (18 cm)",sk-1124-3,0,,,"شيش منجو",Yes
+a2940a8a-0141-4050-9492-fbe778ebd84d,snd-3,"3rd Sandwich","السندوتش الثالث",,"Brisket (18 cm)",sk-1123-3,60,,,بريسكت,Yes
+a2940a8a-07cb-4fea-b7a1-b917bc78761b,snd-3,"3rd Sandwich","السندوتش الثالث",,"Filetto (18 cm)",sk-1122-3,50,,,فليتو,Yes
+a2940a8a-0c45-46ad-8006-98b36efa1efc,snd-3,"3rd Sandwich","السندوتش الثالث",,"Tarb (18 cm)",sk-1121-3,45,,,طرب,Yes
+a2940a8a-1286-4eb8-b5dd-3b0edf9e3b50,snd-3,"3rd Sandwich","السندوتش الثالث",,"Mini Hawawshi Mabroom",sk-1120-3,15,,,"ميني حواوشي مبروم",Yes
+a2940a8a-193e-4e51-802e-af9a98e5d7cb,snd-3,"3rd Sandwich","السندوتش الثالث",,"Mini Hawawshi",sk-1119-3,0,,,"ميني حواوشي",Yes
+a2940a8a-2049-4a7e-b16d-22489af06f78,snd-3,"3rd Sandwich","السندوتش الثالث",,"Basterma & Cheese (18 cm)",sk-1118-3,15,,,"بسطرمة بالجبنة",Yes
+a2940a8a-2602-4455-abfa-57d4ce53b433,snd-3,"3rd Sandwich","السندوتش الثالث",,"Cherry Kufta (18 cm)",sk-1117-3,0,,,"كفتة كرز",Yes
+a2940a8a-2b28-4d5f-be9a-77da47d5b42d,snd-3,"3rd Sandwich","السندوتش الثالث",,"Sogo2 Mabroom (18 cm)",sk-1116-3,0,,,"سجق مبروم",Yes
+a2940a8a-3170-4944-901c-59f7bfd6eb84,snd-3,"3rd Sandwich","السندوتش الثالث",,"Shish Tawook (18 cm)",sk-1115-3,0,,,"شيش طوك",Yes
+a2940a8a-3884-4e0b-b550-b754fa78fa72,snd-3,"3rd Sandwich","السندوتش الثالث",,"Kufta (18 cm)",sk-1114-3,0,,,كفتة,Yes
+a2940a8a-4030-402e-83cb-8c6f18247f89,snd-3,"3rd Sandwich","السندوتش الثالث",,"Hawawshi OG",sk-1135-3,35,,,"حواوشي او جي",Yes
+a2940a8a-46c1-4e6b-92ff-5ac4de74a1c6,snd-3,"3rd Sandwich","السندوتش الثالث",,"Hawawshi Mabroom OG",1136-3,50,,,"حواوشي مبروم او جي",Yes
+a2940a8a-4b39-4925-a860-a556f559f5fe,snd-4,"4th Sandwich","السندوتش الرابع",,"Shish Mango (18 cm)",sk-1124-4,0,,,"شيش منجو",Yes
+a2940a8a-5096-4720-aed8-0306eaaf1aba,snd-4,"4th Sandwich","السندوتش الرابع",,"Brisket (18 cm)",sk-1123-4,60,,,بريسكت,Yes
+a2940a8a-5831-4641-ac80-93faad99f653,snd-4,"4th Sandwich","السندوتش الرابع",,"Filetto (18 cm)",sk-1122-4,50,,,فليتو,Yes
+a2940a8a-5f12-4f09-9a05-54c8ab3cec20,snd-4,"4th Sandwich","السندوتش الرابع",,"Tarb (18 cm)",sk-1121-4,45,,,طرب,Yes
+a2940a8a-65d2-466d-a6f5-39e6e8ebdf72,snd-4,"4th Sandwich","السندوتش الرابع",,"Mini Hawawshi Mabroom",sk-1120-4,15,,,"ميني حواوشي مبروم",Yes
+a2940a8a-6a69-4c41-a4fb-f4fb7877cd08,snd-4,"4th Sandwich","السندوتش الرابع",,"Mini Hawawshi",sk-1119-4,0,,,"ميني حواوشي",Yes
+a2940a8a-6fe4-488f-9e10-e9b7de225445,snd-4,"4th Sandwich","السندوتش الرابع",,"Basterma & Cheese (18 cm)",sk-1118-4,15,,,"بسطرمة بالجبنة",Yes
+a2940a8a-774b-4fb2-b145-c1be29184832,snd-4,"4th Sandwich","السندوتش الرابع",,"Cherry Kufta (18 cm)",sk-1117-4,0,,,"كفتة كرز",Yes
+a2940a8a-7e45-4e9b-808c-b428dbe8efbe,snd-4,"4th Sandwich","السندوتش الرابع",,"Sogo2 Mabroom (18 cm)",sk-1116-4,0,,,"سجق مبروم",Yes
+a2940a8a-83c3-46d3-9509-d31c28127ced,snd-4,"4th Sandwich","السندوتش الرابع",,"Shish Tawook (18 cm)",sk-1115-4,0,,,"شيش طوك",Yes
+a2940a8a-8932-41e6-9482-5f59bfae8094,snd-4,"4th Sandwich","السندوتش الرابع",,"Kufta (18 cm)",sk-1114-4,0,,,كفتة,Yes
+a2940a8a-8f81-4777-be2f-61e2908958f1,snd-4,"4th Sandwich","السندوتش الرابع",,"Hawawshi OG",sk-1135-4,35,,,"حواوشي او جي",Yes
+a2940a8a-967c-4ea1-925c-a0179e69b694,snd-4,"4th Sandwich","السندوتش الرابع",,"Hawawshi Mabroom OG",1136-4,50,,,"حواوشي مبروم او جي",Yes
+a2940a8a-9c57-4e1e-9410-5b26d3ba71de,snd-5,"5th Sandwich","السندوتش الخامس",,"Shish Mango (18 cm)",sk-1124-5,0,,,"شيش منجو",Yes
+a2940a8a-a124-4ade-9a11-7018ef510650,snd-5,"5th Sandwich","السندوتش الخامس",,"Brisket (18 cm)",sk-1123-5,60,,,بريسكت,Yes
+a2940a8a-a69e-49e5-81da-609faab2e81c,snd-5,"5th Sandwich","السندوتش الخامس",,"Filetto (18 cm)",sk-1122-5,50,,,فليتو,Yes
+a2940a8a-ac8c-42d2-b2fd-9a77f4379f2e,snd-5,"5th Sandwich","السندوتش الخامس",,"Tarb (18 cm)",sk-1121-5,45,,,طرب,Yes
+a2940a8a-b145-4ed8-a698-48267e09c232,snd-5,"5th Sandwich","السندوتش الخامس",,"Mini Hawawshi Mabroom",sk-1120-5,15,,,"ميني حواوشي مبروم",Yes
+a2940a8a-b673-4462-9595-187699fb6db8,snd-5,"5th Sandwich","السندوتش الخامس",,"Mini Hawawshi",sk-1119-5,0,,,"ميني حواوشي",Yes
+a2940a8a-bcd7-4377-87b1-966a44b3ba17,snd-5,"5th Sandwich","السندوتش الخامس",,"Basterma & Cheese (18 cm)",sk-1118-5,15,,,"بسطرمة بالجبنة",Yes
+a2940a8a-c339-42a0-90ef-6a3ad7854599,snd-5,"5th Sandwich","السندوتش الخامس",,"Cherry Kufta (18 cm)",sk-1117-5,0,,,"كفتة كرز",Yes
+a2940a8a-c845-44bf-aa5b-c8ba9a622f48,snd-5,"5th Sandwich","السندوتش الخامس",,"Sogo2 Mabroom (18 cm)",sk-1116-5,0,,,"سجق مبروم",Yes
+a2940a8a-ceb1-4cc3-b0a7-4fdc290bb330,snd-5,"5th Sandwich","السندوتش الخامس",,"Shish Tawook (18 cm)",sk-1115-5,0,,,"شيش طوك",Yes
+a2940a8a-d435-4e7f-8128-c352bcfb895d,snd-5,"5th Sandwich","السندوتش الخامس",,"Kufta (18 cm)",sk-1114-5,0,,,كفتة,Yes
+a2940a8a-d93b-465d-99bd-8b458965a6e4,snd-5,"5th Sandwich","السندوتش الخامس",,"Hawawshi OG",sk-1135-5,35,,,"حواوشي او جي",Yes
+a2940a8a-de71-4484-8ba6-0edf8b14e16f,snd-5,"5th Sandwich","السندوتش الخامس",,"Hawawshi Mabroom OG",1136-5,50,,,"حواوشي مبروم او جي",Yes
+a2940a8a-e549-4999-aea4-70d805258832,snd-6,"6th Sandwich","السندوتش السادس",,"Shish Mango (18 cm)",sk-1124-6,0,,,"شيش منجو",Yes
+a2940a8a-ebe0-4b0d-80ae-7c97ec7cc122,snd-6,"6th Sandwich","السندوتش السادس",,"Brisket (18 cm)",sk-1123-6,60,,,بريسكت,Yes
+a2940a8a-f137-4e18-91b4-a0a165e2edef,snd-6,"6th Sandwich","السندوتش السادس",,"Filetto (18 cm)",sk-1122-6,50,,,فليتو,Yes
+a2940a8a-f62c-449e-a9c0-05efae6826b1,snd-6,"6th Sandwich","السندوتش السادس",,"Tarb (18 cm)",sk-1121-6,45,,,طرب,Yes
+a2940a8a-fc38-4c65-8fc6-9b0404244da8,snd-6,"6th Sandwich","السندوتش السادس",,"Mini Hawawshi Mabroom",sk-1120-6,15,,,"ميني حواوشي مبروم",Yes
+a2940a8b-02fe-42ec-8ac1-de89102d4fc6,snd-6,"6th Sandwich","السندوتش السادس",,"Mini Hawawshi",sk-1119-6,0,,,"ميني حواوشي",Yes
+a2940a8b-07f9-4750-8dbc-039acea84141,snd-6,"6th Sandwich","السندوتش السادس",,"Basterma & Cheese (18 cm)",sk-1118-6,10,,,"بسطرمة بالجبنة",Yes
+a2940a8b-0d21-4f33-b4a6-115919c05ead,snd-6,"6th Sandwich","السندوتش السادس",,"Cherry Kufta (18 cm)",sk-1117-6,0,,,"كفتة كرز",Yes
+a2940a8b-142d-4c23-bf9e-3815f56b4e2f,snd-6,"6th Sandwich","السندوتش السادس",,"Sogo2 Mabroom (18 cm)",sk-1116-6,0,,,"سجق مبروم",Yes
+a2940a8b-1aa1-4c76-b909-d879e10d68b6,snd-6,"6th Sandwich","السندوتش السادس",,"Shish Tawook (18 cm)",sk-1115-6,0,,,"شيش طوك",Yes
+a2940a8b-20e9-45d1-b3ea-0f102515dbdb,snd-6,"6th Sandwich","السندوتش السادس",,"Kufta (18 cm)",sk-1114-6,0,,,كفتة,Yes
+a2940a8b-260d-44b9-be45-2a1977ec2bf6,snd-6,"6th Sandwich","السندوتش السادس",,"Hawawshi OG",sk-1135-6,35,,,"حواوشي او جي",Yes
+a2940a8b-2b79-401c-a4ba-bea3d9784ffa,snd-6,"6th Sandwich","السندوتش السادس",,"Hawawshi Mabroom OG",1136-6,50,,,"حواوشي مبروم او جي",Yes
+a2862146-f502-43b4-b9e2-62e7b53f1573,,Drinks,مشروبات,,"Zabady Na3 Na3",sk-1134,62,,,"زبادي نعنع",Yes
+a2862110-be72-4018-9029-c564c5eec219,,Drinks,مشروبات,,"Fayrouz Apple Can",sk-1133,40,,,"فيروز تفاح",Yes
+a28620e3-465e-4a88-bcec-36f486616d78,,Drinks,مشروبات,,"Fayrouz Pineapple Can",sk-1132,40,,,"فيروز اناناس",Yes
+a2862099-715b-43d2-9e6f-3916599820f3,,Drinks,مشروبات,,"Fanta Orange Can",sk-1131,35,,,"فانتا برتقال",Yes
+a2862057-a16b-4f9c-9a63-882d18638da2,,Drinks,مشروبات,,"Fanta Red Apple Can",sk-1130,35,,,"فانتا تفاح اخمر",Yes
+a2861ff8-8d2c-4cd0-b34b-58b4baff0829,,Drinks,مشروبات,,"Sprite Zero Can",sk-1129,35,,,"سبريت زيرو",Yes
+a2861f80-1bcf-4a86-b0b0-f878905e3ded,,Drinks,مشروبات,,"Coca Cola Zero Can",sk-1128,35,,,"كولا زيرو كانز",Yes
+a2861f1f-b8d2-4d7f-a040-1115778b82c5,,Drinks,مشروبات,,"Sprite Can",sk-1127,35,,,"سبريت كانز",Yes
+a2861ee7-2b12-4e57-b4b7-3dc29ada2da2,,Drinks,مشروبات,,"Coca Cola Can",sk-1126,35,,,"كوكا كولا كانز",Yes
+a2861dc8-186b-46d7-b01d-d79431424349,,"Chips (Box 4)","شيبسي (بوكس ٤)",,"1 Chips",sk-1125,0,,,"١ شيبسي",Yes
+a2861cdb-dd7e-4482-8dc1-6e1f6822c22e,snd-1,"1st Sandwich","السندوتش الاول",,"Shish Mango (18 cm)",sk-1124,0,,,"شيش منجو",Yes
+a2861c2a-6be5-4c2c-98ba-7fa2236cb558,snd-1,"1st Sandwich","السندوتش الاول",,"Brisket (18 cm)",sk-1123,60,,,بريسكت,Yes
+a2861b7f-50ef-4754-99f6-0d11f4752228,snd-1,"1st Sandwich","السندوتش الاول",,"Filetto (18 cm)",sk-1122,50,,,فليتو,Yes
+a2861a1c-a256-4f1f-9a9d-1163eb616d31,snd-1,"1st Sandwich","السندوتش الاول",,"Tarb (18 cm)",sk-1121,45,,,طرب,Yes
+a28619fd-fb5b-4bd2-81a1-5e57184b8261,snd-1,"1st Sandwich","السندوتش الاول",,"Mini Hawawshi Mabroom",sk-1120,15,,,"ميني حواوشي مبروم",Yes
+a2861979-faa2-4189-a058-d198b398f4d2,snd-1,"1st Sandwich","السندوتش الاول",,"Mini Hawawshi",sk-1119,15,,,"ميني حواوشي",Yes
+a28618a1-cff7-4319-9ac4-f04fec2c2227,snd-1,"1st Sandwich","السندوتش الاول",,"Basterma & Cheese (18 cm)",sk-1118,10,,,"بسطرمة بالجبنة",Yes
+a28617b0-cb63-4896-becf-9ea3e73f5d40,snd-1,"1st Sandwich","السندوتش الاول",,"Cherry Kufta (18 cm)",sk-1117,0,,,"كفتة كرز",Yes
+a286164d-2e1b-4044-96ca-8e7e3b595c78,snd-1,"1st Sandwich","السندوتش الاول",,"Sogo2 Mabroom (18 cm)",sk-1116,0,,,"سجق مبروم",Yes
+a2861554-0576-489b-ada4-f813c1eba5e6,snd-1,"1st Sandwich","السندوتش الاول",,"Shish Tawook (18 cm)",sk-1115,0,,,"شيش طوك",Yes
+a286122f-ea62-4d96-a474-d1314e41532a,snd-1,"1st Sandwich","السندوتش الاول",,"Kufta (18 cm)",sk-1114,0,,,كفتة,Yes
+a20dc231-6db3-4bf3-9638-6c8989d79223,,Dips,صوصات,,"Tomeya Spicy",sk-1080,15,,,"ثومية سبايسي",Yes
+a1c18605-550a-4f53-94b6-b8cdc69a7704,,Dips,صوصات,,Teheena,sk-0022,22,,,"سلطة طحينة (علبة)",Yes
+a1c185f4-89b2-4d8c-8bed-2e6e38856ae1,,Dips,صوصات,,"Mabroom Sauce",sk-0021,15,,,"سلطة مبروم (علبة)",Yes
+a1c1836d-07db-4c4e-a70b-e12e336af867,,Dips,صوصات,,"Smoked Tomeya",sk-0019,15,,,"تومية مدخنة (علبة)",Yes
