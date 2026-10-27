@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { api, ApiError, followLive, type Branch, type Home, type Run, type ShiftAction } from "./api";
 import { useGps, type GpsState } from "./gps";
 import { money, RunScreen } from "./RunScreen";
+import { flush, forgetAll, queued, savedHome, savedRuns, saveHome, saveRuns, withQueued } from "./queue";
 import { initialLang, saveLang, translate, type Lang, type Phrase } from "./i18n";
 import "./styles.css";
 
@@ -40,10 +41,17 @@ function App() {
 
   const load = useCallback(async () => {
     try {
-      setHome(await api.me());
+      const h = await api.me();
+      saveHome(h);
+      setHome(h);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) setHome(null);
-      else setError(problem(err, "failed"));
+      if (err instanceof ApiError && err.status === 401) {
+        forgetAll();
+        setHome(null);
+      } else if (err instanceof ApiError && err.status === 0 && savedHome()) {
+        // No signal: carry on with the shift as last seen (PRD section 71).
+        setHome((h) => h ?? savedHome());
+      } else setError(problem(err, "failed"));
     }
   }, []);
 
@@ -68,6 +76,7 @@ function App() {
 
   const signOut = async () => {
     await api.signOut().catch(() => undefined);
+    forgetAll();
     setHome(null);
   };
 
@@ -217,9 +226,18 @@ function OnShift({ t, lang, home, onChange, onReload, tick, live }: { t: T; lang
   const [updated, setUpdated] = useState(false);
   const shape = useRef<string | null>(null);
 
+  // Steps still on the phone, and whether Crumb answered the last time we asked.
+  const [waiting, setWaiting] = useState(() => queued().length);
+  const [offline, setOffline] = useState(false);
+
   const loadRuns = useCallback(async () => {
     try {
-      const next = (await api.runs()).runs;
+      // Waiting steps go first, so what comes back already includes them.
+      await flush();
+      const fetched = (await api.runs()).runs;
+      saveRuns(fetched);
+      setOffline(false);
+      const next = withQueued(fetched);
       const now = next[0] ? `${next[0].id}:${next[0].stops.map((x) => x.id).join(",")}` : "";
       if (shape.current !== null && shape.current !== "" && now !== shape.current) setUpdated(true);
       shape.current = now;
@@ -227,7 +245,14 @@ function OnShift({ t, lang, home, onChange, onReload, tick, live }: { t: T; lang
       setHeld((await api.cash()).held);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) void onReload();
-      // Otherwise keep showing the last run we had: no signal shouldn't blank the screen.
+      else if (err instanceof ApiError && err.status === 0) {
+        // No signal: the run as last seen, moved on by the steps waiting to go.
+        setOffline(true);
+        const last = savedRuns();
+        if (last) setRuns(withQueued(last));
+      }
+    } finally {
+      setWaiting(queued().length);
     }
   }, [onReload]);
 
@@ -237,12 +262,16 @@ function OnShift({ t, lang, home, onChange, onReload, tick, live }: { t: T; lang
 
   useEffect(() => {
     // Live updates bring new and changed runs at once; without them, look every 20 seconds.
-    const timer = setInterval(() => document.visibilityState === "visible" && !live && void loadRuns(), 20_000);
+    // Steps waiting for signal are retried on the same beat, and as soon as the phone is back online.
+    const timer = setInterval(() => document.visibilityState === "visible" && (!live || queued().length > 0) && void loadRuns(), 20_000);
     const onVisible = () => document.visibilityState === "visible" && void loadRuns();
+    const onOnline = () => void loadRuns();
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onOnline);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onOnline);
     };
   }, [loadRuns, live]);
   const since = new Date(shift.startedAt).toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -263,6 +292,7 @@ function OnShift({ t, lang, home, onChange, onReload, tick, live }: { t: T; lang
   if (run)
     return (
       <>
+        {(offline || waiting > 0) && <p className="offline-banner">{t(offline ? "offlineBanner" : "syncing", { n: String(waiting) })}</p>}
         <GpsLine t={t} state={gps} />
         {updated && (
           <button className="notice" onClick={() => setUpdated(false)}>

@@ -89,7 +89,9 @@ export const api = {
   startShift: (branchId: string) => call<Home>("POST", "/shift", { branchId }),
   shiftAction: (action: ShiftAction) => call<Home>("POST", "/shift/actions", { action }),
   runs: () => call<{ runs: Run[] }>("GET", "/runs"),
-  taskStep: (taskId: string, action: TaskStep, version: number, pin?: string) => call<{ state: DeliveryState; version: number }>("POST", `/tasks/${taskId}/actions`, { action, version, pin }),
+  /** One step, named by its operation id and the time the driver tapped. `conflict`: it came too late and dispatch was told. */
+  taskStep: (taskId: string, action: TaskStep, opId: string, occurredAt: string, pin?: string) =>
+    call<{ state?: DeliveryState; version?: number; conflict?: boolean }>("POST", `/tasks/${taskId}/actions`, { action, opId, occurredAt, pin }),
   reportIssue: (issue: OrderIssue | DriverIssue, deliveryTaskId?: string, note?: string) => call<{ id: number; state: string }>("POST", "/issues", { issue, deliveryTaskId, note }),
   cash: () => call<{ held: number; pending: number }>("GET", "/cash"),
   sendLocations: (points: LocationPoint[]) => call<{ recorded: number }>("POST", "/locations", { points }),

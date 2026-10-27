@@ -29,6 +29,9 @@ const live: LiveUpdates = {
     return new Response("socket");
   },
 };
+let ops = 0;
+/** A fresh operation id, as the app makes one per tap. */
+const op = () => `op-test-${++ops}-${Math.random().toString(36).slice(2, 10)}`;
 const heard = (topic: string) => published.filter((p) => p.topic === topic).flatMap((p) => p.messages);
 
 beforeAll(async () => {
@@ -75,7 +78,7 @@ describe("Driver run screens", () => {
 
     // Planned (soft) work never reaches the driver.
     expect((await driver.app("GET", "/driver/runs")).json).toEqual({ runs: [] });
-    expect((await driver.app("POST", `/driver/tasks/${a.id}/actions`, { action: "PICK_UP", version: a.version })).status).toBe(404);
+    expect((await driver.app("POST", `/driver/tasks/${a.id}/actions`, { action: "PICK_UP", opId: op() })).status).toBe(404);
 
     await dispatcher("POST", `/dispatch/runs/${runId}/actions`, { action: "LOCK", version: 1 });
     const { runs } = (await driver.app("GET", "/driver/runs")).json as { runs: any[] };
@@ -92,7 +95,7 @@ describe("Driver run screens", () => {
     // Another driver can't see or touch these orders.
     const other = await driverOnShift("Karim", "01033334444");
     expect((await other.app("GET", "/driver/runs")).json).toEqual({ runs: [] });
-    expect((await other.app("POST", `/driver/tasks/${a.id}/actions`, { action: "PICK_UP", version: cash.task.version })).status).toBe(404);
+    expect((await other.app("POST", `/driver/tasks/${a.id}/actions`, { action: "PICK_UP", opId: op() })).status).toBe(404);
   });
 
   it("takes the driver from pickup to delivered, refusing stale screens and wrong PINs", async () => {
@@ -101,14 +104,15 @@ describe("Driver run screens", () => {
     const t = await order("cash");
     const { id: runId } = await dispatcher<{ id: string }>("POST", "/dispatch/runs", { driverId: driver.id, taskIds: [t.id] });
     await dispatcher("POST", `/dispatch/runs/${runId}/actions`, { action: "LOCK", version: 1 });
-    const version = async () => (await dbHandle.db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.id, t.id)))[0]!.version;
-    const step = (action: string, v: number, pin?: string) => driver.app("POST", `/driver/tasks/${t.id}/actions`, { action, version: v, pin });
+    const step = (action: string, pin?: string) => driver.app("POST", `/driver/tasks/${t.id}/actions`, { action, pin, opId: op() });
 
-    expect((await step("FAIL_DELIVERY", await version())).status).toBe(400);
-    const arrived = await step("ARRIVE_PICKUP", await version());
+    expect((await step("FAIL_DELIVERY")).status).toBe(400);
+    expect((await driver.app("POST", `/driver/tasks/${t.id}/actions`, { action: "ARRIVE_PICKUP" })).status).toBe(400);
+    const arrived = await step("ARRIVE_PICKUP");
     expect(arrived.json).toMatchObject({ state: "at_pickup" });
-    expect((await step("PICK_UP", arrived.json.version - 1)).status).toBe(409);
-    const picked = await step("PICK_UP", arrived.json.version);
+    // A step that no longer fits the order is refused.
+    expect((await step("ARRIVE_CUSTOMER")).status).toBe(409);
+    const picked = await step("PICK_UP");
     expect(picked.json.state).toBe("picked_up");
 
     const run = ((await driver.app("GET", "/driver/runs")).json.runs as any[])[0];
@@ -119,12 +123,12 @@ describe("Driver run screens", () => {
     // The driver never sees the PIN itself.
     expect(JSON.stringify(run)).not.toContain(`"${row.deliveryPin}"`);
 
-    const there = await step("ARRIVE_CUSTOMER", picked.json.version);
+    const there = await step("ARRIVE_CUSTOMER");
     expect(there.json.state).toBe("at_customer");
-    expect((await step("COMPLETE_DELIVERY", there.json.version)).status).toBe(422);
+    expect((await step("COMPLETE_DELIVERY")).status).toBe(422);
     const wrong = row.deliveryPin === "0000" ? "1111" : "0000";
-    expect((await step("COMPLETE_DELIVERY", there.json.version, wrong)).status).toBe(422);
-    const done = await step("COMPLETE_DELIVERY", there.json.version, row.deliveryPin!);
+    expect((await step("COMPLETE_DELIVERY", wrong)).status).toBe(422);
+    const done = await step("COMPLETE_DELIVERY", row.deliveryPin!);
     expect(done.json.state).toBe("delivered");
 
     // The run is finished and leaves the driver's screen; the cash is on their shift; the driver is the actor.
@@ -194,5 +198,43 @@ describe("Driver run screens", () => {
     published.length = 0;
     await dispatcher("POST", `/dispatch/shifts/${shift.id}/actions`, { action: "START_BREAK" });
     expect(heard(topic)).toEqual([{ type: "changed" }]);
+  });
+
+  it("does a step sent twice once, keeps the time it was taken offline, and puts late clashes on the board", async () => {
+    const driver = await driverOnShift("Sameh", "01014141414");
+    const t = await order("online");
+    const { id: runId } = await dispatcher<{ id: string }>("POST", "/dispatch/runs", { driverId: driver.id, taskIds: [t.id] });
+    await dispatcher("POST", `/dispatch/runs/${runId}/actions`, { action: "LOCK", version: 1 });
+    const send = (action: string, opId: string, occurredAt?: string) => driver.app("POST", `/driver/tasks/${t.id}/actions`, { action, opId, occurredAt });
+
+    // Taken offline four minutes ago, sent twice when the signal came back.
+    const pickedAt = new Date(Date.now() - 4 * 60_000).toISOString();
+    const once = op();
+    const first = await send("PICK_UP", once, pickedAt);
+    expect(first).toMatchObject({ status: 200, json: { state: "picked_up" } });
+    const second = await send("PICK_UP", once, pickedAt);
+    expect(second).toMatchObject({ status: 200, json: { state: "picked_up", version: first.json.version, replayed: true } });
+    const row = (await dbHandle.db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.id, t.id)))[0]!;
+    expect(row.pickedUpAt!.toISOString()).toBe(pickedAt);
+    const events = await dbHandle.db.select().from(schema.coreEvents).where(eq(schema.coreEvents.entityId, t.orderId));
+    expect(events.filter((e) => e.type === "ORDER_PICKED_UP").map((e) => e.occurredAt.toISOString())).toEqual([pickedAt]);
+    const kept = await dbHandle.db.select().from(schema.dispatchDriverOperations).where(eq(schema.dispatchDriverOperations.opId, once));
+    expect(kept).toHaveLength(1);
+    expect(kept[0]!.occurredAt.toISOString()).toBe(pickedAt);
+
+    // Too old, or from the future, is refused outright.
+    expect((await send("ARRIVE_CUSTOMER", op(), new Date(Date.now() - 13 * 3_600_000).toISOString())).status).toBe(400);
+    expect((await send("ARRIVE_CUSTOMER", op(), new Date(Date.now() + 10 * 60_000).toISOString())).status).toBe(400);
+
+    // Dispatch cancelled the order while the phone was offline: the late step isn't dropped silently.
+    await dbHandle.db.update(schema.dispatchDeliveryTasks).set({ deliveryState: "cancelled" }).where(eq(schema.dispatchDeliveryTasks.id, t.id));
+    await dbHandle.db.update(schema.dispatchAssignments).set({ state: "cancelled" }).where(eq(schema.dispatchAssignments.deliveryTaskId, t.id));
+    const late = await send("COMPLETE_DELIVERY", op(), new Date(Date.now() - 3 * 60_000).toISOString());
+    expect(late).toMatchObject({ status: 202, json: { applied: false, conflict: true } });
+    const board = await dbHandle.db.select().from(schema.dispatchExceptions).where(eq(schema.dispatchExceptions.deliveryTaskId, t.id));
+    expect(board).toMatchObject([{ category: "offline_conflict", driverId: driver.id, state: "open" }]);
+    // A fresh tap on a stale screen is just refused, nothing on the board.
+    expect((await send("COMPLETE_DELIVERY", op())).status).toBe(404);
+    expect(await dbHandle.db.select().from(schema.dispatchExceptions).where(eq(schema.dispatchExceptions.deliveryTaskId, t.id))).toHaveLength(1);
   });
 });

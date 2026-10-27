@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, ApiError, type Run, type RunTask, type Stop, type TaskStep } from "./api";
+import { enqueue, flush, opId } from "./queue";
 import type { Lang, Phrase } from "./i18n";
 import { IssuePanel } from "./IssuePanel";
 
@@ -74,7 +75,11 @@ export function RunScreen({ t, lang, run, onChanged }: { t: T; lang: Lang; run: 
   );
 }
 
-/** Runs one step, then reloads the run. A stale screen reloads too, so the driver sees what changed. */
+/**
+ * Saves the driver's taps as steps and sends them (see queue.ts): without signal they wait on the
+ * phone and the screen moves on anyway. A delivery PIN is checked by Crumb, so that one step needs
+ * signal there and then (PRD section 74). Afterwards the run reloads, so a refused step shows.
+ */
 function useStep(onChanged: () => Promise<void>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Phrase | null>(null);
@@ -82,12 +87,21 @@ function useStep(onChanged: () => Promise<void>) {
     setBusy(true);
     setError(null);
     try {
-      for (const s of steps) await api.taskStep(s.task.id, s.action, s.task.version, s.pin);
+      const withPin = steps.find((s) => s.pin !== undefined);
+      if (withPin) {
+        try {
+          const r = await api.taskStep(withPin.task.id, withPin.action, opId(), new Date().toISOString(), withPin.pin);
+          if (r.conflict) setError("runChanged");
+        } catch (err) {
+          setError(err instanceof ApiError && err.status === 0 ? "pinNeedsSignal" : stepProblem(err));
+        }
+      } else {
+        for (const s of steps) enqueue({ taskId: s.task.id, action: s.action });
+        const r = await flush();
+        if (r.refused[0]) setError(stepProblem(new ApiError(r.refused[0].status, r.refused[0].message)));
+        else if (r.conflicts) setError("runChanged");
+      }
       await onChanged();
-    } catch (err) {
-      const p = stepProblem(err);
-      setError(p);
-      if (p === "runChanged") await onChanged().catch(() => undefined);
     } finally {
       setBusy(false);
     }

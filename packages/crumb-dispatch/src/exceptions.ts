@@ -89,6 +89,12 @@ export const EXCEPTION_CATEGORIES = {
     recommended: "Bring the food back to the branch and settle any cash collected.",
     resolutions: ["returned_to_branch", "disposed"],
   },
+  offline_conflict: {
+    severity: "action_required",
+    subject: "task",
+    recommended: "The driver did this while offline, but the order had changed by the time it arrived. Call the driver and settle what really happened.",
+    resolutions: ["confirmed_with_driver"],
+  },
 } as const satisfies Record<string, Category>;
 
 export type ExceptionCategory = keyof typeof EXCEPTION_CATEGORIES;

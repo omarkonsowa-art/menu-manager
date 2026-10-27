@@ -78,6 +78,7 @@ export const CATEGORY_LABEL: Record<string, string> = {
   sla_risk: "Delivery time at risk",
   capacity_problem: "Not enough drivers",
   cancelled_after_pickup: "Cancelled after pickup",
+  offline_conflict: "Offline step clashed",
 };
 export const SEVERITY_LABEL: Record<DispatchException["severity"], string> = { information: "Information", warning: "Warning", action_required: "Action needed", critical: "Critical" };
 
