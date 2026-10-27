@@ -1440,6 +1440,15 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .ld-map-canvas > :not(.ld-basemap) { z-index: 1; }
 .ld-map-canvas.with-basemap .ld-map-north { display: none; }
 .ld-map:has(.with-basemap) { background-image: none; }
+/* Street map controls: one quiet stack at the top corner. */
+.ld-map-canvas > .ld-map-controls { z-index: 3; }
+.ld-map-controls { position: absolute; top: 10px; inset-inline-end: 10px; display: flex; flex-direction: column; border: 1px solid var(--line-strong); border-radius: var(--ld-card-radius); background: var(--raised); box-shadow: var(--shadow-pop); }
+.ld-map-controls > button, .ld-map-controls .ld-map-layers { inline-size: 32px; block-size: 32px; min-height: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 0; background: transparent; color: var(--text); font-size: 1rem; line-height: 1; }
+.ld-map-controls > * + * { border-top: 1px solid var(--line); }
+.ld-map-controls > button:hover, .ld-map-controls .ld-map-layers:hover { background: var(--row-hover); }
+.ld-map-controls > :first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
+.ld-map-controls .popover { display: block; }
+.ld-layer-menu { padding: 4px 8px 8px; }
 .ld-map-north { position: absolute; top: 8px; right: 10px; font-size: 0.7rem; font-weight: 700; color: var(--muted); }
 .ld-map-empty { position: absolute; inset-block-end: 14px; inset-inline: 14px; margin: 0 auto; inline-size: fit-content; max-inline-size: calc(100% - 28px); text-align: center; padding: 8px 14px; border-radius: var(--ld-card-radius); background: var(--raised); border: 1px solid var(--line); box-shadow: var(--shadow-pop); z-index: 1; }
 .ld-map-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 6px 10px; border-top: 1px solid var(--line); background: var(--surface); }
