@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertLevel, carrying, driverActivity, fleetSummary, GROUPS, initials, mapDriverState, mapFocus, plot, type MapPoints, readyInMinutes, slaBar, sortSection, type DispatchDriver, type DispatchException, type DispatchTask } from "../apps/dashboard/src/pages/dispatchModel";
+import { alertLevel, carrying, driverActivity, nextScheduled, fleetSummary, GROUPS, initials, mapDriverState, mapFocus, plot, type MapPoints, readyInMinutes, slaBar, sortSection, type DispatchDriver, type DispatchException, type DispatchTask } from "../apps/dashboard/src/pages/dispatchModel";
 
 /** Live Dispatch's queue order, SLA bar, fleet bar and map plot (vault: specs/Crumb Dispatch console layout). */
 const NOW = new Date("2026-10-26T20:00:00Z");
@@ -99,10 +99,25 @@ describe("Live Dispatch queue groups", () => {
   it("puts what needs action first, then what's coming, then what's moving", () => {
     expect(GROUPS.map((g) => [g.key, g.sections.map((s) => s.key)])).toEqual([
       ["needs_action", ["at_risk", "ready_unassigned"]],
-      ["upcoming", ["preparing"]],
+      ["upcoming", ["preparing", "scheduled"]],
       ["active", ["assigned", "on_route"]],
     ]);
     expect(GROUPS.flatMap((g) => g.sections).filter((s) => s.open).map((s) => s.key)).toEqual(["at_risk", "ready_unassigned", "preparing"]);
+  });
+});
+
+describe("Scheduled orders", () => {
+  const ahead = (id: string, at: number): DispatchTask => ({ ...task(id, { queue: "scheduled", kitchen: "queued" }), order: { ...task(id).order, scheduledFor: min(at) } });
+
+  it("lists them by when they're wanted and names the next one", () => {
+    const rows = [ahead("late", 240), ahead("soon", 90), ahead("mid", 150)];
+    expect(sortSection("scheduled", rows, NOW).map((x) => x.task.id)).toEqual(["soon", "mid", "late"]);
+    expect(nextScheduled([...rows, task("now", { queue: "preparing" })])).toBe(min(90));
+    expect(nextScheduled([task("now", { queue: "preparing" })])).toBeNull();
+  });
+
+  it("leaves them out of the active orders until they're due", () => {
+    expect(fleetSummary([ahead("a", 120), task("b", { queue: "preparing" })], [], NOW).active).toBe(1);
   });
 });
 

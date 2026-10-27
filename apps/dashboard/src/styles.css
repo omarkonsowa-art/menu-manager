@@ -1407,6 +1407,7 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .section-at_risk .ld-section-dot { background: var(--danger); }
 .section-ready_unassigned .ld-section-dot { background: var(--warn); }
 .ld-section-name { flex: 1; }
+.ld-section-next { font-weight: 500; font-variant-numeric: tabular-nums; }
 .ld-section-count { color: var(--muted); font-weight: 600; }
 .section-at_risk.has-rows .ld-section-count { color: var(--danger); }
 .ld-chevron { inline-size: 7px; block-size: 7px; border-inline-end: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); transition: transform 0.18s ease; margin-inline-start: 4px; }

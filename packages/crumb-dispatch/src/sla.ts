@@ -89,10 +89,28 @@ export function rescueCause(sla: SlaStatus, predicted: Date, snapshot: SlaSnapsh
 }
 
 /** Queues of the live console (section 11). An order shows in the most urgent one it qualifies for. */
-export const QUEUES = ["at_risk", "ready_unassigned", "preparing", "assigned", "on_route"] as const;
+export const QUEUES = ["at_risk", "ready_unassigned", "preparing", "scheduled", "assigned", "on_route"] as const;
 export type Queue = (typeof QUEUES)[number];
 
-export function queueOf(t: TaskTiming, rescue: RescueCause | null): Queue {
+/** Beyond the SLA target, how long before a scheduled order's promised time it joins the live queues. */
+export const SCHEDULED_LEAD_MINUTES = 15;
+
+/**
+ * The time an order's SLA counts from: when it was placed, or for a scheduled order, its promised
+ * time less the target, so the target lands on the promised time.
+ */
+export function slaAnchor(placedAt: Date, scheduledFor: Date | null, targetMinutes: number): Date {
+  return scheduledFor && scheduledFor.getTime() - targetMinutes * MIN > placedAt.getTime() ? new Date(scheduledFor.getTime() - targetMinutes * MIN) : placedAt;
+}
+
+/** A scheduled order still too far off for the live queues: more than target + lead minutes before its promised time. */
+export function scheduledAhead(scheduledFor: Date | null, now: Date, targetMinutes: number): boolean {
+  return !!scheduledFor && now.getTime() < scheduledFor.getTime() - (targetMinutes + SCHEDULED_LEAD_MINUTES) * MIN;
+}
+
+/** `ahead`: a scheduled order not yet due (scheduledAhead), which waits in Scheduled while nobody has it. */
+export function queueOf(t: TaskTiming, rescue: RescueCause | null, ahead = false): Queue {
+  if (ahead && t.deliveryState === "planning") return "scheduled";
   if (rescue) return "at_risk";
   if (["picked_up", "at_customer"].includes(t.deliveryState)) return "on_route";
   if (["assigned", "at_pickup"].includes(t.deliveryState)) return "assigned";

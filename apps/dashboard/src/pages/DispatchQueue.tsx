@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { t, tn } from "../i18n";
+import { locale, t, tn } from "../i18n";
 import { money } from "../ui";
-import { GROUPS, readyInMinutes, slaBar, sortSection, type DispatchTask, type Queue, type SlaState } from "./dispatchModel";
+import { GROUPS, nextScheduled, readyInMinutes, slaBar, sortSection, type DispatchTask, type Queue, type SlaState } from "./dispatchModel";
 
 const SECTION_LABEL: Record<Queue, string> = {
   at_risk: "At risk",
   ready_unassigned: "Ready, no driver",
   preparing: "Preparing",
+  scheduled: "Scheduled",
   assigned: "Assigned",
   on_route: "On the road",
 };
@@ -18,6 +19,7 @@ const EMPTY: Record<Queue, string> = {
   at_risk: "No orders currently at risk.",
   ready_unassigned: "No ready orders waiting for a driver.",
   preparing: "No delivery orders currently being prepared.",
+  scheduled: "No orders scheduled for later.",
   assigned: "No orders awaiting pickup.",
   on_route: "No active deliveries.",
 };
@@ -41,8 +43,16 @@ export const orderRef = (x: DispatchTask) => `#${x.order.externalRef ?? x.order.
 /** "16 min left" or "2 min late". */
 export const slaText = (sla: NonNullable<DispatchTask["sla"]>) => (sla.remainingMinutes >= 0 ? t("{n} min left", { n: sla.remainingMinutes }) : t("{n} min late", { n: -sla.remainingMinutes }));
 
+/** "20:30" today, otherwise with the day ("28 Oct, 20:30"). */
+export function wantedAt(iso: string, now: Date): string {
+  const d = new Date(iso);
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
 /** Where the food is, in the fewest words: waiting, ready soon, or with the driver. */
 function readiness(x: DispatchTask, now: Date): string {
+  if (x.queue === "scheduled" && x.order.scheduledFor) return t("Scheduled for {time}", { time: wantedAt(x.order.scheduledFor, now) });
   if (x.queue === "on_route") return t("With the driver");
   if (x.task.deliveryState === "at_pickup") return t("Driver at the branch");
   if (x.readyWaitMinutes != null && x.readyWaitMinutes > 0) return t("Ready, waiting {n} min", { n: x.readyWaitMinutes });
@@ -100,11 +110,13 @@ export function DispatchQueue(props: {
             const rows = sortSection(s.key, tasks.filter((x) => x.queue === s.key), now);
             // A closed section opens by itself while one of its orders is late.
             const isOpen = open[s.key] ?? (s.open || rows.some((x) => x.sla?.state === "late" || x.sla?.state === "critical"));
+            const next = s.key === "scheduled" ? nextScheduled(rows) : null;
             return (
               <div key={s.key} className={`ld-section section-${s.key}${rows.length ? " has-rows" : ""}`}>
                 <button type="button" className="ld-section-head" aria-expanded={isOpen} onClick={() => toggle(s.key, isOpen)}>
                   <span className="ld-section-dot" aria-hidden="true" />
                   <span className="ld-section-name">{t(SECTION_LABEL[s.key])}</span>
+                  {next && <span className="ld-section-next muted small">{t("Next {time}", { time: wantedAt(next, now) })}</span>}
                   <span className="ld-section-count">{rows.length}</span>
                   <span className="ld-chevron" aria-hidden="true" />
                 </button>
@@ -138,7 +150,8 @@ export function DispatchQueue(props: {
                             </button>
                             <span className="ld-card-state">{readiness(x, now)}</span>
                           </div>
-                          {x.sla && (
+                          {/* Before it's due, minutes to a promised time hours away say nothing. */}
+                          {x.sla && x.queue !== "scheduled" && (
                             <div className="ld-card-row ld-sla">
                               <span className="muted">{t("SLA")}</span>
                               <SlaBar x={x} now={now} />

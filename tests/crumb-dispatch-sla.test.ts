@@ -51,6 +51,9 @@ describe("SLA rules", () => {
     expect(queueOf({ ...timing, deliveryState: "assigned", kitchenState: "ready" }, null)).toBe("assigned");
     expect(queueOf({ ...timing, deliveryState: "picked_up" }, null)).toBe("on_route");
     expect(queueOf({ ...timing, deliveryState: "assigned" }, "predicted_late")).toBe("at_risk");
+    // A scheduled order not yet due waits in Scheduled, unless a driver already has it.
+    expect(queueOf({ ...timing, kitchenState: "queued" }, null, true)).toBe("scheduled");
+    expect(queueOf({ ...timing, deliveryState: "assigned" }, null, true)).toBe("assigned");
   });
 });
 
@@ -107,5 +110,24 @@ describe("SLA on delivery tasks", () => {
     expect(rows.find((r) => r.task.id === t.id)).toMatchObject({ rescue: "predicted_late", queue: "at_risk" });
     await accounts.owner("POST", `/dispatch/tasks/${t.id}/kitchen`, { action: "MARK_READY", version: v.version });
     await expect(accounts.owner("POST", `/dispatch/tasks/${t.id}/predicted-ready`, { at: "2026-10-24T19:55:00Z", version: v.version + 1 })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("times a scheduled order from when it's wanted, and keeps it in Scheduled until it's due", async () => {
+    // Target 60 min (set above), prep 15: wanted at 22:00, so due 22:00, ready 21:15, and live from 20:45.
+    const scheduled = async (when: string) => {
+      const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, { ...order("S-3"), scheduledFor: `2026-10-24T${when}:00Z` }, pos);
+      return (await dbHandle.db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.orderId, orderId)))[0]!;
+    };
+    const t = await scheduled("22:00");
+    expect(t).toMatchObject({ slaTargetAt: at("22:00"), predictedReadyAt: at("21:15") });
+    const row = async (now: Date) => (await openTasks(dbHandle.db, accounts.orgId, seed.branchA.id, now)).find((r) => r.task.id === t.id)!;
+    expect(await row(at("19:20"))).toMatchObject({ queue: "scheduled", rescue: null, order: { scheduledFor: at("22:00") } });
+    expect(await row(at("20:44"))).toMatchObject({ queue: "scheduled" });
+    expect(await row(at("20:46"))).toMatchObject({ queue: "preparing", rescue: null });
+
+    // Moved to 23:00 before the kitchen starts on it: its timing moves too.
+    const moved = await scheduled("23:00");
+    expect(moved).toMatchObject({ slaTargetAt: at("23:00"), predictedReadyAt: at("22:15"), version: t.version + 1 });
+    await expect(ingestOrder(dbHandle.db, accounts.orgId, { ...order("S-4"), scheduledFor: "tomorrow" }, pos)).rejects.toMatchObject({ status: 400 });
   });
 });
