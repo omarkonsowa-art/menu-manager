@@ -5,6 +5,8 @@
  * checks the action against the current state here, then records the change and its event.
  */
 
+import { haversineMeters, type LatLng } from "./maps";
+
 /** Kitchen readiness (section 14). Static prep times feed it until Crumb Kitchen exists. */
 export const KITCHEN_STATES = ["queued", "preparing", "ready", "handed_off", "cancelled"] as const;
 export type KitchenState = (typeof KITCHEN_STATES)[number];
@@ -167,4 +169,19 @@ export function driverStatus(d: DriverSnapshot, now = new Date(), staleAfterMs =
   if (d.run === "active") return d.atPickup ? "at_pickup" : "on_run";
   if (d.run === "locked") return "reserved";
   return "available";
+}
+
+/** How long after finishing a run a free driver away from the branch still counts as on the way back. */
+export const RETURN_WINDOW_MS = 60 * 60 * 1000;
+/** Closer to the branch than this, a driver is back. */
+export const BACK_AT_BRANCH_METERS = 250;
+
+/**
+ * A free driver heading back to the branch: they finished a run within RETURN_WINDOW_MS and aren't
+ * at the branch yet. The map shows them apart from drivers waiting at the branch.
+ */
+export function isReturning(d: { status: DriverStatus; lastRunCompletedAt: Date | null; location: LatLng | null; branch: LatLng | null }, now = new Date()): boolean {
+  if (d.status !== "available" || !d.lastRunCompletedAt || !d.location || !d.branch) return false;
+  if (now.getTime() - d.lastRunCompletedAt.getTime() > RETURN_WINDOW_MS) return false;
+  return haversineMeters(d.location, d.branch) > BACK_AT_BRANCH_METERS;
 }

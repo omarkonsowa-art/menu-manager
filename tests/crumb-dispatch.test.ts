@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
 import { and, eq } from "drizzle-orm";
 import { newId } from "@crumb/core";
-import { ASSIGNMENT, DELIVERY, KITCHEN, RUN, SHIFT, canTransition, driverStatus, transition } from "@crumb/dispatch";
+import { ASSIGNMENT, DELIVERY, KITCHEN, RUN, SHIFT, canTransition, driverStatus, isReturning, transition } from "@crumb/dispatch";
 import { schema } from "@menu/db";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
@@ -40,6 +40,20 @@ describe("Dispatch state machines", () => {
     expect(driverStatus({ shift: "on_shift", run: "locked", lastLocationAt: fresh }, now)).toBe("reserved");
     expect(driverStatus({ shift: "on_shift", run: "active", lastLocationAt: fresh }, now)).toBe("on_run");
     expect(driverStatus({ shift: "on_shift", run: "active", atPickup: true, lastLocationAt: fresh }, now)).toBe("at_pickup");
+  });
+
+  it("calls a free driver returning when they finished a run lately and aren't at the branch yet", () => {
+    const now = new Date("2026-10-27T10:00:00Z");
+    const branch = { lat: 31.22, lng: 29.95 };
+    const away = { lat: 31.23, lng: 29.975 };
+    const back = { lat: 31.2201, lng: 29.9502 };
+    const lately = new Date("2026-10-27T09:50:00Z");
+    expect(isReturning({ status: "available", lastRunCompletedAt: lately, location: away, branch }, now)).toBe(true);
+    expect(isReturning({ status: "available", lastRunCompletedAt: lately, location: back, branch }, now)).toBe(false);
+    expect(isReturning({ status: "available", lastRunCompletedAt: new Date("2026-10-27T08:30:00Z"), location: away, branch }, now)).toBe(false);
+    expect(isReturning({ status: "available", lastRunCompletedAt: null, location: away, branch }, now)).toBe(false);
+    expect(isReturning({ status: "reserved", lastRunCompletedAt: lately, location: away, branch }, now)).toBe(false);
+    expect(isReturning({ status: "available", lastRunCompletedAt: lately, location: away, branch: null }, now)).toBe(false);
   });
 });
 

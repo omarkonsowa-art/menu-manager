@@ -44,6 +44,8 @@
   --danger-soft: color-mix(in srgb, var(--danger) 11%, var(--surface));
   --danger-line: color-mix(in srgb, var(--danger) 30%, var(--surface));
   --info-soft: #efe9e0;
+  --transit: #4a6a88; /* a driver on the way back to the branch */
+  --transit-soft: color-mix(in srgb, var(--transit) 14%, var(--surface));
   --info-line: var(--line);
   --sold-soft: color-mix(in srgb, var(--warn) 7%, var(--surface));
   --scrim: rgb(33 28 24 / 0.36);
@@ -90,6 +92,7 @@
     --danger-soft: color-mix(in srgb, var(--danger) 15%, var(--surface));
     --danger-line: color-mix(in srgb, var(--danger) 36%, var(--surface));
     --info-soft: #26211c;
+    --transit: #8fb0cf;
     --info-line: var(--line-strong);
     --sold-soft: color-mix(in srgb, var(--warn) 9%, var(--surface));
     --scrim: rgb(6 5 4 / 0.6);
@@ -1454,7 +1457,7 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .ld-map-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 6px 10px; border-top: 1px solid var(--line); background: var(--surface); }
 .ld-map-note { margin-inline-start: auto; }
 .ld-legend-line { display: inline-block; inline-size: 22px; border-top: 2px solid var(--text-2); }
-.ld-legend-line.planned { border-top-style: dashed; border-color: var(--accent); margin-inline-start: 10px; }
+.ld-legend-line.planned { border-top-style: dashed; border-color: var(--accent); }
 .ld-routes { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; pointer-events: none; overflow: visible; }
 .ld-route { fill: none; stroke-width: 2; stroke-linejoin: round; transition: opacity 0.15s ease; }
 .ld-route.committed { stroke: var(--text-2); }
@@ -1471,11 +1474,19 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .ld-dropoff.selected .ld-dropoff-label { color: var(--text); }
 .ld-map .dim { opacity: 0.25; }
 .ld-marker { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 3px; min-height: 0; padding: 3px 7px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; background: var(--raised); color: var(--text); border: 1.5px solid var(--line-strong); box-shadow: var(--shadow-pop); transition: opacity 0.15s ease; }
-.ld-marker.status-available { border-color: var(--ok); }
-.ld-marker.status-gps_stale { border-color: var(--warn); }
-.ld-marker.status-on_break, .ld-marker.status-unavailable { color: var(--muted); }
 .ld-marker-glyph { font-weight: 600; color: var(--text-2); direction: ltr; unicode-bidi: isolate; }
-.ld-marker.status-gps_stale .ld-marker-glyph { color: var(--warn); }
+/* Driver states (Omar, 2026-10-27): idle has a green dot; an order fills the marker with the accent (outlined while collecting); returning is blue. */
+.ld-marker.activity-idle, .ld-legend-chip.activity-idle { border-color: var(--ok); }
+.ld-marker.activity-idle::before, .ld-legend-chip.activity-idle::before { content: ""; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--ok); }
+.ld-marker.activity-picking_up, .ld-legend-chip.activity-picking_up { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.ld-marker.activity-delivering, .ld-legend-chip.activity-delivering { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.ld-marker.activity-returning, .ld-legend-chip.activity-returning { border-color: var(--transit); background: var(--transit-soft); color: var(--transit); }
+.ld-marker.activity-on_break, .ld-marker.activity-off, .ld-legend-chip.activity-on_break { color: var(--muted); border-style: dashed; }
+.ld-marker.activity-gps_stale, .ld-legend-chip.activity-gps_stale { border-color: var(--warn); border-style: dashed; }
+.ld-marker.activity-picking_up .ld-marker-glyph, .ld-marker.activity-delivering .ld-marker-glyph, .ld-marker.activity-returning .ld-marker-glyph, .ld-marker.activity-gps_stale .ld-marker-glyph { color: inherit; }
+.ld-marker.activity-gps_stale .ld-marker-glyph { color: var(--warn); }
+.ld-legend-driver, .ld-legend-run { display: inline-flex; align-items: center; gap: 5px; margin-inline-end: 12px; white-space: nowrap; }
+.ld-legend-chip { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 22px; block-size: 14px; padding: 0 5px; border-radius: 999px; border: 1.5px solid var(--line-strong); background: var(--raised); font-size: 0.66rem; font-weight: 700; line-height: 1; direction: ltr; }
 .ld-map .ld-marker.selected { background: var(--text); color: var(--on-strong); border-color: var(--text); z-index: 2; }
 .ld-map .ld-marker.selected .ld-marker-glyph { color: inherit; }
 

@@ -115,6 +115,26 @@ describe("Dispatch map points", () => {
     expect(m.tasks.find((x) => x.id === t.id)!.point).toEqual({ lat: 31.3, lng: 30.1 });
   });
 
+  it("marks a free driver as on the way back after a run, until they reach the branch", async () => {
+    const t = await taskAt("M6", east2);
+    const sami = await addDriver("Sami", branch);
+    const run = (await dispatcher<{ id: string }>("POST", "/dispatch/runs", { driverId: sami, taskIds: [t.id] })).id;
+    await dispatcher("POST", `/dispatch/runs/${run}/actions`, { action: "LOCK", version: 1 });
+    const version = async () => (await dbHandle.db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.id, t.id)))[0]!.version;
+    await dispatcher("POST", `/dispatch/tasks/${t.id}/actions`, { action: "PICK_UP", version: await version() });
+    await dispatcher("POST", `/dispatch/tasks/${t.id}/actions`, { action: "COMPLETE_DELIVERY", version: await version() });
+    const at = (p: { lat: number; lng: number }, s: number) => dispatcher("POST", `/dispatch/drivers/${sami}/locations`, { points: [{ ...p, recordedAt: new Date(Date.now() + s * 1000).toISOString() }] });
+    type Row = { driver: { id: string }; status: string; returning: boolean };
+    const row = async (id: string) => (await dispatcher<Row[]>("GET", `/dispatch/branches/${seed.branchA.id}/drivers`)).find((d) => d.driver.id === id)!;
+
+    await at(east2, 1);
+    expect(await row(sami)).toMatchObject({ status: "available", returning: true });
+    await at(branch, 2);
+    expect(await row(sami)).toMatchObject({ status: "available", returning: false });
+    // Waiting at the branch without a finished run is just free.
+    expect(await row(drivers.Ahmed!)).toMatchObject({ returning: false });
+  });
+
   it("needs dispatch access to the branch", async () => {
     expect(await status(dispatcher("GET", `/dispatch/branches/${seed.branchB.id}/map/points`))).toBe(403);
   });

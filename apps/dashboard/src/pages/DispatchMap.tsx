@@ -3,21 +3,24 @@ import { Popover, useStored } from "../ui";
 import { lang, t } from "../i18n";
 import { loadBasemap, type Basemap, type MapSetup } from "./dispatchBasemap";
 import { withPositions, type Positions } from "./dispatchLive";
-import { carrying, initials, mapDriverState, mapFocus, plot, type DispatchDriver, type DispatchTask, type DriverStatus, type MapPoints, type PlotPoint } from "./dispatchModel";
+import { carrying, driverActivity, initials, mapDriverState, mapFocus, plot, type DispatchDriver, type DispatchTask, type DriverActivity, type MapPoints, type PlotPoint } from "./dispatchModel";
 import { orderRef } from "./DispatchQueue";
 
-/** A small sign next to a driver's initials, so the fleet reads at a glance; available drivers need none. */
-const GLYPH: Partial<Record<DriverStatus, string>> = { reserved: "•", at_pickup: "↓", on_run: "→", on_break: "⏸", gps_stale: "!" };
-
-const STATUS_LABEL: Record<DriverStatus, string> = {
-  available: "Available",
-  reserved: "Reserved",
-  at_pickup: "At pickup",
-  on_run: "On a run",
-  on_break: "On break",
-  unavailable: "Off shift",
-  gps_stale: "No recent location",
+/**
+ * What each driver marker says (Omar, 2026-10-27): idle, on an order or on the way back, by colour
+ * and a small sign beside the initials, so the fleet reads at a glance. Idle drivers get a dot.
+ */
+const ACTIVITY: Record<DriverActivity, { label: string; glyph?: string }> = {
+  idle: { label: "Idle" },
+  picking_up: { label: "Picking up", glyph: "↓" },
+  delivering: { label: "Delivering", glyph: "→" },
+  returning: { label: "Returning", glyph: "↩" },
+  on_break: { label: "On break", glyph: "‖" },
+  gps_stale: { label: "No recent location", glyph: "!" },
+  off: { label: "Off shift" },
 };
+/** The order the key lists them in. */
+const KEY: DriverActivity[] = ["idle", "picking_up", "delivering", "returning", "on_break", "gps_stale"];
 
 /** Why there are no drivers on the map: each means something different to a dispatcher. */
 const EMPTY_FLEET = {
@@ -162,6 +165,7 @@ export function DispatchMap(props: {
   const dim = (set: keyof NonNullable<typeof focus>, id: string) => (focus && !focus[set].has(id) ? " dim" : "");
   const taskOf = new Map(tasks.map((x) => [x.task.id, x]));
   const unplaced = drivers.filter((d) => d.shift && !d.location).length;
+  const shown = KEY.filter((a) => placed.some((d) => driverActivity(d) === a));
   const fleetState = mapDriverState(drivers);
   const homeless = !points.branches.some((b) => b.id === branchId);
 
@@ -221,20 +225,23 @@ export function DispatchMap(props: {
         {placed.map((d) => {
           const p = where.get(`d:${d.driver.id}`)!;
           const load = carrying(points, d.driver.id);
-          const glyph = load > 0 ? `•${load}` : GLYPH[d.status];
+          const activity = driverActivity(d);
+          const { label, glyph } = ACTIVITY[activity];
+          // More than one order on board shows how many ("→2").
+          const sign = glyph && load > 1 && (activity === "delivering" || activity === "picking_up") ? `${glyph}${load}` : glyph;
           return (
             <button
               key={d.driver.id}
               type="button"
-              className={`ld-marker status-${d.status}${selection?.kind === "driver" && selection.id === d.driver.id ? " selected" : ""}${dim("drivers", d.driver.id)}`}
+              className={`ld-marker activity-${activity}${selection?.kind === "driver" && selection.id === d.driver.id ? " selected" : ""}${dim("drivers", d.driver.id)}`}
               // Positions are geography: they don't mirror in Arabic.
               style={{ left: `${p.x}%`, top: `${p.y}%` }}
-              title={`${d.name} · ${t(STATUS_LABEL[d.status])}`}
-              aria-label={`${d.name} · ${t(STATUS_LABEL[d.status])}`}
+              title={`${d.name} · ${t(label)}`}
+              aria-label={`${d.name} · ${t(label)}`}
               onClick={() => onSelect({ kind: "driver", id: d.driver.id })}
             >
               <span className="ld-marker-initials">{initials(d.name)}</span>
-              {glyph && <span className="ld-marker-glyph">{glyph}</span>}
+              {sign && <span className="ld-marker-glyph">{sign}</span>}
             </button>
           );
         })}
@@ -245,11 +252,27 @@ export function DispatchMap(props: {
           </p>
         )}
       </div>
-      {/* The key explains run lines, so it waits until there are some. */}
-      {points.runs.length > 0 && (
+      {/* The key explains what's on the map: the drivers' states shown, and run lines once there are some. */}
+      {(points.runs.length > 0 || shown.length > 0) && (
         <div className="ld-map-legend muted small">
-          <span className="ld-legend-line committed" aria-hidden="true" /> {t("Given to the driver")}
-          <span className="ld-legend-line planned" aria-hidden="true" /> {t("Planned, not sent yet")}
+          {shown.map((a) => (
+            <span key={a} className="ld-legend-driver">
+              <span className={`ld-legend-chip activity-${a}`} aria-hidden="true">
+                {ACTIVITY[a].glyph}
+              </span>
+              {t(ACTIVITY[a].label)}
+            </span>
+          ))}
+          {points.runs.length > 0 && (
+            <>
+              <span className="ld-legend-run">
+                <span className="ld-legend-line committed" aria-hidden="true" /> {t("Given to the driver")}
+              </span>
+              <span className="ld-legend-run">
+                <span className="ld-legend-line planned" aria-hidden="true" /> {t("Planned, not sent yet")}
+              </span>
+            </>
+          )}
           {unplaced > 0 && fleetState !== "waiting_for_location" && <span className="ld-map-note">{t("{n} on shift without a location yet", { n: unplaced })}</span>}
         </div>
       )}
