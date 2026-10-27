@@ -355,9 +355,17 @@ export async function acceptPosImport(db: Db, jobId: string, body: PosAcceptBody
     const wantNew = body.create ? new Set(body.create) : new Set(preview.items.filter((i) => i.create).map((i) => i.code));
     const newItems = preview.items.filter((i) => wantNew.has(i.code) && i.role === "dish" && !linkedCodes.has(i.code));
     const createdIds = new Map<string, string>();
+    const sections = await tx.select().from(categories).where(and(eq(categories.brandId, brandId), isNull(categories.archivedAt)));
+    const sectionKey = (ar: string, en: string) => normalizeArabic(ar) || en.trim().toLowerCase();
+    // Sections named like a POS category but missing their English name (an earlier import) get it from the POS.
+    const englishFor = new Map(preview.items.filter((i) => i.categoryName.trim() && i.categoryNameEn?.trim()).map((i) => [normalizeArabic(i.categoryName), i.categoryNameEn!.trim()]));
+    for (const c of sections) {
+      const en = !c.nameEn.trim() ? englishFor.get(normalizeArabic(c.nameAr)) : undefined;
+      if (!en) continue;
+      await tx.update(categories).set({ nameEn: en }).where(eq(categories.id, c.id));
+      c.nameEn = en;
+    }
     if (newItems.length) {
-      const sections = await tx.select().from(categories).where(and(eq(categories.brandId, brandId), isNull(categories.archivedAt)));
-      const sectionKey = (ar: string, en: string) => normalizeArabic(ar) || en.trim().toLowerCase();
       const sectionIds = new Map(sections.map((c) => [sectionKey(c.nameAr, c.nameEn), c.id]));
       let sectionSort = Math.max(-1, ...sections.map((c) => c.sort)) + 1;
       const placed = sections.length ? await tx.select().from(placements).where(inArray(placements.categoryId, sections.map((c) => c.id))) : [];

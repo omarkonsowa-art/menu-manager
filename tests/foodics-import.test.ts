@@ -145,7 +145,7 @@ describe("Foodics import with modifiers", () => {
 
 describe("Foodics first import into an empty brand", () => {
   const files = { products: "foodics-sample.csv", categories: "foodics-categories.csv", modifiers: "foodics-modifiers.csv", modifierOptions: "foodics-modifier-options.csv", productModifiers: "foodics-product-modifiers.csv" };
-  type Full = { products: { id: string; name: { en: string; ar: string }; price: number | null; optionGroups: { name: { en: string }; min?: number | null; max?: number | null; options: unknown[] }[] }[]; categories: { name: { en: string; ar: string }; productIds: string[] }[] };
+  type Full = { products: { id: string; name: { en: string; ar: string }; price: number | null; optionGroups: { name: { en: string }; min?: number | null; max?: number | null; options: unknown[] }[] }[]; categories: { id: string; name: { en: string; ar: string }; productIds: string[] }[] };
   let brandId: string;
   let branchIds: string[];
   let photo: { productId: string; url: string };
@@ -194,7 +194,8 @@ describe("Foodics first import into an empty brand", () => {
     const channel = await owner<{ rows: { productId: string; optionId: string; prices: Record<string, number> }[] }>("GET", `/branches/${branchIds[0]}/channel-prices`);
     expect(channel.rows.find((x) => x.productId === plus.id && !x.optionId)!.prices.breadfast).toBe(39500);
     expect(plus.optionGroups.find((g) => g.name.en === "Sandwich")).toMatchObject({ min: 4, max: 4 });
-    // Every dish sits in a section named like its Foodics category.
+    // Every dish sits in a section named like its Foodics category, in both languages.
+    expect(catalog.categories.find((c) => c.name.ar === "ساندوتشات")!.name.en).toBe("Sandwiches");
     const placed = new Set(catalog.categories.flatMap((c) => c.productIds));
     expect(catalog.products.every((p) => placed.has(p.id))).toBe(true);
     for (const b of branchIds) {
@@ -204,6 +205,9 @@ describe("Foodics first import into an empty brand", () => {
   });
 
   it("only offers what's new the next time, and never adds a dish twice", async () => {
+    // A section an earlier import left without its English name gets it back.
+    const drinks = (await owner<Full>("GET", `/brands/${brandId}/catalog`)).categories.find((c) => c.name.ar === "مشروبات")!;
+    await owner("PATCH", `/categories/${drinks.id}`, { nameEn: "" });
     job = await upload();
     const proposed = job.preview.items.filter((i) => i.create).map((i) => i.code);
     expect(proposed).toEqual([skipped]);
@@ -213,6 +217,7 @@ describe("Foodics first import into an empty brand", () => {
     expect(r).toMatchObject({ created: 1, groupsAdded: 0 });
     const catalog = await owner<Full>("GET", `/brands/${brandId}/catalog`);
     expect(catalog.products.filter((p) => p.name.ar === "شويبس جولد خوخ")).toHaveLength(1);
+    expect(catalog.categories.find((c) => c.id === drinks.id)!.name.en).toBe("Drinks");
   });
 
   it("hands the dashboard a Foodics photo, and nothing from anywhere else", async () => {
