@@ -279,6 +279,16 @@ export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData,
     `</div>`;
 }
 
+/**
+ * A section's cover: the image picked for it in Menu Design, else its first dish photo, else a band
+ * in the brand's tile color, so "Cover images" never looks like plain headings.
+ */
+function coverHTML(picked: string | undefined, items: SnapshotProduct[], title: string): string {
+  const first = items.find((p) => p.photo || p.imageUrl);
+  const url = cssUrl(picked) ?? cssUrl(first?.photo ? photoSrc(first.photo) : first?.imageUrl);
+  return `<div class="cover"${url ? ` style="background-image:${esc(url)}"` : ""}>${title}</div>`;
+}
+
 export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: Date): string {
   let shown = 0;
   const html = view.categories
@@ -286,8 +296,8 @@ export function sectionsHTML(data: MenuData, lang: Locale, view: MenuView, at: D
       const items = c.productIds.map((id) => data.products[id]).filter((p): p is SnapshotProduct => !!p);
       if (!items.length) return "";
       const title = `<h2>${say(c.name, lang)}</h2>`;
-      const cover = data.brand.design?.layout.sections === "covers" ? cssUrl(data.brand.design.branding.sectionCovers[c.id]) : null;
-      return `<section id="${esc(c.id)}" class="cat" data-category-id="${esc(c.id)}">${cover ? `<div class="cover" style="background-image:${esc(cover)}">${title}</div>` : title}` +
+      const head = data.brand.design?.layout.sections === "covers" ? coverHTML(data.brand.design.branding.sectionCovers[c.id], items, title) : title;
+      return `<section id="${esc(c.id)}" class="cat" data-category-id="${esc(c.id)}">${head}` +
         items.map((p) => dishRow(p, c, data, lang, priceShown(p, at, view.timezone), shown++ < EAGER_DISHES)).join("") +
         `</section>`;
     })

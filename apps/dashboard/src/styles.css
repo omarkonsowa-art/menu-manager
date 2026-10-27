@@ -1353,6 +1353,9 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .image-field > label { flex: 1 1 260px; }
 .image-chosen { display: inline-flex; align-items: center; gap: 10px; }
 .image-chosen img { width: 64px; height: 40px; object-fit: cover; border-radius: 4px; }
+.cover-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.cover-list > li { align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.cover-name { flex: 1 1 160px; }
 
 /* Your account: sign-in settings and email notifications side by side, one column on small screens. */
 .account-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; align-items: start; }

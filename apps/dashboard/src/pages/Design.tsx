@@ -12,6 +12,7 @@ import { ContactLinksCard, MenuFooterCard } from "./DesignContact";
 import { DesignHistory, type DesignVersion } from "./DesignHistory";
 import { DesignSchedules } from "./DesignSchedules";
 import { SurfaceCard } from "./DesignSurface";
+import { SectionCoversCard } from "./DesignCovers";
 import { LayoutPick } from "./DesignLayoutPick";
 import { GuestFeaturesCard } from "./DesignFeatures";
 import { MediaLibraryCard } from "./MediaLibrary";
@@ -398,6 +399,7 @@ export function Design() {
                 <span className="muted small">{t("Space between dishes and sections. Compact suits long casual menus; spacious suits short premium ones.")}</span>
               </div>
             </section>
+            {draft.layout.sections === "covers" && <SectionCoversCard brandId={brandId!} draft={draft} setBranding={setBranding} />}
             </>
           )}
           {tab === "typography" && (

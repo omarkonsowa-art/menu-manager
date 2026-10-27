@@ -199,6 +199,28 @@ describe("the draft design", () => {
     await owner("PATCH", `/brands/${seed.brandId}/design`, { revision: saved.revision, branding: { logo: null } });
   });
 
+  it("draws a cover on every section with Cover images: the picked one, else the first dish photo, else a plain band", () => {
+    const snap = live(seed.branchA.id);
+    const cats = snap.categories.filter((c) => c.productIds.some((id) => snap.products[id]));
+    const [picked, fromDish, bare] = cats;
+    for (const id of [...fromDish!.productIds, ...bare!.productIds]) {
+      const p = snap.products[id];
+      if (p) Object.assign(p, { photo: null, imageUrl: null });
+    }
+    const first = snap.products[fromDish!.productIds.find((id) => snap.products[id])!]!;
+    first.imageUrl = "https://cdn.test/dish.jpg";
+    const branding = { ...snap.brand.design!.branding, sectionCovers: { [picked!.id]: "https://cdn.test/cover.jpg" } };
+    snap.brand.design = { ...snap.brand.design!, layout: { ...snap.brand.design!.layout, sections: "covers" }, branding };
+    const page = renderMenu(snap, "en", "qr");
+    const head = (id: string) => new RegExp(`<section id="${id}"[^>]*>(<div class="cover"[^>]*>)`).exec(page)?.[1];
+    expect(head(picked!.id)).toContain("https://cdn.test/cover.jpg");
+    expect(head(fromDish!.id)).toContain("https://cdn.test/dish.jpg");
+    expect(head(bare!.id)).toBe('<div class="cover">');
+    // Plain headings: no covers at all.
+    snap.brand.design = { ...snap.brand.design, layout: { ...snap.brand.design.layout, sections: "plain" } };
+    expect(renderMenu(snap, "en", "qr")).not.toContain('class="cover"');
+  });
+
   it("keeps contact links and footer lines, drops cleared links, and shows them at the end of the menu", async () => {
     const d = await design();
     expect((await raw("owner", "PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { links: { style: "loud" } } })).status).toBe(400);
