@@ -9,6 +9,7 @@ import { ExceptionRow } from "./DispatchExceptions";
 import { exceptionsFor, lateBy } from "./dispatchExceptions";
 import { CrumbMark, CrumbRecommends } from "./DispatchRecommend";
 import type { BatchProposal } from "./dispatchRecommend";
+import { dropOn } from "./dispatchSearch";
 
 /** Mirrors PIN_MAX_ATTEMPTS in @crumb/dispatch: past it, only a dispatcher can finish the order. */
 const PIN_MAX_ATTEMPTS = 5;
@@ -453,7 +454,7 @@ function DriverPanel({ d, runs, exceptions, tasks, picked, branchId, now, act, o
       )}
       {act.mayAssign && picked.length > 0 && isFree(d) && (
         <Block title={t("Picked orders")}>
-          <button className="primary small-button" disabled={act.busy} onClick={() => act.assign(d.driver.id, picked)}>
+          <button className="primary small-button" data-shortcut="assign" disabled={act.busy} onClick={() => act.assign(d.driver.id, picked)}>
             {act.assigning === d.driver.id ? t("Assigning…") : tn(picked.length, "Assign {n} order", "Assign {n} orders")}
           </button>
         </Block>
@@ -471,6 +472,8 @@ function Overview({
   now,
   act,
   mayManageDrivers,
+  dragging,
+  onDropOrder,
 }: {
   data: PanelData;
   picked: string[];
@@ -479,6 +482,8 @@ function Overview({
   now: Date;
   act: PanelActions;
   mayManageDrivers: boolean;
+  dragging: string | null;
+  onDropOrder: (driverId: string, taskId: string) => void;
 }) {
   const unhappy = data.feedback.filter((f) => f.rating !== "great");
   const onShift = data.drivers.filter((d) => d.shift);
@@ -522,9 +527,9 @@ function Overview({
         ) : !onShift.length ? (
           <p className="muted small">{t("No drivers currently on shift.")}</p>
         ) : (
-          <ul className="plain-list ld-choices">
+          <ul className={`plain-list ld-choices${dragging ? " dropping" : ""}`}>
             {onShift.map((d) => (
-              <li key={d.driver.id}>
+              <li key={d.driver.id} className={dragging ? "drop-target" : undefined} {...dropOn(d.driver.id, onDropOrder)}>
                 <span>{d.name}</span>
                 <span className={`ld-status status-${d.status}`}>{t(d.returning && d.status === "available" ? "Returning" : DRIVER_LABEL[d.status])}</span>
               </li>
@@ -605,8 +610,11 @@ export function DispatchPanel(props: {
   onFold: (folded: boolean) => void;
   onClose: () => void;
   onSelect: (s: Selection) => void;
+  /** The order being dragged, if any, and where it lands when dropped on a driver. */
+  dragging: string | null;
+  onDropOrder: (driverId: string, taskId: string) => void;
 }) {
-  const { data, selection, picked, branchId, branchName, now, act, mayManageDrivers, folded, onFold, onClose, onSelect } = props;
+  const { data, selection, picked, branchId, branchName, now, act, mayManageDrivers, folded, onFold, onClose, onSelect, dragging, onDropOrder } = props;
   const run = selection?.kind === "run" ? selection.id : null;
   const order = selection?.kind === "order" ? data.tasks.find((x) => x.task.id === selection.id) : undefined;
   const driver = selection?.kind === "driver" ? data.drivers.find((d) => d.driver.id === selection.id) : undefined;
@@ -664,7 +672,7 @@ export function DispatchPanel(props: {
           onSelectOrder={(id) => onSelect({ kind: "order", id })}
         />
       ) : (
-        <Overview data={data} picked={picked} branchId={branchId} branchName={branchName} now={now} act={act} mayManageDrivers={mayManageDrivers} />
+        <Overview data={data} picked={picked} branchId={branchId} branchName={branchName} now={now} act={act} mayManageDrivers={mayManageDrivers} dragging={dragging} onDropOrder={onDropOrder} />
       )}
     </aside>
   );

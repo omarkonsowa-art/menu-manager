@@ -5,6 +5,7 @@ import { loadBasemap, type Basemap, type MapSetup } from "./dispatchBasemap";
 import { withPositions, type Positions } from "./dispatchLive";
 import { carrying, driverActivity, initials, mapDriverState, mapFocus, plot, type DispatchDriver, type DispatchTask, type DriverActivity, type MapPoints, type PlotPoint, type Selection } from "./dispatchModel";
 import { orderRef } from "./DispatchQueue";
+import { dropOn } from "./dispatchSearch";
 
 /**
  * What each driver marker says (Omar, 2026-10-27): idle, on an order or on the way back, by colour
@@ -147,8 +148,11 @@ export function DispatchMap(props: {
   branchName: (id: string) => string;
   selection: Selection;
   onSelect: (s: { kind: "order" | "driver"; id: string }) => void;
+  /** The order being dragged, if any: drivers light up as places to drop it. */
+  dragging: string | null;
+  onDropOrder: (driverId: string, taskId: string) => void;
 }) {
-  const { setup, points, tasks, branchId, branchName, selection, onSelect } = props;
+  const { setup, points, tasks, branchId, branchName, selection, onSelect, dragging, onDropOrder } = props;
   const gps = useSyncExternalStore(props.positions.subscribe, props.positions.get);
   const drivers = withPositions(props.drivers, gps);
   const placed = drivers.filter((d) => d.shift && d.location);
@@ -232,12 +236,13 @@ export function DispatchMap(props: {
             <button
               key={d.driver.id}
               type="button"
-              className={`ld-marker activity-${activity}${selection?.kind === "driver" && selection.id === d.driver.id ? " selected" : ""}${dim("drivers", d.driver.id)}`}
+              className={`ld-marker activity-${activity}${selection?.kind === "driver" && selection.id === d.driver.id ? " selected" : ""}${dragging ? " drop-target" : dim("drivers", d.driver.id)}`}
               // Positions are geography: they don't mirror in Arabic.
               style={{ left: `${p.x}%`, top: `${p.y}%` }}
               title={`${d.name} · ${t(label)}`}
               aria-label={`${d.name} · ${t(label)}`}
               onClick={() => onSelect({ kind: "driver", id: d.driver.id })}
+              {...dropOn(d.driver.id, onDropOrder)}
             >
               <span className="ld-marker-initials">{initials(d.name)}</span>
               {sign && <span className="ld-marker-glyph">{sign}</span>}

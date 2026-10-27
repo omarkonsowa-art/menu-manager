@@ -13,6 +13,7 @@ import type { MapSetup } from "./dispatchBasemap";
 import { assignConflict, createPositions, createRefresher, isStale, positionFrom, type Positions } from "./dispatchLive";
 import { alertLevel, fleetSummary, type DispatchDriver, type DispatchException, type DispatchTask, type MapPoints } from "./dispatchModel";
 import { bestPairs, type Batches } from "./dispatchRecommend";
+import { ConsoleSearch, DropPreview, isTyping, ShortcutHelp } from "./DispatchSearch";
 
 export type { DispatchDriver, DispatchTask } from "./dispatchModel";
 
@@ -246,20 +247,40 @@ export function Dispatch() {
   };
   // The exception drawer, over the map; E opens and closes it.
   const [drawer, setDrawer] = useState(false);
-  const drawerOpen = useRef(drawer);
-  drawerOpen.current = drawer;
+  // An order dragged from the queue, and the one dropped on a driver waiting for Confirm.
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [drop, setDrop] = useState<{ taskId: string; driverId: string } | null>(null);
+  const [help, setHelp] = useState(false);
+  const overlays = useRef({ drawer, drop, help });
+  overlays.current = { drawer, drop, help };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName));
+      const plain = !isTyping(e) && !e.metaKey && !e.ctrlKey && !e.altKey;
       if (e.key === "Escape") {
-        // Escape closes the drawer first, then clears the selection.
-        if (drawerOpen.current) setDrawer(false);
+        // Escape closes what's open over the map first, then clears the selection.
+        const open = overlays.current;
+        if (open.drop) setDrop(null);
+        else if (open.help) setHelp(false);
+        else if (open.drawer) setDrawer(false);
         else clear();
-      } else if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "e" || e.key === "E")) setDrawer((open) => !open);
+      } else if (plain && (e.key === "e" || e.key === "E")) setDrawer((o) => !o);
+      else if (plain && e.key === "?") setHelp((o) => !o);
+      else if (plain && (e.key === "a" || e.key === "A")) {
+        // A goes to the panel's Approve; Enter then sends it, so nothing is assigned by one stray key.
+        const button = document.querySelector<HTMLButtonElement>('.ld-panel [data-shortcut="assign"]:not(:disabled)');
+        if (!button) return;
+        e.preventDefault();
+        button.scrollIntoView({ block: "nearest" });
+        button.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [clear]);
+  useEffect(() => {
+    setDrop(null);
+    setDragging(null);
+  }, [branchId]);
 
   if (!data) return error ? <Notice kind="error">{error}</Notice> : <Loading />;
 
@@ -358,6 +379,13 @@ export function Dispatch() {
   const fleet = fleetSummary(data.tasks, data.drivers, now, data.points.runs);
   const connection = live ? "live" : online ? "reconnecting" : "offline";
   const showExceptions = () => setDrawer((open) => !open);
+  /** An order let go on a driver: Crumb judges it first, and the order is selected so its details sit beside the judgement. */
+  const dropOrder = (driverId: string, taskId: string) => {
+    setDragging(null);
+    setDrawer(false);
+    setDrop({ taskId, driverId });
+    select({ kind: "order", id: taskId });
+  };
   /** Who or what an exception is about, in the drawer: the order's number and the driver's name. */
   const subjectOf = (e: DispatchException) => {
     const x = e.deliveryTaskId ? data.tasks.find((y) => y.task.id === e.deliveryTaskId) : undefined;
@@ -381,7 +409,11 @@ export function Dispatch() {
           {/* Busy, Critical and Rush come with rush mode; until then the branch runs normally. */}
           <span className="ld-condition">{t("Normal")}</span>
         </span>
+        <ConsoleSearch branchId={branchId} tasks={data.tasks} drivers={data.drivers} onPick={select} />
         <span className="spacer" />
+        <button type="button" className="ghost icon-button ld-help" onClick={() => setHelp((o) => !o)} aria-expanded={help} title={t("Keyboard shortcuts (?)")} aria-label={t("Keyboard shortcuts")}>
+          ?
+        </button>
         <button type="button" className={`ld-alerts alerts-${alerts}`} onClick={showExceptions} aria-expanded={drawer} title={t("Exceptions (E)")}>
           <span aria-hidden="true">⚠</span> {t("Exceptions")} <strong>{openExceptions}</strong>
         </button>
@@ -435,6 +467,7 @@ export function Dispatch() {
           canPick={(x) => mayAssign && x.task.deliveryState === "planning"}
           onSelect={(id) => select({ kind: "order", id })}
           onPick={togglePick}
+          onDrag={setDragging}
         />
         <DispatchMap
           setup={mapSetup.data}
@@ -450,7 +483,11 @@ export function Dispatch() {
           }}
           selection={selection}
           onSelect={select}
+          dragging={dragging}
+          onDropOrder={dropOrder}
         />
+        {drop && <DropPreview key={`${drop.taskId}:${drop.driverId}`} taskId={drop.taskId} driverId={drop.driverId} tasks={data.tasks} drivers={data.drivers} runs={data.points.runs} act={act} onClose={() => setDrop(null)} />}
+        {help && <ShortcutHelp onClose={() => setHelp(false)} />}
         {drawer && (
           <ExceptionDrawer
             exceptions={data.exceptions}
@@ -477,6 +514,8 @@ export function Dispatch() {
           onFold={fold}
           onClose={clear}
           onSelect={select}
+          dragging={dragging}
+          onDropOrder={dropOrder}
         />
       </div>
 

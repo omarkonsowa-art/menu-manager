@@ -5,7 +5,7 @@ import { money, useLoad } from "../ui";
 import { clock, type PanelActions } from "./DispatchPanel";
 import { orderRef } from "./DispatchQueue";
 import type { DispatchDriver, DispatchTask } from "./dispatchModel";
-import { impact, isEditable, judge, moveStop, type Leg, type RunDetail, type Sequence } from "./dispatchRun";
+import { impact, isEditable, judge, moveStop, placeStop, type Leg, type RunDetail, type Sequence } from "./dispatchRun";
 
 const STATE_LABEL: Record<RunDetail["run"]["state"], string> = {
   draft: "Planned, not sent yet",
@@ -14,6 +14,9 @@ const STATE_LABEL: Record<RunDetail["run"]["state"], string> = {
   completed: "Completed",
   cancelled: "Cancelled",
 };
+
+/** A stop being dragged within the route editor, kept apart from orders dragged onto drivers. */
+const STOP_TYPE = "application/x-crumb-stop";
 
 /** "+7 min" later or "−5 min" earlier. */
 const shift = (n: number) => (n > 0 ? t("+{n} min", { n }) : t("−{n} min", { n: -n }));
@@ -32,6 +35,8 @@ export function RunPanel({ runId, stamp, tasks, drivers, branchName, act, onSele
   // Only planned runs have a sequence to compare; a run under way shows its stops alone.
   const seq = useLoad(() => (state && isEditable(state) ? get<Sequence>(`/dispatch/runs/${encodeURIComponent(runId)}/sequence`) : Promise.resolve(null)), [runId, stamp, state]);
   const [draft, setDraft] = useState<string[] | null>(null);
+  // The stop being dragged to a new place, by its position in the order.
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
   // A new version of the run (saved here or changed elsewhere) starts the editor over.
   const version = detail.data?.run.version;
   useEffect(() => setDraft(null), [version]);
@@ -106,7 +111,30 @@ export function RunPanel({ runId, stamp, tasks, drivers, branchName, act, onSele
             const up = editable ? moveStop(order, stops, i, -1) : null;
             const down = editable ? moveStop(order, stops, i, 1) : null;
             return (
-              <li key={id} className={`ld-stop stop-${s.kind}${s.completedAt ? " done" : ""}`}>
+              <li
+                key={id}
+                className={`ld-stop stop-${s.kind}${s.completedAt ? " done" : ""}${dragFrom === i ? " dragging" : ""}${dragFrom !== null && dragFrom !== i && placeStop(order, stops, dragFrom, i) ? " drop-target" : ""}`}
+                // Dragging a stop is the quick way; ↑ and ↓ do the same from the keyboard.
+                draggable={editable && !s.completedAt && !act.busy}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(STOP_TYPE, id);
+                  e.dataTransfer.effectAllowed = "move";
+                  setDragFrom(i);
+                }}
+                onDragEnd={() => setDragFrom(null)}
+                onDragOver={(e) => {
+                  if (dragFrom === null || !placeStop(order, stops, dragFrom, i)) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                }}
+                onDrop={(e) => {
+                  const next = dragFrom === null ? null : placeStop(order, stops, dragFrom, i);
+                  setDragFrom(null);
+                  if (!next) return;
+                  e.preventDefault();
+                  setDraft(next);
+                }}
+              >
                 <span className="ld-stop-mark" aria-hidden="true" />
                 <span className="ld-stop-what">
                   {s.kind === "pickup" ? (
