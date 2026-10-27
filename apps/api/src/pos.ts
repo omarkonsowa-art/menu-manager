@@ -127,7 +127,8 @@ export async function fetchPosPhoto(raw: string, fetchImpl: typeof fetch = fetch
   if (!isPosPhotoUrl(raw)) throw new HTTPException(400, { message: "Only photos stored by Foodics can be copied." });
   let res: Response;
   try {
-    res = await fetchImpl(raw, { redirect: "error" });
+    // Workers only support "follow" and "manual"; a redirect comes back as a 3xx and is refused below, so only the Foodics link itself is fetched.
+    res = await fetchImpl(raw, { redirect: "manual" });
   } catch {
     throw new HTTPException(502, { message: "Couldn't reach the Foodics photo." });
   }

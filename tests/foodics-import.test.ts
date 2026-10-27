@@ -235,9 +235,11 @@ describe("Foodics first import into an empty brand", () => {
   it("hands the dashboard a Foodics photo, and nothing from anywhere else", async () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
     const asked: string[] = [];
+    const redirects: (string | undefined)[] = [];
     const photos = createApi({
       db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer: new MemoryMailer(), appBaseUrl: "http://app.local",
-      photoFetch: (async (url: string) => (asked.push(url), new Response(png))) as unknown as typeof fetch,
+      // Cloudflare Workers reject redirect: "error", so the fetch must ask for "manual".
+      photoFetch: (async (url: string, init?: RequestInit) => (asked.push(url), redirects.push(init?.redirect), url.endsWith("moved.jpg") ? new Response(null, { status: 302, headers: { location: "https://evil.example/a.jpg" } }) : new Response(png))) as unknown as typeof fetch,
     });
     const get = (url: string) => photos.request(`/api/products/${photo.productId}/pos-photo?url=${encodeURIComponent(url)}`, { headers: { authorization: `Bearer ${ownerToken}` } });
     const ok = await get(photo.url);
@@ -246,6 +248,9 @@ describe("Foodics first import into an empty brand", () => {
     expect(new Uint8Array(await ok.arrayBuffer())).toEqual(png);
     for (const bad of ["http://foodics-console-production.s3.eu-west-1.amazonaws.com/a.jpg", "https://evil.example/a.jpg", "https://169.254.169.254/latest", "https://foodics-x.s3.amazonaws.com.evil.example/a.jpg"]) expect((await get(bad)).status).toBe(400);
     expect(asked).toEqual([photo.url]);
+    expect(redirects).toEqual(["manual"]);
+    // A Foodics link that redirects elsewhere is refused, not followed.
+    expect((await get("https://foodics-console-production.s3.eu-west-1.amazonaws.com/moved.jpg")).status).toBe(502);
   });
 
   it("lists the photos still to copy later, so a copy cut short can be finished", async () => {
