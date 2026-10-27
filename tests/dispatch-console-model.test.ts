@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertLevel, carrying, fleetSummary, GROUPS, initials, mapDriverState, mapFocus, plot, type MapPoints, readyInMinutes, slaBar, sortSection, type DispatchDriver, type DispatchException, type DispatchTask } from "../apps/dashboard/src/pages/dispatchModel";
+import { alertLevel, carrying, driverActivity, fleetSummary, GROUPS, initials, mapDriverState, mapFocus, plot, type MapPoints, readyInMinutes, slaBar, sortSection, type DispatchDriver, type DispatchException, type DispatchTask } from "../apps/dashboard/src/pages/dispatchModel";
 
 /** Live Dispatch's queue order, SLA bar, fleet bar and map plot (vault: specs/Crumb Dispatch console layout). */
 const NOW = new Date("2026-10-26T20:00:00Z");
@@ -179,5 +179,18 @@ describe("Live Dispatch map focus", () => {
     expect([...f.tasks].sort()).toEqual(["a", "b"]);
     expect(f.drivers.has("karim")).toBe(false);
     expect(mapFocus(null, points, drivers, "br_1")).toBeNull();
+  });
+});
+
+describe("Driver markers", () => {
+  it("say whether a driver is idle, on an order or on the way back", () => {
+    expect(driverActivity(driver("a", "available"))).toBe("idle");
+    expect(driverActivity({ ...driver("a", "available"), returning: true })).toBe("returning");
+    expect(driverActivity(driver("a", "reserved"))).toBe("picking_up");
+    expect(driverActivity(driver("a", "at_pickup"))).toBe("picking_up");
+    expect(driverActivity(driver("a", "on_run"))).toBe("delivering");
+    expect(driverActivity(driver("a", "on_break"))).toBe("on_break");
+    expect(driverActivity(driver("a", "gps_stale"))).toBe("gps_stale");
+    expect(driverActivity(driver("a", "unavailable", false))).toBe("off");
   });
 });

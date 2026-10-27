@@ -44,6 +44,8 @@ export interface DispatchDriver {
   shift: { id: string; state: "on_shift" | "on_break"; branchId: string } | null;
   run: { id: string; state: string } | null;
   location?: { lat: number; lng: number; heading: number | null; recordedAt: string } | null;
+  /** Free, finished a run within the hour and not back at the branch yet (apps/api branchDrivers). */
+  returning?: boolean;
 }
 
 /** An open exception at the branch (apps/api/src/dispatch-exceptions.ts branchExceptions). */
@@ -122,6 +124,30 @@ export function slaBar(x: DispatchTask, now: Date): { done: number; warning: num
 
 /** A driver who can take an order now. One whose location has gone quiet still can; the console shows the warning. */
 export const isFree = (d: DispatchDriver) => d.status === "available" || (d.status === "gps_stale" && d.shift?.state === "on_shift" && !d.run);
+
+/**
+ * What a driver is doing, as their map marker shows it: waiting at the branch, collecting or carrying
+ * an order, or on the way back after one; or not working (break, stale GPS, off shift).
+ */
+export type DriverActivity = "idle" | "picking_up" | "delivering" | "returning" | "on_break" | "gps_stale" | "off";
+
+export function driverActivity(d: DispatchDriver): DriverActivity {
+  switch (d.status) {
+    case "on_run":
+      return "delivering";
+    case "at_pickup":
+    case "reserved":
+      return "picking_up";
+    case "on_break":
+      return "on_break";
+    case "gps_stale":
+      return "gps_stale";
+    case "unavailable":
+      return "off";
+    default:
+      return d.returning ? "returning" : "idle";
+  }
+}
 
 /** Driver is out with orders. */
 const isBusy = (d: DispatchDriver) => d.status === "on_run" || d.status === "at_pickup" || d.status === "reserved";

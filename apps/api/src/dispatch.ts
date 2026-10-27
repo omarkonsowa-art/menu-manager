@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { makeEvent, newId, type Actor, type CrumbEvent } from "@crumb/core";
-import { ASSIGNMENT, DELIVERY, KITCHEN, RUN, SHIFT, TransitionError, canTransition, driverStatus, isTerminal, predictedDeliveryAt, queueOf, readyWaitMinutes, rescueCause, slaSnapshot, slaStatus, transition, type DeliveryAction, type DeliveryState, type KitchenAction, type RunAction, type ShiftAction } from "@crumb/dispatch";
+import { ASSIGNMENT, DELIVERY, KITCHEN, RETURN_WINDOW_MS, RUN, SHIFT, TransitionError, canTransition, driverStatus, isReturning, isTerminal, predictedDeliveryAt, queueOf, readyWaitMinutes, rescueCause, slaSnapshot, slaStatus, transition, type DeliveryAction, type DeliveryState, type KitchenAction, type RunAction, type ShiftAction } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
 import { recordEvents } from "./events";
 import { createStaff } from "./staff";
@@ -9,7 +9,7 @@ import { checkDeliveryPin, pinAtPickup, withoutPin } from "./dispatch-pin";
 import { travelMinutes } from "./dispatch-travel";
 import { assertInternalFleet, driverBranches, pooledDriverIds, protectionWarning, settingValues } from "./dispatch-fleet";
 
-const { branches, brands, coreStaff, coreOrders, dispatchDrivers, dispatchDriverBranches, dispatchDriverLogins, dispatchDriverSessions, dispatchShifts, dispatchDriverLocations, dispatchDeliveryTasks, dispatchRuns, dispatchStops, dispatchAssignments, dispatchRouteVersions } = schema;
+const { branches, brands, coreStaff, coreOrders, coreBranchLocations, coreLocations, dispatchDrivers, dispatchDriverBranches, dispatchDriverLogins, dispatchDriverSessions, dispatchShifts, dispatchDriverLocations, dispatchDeliveryTasks, dispatchRuns, dispatchStops, dispatchAssignments, dispatchRouteVersions } = schema;
 
 /*
  * Crumb Dispatch phase 1 (vault: specs/Crumb Dispatch PRD, section 92): drivers, shifts, GPS,
@@ -670,7 +670,7 @@ export async function driverBranchId(db: Db, organizationId: string, driverId: s
 
 /**
  * Active drivers who may pick up from a branch (home, extra branch or sharing pool), with their open shift, committed run, last GPS
- * point and the map status derived from them.
+ * point and the map status derived from them; `returning` marks a free driver still on the way back from a run.
  */
 export async function branchDrivers(db: Db, organizationId: string, branchId: string, now = new Date()) {
   await branchOf(db, organizationId, branchId);
@@ -698,6 +698,20 @@ export async function branchDrivers(db: Db, organizationId: string, branchId: st
     .from(dispatchDriverLocations)
     .where(inArray(dispatchDriverLocations.driverId, ids))
     .orderBy(dispatchDriverLocations.driverId, desc(dispatchDriverLocations.recordedAt));
+  // For "on the way back": each driver's last run finished within the window, and where their shift's branch is.
+  const finished = await db
+    .select({ driverId: dispatchRuns.driverId, at: sql<Date>`max(${dispatchRuns.completedAt})`.mapWith((v) => new Date(v)) })
+    .from(dispatchRuns)
+    .where(and(inArray(dispatchRuns.driverId, ids), eq(dispatchRuns.state, "completed"), sql`${dispatchRuns.completedAt} > ${new Date(now.getTime() - RETURN_WINDOW_MS)}`))
+    .groupBy(dispatchRuns.driverId);
+  const shiftBranches = [...new Set(shifts.map((s) => s.branchId))];
+  const branchAt = shiftBranches.length
+    ? await db
+        .select({ branchId: coreBranchLocations.branchId, lat: coreLocations.lat, lng: coreLocations.lng })
+        .from(coreBranchLocations)
+        .innerJoin(coreLocations, eq(coreLocations.id, coreBranchLocations.locationId))
+        .where(inArray(coreBranchLocations.branchId, shiftBranches))
+    : [];
   return drivers.map(({ driver, name, phone }) => {
     const shift = shifts.find((s) => s.driverId === driver.id) ?? null;
     // An active run outranks one that's only locked.
@@ -705,6 +719,8 @@ export async function branchDrivers(db: Db, organizationId: string, branchId: st
     const run = mine.find((r) => r.state === "active") ?? mine[0] ?? null;
     const location = locations.find((l) => l.driverId === driver.id) ?? null;
     const status = driverStatus({ shift: shift?.state ?? null, run: run?.state ?? null, atPickup: !!run && atPickup.some((a) => a.runId === run.id), lastLocationAt: location?.recordedAt ?? null }, now);
-    return { driver, name, phone, status, shift, run, location: location && { lat: location.lat, lng: location.lng, heading: location.heading, recordedAt: location.recordedAt } };
+    const home = branchAt.find((b) => b.branchId === shift?.branchId && b.lat != null && b.lng != null);
+    const returning = isReturning({ status, lastRunCompletedAt: finished.find((f) => f.driverId === driver.id)?.at ?? null, location, branch: home ? { lat: home.lat!, lng: home.lng! } : null }, now);
+    return { driver, name, phone, status, returning, shift, run, location: location && { lat: location.lat, lng: location.lng, heading: location.heading, recordedAt: location.recordedAt } };
   });
 }

@@ -268,7 +268,7 @@ function DriverPanel({ d, picked, branchId, now, act }: { d: DispatchDriver; pic
     <>
       <header className="ld-panel-head">
         <h2>{d.name}</h2>
-        <span className={`ld-status status-${d.status}`}>{t(DRIVER_LABEL[d.status])}</span>
+        <span className={`ld-status status-${d.status}`}>{t(d.returning && d.status === "available" ? "Returning" : DRIVER_LABEL[d.status])}</span>
       </header>
       <Block title={t("Driver")}>
         {d.driver.vehicle && <Line label={t("Vehicle")}>{t(VEHICLE_LABEL[d.driver.vehicle] ?? d.driver.vehicle)}</Line>}
@@ -388,7 +388,7 @@ function Overview({
             {onShift.map((d) => (
               <li key={d.driver.id}>
                 <span>{d.name}</span>
-                <span className={`ld-status status-${d.status}`}>{t(DRIVER_LABEL[d.status])}</span>
+                <span className={`ld-status status-${d.status}`}>{t(d.returning && d.status === "available" ? "Returning" : DRIVER_LABEL[d.status])}</span>
               </li>
             ))}
           </ul>
