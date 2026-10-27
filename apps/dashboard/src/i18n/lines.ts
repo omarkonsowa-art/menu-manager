@@ -112,6 +112,7 @@ const LINES: Rule[] = [
   [/^Icon changed$/, () => "تغيّرت الأيقونة"],
   [/^Icon removed$/, () => "أُزيلت الأيقونة"],
   [/^Logo size or position changed$/, () => "تغيّر حجم الشعار أو مكانه"],
+  [/^Branch name size changed$/, () => "تغيّر حجم اسم الفرع"],
   [/^Section covers changed$/, () => "تغيّرت أغلفة الأقسام"],
   [/^Social links changed$/, () => "تغيّرت روابط التواصل الاجتماعي"],
   [/^Order or look of the contact links changed$/, () => "تغيّر ترتيب روابط التواصل أو شكلها"],

@@ -65,7 +65,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .wordmark .en{font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:var(--char-muted);font-weight:600}
 .skewer{margin-top:12px;width:100%;height:18px;display:block}
 .menus{font-size:11.5px;color:var(--char-muted);text-align:right;margin-top:2px}
-.branch{font-size:11.5px;color:var(--char-muted);opacity:.8;text-align:right;margin-top:6px;letter-spacing:.02em}
+.branch{font-size:var(--branch-size,11.5px);color:var(--char-muted);opacity:.8;text-align:right;margin-top:6px;letter-spacing:.02em}
 
 .lang{position:relative;isolation:isolate;display:inline-flex;border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:3px;gap:2px;color:inherit;flex:none;text-decoration:none}
 .lang .thumb{position:absolute;z-index:2;overflow:hidden;pointer-events:none;box-shadow:0 1px 3px rgba(0,0,0,.35);top:3px;bottom:3px;left:0;width:0;border-radius:999px;background:var(--on-char);transition:transform var(--toggle-time) var(--swap-ease),width var(--toggle-time) var(--swap-ease)}
@@ -248,7 +248,7 @@ body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.
 .app{background:var(--page-image,none) center/cover no-repeat fixed,var(--texture,none),var(--bg)}
 .primary,.ghost{border-radius:var(--button-radius,12px)}
 .dish-text{zoom:var(--type-scale,1)}.cat h2{zoom:calc(var(--type-scale,1)*var(--heading-scale,1))}.sheet h2{zoom:var(--heading-scale,1)}
-.wordmark{flex:1;align-items:var(--logo-align,flex-start)}.wordmark .logo{display:block;max-height:var(--logo-height,52px);max-width:min(240px,100%);object-fit:contain;padding:var(--logo-pad,0);box-sizing:content-box}.wordmark .logo.l{display:var(--logo-light,block)}.wordmark .logo.d{display:var(--logo-dark,none)}.wordmark .logo~.ar{margin-top:6px}
+.wordmark{flex:1;align-items:var(--logo-align,flex-start)}.wordmark .logo{display:block;height:var(--logo-height,52px);width:auto;max-width:100%;object-fit:contain;padding:var(--logo-pad,0);box-sizing:content-box}.wordmark .logo.l{display:var(--logo-light,block)}.wordmark .logo.d{display:var(--logo-dark,none)}.wordmark .logo~.ar{margin-top:6px}
 
 /* promo carousel */
 .promos{padding:16px 16px 4px}

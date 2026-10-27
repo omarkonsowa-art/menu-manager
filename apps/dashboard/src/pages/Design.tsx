@@ -1,7 +1,7 @@
 import { Select } from "../Select";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { arabicFontId, contrastChecks, DEFAULT_SIMPLE, type Components, derivePalettes, designTokens, fontById, fontsUrl, kitSwatches, type KitFonts, PALETTE_KEYS, type Palette, type SimpleColors } from "@menu/core";
+import { arabicFontId, contrastChecks, DEFAULT_SIMPLE, type Components, derivePalettes, designTokens, fontById, fontsUrl, kitSwatches, LOGO_HEIGHT, BRANCH_NAME_SIZE, type KitFonts, PALETTE_KEYS, type Palette, type SimpleColors } from "@menu/core";
 import { usePreviewPage } from "../guestPreview";
 import { ApiError, api, get, type Branding, type DesignDraft, type DesignLibrary, type BrandKitState, type DesignState, type DraftPreview, type Layout } from "../api";
 import { useOrg } from "../Shell";
@@ -404,6 +404,38 @@ export function Design() {
                   ))}
                 </div>
                 <span className="muted small">{t("Space between dishes and sections. Compact suits long casual menus; spacious suits short premium ones.")}</span>
+              </div>
+              {draft.layout.header !== "wordmark" && (
+                <div className="field-row">
+                  <span className="field-label">{t("Logo size")}</span>
+                  <input
+                    type="range"
+                    aria-label={t("Logo size")}
+                    min={LOGO_HEIGHT.min}
+                    max={LOGO_HEIGHT.max}
+                    step={4}
+                    value={draft.branding.logo?.height ?? LOGO_HEIGHT.default}
+                    onChange={(e) => {
+                      const height = Number(e.target.value);
+                      const { height: _, ...rest } = draft.branding.logo ?? {};
+                      setBranding({ logo: height === LOGO_HEIGHT.default ? rest : { ...rest, height } });
+                    }}
+                  />
+                  <span className="muted small">{t("{n}px tall. Position and clear space are under Brand Assets.", { n: draft.branding.logo?.height ?? LOGO_HEIGHT.default })}</span>
+                </div>
+              )}
+              <div className="field-row">
+                <span className="field-label">{t("Branch name size")}</span>
+                <input
+                  type="range"
+                  aria-label={t("Branch name size")}
+                  min={BRANCH_NAME_SIZE.min}
+                  max={BRANCH_NAME_SIZE.max}
+                  step={1}
+                  value={draft.branding.logo?.branchSize ?? 12}
+                  onChange={(e) => setBranding({ logo: { ...draft.branding.logo, branchSize: Number(e.target.value) } })}
+                />
+                <span className="muted small">{t("{n}px. The branch name shows under the header.", { n: draft.branding.logo?.branchSize ?? 11.5 })}</span>
               </div>
             </section>
             {draft.layout.sections === "covers" && <SectionCoversCard brandId={brandId!} draft={draft} setBranding={setBranding} />}

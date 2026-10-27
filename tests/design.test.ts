@@ -173,9 +173,10 @@ describe("the draft design", () => {
     const bad = (branding: unknown) => raw("owner", "PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding });
     expect((await bad({ logo: { darkUrl: "http://x.test/l.png" } })).status).toBe(400);
     expect((await bad({ logo: { height: 200 } })).status).toBe(400);
+    expect((await bad({ logo: { branchSize: 40 } })).status).toBe(400);
     expect((await bad({ logo: { align: "middle" } })).status).toBe(400);
     expect((await bad({ logo: { fit: "fill" } })).status).toBe(400);
-    const logo = { darkUrl: "https://cdn.test/dark.png", iconUrl: "https://cdn.test/icon.png", align: "center", height: 72, padding: 4 } as const;
+    const logo = { darkUrl: "https://cdn.test/dark.png", iconUrl: "https://cdn.test/icon.png", align: "center", height: 120, padding: 4, branchSize: 16 } as const;
     const saved = await owner<{ revision: number; design: { branding: Branding }; warnings?: string[] }>("PATCH", `/brands/${seed.brandId}/design`, { revision: d.revision, branding: { logo } });
     expect(saved.design.branding.logo).toEqual(logo);
 
@@ -192,7 +193,8 @@ describe("the draft design", () => {
     expect(page).toContain("--logo-light:block;--logo-dark:none");
     expect(snap.brand.design.branding.dark ? page.includes("--logo-light:none;--logo-dark:block") : true).toBe(true);
     expect(page).toContain("--logo-align:center");
-    expect(page).toContain("--logo-height:72px");
+    expect(page).toContain("--logo-height:120px");
+    expect(page).toContain("--branch-size:16px");
     // The brand name alone: no logo, no dark logo.
     snap.brand.design = { ...snap.brand.design, layout: { ...snap.brand.design.layout, header: "wordmark" } };
     expect(renderMenu(snap, "en", "qr")).not.toContain('class="logo');
