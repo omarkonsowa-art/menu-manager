@@ -178,3 +178,25 @@ button.link {
   margin: 0;
   font-weight: 600;
 }
+.gps {
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+.gps.sharing::before {
+  content: "● ";
+  color: var(--ok);
+}
+.gps.weak,
+.gps.unavailable {
+  color: var(--warn);
+  font-weight: 600;
+}
+.gps-needed {
+  border: 2px solid var(--danger);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.gps-needed p {
+  margin: 6px 0 0;
+}

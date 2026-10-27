@@ -1,12 +1,14 @@
 import { StrictMode, useCallback, useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { api, ApiError, type Branch, type Home, type ShiftAction } from "./api";
+import { useGps, type GpsState } from "./gps";
 import { initialLang, saveLang, translate, type Lang, type Phrase } from "./i18n";
 import "./styles.css";
 
 /*
  * Crumb Dispatch driver app (Driver App PRD): sign in with phone and PIN, then start a shift, take
- * a break and end it. One screen at a time, big buttons, little typing (PRD section 3).
+ * a break and end it. While they're on shift and working the phone shares its location. One screen
+ * at a time, big buttons, little typing (PRD section 3).
  */
 
 type T = (key: Phrase, vars?: Record<string, string>) => string;
@@ -73,7 +75,7 @@ function App() {
         ) : home === null ? (
           <SignIn t={t} onSignedIn={load} />
         ) : home.shift ? (
-          <OnShift t={t} lang={lang} home={home} onChange={setHome} />
+          <OnShift t={t} lang={lang} home={home} onChange={setHome} onReload={load} />
         ) : (
           <OffShift t={t} lang={lang} home={home} onChange={setHome} />
         )}
@@ -166,12 +168,28 @@ function OffShift({ t, lang, home, onChange }: { t: T; lang: Lang; home: Home; o
   );
 }
 
-function OnShift({ t, lang, home, onChange }: { t: T; lang: Lang; home: Home; onChange: (h: Home) => void }) {
+/** Location sharing, in a line. A missing permission gets the PRD's explanation (section 66). */
+function GpsLine({ t, state }: { t: T; state: GpsState }) {
+  if (state === "denied")
+    return (
+      <div className="gps-needed" role="alert">
+        <strong>{t("gpsNeeded")}</strong>
+        <p>{t("gpsWhy")}</p>
+        <p className="muted">{t("gpsHowTo")}</p>
+      </div>
+    );
+  const key: Record<Exclude<GpsState, "denied">, Phrase> = { starting: "gpsStarting", sharing: "gpsSharing", weak: "gpsWeak", unavailable: "gpsUnavailable" };
+  return <p className={`gps ${state}`}>{t(key[state])}</p>;
+}
+
+function OnShift({ t, lang, home, onChange, onReload }: { t: T; lang: Lang; home: Home; onChange: (h: Home) => void; onReload: () => Promise<void> }) {
   const shift = home.shift!;
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<Phrase | null>(null);
   const onBreak = shift.state === "on_break";
+  // Shared only while working: a break pauses it, ending the shift stops it.
+  const gps = useGps(!onBreak, () => void onReload());
   const since = new Date(shift.startedAt).toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-GB", { hour: "2-digit", minute: "2-digit" });
 
   const act = async (action: ShiftAction) => {
@@ -193,6 +211,7 @@ function OnShift({ t, lang, home, onChange }: { t: T; lang: Lang; home: Home; on
       <h1>{branchName(lang, home.branches.find((b) => b.id === shift.branchId))}</h1>
       <p className="muted">{t(onBreak ? "breakNote" : "waiting")}</p>
       <p className="muted">{t("since", { time: since })}</p>
+      {onBreak ? <p className="gps paused">{t("gpsPaused")}</p> : <GpsLine t={t} state={gps} />}
       {error && <p className="error">{t(error)}</p>}
       {confirming ? (
         <div className="confirm">
