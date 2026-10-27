@@ -1,5 +1,6 @@
 import { isActive, schedulesOverlap, type Schedule } from "./schedule";
-import { fromPriceOptions } from "./pricing";
+import { isRequired } from "./options";
+import { cheapestPrice } from "./pricing";
 import type { CatalogCategory, CatalogProduct, Localized, Minor, SnapshotOffer, SnapshotProduct } from "./types";
 
 /**
@@ -110,8 +111,18 @@ export function resolveOffers(
       };
       // Products with sizes are priced by size, so their sizes carry the offer instead of a base price.
       const hasSizes = product.optionGroups.some((g) => g.kind === "size" && g.options.length);
-      if (keys.has(`p:${productId}`) && !hasSizes) offer.base = tryPrice(product.displayPrice);
-      for (const g of product.optionGroups) for (const o of g.options) if (keys.has(`o:${o.id}`)) {
+      // A dish priced by its choices (a box with no price of its own) carries a whole-dish offer on
+      // its required choices. Only a percentage splits fairly across them.
+      const byChoices = !hasSizes && !product.displayPrice && product.optionGroups.some((g) => g.kind !== "size" && isRequired(g) && g.options.some((o) => o.price > 0));
+      const covered = new Set(keys);
+      if (keys.has(`p:${productId}`) && byChoices) {
+        if (promo.kind === "percent_off") {
+          for (const g of product.optionGroups) if (g.kind !== "size" && isRequired(g)) for (const o of g.options) if (o.price > 0) covered.add(`o:${o.id}`);
+        } else {
+          warnings.push({ promotionId: promo.id, productId, text: `${product.name.en || product.name.ar}: its price comes from its choices, so only a percentage offer can lower it` });
+        }
+      } else if (keys.has(`p:${productId}`) && !hasSizes) offer.base = tryPrice(product.displayPrice);
+      for (const g of product.optionGroups) for (const o of g.options) if (covered.has(`o:${o.id}`)) {
         const price = tryPrice(o.price);
         if (price !== null) offer.options[o.id] = price;
       }
@@ -154,6 +165,8 @@ export interface PriceNow {
   optionPrices: Record<string, Minor>;
   /** Promotions setting any price shown now (for the struck-through display and analytics). */
   promotionIds: string[];
+  /** The dish's own price now, before sizes and choices (offers applied): what picks are added to. */
+  base: Minor | null;
 }
 
 export function priceAt(product: SnapshotProduct, at: Date, tz: string): PriceNow {
@@ -177,14 +190,11 @@ export function priceAt(product: SnapshotProduct, at: Date, tz: string): PriceNo
       }
     }
   }
-  const sizes = product.optionGroups.find((g) => g.kind === "size");
-  let displayPrice: Minor | null = baseLowered ? base : product.displayPrice;
-  let priceIsFrom = product.priceIsFrom;
-  if (sizes && sizes.options.length) {
-    const prices = fromPriceOptions(sizes).map((o) => optionPrices[o.id] ?? o.price);
-    displayPrice = Math.min(...prices);
-    priceIsFrom = prices.some((p) => p !== displayPrice);
-  }
-  const wasPrice = displayPrice !== null && product.displayPrice !== null && displayPrice < product.displayPrice ? product.displayPrice : null;
-  return { displayPrice, priceIsFrom, wasPrice, optionPrices, promotionIds: [...used] };
+  // The card shows the cheapest full pick: sizes and required choices count, at their prices now.
+  const now = cheapestPrice(base, product.optionGroups, (o) => optionPrices[o.id] ?? o.price);
+  const usual = cheapestPrice(product.displayPrice, product.optionGroups);
+  const displayPrice = now.price;
+  const priceIsFrom = now.from;
+  const wasPrice = displayPrice !== null && usual.price !== null && displayPrice < usual.price ? usual.price : null;
+  return { displayPrice, priceIsFrom, wasPrice, optionPrices, promotionIds: [...used], base };
 }

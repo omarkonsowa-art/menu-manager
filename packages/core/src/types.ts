@@ -174,7 +174,10 @@ export interface SnapshotProduct {
   id: string;
   name: Localized;
   description: Localized;
-  /** Price shown on the card: base price, or the cheapest size when sizes carry full prices. */
+  /**
+   * The dish's price at the branch: its own price, or the cheapest size when sizes carry full prices.
+   * The card adds the cheapest required choices on top (cheapestPrice, via priceAt).
+   */
   displayPrice: Minor | null;
   /** True when displayPrice is a "from" price because sizes vary. */
   priceIsFrom: boolean;

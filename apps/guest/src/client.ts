@@ -19,6 +19,7 @@ import {
   kindOf,
   menusLine,
   optionPrice,
+  priceHTML,
   priceShown,
   viewAt,
   offNow,
@@ -558,7 +559,7 @@ function openDish(pid: string, placementId: string | undefined, tapped: boolean)
       `<div class="grab"></div>
 <div class="sheet-head"><h2>${say(p.name, lang)}</h2><button type="button" class="x" data-close aria-label="${ui.close}">✕</button></div>
 ${dishTile(p, cat ? kindOf(cat) : "glass", " hero-tile", { eager: true, sizes: TILE_SIZES.hero })}
-<div class="price" style="font-size:17px">${now.displayPrice === null ? "" : `<span>${esc(money(unitPrice(p, draft.sel, now)))}</span>`}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}${tagsHTML(p, lang)}</div>
+<div class="price" style="font-size:17px">${now.displayPrice === null ? "" : missing ? priceHTML(now, data, lang) : `<span>${esc(money(unitPrice(p, draft.sel, now)))}</span>`}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}${tagsHTML(p, lang)}</div>
 ${desc ? `<p class="desc">${esc(desc)}</p>` : ""}
 ${groups}
 <div class="row">
@@ -685,7 +686,7 @@ function openOrder(confirming = false, again = false) {
       return `<div class="line${sold ? " gone" : ""}">
 <span class="q">${l.qty}×</span>
 <div style="min-width:0"><h3>${say(p.name, lang)}</h3>${det.length ? `<div class="det">${det.map(esc).join(" · ")}</div>` : ""}${sold ? `<div class="det"><span class="tag sold">${p.availability === "sold_out" ? ui.notToday : ui.notNow}</span></div>` : ""}</div>
-<span class="amt">${p.displayPrice === null ? "" : esc(money(unitPrice(p, l.sel, priceNow(p)) * l.qty))}</span>
+<span class="amt">${priceNow(p).displayPrice === null ? "" : esc(money(unitPrice(p, l.sel, priceNow(p)) * l.qty))}</span>
 <div class="ctrls"><div class="stepper"><button type="button" data-i="${i}" data-d="-1" aria-label="${ui.less}">−</button><span>${l.qty}</span><button type="button" data-i="${i}" data-d="1" aria-label="${ui.more}">+</button></div><button type="button" class="rm" data-rm="${i}" aria-label="${ui.remove}">${TORN}<span>${ui.remove}</span></button></div>
 </div>`;
     })
