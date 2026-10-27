@@ -3,7 +3,7 @@ import { api, get, type Catalog, type PosAcceptResult, type PosDuplicateSet, typ
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { PublishLink } from "../PublishLink";
-import { preparePhoto } from "./DishPhoto";
+import { copyPosPhotos } from "../posPhotos";
 import { Select } from "../Select";
 import { Notice, money, useAction, useLoad } from "../ui";
 import { nm, t, tn } from "../i18n";
@@ -141,21 +141,8 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
       }),
     );
     if (!r) return;
-    // The POS photos go through the same resizing as a photo picked by hand.
-    let added = 0;
-    let failed = 0;
-    for (const [i, ph] of r.photos.entries()) {
-      setCopying({ done: i, total: r.photos.length });
-      try {
-        const res = await fetch(`/api/products/${ph.productId}/pos-photo?url=${encodeURIComponent(ph.url)}`, { credentials: "same-origin" });
-        if (!res.ok) throw new Error(String(res.status));
-        const blob = await res.blob();
-        await api("POST", `/products/${ph.productId}/photo`, await preparePhoto(new File([blob], "photo", { type: blob.type })));
-        added++;
-      } catch {
-        failed++;
-      }
-    }
+    if (r.photos.length) setCopying({ done: 0, total: r.photos.length });
+    const { added, failed } = await copyPosPhotos(r.photos, (done) => setCopying({ done, total: r.photos.length }));
     setCopying(null);
     onDone({ ...r, photosAdded: added, photosFailed: failed });
   };
@@ -489,7 +476,7 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
       )}
 
       <Notice kind="error">{error ?? catalog.error}</Notice>
-      {copying && <Notice kind="info">{t("Copying photos from Foodics: {done} of {total}…", copying)}</Notice>}
+      {copying && <Notice kind="info">{t("Copying photos from Foodics: {done} of {total}. Keep this page open until it finishes.", copying)}</Notice>}
       <div className="row-end">
         <button className="ghost" onClick={onDiscard}>
           {t("Discard")}

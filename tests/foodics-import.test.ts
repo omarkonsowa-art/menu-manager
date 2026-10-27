@@ -236,6 +236,17 @@ describe("Foodics first import into an empty brand", () => {
     expect(asked).toEqual([photo.url]);
   });
 
+  it("lists the photos still to copy later, so a copy cut short can be finished", async () => {
+    const left = await owner<{ photos: { productId: string; url: string }[] }>("GET", `/brands/${brandId}/pos-photos`);
+    expect(left.photos.length).toBeGreaterThan(20);
+    expect(left.photos).toContainEqual(photo);
+    await owner("PATCH", `/products/${photo.productId}`, { imageUrl: "https://example.com/own.jpg" });
+    const after = await owner<{ photos: { productId: string }[] }>("GET", `/brands/${brandId}/pos-photos`);
+    expect(after.photos.map((p) => p.productId)).not.toContain(photo.productId);
+    expect(after.photos).toHaveLength(left.photos.length - 1);
+    await owner("PATCH", `/products/${photo.productId}`, { imageUrl: null });
+  });
+
   it("doesn't offer photos for dishes that already have one, or when the person says no", async () => {
     await owner("PATCH", `/products/${photo.productId}`, { imageUrl: "https://example.com/own.jpg" });
     job = await upload();

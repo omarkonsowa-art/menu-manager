@@ -48,7 +48,14 @@ export const POS: Dictionary = {
     "تُضاف الأصناف الجديدة بقسمها وأسمائها وأسعارها واختياراتها، وتُفعَّل في الفروع التي تبيعها. إذا كان أحدها صنفًا موجودًا عندنا باسم آخر، اختره بدلًا من ذلك؛ واختر \"غير موجود في المنيو\" لاستبعاده.",
   "Add as a new dish": "إضافة كصنف جديد",
   "Use the Foodics photos for dishes that don't have one": "استخدام صور فودكس للأصناف التي ليس لها صورة",
-  "Copying photos from Foodics: {done} of {total}…": "جارٍ نسخ الصور من فودكس: {done} من {total}…",
+  "Copying photos from Foodics: {done} of {total}. Keep this page open until it finishes.": "جارٍ نسخ الصور من فودكس: {done} من {total}. اترك هذه الصفحة مفتوحة حتى ينتهي.",
+  "{n} dishes have a photo in Foodics but none here.": {
+    one: "صنف واحد له صورة في فودكس وليس له صورة هنا.",
+    two: "صنفان لهما صورة في فودكس وليس لهما صورة هنا.",
+    few: "{n} أصناف لها صور في فودكس وليس لها صور هنا.",
+    other: "{n} صنفًا لها صور في فودكس وليس لها صور هنا.",
+  },
+  "Copy the Foodics photos": "نسخ صور فودكس",
   "{n} photos copied from Foodics.": {
     one: "تم نسخ صورة واحدة من فودكس.",
     two: "تم نسخ صورتين من فودكس.",

@@ -139,6 +139,25 @@ export async function fetchPosPhoto(raw: string, fetchImpl: typeof fetch = fetch
   return { bytes, contentType: contentTypeOf(head.format) };
 }
 
+/**
+ * Dishes still without a photo whose POS item has one in the organization's latest file of that
+ * POS: photos an import offered but that weren't copied (the page was left mid-copy, or a copy failed).
+ */
+export async function missingPosPhotos(db: Db, store: MenuStore, orgId: string, brandId: string, provider: PosProvider) {
+  const [file] = await db.select().from(posFiles).where(and(eq(posFiles.organizationId, orgId), eq(posFiles.pos, provider))).orderBy(desc(posFiles.createdAt)).limit(1);
+  if (!file) return [];
+  const obj = await store.r2.get(file.fileKey);
+  if (!obj) return [];
+  const urls = new Map<string, string>();
+  for (const it of readMenu(provider, new Uint8Array(await obj.arrayBuffer())).items) if (it.imageUrl && isPosPhotoUrl(it.imageUrl)) urls.set(it.code, it.imageUrl);
+  if (!urls.size) return [];
+  const bare = await db
+    .select({ id: products.id, posRef: products.posRef })
+    .from(products)
+    .where(and(eq(products.brandId, brandId), isNull(products.archivedAt), isNull(products.photo), isNull(products.imageUrl), inArray(products.posRef, [...urls.keys()])));
+  return bare.map((r) => ({ productId: r.id, url: urls.get(r.posRef!)! }));
+}
+
 /** Upload: keep the file, save its price lists, and preview the match against the brand's catalog. */
 export async function createPosImport(db: Db, store: MenuStore, orgId: string, brandId: string, provider: PosProvider, fileName: string, bytes: Uint8Array, by: AuditActor) {
   const adapter = adapterFor(provider);
