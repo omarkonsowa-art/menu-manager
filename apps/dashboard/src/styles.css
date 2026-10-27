@@ -332,7 +332,7 @@ a.nav-branch { display: flex; align-items: center; gap: 8px; }
 .contact-link { display: grid; grid-template-columns: auto 1fr auto auto; gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
 .contact-link:first-child { border-top: 0; }
 .contact-link.dragging { opacity: 0.5; }
-.drag-handle { cursor: grab; color: var(--text-3, var(--text-2)); padding-top: 26px; user-select: none; letter-spacing: -2px; }
+.drag-handle { cursor: grab; color: var(--text-2); padding-top: 26px; user-select: none; letter-spacing: -2px; }
 .contact-main { display: grid; gap: 4px; min-width: 0; }
 .contact-labels { margin-top: 4px; }
 .contact-shown, .contact-move { padding-top: 24px; }
@@ -1067,6 +1067,19 @@ input, textarea, button.select { border-radius: 11px; box-shadow: var(--well); }
 .dispatch-drivers td.tone-warn { color: var(--warn); }
 .dispatch-drivers td.tone-danger { color: var(--danger); font-weight: 600; }
 .num-inline { font-variant-numeric: tabular-nums; }
+.dispatch-cod td { vertical-align: top; }
+.dispatch-cod tr.selected td { background: var(--accent-soft); }
+.dispatch-cod .tone-danger, .dispatch-cod-shift .tone-danger { color: var(--danger); font-weight: 600; }
+.dispatch-cod-shift { max-width: 640px; }
+.dispatch-cod-lines { display: grid; grid-template-columns: 1fr auto; gap: 6px 0; margin: 0; }
+.dispatch-cod-lines dt { color: var(--text-2); }
+.dispatch-cod-lines dd { margin: 0; padding-inline-start: 24px; text-align: end; }
+.dispatch-cod-lines .strong { color: var(--text); font-weight: 600; border-top: 1px solid var(--line); padding-top: 6px; }
+.dispatch-cod-notes { white-space: pre-line; }
+.plain-list.ld-setup li { display: flex; gap: 8px; align-items: flex-start; justify-content: flex-start; }
+.ld-setup-mark { width: 1.2em; flex: none; color: var(--text-2); }
+.ld-setup li.done { color: var(--text-2); }
+.ld-setup li.done .ld-setup-mark { color: var(--ok); }
 
 .dispatch-shell .user-menu .who::after { content: ""; display: inline-block; inline-size: 5px; block-size: 5px; border-inline-end: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); margin-inline-start: 7px; vertical-align: 3px; }
 @media (max-width: 760px) { .topbar::before { content: none; } .topbar::after { border-radius: 0; box-shadow: 0 1px 0 var(--line); } .filters { top: 56px; } }

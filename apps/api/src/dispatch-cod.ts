@@ -1,9 +1,9 @@
-import { and, eq, inArray, ne, notInArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, ne, notInArray, or } from "drizzle-orm";
 import type { Actor } from "@crumb/core";
 import { cashHeld, codHeadroom, codLimitWarning, codTotals, reconcile, type CodTotals } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
 
-const { dispatchDrivers, dispatchShifts, dispatchDeliveryTasks, dispatchAssignments, dispatchCodEntries, dispatchCodReconciliations } = schema;
+const { coreStaff, dispatchDrivers, dispatchShifts, dispatchDeliveryTasks, dispatchAssignments, dispatchCodEntries, dispatchCodReconciliations } = schema;
 
 /*
  * Crumb Dispatch cash on delivery (PRD sections 52 and 53): the cash ledger per shift, each driver's
@@ -170,4 +170,55 @@ export async function setCodLimit(db: Db, organizationId: string, driverId: stri
   const driver = await driverOf(db, organizationId, driverId);
   await db.update(dispatchDrivers).set({ codLimit: limit, updatedAt: new Date() }).where(eq(dispatchDrivers.id, driverId));
   return driver.codLimit;
+}
+
+/** The longest look back for "today": a day and a half covers any time zone's midnight. */
+const MAX_WINDOW_MS = 36 * 3600_000;
+
+/** One shift on the COD page: whose it is, where it stands, what the driver should hand in and the count, if any. */
+export interface ShiftCash {
+  shiftId: string;
+  driverId: string;
+  name: string;
+  state: "on_shift" | "on_break" | "ended";
+  startedAt: Date;
+  endedAt: Date | null;
+  totals: CodTotals;
+  expected: number;
+  reconciliation: { submitted: number; difference: number; state: "balanced" | "discrepancy" | "approved"; notes: string | null; version: number } | null;
+}
+
+/**
+ * The branch's cash for the COD page (vault: specs/Crumb Dispatch console layout, section 13): every
+ * shift still open there, and those that ended since `since` (the dispatcher's local midnight), with
+ * what each driver should hand in and how the count went. Oldest first, the order drivers come back in.
+ */
+export async function branchShiftCash(db: Db, organizationId: string, branchId: string, since: Date, now = new Date()): Promise<ShiftCash[]> {
+  const from = new Date(Math.max(since.getTime(), now.getTime() - MAX_WINDOW_MS));
+  const shifts = await db
+    .select({ shift: dispatchShifts, name: coreStaff.name })
+    .from(dispatchShifts)
+    .innerJoin(dispatchDrivers, eq(dispatchDrivers.id, dispatchShifts.driverId))
+    .innerJoin(coreStaff, eq(coreStaff.id, dispatchDrivers.staffId))
+    .where(and(eq(dispatchShifts.organizationId, organizationId), eq(dispatchShifts.branchId, branchId), or(ne(dispatchShifts.state, "ended"), gte(dispatchShifts.endedAt, from))))
+    .orderBy(asc(dispatchShifts.startedAt));
+  if (!shifts.length) return [];
+  const ids = shifts.map((s) => s.shift.id);
+  const entries = await db.select({ shiftId: dispatchCodEntries.shiftId, kind: dispatchCodEntries.kind, amount: dispatchCodEntries.amount }).from(dispatchCodEntries).where(inArray(dispatchCodEntries.shiftId, ids));
+  const counts = await db.select().from(dispatchCodReconciliations).where(inArray(dispatchCodReconciliations.shiftId, ids));
+  return shifts.map(({ shift, name }) => {
+    const totals = codTotals(entries.filter((e) => e.shiftId === shift.id));
+    const r = counts.find((c) => c.shiftId === shift.id);
+    return {
+      shiftId: shift.id,
+      driverId: shift.driverId,
+      name,
+      state: shift.state,
+      startedAt: shift.startedAt,
+      endedAt: shift.endedAt,
+      totals,
+      expected: cashHeld(totals),
+      reconciliation: r ? { submitted: r.submitted, difference: r.difference, state: r.state, notes: r.notes, version: r.version } : null,
+    };
+  });
 }

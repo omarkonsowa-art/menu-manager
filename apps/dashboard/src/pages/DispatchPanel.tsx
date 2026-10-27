@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { locale, t, tn } from "../i18n";
 import { money } from "../ui";
 import { orderRef, slaText } from "./DispatchQueue";
-import { isFree, readyInMinutes, type DispatchDriver, type DispatchException, type DispatchTask, type DriverStatus, type MapPoints, type Rescue, type Selection } from "./dispatchModel";
+import { isFree, readyInMinutes, SETUP_STEPS, type BranchSetup, type DispatchDriver, type DispatchException, type DispatchTask, type DriverStatus, type MapPoints, type Rescue, type Selection } from "./dispatchModel";
 import { RunPanel } from "./DispatchRun";
 import { ExceptionRow } from "./DispatchExceptions";
 import { exceptionsFor, lateBy } from "./dispatchExceptions";
@@ -463,6 +463,37 @@ function DriverPanel({ d, runs, exceptions, tasks, picked, branchId, now, act, o
   );
 }
 
+const SETUP_LABEL: Record<(typeof SETUP_STEPS)[number], string> = { location: "Branch pinned on the map", orders: "Order source connected", drivers: "Drivers assigned" };
+
+/** A new branch's setup (section 15): what's done and what's left, until it's all done and the list goes. */
+function SetupChecklist({ setup, branchName, mayManageDrivers }: { setup: BranchSetup; branchName: string; mayManageDrivers: boolean }) {
+  const done = SETUP_STEPS.filter((k) => setup[k]).length;
+  const hint: Record<(typeof SETUP_STEPS)[number], ReactNode> = {
+    location: t("Crumb's team adds the branch's address for now."),
+    orders: t("Orders arrive here once the branch's POS is connected."),
+    drivers: mayManageDrivers ? <Link to="drivers">{t("Add them on the Drivers page.")}</Link> : t("Someone who can manage drivers adds them."),
+  };
+  return (
+    <Block title={t("Set up {branch}", { branch: branchName })}>
+      <p className="muted small num-inline">{t("{n} of {total} done", { n: done, total: SETUP_STEPS.length })}</p>
+      <ul className="plain-list ld-setup">
+        {SETUP_STEPS.map((k) => (
+          <li key={k} className={setup[k] ? "done" : undefined}>
+            <span className="ld-setup-mark" aria-hidden="true">
+              {setup[k] ? "✓" : "○"}
+            </span>
+            <span>
+              {t(SETUP_LABEL[k])}
+              <span className="sr-only">{setup[k] ? t("Done") : t("Not done yet")}</span>
+              {!setup[k] && <span className="muted small block">{hint[k]}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Block>
+  );
+}
+
 /** Nothing selected: a short summary of the branch (picked orders, exceptions, drivers), and how to see more. */
 function Overview({
   data,
@@ -472,10 +503,12 @@ function Overview({
   now,
   act,
   mayManageDrivers,
+  setup,
   dragging,
   onDropOrder,
 }: {
   data: PanelData;
+  setup: BranchSetup | null;
   picked: string[];
   branchId: string;
   branchName: string;
@@ -499,6 +532,7 @@ function Overview({
           <DriverChoice drivers={data.drivers} taskIds={picked} branchId={branchId} act={act} />
         </Block>
       )}
+      {setup && <SetupChecklist setup={setup} branchName={branchName} mayManageDrivers={mayManageDrivers} />}
       <Block title={t("Exceptions")}>
         {!open.length && <p className="muted small">{t("No open exceptions.")}</p>}
         <ul className="plain-list ld-exceptions">
@@ -606,6 +640,8 @@ export function DispatchPanel(props: {
   now: Date;
   act: PanelActions;
   mayManageDrivers: boolean;
+  /** What a new branch still needs, or null once it's set up. */
+  setup: BranchSetup | null;
   folded: boolean;
   onFold: (folded: boolean) => void;
   onClose: () => void;
@@ -614,7 +650,7 @@ export function DispatchPanel(props: {
   dragging: string | null;
   onDropOrder: (driverId: string, taskId: string) => void;
 }) {
-  const { data, selection, picked, branchId, branchName, now, act, mayManageDrivers, folded, onFold, onClose, onSelect, dragging, onDropOrder } = props;
+  const { data, selection, picked, branchId, branchName, now, act, mayManageDrivers, setup, folded, onFold, onClose, onSelect, dragging, onDropOrder } = props;
   const run = selection?.kind === "run" ? selection.id : null;
   const order = selection?.kind === "order" ? data.tasks.find((x) => x.task.id === selection.id) : undefined;
   const driver = selection?.kind === "driver" ? data.drivers.find((d) => d.driver.id === selection.id) : undefined;
@@ -672,7 +708,7 @@ export function DispatchPanel(props: {
           onSelectOrder={(id) => onSelect({ kind: "order", id })}
         />
       ) : (
-        <Overview data={data} picked={picked} branchId={branchId} branchName={branchName} now={now} act={act} mayManageDrivers={mayManageDrivers} dragging={dragging} onDropOrder={onDropOrder} />
+        <Overview data={data} picked={picked} branchId={branchId} branchName={branchName} now={now} act={act} mayManageDrivers={mayManageDrivers} setup={setup} dragging={dragging} onDropOrder={onDropOrder} />
       )}
     </aside>
   );

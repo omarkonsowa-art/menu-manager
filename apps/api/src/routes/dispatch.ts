@@ -7,11 +7,12 @@ import { audit } from "../audit";
 import { brandTarget, branchTarget, can, demand, type Principal, type Target } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
 import { addTaskToRun, branchDrivers, createDriver, createRun, extraBranchIds, fleetDrivers, getDriver, updateDriver, EMPLOYMENTS, VEHICLES, type DriverChanges, moveTask, removeTaskFromRun, reorderStops, routeVersions, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, setPredictedReady, runAction, runBranchIds, shiftAction, shiftBranchId, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
-import { approveDiscrepancy, branchCod, codExposure, codWarning, recordCashMovement, recordReconciliation, setCodLimit, shiftCod, type CashMovement } from "../dispatch-cod";
+import { approveDiscrepancy, branchCod, branchShiftCash, codExposure, codWarning, recordCashMovement, recordReconciliation, setCodLimit, shiftCod, type CashMovement } from "../dispatch-cod";
 import { branchExceptions, exceptionAction, exceptionSubject, getException, openException, type ExceptionInput } from "../dispatch-exceptions";
 import { branchBatches, recommendForTask, runSequence } from "../dispatch-recommend";
 import { assertGroup, branchSettings, createPool, getPool, listPools, protectionWarning, putSetting, updatePool, type PoolInput } from "../dispatch-fleet";
 import { searchOrders } from "../dispatch-search";
+import { branchSetup } from "../dispatch-setup";
 import { driverDays } from "../dispatch-stats";
 import { snapshotTravel } from "../dispatch-travel";
 import { assertPhoneFree, issueDriverPin, normalizePhone } from "../dispatch-driver";
@@ -147,6 +148,14 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const since = new Date(c.req.query("since") ?? "");
     if (Number.isNaN(since.getTime())) throw new HTTPException(400, { message: "since must be a date" });
     return c.json(await service(() => driverDays(db, orgId, branchId, since)));
+  });
+
+  /** What a new branch still needs before dispatching works: its map pin, orders arriving, drivers. */
+  app.get("/dispatch/branches/:branchId/setup", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    await demandOn(p, "dispatch.view", [branchId]);
+    return c.json(await service(() => branchSetup(db, orgId, branchId)));
   });
 
   /**
@@ -473,6 +482,16 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const branchId = c.req.param("branchId");
     await demandOn(p, "dispatch.view", [branchId]);
     return c.json(await service(() => branchCod(db, orgId, branchId)));
+  });
+
+  /** The COD page's shifts: open at the branch, or ended since ?since= (local midnight), with their cash and count. */
+  app.get("/dispatch/branches/:branchId/cod/shifts", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    await demandOn(p, "dispatch.view", [branchId]);
+    const since = new Date(c.req.query("since") ?? "");
+    if (Number.isNaN(since.getTime())) throw new HTTPException(400, { message: "since must be a date" });
+    return c.json(await service(() => branchShiftCash(db, orgId, branchId, since)));
   });
 
   app.get("/dispatch/drivers/:driverId/cod", async (c) => {

@@ -119,6 +119,7 @@ export function DispatchShell() {
                 {t("Live")}
               </NavLink>
               <NavLink to={`/branches/${current.id}/drivers`}>{t("Drivers")}</NavLink>
+              <NavLink to={`/branches/${current.id}/cod`}>{t("COD")}</NavLink>
             </nav>
           )}
           <span className="spacer" />

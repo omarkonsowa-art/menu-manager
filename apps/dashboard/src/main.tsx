@@ -35,6 +35,7 @@ import { PlatformSuggestions } from "./pages/Suggestions";
 import { Overrides } from "./pages/Overrides";
 import { Compare } from "./pages/Compare";
 import { Dispatch } from "./pages/Dispatch";
+import { DispatchCod } from "./pages/DispatchCod";
 import { DispatchDrivers } from "./pages/DispatchDrivers";
 import { DispatchHome, DispatchShell } from "./DispatchShell";
 import { dispatchUrl, isDispatchHost } from "./hosts";
@@ -85,6 +86,7 @@ function DispatchApp() {
           <Route path="/" element={<DispatchHome />} />
           <Route path="/branches/:branchId" element={<Dispatch />} />
           <Route path="/branches/:branchId/drivers" element={<DispatchDrivers />} />
+          <Route path="/branches/:branchId/cod" element={<DispatchCod />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       ) : (

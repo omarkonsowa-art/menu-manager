@@ -11,7 +11,7 @@ import { DispatchQueue, orderRef } from "./DispatchQueue";
 import { ExceptionDrawer } from "./DispatchExceptions";
 import type { MapSetup } from "./dispatchBasemap";
 import { assignConflict, createPositions, createRefresher, isStale, positionFrom, type Positions } from "./dispatchLive";
-import { alertLevel, fleetSummary, type DispatchDriver, type DispatchException, type DispatchTask, type MapPoints } from "./dispatchModel";
+import { alertLevel, fleetSummary, setupLeft, type BranchSetup, type DispatchDriver, type DispatchException, type DispatchTask, type MapPoints } from "./dispatchModel";
 import { bestPairs, type Batches } from "./dispatchRecommend";
 import { ConsoleSearch, DropPreview, isTyping, ShortcutHelp } from "./DispatchSearch";
 
@@ -184,6 +184,8 @@ export function Dispatch() {
   }, [branchId]);
   // The street map's setup changes only with the deployment, so it loads once per branch, apart from the live data.
   const mapSetup = useLoad(() => get<MapSetup>(`/dispatch/branches/${branchId}/map`).catch(() => null), [branchId]);
+  // The new-branch checklist is a help: without it the console works the same.
+  const branchSetup = useLoad(() => get<BranchSetup>(`/dispatch/branches/${branchId}/setup`).catch(() => null), [branchId]);
   const [picked, setPicked] = useState<string[]>([]);
   const [selection, setSelection] = useSelection();
   const [folded, setFolded] = useState(rememberedFold);
@@ -505,6 +507,7 @@ export function Dispatch() {
           now={now}
           act={act}
           mayManageDrivers={can("dispatch.drivers.manage")}
+          setup={setupLeft(branchSetup.data ?? null, data.tasks, data.drivers)}
           folded={folded}
           onFold={fold}
           onClose={clear}
