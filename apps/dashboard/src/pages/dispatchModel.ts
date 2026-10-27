@@ -301,3 +301,23 @@ export function nextScheduled(tasks: DispatchTask[]): string | null {
   const due = tasks.filter((x) => x.queue === "scheduled" && x.order.scheduledFor).map((x) => x.order.scheduledFor!);
   return due.length ? due.reduce((a, b) => (at(a)! <= at(b)! ? a : b)) : null;
 }
+
+/** What a new branch still needs before dispatching works (GET /dispatch/branches/:id/setup, apps/api/src/dispatch-setup.ts). */
+export interface BranchSetup {
+  location: boolean;
+  orders: boolean;
+  drivers: boolean;
+}
+
+export const SETUP_STEPS = ["location", "orders", "drivers"] as const;
+
+/**
+ * The checklist as it stands now: what the server said when the console opened, brought up to date by
+ * the live data, so adding the first driver or the first order arriving ticks it off without a reload.
+ * Null when there's nothing left to do, or the server couldn't say: the checklist only shows when it helps.
+ */
+export function setupLeft(setup: BranchSetup | null, tasks: DispatchTask[], drivers: DispatchDriver[]): BranchSetup | null {
+  if (!setup) return null;
+  const now = { location: setup.location, orders: setup.orders || tasks.length > 0, drivers: setup.drivers || drivers.length > 0 };
+  return SETUP_STEPS.every((k) => now[k]) ? null : now;
+}
