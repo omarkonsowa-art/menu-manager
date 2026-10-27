@@ -124,4 +124,33 @@ describe("Driver run screens", () => {
     expect(events.find((e) => e.type === "DELIVERY_COMPLETED")!.actorKind).toBe("staff");
     await accounts.owner("PUT", "/dispatch/settings", { key: "dispatch.pin_rule", level: "branch", scopeId: seed.branchA.id, value: "never" });
   });
+
+  it("lets the driver report problems from a fixed list, once, about their own orders or themselves", async () => {
+    const driver = await driverOnShift("Tamer", "01077778888");
+    const t = await order("cash");
+    const { id: runId } = await dispatcher<{ id: string }>("POST", "/dispatch/runs", { driverId: driver.id, taskIds: [t.id] });
+    await dispatcher("POST", `/dispatch/runs/${runId}/actions`, { action: "LOCK", version: 1 });
+
+    expect((await driver.app("GET", "/driver/cash")).json).toEqual({ held: 0, pending: 11000 });
+    expect((await driver.app("POST", "/driver/issues", { issue: "flat_tyre" })).status).toBe(400);
+    expect((await driver.app("POST", "/driver/issues", { issue: "customer_unreachable" })).status).toBe(400);
+
+    const first = await driver.app("POST", "/driver/issues", { issue: "customer_unreachable", deliveryTaskId: t.id, note: "  Rang twice  " });
+    expect(first.status).toBe(201);
+    expect(first.json).toMatchObject({ category: "customer_unreachable", state: "open" });
+    // Tapping again doesn't put a second one on the board.
+    const again = await driver.app("POST", "/driver/issues", { issue: "customer_unreachable", deliveryTaskId: t.id });
+    expect(again).toMatchObject({ status: 200, json: { id: first.json.id } });
+    const board = await dispatcher<{ id: number; category: string; deliveryTaskId: string | null; driverId: string | null; details: string | null }[]>("GET", `/dispatch/branches/${seed.branchA.id}/exceptions`);
+    expect(board.find((e) => e.id === first.json.id)).toMatchObject({ deliveryTaskId: t.id, driverId: driver.id, details: "Rang twice" });
+
+    // Someone else's order is out of reach.
+    const other = await driverOnShift("Yasser", "01099990000");
+    expect((await other.app("POST", "/driver/issues", { issue: "order_damaged", deliveryTaskId: t.id })).status).toBe(404);
+
+    const crash = await driver.app("POST", "/driver/issues", { issue: "accident" });
+    expect(crash.status).toBe(201);
+    const row = (await dbHandle.db.select().from(schema.dispatchExceptions).where(eq(schema.dispatchExceptions.id, crash.json.id)))[0]!;
+    expect(row).toMatchObject({ category: "driver_breakdown", severity: "critical", driverId: driver.id, details: "Accident or safety problem" });
+  });
 });

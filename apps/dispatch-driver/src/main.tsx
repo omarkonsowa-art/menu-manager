@@ -2,7 +2,7 @@ import { StrictMode, useCallback, useEffect, useState, type FormEvent } from "re
 import { createRoot } from "react-dom/client";
 import { api, ApiError, type Branch, type Home, type Run, type ShiftAction } from "./api";
 import { useGps, type GpsState } from "./gps";
-import { RunScreen } from "./RunScreen";
+import { money, RunScreen } from "./RunScreen";
 import { initialLang, saveLang, translate, type Lang, type Phrase } from "./i18n";
 import "./styles.css";
 
@@ -196,9 +196,12 @@ function OnShift({ t, lang, home, onChange, onReload }: { t: T; lang: Lang; home
   // Shared only while working: a break pauses it (unless a run is still going), ending the shift stops it.
   const gps = useGps(!onBreak || !!run, () => void onReload());
 
+  const [held, setHeld] = useState(0);
+
   const loadRuns = useCallback(async () => {
     try {
       setRuns((await api.runs()).runs);
+      setHeld((await api.cash()).held);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) void onReload();
       // Otherwise keep showing the last run we had: no signal shouldn't blank the screen.
@@ -224,7 +227,7 @@ function OnShift({ t, lang, home, onChange, onReload }: { t: T; lang: Lang; home
     try {
       onChange(await api.shiftAction(action));
     } catch (err) {
-      setError(problem(err, action === "END_SHIFT" ? "stillOnRun" : "failed"));
+      setError(problem(err, action !== "END_SHIFT" ? "failed" : err instanceof ApiError && /cash/i.test(err.message) ? "handInCash" : "stillOnRun"));
     } finally {
       setBusy(false);
       setConfirming(false);
@@ -247,6 +250,7 @@ function OnShift({ t, lang, home, onChange, onReload }: { t: T; lang: Lang; home
       <p className="muted">{t(onBreak ? "breakNote" : "waiting")}</p>
       <p className="muted">{t("since", { time: since })}</p>
       {onBreak ? <p className="gps paused">{t("gpsPaused")}</p> : <GpsLine t={t} state={gps} />}
+      {held > 0 && <p className="pay cod">{t("cashHeld", { amount: money(lang, held) })}</p>}
       {error && <p className="error">{t(error)}</p>}
       {confirming ? (
         <div className="confirm">
