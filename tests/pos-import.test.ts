@@ -145,6 +145,18 @@ describe("Deyafa POS import", () => {
     expect(price("1", "201002")).toBe(95);
   });
 
+  it("says how many prices it wrote, or why it wrote none", async () => {
+    const get = (q: string) => api.request(`/api/pos/deyafa/export${q}`, { headers: { authorization: `Bearer ${ownerToken}` } });
+    const ok = await get(`?brandId=${seed.brandId}`);
+    expect(Number(ok.headers.get("x-prices-changed"))).toBeGreaterThan(0);
+    expect(ok.headers.get("x-export-reason")).toBeNull();
+    // A brand whose import was never accepted has no dish linked to the file.
+    const empty = await owner<{ id: string }>("POST", "/brands", { slug: "never-imported", nameEn: "Never imported", nameAr: "لم يستورد" });
+    const none = await get(`?brandId=${empty.id}`);
+    expect(none.headers.get("x-prices-changed")).toBe("0");
+    expect(none.headers.get("x-export-reason")).toBe("no_links");
+  });
+
   it("refuses an export before any POS file was imported", async () => {
     const res = await api.request("/api/pos/foodics/export", { headers: { authorization: `Bearer ${ownerToken}` } });
     expect(res.status).toBe(404);
