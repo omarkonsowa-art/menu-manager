@@ -90,6 +90,9 @@ const S = {
   cashHeld: { en: "Cash on you: {amount}", ar: "النقدية معك: {amount}" },
   handInCash: { en: "Hand in your cash at the branch first. Your manager counts it, then you can end your shift.", ar: "سلّم النقدية في الفرع أولًا. بعد أن يعدّها مديرك يمكنك إنهاء الوردية." },
   runUpdated: { en: "Dispatch updated your run. Check your next stop. Tap to close.", ar: "عدّل فريق التوزيع توصيلتك. راجع محطتك التالية. اضغط للإغلاق." },
+  offlineBanner: { en: "Offline. Your steps will sync automatically.", ar: "لا يوجد اتصال. ستُرسل خطواتك تلقائيًا." },
+  syncing: { en: "Sending {n} saved steps…", ar: "جارٍ إرسال الخطوات المحفوظة ({n})…" },
+  pinNeedsSignal: { en: "Checking the PIN needs internet. Move to where you have signal and try again.", ar: "التحقق من الرمز يحتاج إنترنت. انتقل لمكان فيه إشارة وحاول مرة أخرى." },
   switchLang: { en: "العربية", ar: "English" },
 } satisfies Record<string, Record<Lang, string>>;
 

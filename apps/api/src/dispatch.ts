@@ -396,7 +396,7 @@ export async function runAction(db: Db, organizationId: string, runId: string, a
  * first order starts the run; resolving the last one completes it. Completing an order that has a
  * delivery PIN needs the customer's PIN (see dispatch-pin.ts).
  */
-export async function taskAction(db: Db, organizationId: string, taskId: string, action: Exclude<DeliveryAction, "ASSIGN" | "UNASSIGN">, expectedVersion: number, actor: Actor, reason?: string, pin?: unknown): Promise<{ state: DeliveryState; version: number }> {
+export async function taskAction(db: Db, organizationId: string, taskId: string, action: Exclude<DeliveryAction, "ASSIGN" | "UNASSIGN">, expectedVersion: number, actor: Actor, reason?: string, pin?: unknown, at?: Date): Promise<{ state: DeliveryState; version: number }> {
   // Before the transaction, so a wrong PIN still counts when the completion fails.
   const proof = action === "COMPLETE_DELIVERY" ? await checkDeliveryPin(db, organizationId, taskId, pin) : null;
   return db.transaction(async (tx) => {
@@ -404,7 +404,8 @@ export async function taskAction(db: Db, organizationId: string, taskId: string,
     const next = step(() => transition(DELIVERY, task.deliveryState, action));
     const [assignment] = await tx.select().from(dispatchAssignments).where(and(eq(dispatchAssignments.deliveryTaskId, taskId), inArray(dispatchAssignments.state, ["locked", "active"])));
     const run = assignment ? await runOf(tx as Tx, organizationId, assignment.runId) : null;
-    const now = new Date();
+    // A step the driver took offline keeps the time they took it (Driver App PRD section 72).
+    const now = at ?? new Date();
     const events: CrumbEvent[] = [];
     const base = await eventBase(tx as Tx, organizationId, task.branchId, actor);
     const meta = { deliveryTaskId: task.id, runId: run?.id ?? null, driverId: run?.driverId ?? null };
@@ -424,7 +425,7 @@ export async function taskAction(db: Db, organizationId: string, taskId: string,
       if (!isTerminal(KITCHEN, task.kitchenState)) set.kitchenState = "handed_off";
       if (run.state === "locked") await saveRun(tx as Tx, run.id, run.version, { state: step(() => transition(RUN, run.state, "START")), startedAt: now });
       if (assignment.state === "locked") await tx.update(dispatchAssignments).set({ state: step(() => transition(ASSIGNMENT, assignment.state, "START")), updatedAt: now }).where(eq(dispatchAssignments.id, assignment.id));
-      events.push(makeEvent({ ...base, type: "ORDER_PICKED_UP", entityId: task.orderId, metadata: meta }));
+      events.push(makeEvent({ ...base, type: "ORDER_PICKED_UP", entityId: task.orderId, metadata: meta }, now));
     }
     if (action === "ARRIVE_CUSTOMER") await tx.update(dispatchStops).set({ arrivedAt: now }).where(and(eq(dispatchStops.runId, run.id), eq(dispatchStops.deliveryTaskId, taskId)));
     if (action === "COMPLETE_DELIVERY" || action === "FAIL_DELIVERY") {
@@ -435,7 +436,7 @@ export async function taskAction(db: Db, organizationId: string, taskId: string,
       }
       await tx.update(dispatchAssignments).set({ state: step(() => transition(ASSIGNMENT, assignment.state, "COMPLETE")), reason: reason ?? null, updatedAt: now }).where(eq(dispatchAssignments.id, assignment.id));
       await tx.update(dispatchStops).set({ completedAt: now }).where(and(eq(dispatchStops.runId, run.id), eq(dispatchStops.deliveryTaskId, taskId)));
-      events.push(makeEvent({ ...base, type: "DELIVERY_COMPLETED", entityId: task.orderId, after: { outcome: action === "COMPLETE_DELIVERY" ? "delivered" : "failed", proof }, metadata: meta, reason: reason ?? null }));
+      events.push(makeEvent({ ...base, type: "DELIVERY_COMPLETED", entityId: task.orderId, after: { outcome: action === "COMPLETE_DELIVERY" ? "delivered" : "failed", proof }, metadata: meta, reason: reason ?? null }, now));
     }
     const version = await saveTask(tx as Tx, taskId, expectedVersion, set);
     if (action === "COMPLETE_DELIVERY" || action === "FAIL_DELIVERY") await finishRunIfDone(tx as Tx, run.id);

@@ -451,3 +451,26 @@ export const dispatchFeedback = dispatch.table(
   },
   (t) => [index("feedback_branch").on(t.branchId, t.createdAt)],
 );
+
+/**
+ * Driver app steps by their operation id (Driver App PRD sections 72 to 76). The phone gives each
+ * step an id when the driver taps, and sends it again until it gets an answer, perhaps much later
+ * after being offline. The first answer is kept, so a step sent twice happens once.
+ */
+export const dispatchDriverOperations = dispatch.table(
+  "driver_operations",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    driverId: text("driver_id").notNull().references(() => dispatchDrivers.id, { onDelete: "cascade" }),
+    opId: text("op_id").notNull(),
+    deliveryTaskId: text("delivery_task_id").references(() => dispatchDeliveryTasks.id, { onDelete: "cascade" }),
+    action: text("action").notNull(),
+    /** When the driver tapped, by the phone's clock; `receivedAt` is when it reached Crumb. */
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The answer the app got: its HTTP status and body. */
+    status: integer("status").notNull(),
+    response: jsonb("response").$type<Record<string, unknown>>().notNull(),
+  },
+  (t) => [uniqueIndex("driver_operations_op").on(t.driverId, t.opId), index("driver_operations_time").on(t.receivedAt)],
+);

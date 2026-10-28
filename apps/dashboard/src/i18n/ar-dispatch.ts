@@ -384,6 +384,8 @@ export const DISPATCH: Dictionary = {
   Reassigned: "أعيد تعيينه",
   "Moved to another driver": "نُقل إلى طيار آخر",
   "Returned to the branch": "أعيد إلى الفرع",
+  "Checked with the driver": "تم التأكد مع السائق",
+  "Offline step clashed": "تعارض خطوة بدون إنترنت",
   "Driver is back on the road": "عاد الطيار إلى الطريق",
   "Delivered after waiting": "سُلّم بعد الانتظار",
   "Tried again": "أعيدت المحاولة",

@@ -18,6 +18,7 @@ const RESOLUTION_LABEL: Record<string, string> = {
   reassigned: "Reassigned",
   transferred: "Moved to another driver",
   returned_to_branch: "Returned to the branch",
+  confirmed_with_driver: "Checked with the driver",
   driver_recovered: "Driver is back on the road",
   delivered_after_wait: "Delivered after waiting",
   retried: "Tried again",

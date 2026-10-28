@@ -7,7 +7,7 @@ import type { DriverRow } from "./dispatch-driver";
 import { exceptionSubject, openException, type ExceptionInput } from "./dispatch-exceptions";
 import { pinNeeded } from "./dispatch-pin";
 
-const { branches, coreAddresses, coreBranchLocations, coreCustomers, coreLocations, coreOrders, dispatchAssignments, dispatchDeliveryTasks, dispatchRuns, dispatchStops } = schema;
+const { branches, coreAddresses, coreBranchLocations, coreCustomers, coreLocations, coreOrders, dispatchAssignments, dispatchDeliveryTasks, dispatchDriverOperations, dispatchRuns, dispatchStops } = schema;
 const fail = (status: 400 | 404, message: string) => Object.assign(new Error(message), { status });
 
 /*
@@ -116,17 +116,77 @@ export async function driverRuns(db: Db, driver: DriverRow): Promise<DriverRun[]
 /**
  * One of the driver's own steps on an order of theirs (arrived, picked up, delivered). Anything
  * that isn't on one of their committed runs is "not found", so a driver can't probe other orders.
+ * The order's version isn't the driver's to know: a kitchen marking it ready mustn't make a step
+ * taken offline fail. Whether the step still fits is the state machine's and the run's call.
  */
-export async function driverTaskAction(db: Db, driver: DriverRow, taskId: string, action: DriverTaskAction, expectedVersion: number, pin?: unknown) {
+export async function driverTaskAction(db: Db, driver: DriverRow, taskId: string, action: DriverTaskAction, pin?: unknown, at?: Date) {
   const [mine] = await db
-    .select({ branchId: dispatchDeliveryTasks.branchId })
+    .select({ branchId: dispatchDeliveryTasks.branchId, version: dispatchDeliveryTasks.version })
     .from(dispatchAssignments)
     .innerJoin(dispatchDeliveryTasks, eq(dispatchDeliveryTasks.id, dispatchAssignments.deliveryTaskId))
     .where(and(eq(dispatchAssignments.deliveryTaskId, taskId), eq(dispatchAssignments.driverId, driver.id), inArray(dispatchAssignments.state, ["locked", "active"])));
   if (!mine) throw fail(404, "This order isn't on your run");
   const actor: Actor = { kind: "staff", id: driver.staffId };
-  const result = await taskAction(db, driver.organizationId, taskId, action, expectedVersion, actor, undefined, pin);
+  const result = await taskAction(db, driver.organizationId, taskId, action, mine.version, actor, undefined, pin, at);
   return { ...result, branchId: mine.branchId };
+}
+
+/** A step that reaches Crumb this long after the driver took it was taken offline. */
+export const OFFLINE_AFTER_MS = 60_000;
+
+export interface StepAnswer {
+  status: 200 | 202 | 404 | 409 | 422;
+  body: Record<string, unknown>;
+  /** Where it happened, for the live updates; null when nothing changed. */
+  branchId: string | null;
+}
+
+/**
+ * A driver step with its operation id (sections 72 to 76): sent twice, it happens once and the
+ * second send gets the first answer. A step taken offline that no longer fits (the order was
+ * moved, cancelled or already moved on meanwhile) isn't dropped: it opens an offline_conflict
+ * exception for the dispatcher and answers 202 with `conflict`, so the app stops resending it.
+ */
+export async function driverStep(db: Db, driver: DriverRow, taskId: string, action: DriverTaskAction, op: { id: string; at: Date }, pin?: unknown): Promise<StepAnswer> {
+  const seen = async (): Promise<StepAnswer | null> => {
+    const [row] = await db.select().from(dispatchDriverOperations).where(and(eq(dispatchDriverOperations.driverId, driver.id), eq(dispatchDriverOperations.opId, op.id)));
+    return row ? { status: row.status as StepAnswer["status"], body: { ...row.response, replayed: true }, branchId: null } : null;
+  };
+  const before = await seen();
+  if (before) return before;
+
+  let answer: StepAnswer;
+  try {
+    const done = await driverTaskAction(db, driver, taskId, action, pin, op.at);
+    answer = { status: 200, body: { state: done.state, version: done.version }, branchId: done.branchId };
+  } catch (err) {
+    const status = (err as { status?: number }).status;
+    if (status !== 404 && status !== 409 && status !== 422) throw err;
+    // A twin of this request may have just done it.
+    const twin = await seen();
+    if (twin) return twin;
+    const offline = Date.now() - op.at.getTime() > OFFLINE_AFTER_MS;
+    const conflict = offline && status !== 422 ? await offlineConflict(db, driver, taskId, action, op.at) : null;
+    answer = conflict
+      ? { status: 202, body: { applied: false, conflict: true, error: (err as Error).message }, branchId: conflict.branchId }
+      : { status: status as 404 | 409 | 422, body: { error: (err as Error).message }, branchId: null };
+  }
+  const [kept] = await db
+    .insert(dispatchDriverOperations)
+    .values({ driverId: driver.id, opId: op.id, deliveryTaskId: answer.status === 404 && !answer.branchId ? null : taskId, action, occurredAt: op.at, status: answer.status, response: answer.body })
+    .onConflictDoNothing()
+    .returning({ id: dispatchDriverOperations.id });
+  if (!kept) return (await seen())!;
+  return answer;
+}
+
+/** Puts a step that came back from offline too late on the dispatcher's board, about this driver. Only for orders that were once theirs. */
+async function offlineConflict(db: Db, driver: DriverRow, taskId: string, action: DriverTaskAction, at: Date) {
+  const [once] = await db.select({ id: dispatchAssignments.id }).from(dispatchAssignments).where(and(eq(dispatchAssignments.deliveryTaskId, taskId), eq(dispatchAssignments.driverId, driver.id)));
+  if (!once) return null;
+  const input: ExceptionInput = { category: "offline_conflict", deliveryTaskId: taskId, driverId: driver.id, details: `${action} at ${at.toISOString()}` };
+  const { exception } = await openException(db, driver.organizationId, input, await exceptionSubject(db, driver.organizationId, input), { kind: "staff", id: driver.staffId });
+  return { branchId: exception.branchId };
 }
 
 /*

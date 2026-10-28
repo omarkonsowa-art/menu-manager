@@ -8,13 +8,16 @@ import { audit } from "../audit";
 import { branchTarget, demand } from "../auth/access";
 import { getDriver, recordLocations, shiftAction, startShift, type LocationPoint } from "../dispatch";
 import { codExposure } from "../dispatch-cod";
-import { DRIVER_TASK_ACTIONS, driverRuns, driverTaskAction, isDriverIssue, reportDriverIssue, type DriverIssue, type DriverTaskAction } from "../dispatch-driver-run";
+import { DRIVER_TASK_ACTIONS, driverRuns, driverStep, isDriverIssue, reportDriverIssue, type DriverIssue, type DriverTaskAction } from "../dispatch-driver-run";
 import { driverTasksOnTheWay } from "../dispatch-track";
 import { DRIVER_COOKIE, driverHome, driverSignIn, endDriverSession, issueDriverPin, resolveDriverSession, revokeDriverSessions, type DriverRow } from "../dispatch-driver";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { liveChanges, noteBranches, noteLocation, noteTasks } from "../live";
 
 const { dispatchShifts } = schema;
+
+/** How old a step queued offline may be when it finally arrives. */
+const OFFLINE_WINDOW_HOURS = 12;
 
 /** GPS points one upload may carry: a phone that was out of signal for a while sends its backlog. */
 const MAX_POINTS = 500;
@@ -147,18 +150,24 @@ export function registerDriverRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   /**
    * The driver's own steps on an order of theirs: arrived at pickup, picked up, arrived at the
    * customer, delivered (with the delivery PIN when the order needs one, 422 when it's wrong).
-   * `version` is the order's, so a step on a stale screen is refused with 409.
+   * `opId` names the tap, so a resend gets the first answer; `occurredAt` is when the driver
+   * tapped, which for a step queued offline may be a while ago (at most OFFLINE_WINDOW_HOURS).
    */
   app.post("/driver/tasks/:taskId/actions", async (c) => {
     const driver = await driverOf(c);
-    const b = await body<{ action: DriverTaskAction; version: number; pin: string }>(c);
+    const b = await body<{ action: DriverTaskAction; pin: string; opId: string; occurredAt: string }>(c);
     if (typeof b.action !== "string" || !(DRIVER_TASK_ACTIONS as readonly string[]).includes(b.action)) throw new HTTPException(400, { message: `action must be one of ${DRIVER_TASK_ACTIONS.join(", ")}` });
-    if (!Number.isInteger(b.version)) throw new HTTPException(400, { message: "version must be the order's version" });
+    if (typeof b.opId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(b.opId)) throw new HTTPException(400, { message: "opId must be the step's own id (8 to 64 letters, digits, - or _)" });
+    const now = Date.now();
+    const at = b.occurredAt === undefined ? new Date(now) : new Date(typeof b.occurredAt === "string" ? b.occurredAt : NaN);
+    if (Number.isNaN(at.getTime()) || at.getTime() > now + 2 * 60_000 || at.getTime() < now - OFFLINE_WINDOW_HOURS * 3_600_000) throw new HTTPException(400, { message: `occurredAt must be a time within the last ${OFFLINE_WINDOW_HOURS} hours` });
     const taskId = c.req.param("taskId");
-    const done = await service(() => driverTaskAction(db, driver, taskId, b.action!, b.version!, b.pin));
-    noteBranches([done.branchId]);
-    noteTasks([taskId]);
-    return c.json({ state: done.state, version: done.version });
+    const answer = await driverStep(db, driver, taskId, b.action, { id: b.opId, at }, b.pin);
+    if (answer.branchId) {
+      noteBranches([answer.branchId]);
+      noteTasks([taskId]);
+    }
+    return c.json(answer.body, answer.status);
   });
 
   /**
