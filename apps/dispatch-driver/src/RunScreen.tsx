@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, ApiError, type Run, type RunTask, type Stop, type TaskStep } from "./api";
 import type { Lang, Phrase } from "./i18n";
+import { IssuePanel } from "./IssuePanel";
 
 /*
  * The current run (Driver App PRD sections 16 to 42 and 84): the next stop big and on top, the
@@ -40,7 +41,10 @@ export function RunScreen({ t, lang, run, onChanged }: { t: T; lang: Lang; run: 
   const current = run.stops.find((s) => !stopDone(s));
   const index = current ? run.stops.indexOf(current) : -1;
   const later = run.stops.filter((s, i) => i > index && !stopDone(s));
+  const [reporting, setReporting] = useState(false);
   const cash = run.stops.reduce((n, s) => n + (s.kind === "dropoff" && !ENDED.includes(s.task!.state) ? s.task!.codAmount : 0), 0);
+
+  if (reporting && current) return <IssuePanel t={t} stop={current} onClose={() => setReporting(false)} />;
 
   return (
     <>
@@ -49,6 +53,11 @@ export function RunScreen({ t, lang, run, onChanged }: { t: T; lang: Lang; run: 
           {t("currentRun")} · {t("stopOf", { n: String(index + 1), total: String(run.stops.length) })}
         </p>
         {current ? current.kind === "pickup" ? <PickupStop key={current.id} t={t} lang={lang} stop={current} onChanged={onChanged} /> : <DropoffStop key={current.id} t={t} lang={lang} stop={current} onChanged={onChanged} /> : <p className="muted">{t("finishing")}</p>}
+        {current && (
+          <button className="link problem" onClick={() => setReporting(true)}>
+            {t("reportProblem")}
+          </button>
+        )}
       </section>
       {(later.length > 0 || cash > 0) && (
         <section className="card then">

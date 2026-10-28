@@ -55,6 +55,9 @@ export interface Run {
 
 export type TaskStep = "ARRIVE_PICKUP" | "PICK_UP" | "ARRIVE_CUSTOMER" | "COMPLETE_DELIVERY";
 
+export type OrderIssue = "not_ready" | "customer_unreachable" | "wrong_location" | "payment_problem" | "order_damaged";
+export type DriverIssue = "vehicle_problem" | "accident";
+
 export type ShiftAction = "START_BREAK" | "END_BREAK" | "END_SHIFT";
 
 /** A refused call. The app words it from the status, in the driver's language. */
@@ -87,5 +90,7 @@ export const api = {
   shiftAction: (action: ShiftAction) => call<Home>("POST", "/shift/actions", { action }),
   runs: () => call<{ runs: Run[] }>("GET", "/runs"),
   taskStep: (taskId: string, action: TaskStep, version: number, pin?: string) => call<{ state: DeliveryState; version: number }>("POST", `/tasks/${taskId}/actions`, { action, version, pin }),
+  reportIssue: (issue: OrderIssue | DriverIssue, deliveryTaskId?: string, note?: string) => call<{ id: number; state: string }>("POST", "/issues", { issue, deliveryTaskId, note }),
+  cash: () => call<{ held: number; pending: number }>("GET", "/cash"),
   sendLocations: (points: LocationPoint[]) => call<{ recorded: number }>("POST", "/locations", { points }),
 };

@@ -7,7 +7,8 @@ import { schema } from "@menu/db";
 import { audit } from "../audit";
 import { branchTarget, demand } from "../auth/access";
 import { getDriver, recordLocations, shiftAction, startShift, type LocationPoint } from "../dispatch";
-import { DRIVER_TASK_ACTIONS, driverRuns, driverTaskAction, type DriverTaskAction } from "../dispatch-driver-run";
+import { codExposure } from "../dispatch-cod";
+import { DRIVER_TASK_ACTIONS, driverRuns, driverTaskAction, isDriverIssue, reportDriverIssue, type DriverIssue, type DriverTaskAction } from "../dispatch-driver-run";
 import { driverTasksOnTheWay } from "../dispatch-track";
 import { DRIVER_COOKIE, driverHome, driverSignIn, endDriverSession, issueDriverPin, resolveDriverSession, revokeDriverSessions, type DriverRow } from "../dispatch-driver";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
@@ -146,6 +147,30 @@ export function registerDriverRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     noteBranches([done.branchId]);
     noteTasks([taskId]);
     return c.json({ state: done.state, version: done.version });
+  });
+
+  /**
+   * A problem the driver reports, from a fixed list (PRD section 48): about one of their orders
+   * (with deliveryTaskId) or about themselves (vehicle, accident). The same problem already open
+   * is answered again (200) rather than reported twice.
+   */
+  app.post("/driver/issues", async (c) => {
+    const driver = await driverOf(c);
+    const b = await body<{ issue: DriverIssue; deliveryTaskId: string; note: string }>(c);
+    if (!isDriverIssue(b.issue)) throw new HTTPException(400, { message: "Unknown issue" });
+    const note = typeof b.note === "string" && b.note.trim() ? b.note.trim().slice(0, 500) : undefined;
+    const taskId = typeof b.deliveryTaskId === "string" && b.deliveryTaskId ? b.deliveryTaskId : undefined;
+    const { exception, existing } = await service(() => reportDriverIssue(db, driver, b.issue!, taskId, note));
+    noteBranches([exception.branchId]);
+    if (exception.deliveryTaskId) noteTasks([exception.deliveryTaskId]);
+    return c.json({ id: exception.id, category: exception.category, state: exception.state }, existing ? 200 : 201);
+  });
+
+  /** Cash the driver holds now and still has to collect on committed runs (PRD sections 61 to 63). */
+  app.get("/driver/cash", async (c) => {
+    const driver = await driverOf(c);
+    const { held, pending } = await codExposure(db, driver.organizationId, driver.id);
+    return c.json({ held, pending });
   });
 
   /**

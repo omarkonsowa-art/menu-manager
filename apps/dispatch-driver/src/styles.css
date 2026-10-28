@@ -273,3 +273,31 @@ a.button {
   font-size: 18px;
   font-weight: 700;
 }
+.issue h2 {
+  margin: 0;
+  font-size: 22px;
+}
+.choice.urgent {
+  color: var(--danger);
+  font-weight: 700;
+}
+.safety {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--danger);
+  color: #fff;
+  font-weight: 700;
+}
+button.link.problem {
+  align-self: center;
+  color: var(--danger);
+}
+input[type="text"] {
+  font: inherit;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--ink);
+}

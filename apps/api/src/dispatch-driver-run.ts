@@ -1,13 +1,14 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Actor } from "@crumb/core";
-import type { DeliveryAction, DeliveryState } from "@crumb/dispatch";
+import type { DeliveryAction, DeliveryState, ExceptionCategory } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
 import { taskAction } from "./dispatch";
 import type { DriverRow } from "./dispatch-driver";
+import { exceptionSubject, openException, type ExceptionInput } from "./dispatch-exceptions";
 import { pinNeeded } from "./dispatch-pin";
 
 const { branches, coreAddresses, coreBranchLocations, coreCustomers, coreLocations, coreOrders, dispatchAssignments, dispatchDeliveryTasks, dispatchRuns, dispatchStops } = schema;
-const fail = (status: 404, message: string) => Object.assign(new Error(message), { status });
+const fail = (status: 400 | 404, message: string) => Object.assign(new Error(message), { status });
 
 /*
  * A driver's runs as the driver app shows them (Driver App PRD sections 14 to 42). Only locked
@@ -126,4 +127,45 @@ export async function driverTaskAction(db: Db, driver: DriverRow, taskId: string
   const actor: Actor = { kind: "staff", id: driver.staffId };
   const result = await taskAction(db, driver.organizationId, taskId, action, expectedVersion, actor, undefined, pin);
   return { ...result, branchId: mine.branchId };
+}
+
+/*
+ * Problems the driver reports (sections 48 to 57): one tap on a fixed reason, an optional note,
+ * and the dispatcher gets a structured exception on the board. The driver never resolves it.
+ */
+
+/** Reasons about one order on the driver's run, and the exception each one opens. */
+export const ORDER_ISSUES = {
+  not_ready: "kitchen_delay",
+  customer_unreachable: "customer_unreachable",
+  wrong_location: "wrong_address",
+  payment_problem: "payment_failure",
+  order_damaged: "order_damaged",
+} as const satisfies Record<string, ExceptionCategory>;
+
+/** Reasons about the driver themselves. Both stop new work for them until a dispatcher acts. */
+export const DRIVER_ISSUES = {
+  vehicle_problem: { category: "driver_breakdown", note: "Vehicle problem" },
+  accident: { category: "driver_breakdown", note: "Accident or safety problem" },
+} as const satisfies Record<string, { category: ExceptionCategory; note: string }>;
+
+export type DriverIssue = keyof typeof ORDER_ISSUES | keyof typeof DRIVER_ISSUES;
+export const isDriverIssue = (v: unknown): v is DriverIssue => typeof v === "string" && (Object.hasOwn(ORDER_ISSUES, v) || Object.hasOwn(DRIVER_ISSUES, v));
+
+/** Opens (or finds, when it's already open) the exception for a driver's report. Order reasons only for the driver's own orders. */
+export async function reportDriverIssue(db: Db, driver: DriverRow, issue: DriverIssue, deliveryTaskId: string | undefined, note: string | undefined) {
+  const actor: Actor = { kind: "staff", id: driver.staffId };
+  if (issue in ORDER_ISSUES) {
+    if (!deliveryTaskId) throw fail(400, "Say which order (deliveryTaskId)");
+    const [mine] = await db
+      .select({ id: dispatchAssignments.id })
+      .from(dispatchAssignments)
+      .where(and(eq(dispatchAssignments.deliveryTaskId, deliveryTaskId), eq(dispatchAssignments.driverId, driver.id), inArray(dispatchAssignments.state, ["locked", "active"])));
+    if (!mine) throw fail(404, "This order isn't on your run");
+    const input: ExceptionInput = { category: ORDER_ISSUES[issue as keyof typeof ORDER_ISSUES], deliveryTaskId, details: note };
+    return openException(db, driver.organizationId, input, await exceptionSubject(db, driver.organizationId, input), actor);
+  }
+  const d = DRIVER_ISSUES[issue as keyof typeof DRIVER_ISSUES];
+  const input: ExceptionInput = { category: d.category, driverId: driver.id, details: note ? `${d.note}: ${note}` : d.note };
+  return openException(db, driver.organizationId, input, await exceptionSubject(db, driver.organizationId, input), actor);
 }
