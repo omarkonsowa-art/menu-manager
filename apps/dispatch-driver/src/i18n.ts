@@ -89,6 +89,7 @@ const S = {
   ok: { en: "OK", ar: "حسنًا" },
   cashHeld: { en: "Cash on you: {amount}", ar: "النقدية معك: {amount}" },
   handInCash: { en: "Hand in your cash at the branch first. Your manager counts it, then you can end your shift.", ar: "سلّم النقدية في الفرع أولًا. بعد أن يعدّها مديرك يمكنك إنهاء الوردية." },
+  runUpdated: { en: "Dispatch updated your run. Check your next stop. Tap to close.", ar: "عدّل فريق التوزيع توصيلتك. راجع محطتك التالية. اضغط للإغلاق." },
   switchLang: { en: "العربية", ar: "English" },
 } satisfies Record<string, Record<Lang, string>>;
 

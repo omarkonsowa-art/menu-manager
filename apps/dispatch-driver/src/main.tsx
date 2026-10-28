@@ -1,6 +1,6 @@
-import { StrictMode, useCallback, useEffect, useState, type FormEvent } from "react";
+import { StrictMode, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { api, ApiError, type Branch, type Home, type Run, type ShiftAction } from "./api";
+import { api, ApiError, followLive, type Branch, type Home, type Run, type ShiftAction } from "./api";
 import { useGps, type GpsState } from "./gps";
 import { money, RunScreen } from "./RunScreen";
 import { initialLang, saveLang, translate, type Lang, type Phrase } from "./i18n";
@@ -33,6 +33,10 @@ function App() {
   const [error, setError] = useState<Phrase | null>(null);
 
   useEffect(() => saveLang(lang), [lang]);
+  // Live updates while signed in: each "changed" reloads the shift and, through `tick`, the runs.
+  const [live, setLive] = useState(false);
+  const [tick, setTick] = useState(0);
+  const signedIn = !!home;
 
   const load = useCallback(async () => {
     try {
@@ -50,6 +54,17 @@ function App() {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [load]);
+
+  useEffect(() => {
+    if (!signedIn) return;
+    return followLive(
+      () => {
+        void load();
+        setTick((n) => n + 1);
+      },
+      setLive,
+    );
+  }, [signedIn, load]);
 
   const signOut = async () => {
     await api.signOut().catch(() => undefined);
@@ -77,7 +92,7 @@ function App() {
         ) : home === null ? (
           <SignIn t={t} onSignedIn={load} />
         ) : home.shift ? (
-          <OnShift t={t} lang={lang} home={home} onChange={setHome} onReload={load} />
+          <OnShift t={t} lang={lang} home={home} onChange={setHome} onReload={load} tick={tick} live={live} />
         ) : (
           <OffShift t={t} lang={lang} home={home} onChange={setHome} />
         )}
@@ -184,7 +199,7 @@ function GpsLine({ t, state }: { t: T; state: GpsState }) {
   return <p className={`gps ${state}`}>{t(key[state])}</p>;
 }
 
-function OnShift({ t, lang, home, onChange, onReload }: { t: T; lang: Lang; home: Home; onChange: (h: Home) => void; onReload: () => Promise<void> }) {
+function OnShift({ t, lang, home, onChange, onReload, tick, live }: { t: T; lang: Lang; home: Home; onChange: (h: Home) => void; onReload: () => Promise<void>; tick: number; live: boolean }) {
   const shift = home.shift!;
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -198,9 +213,17 @@ function OnShift({ t, lang, home, onChange, onReload }: { t: T; lang: Lang; home
 
   const [held, setHeld] = useState(0);
 
+  // A route change dispatch made is announced, not slipped in (PRD sections 44 and 45).
+  const [updated, setUpdated] = useState(false);
+  const shape = useRef<string | null>(null);
+
   const loadRuns = useCallback(async () => {
     try {
-      setRuns((await api.runs()).runs);
+      const next = (await api.runs()).runs;
+      const now = next[0] ? `${next[0].id}:${next[0].stops.map((x) => x.id).join(",")}` : "";
+      if (shape.current !== null && shape.current !== "" && now !== shape.current) setUpdated(true);
+      shape.current = now;
+      setRuns(next);
       setHeld((await api.cash()).held);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) void onReload();
@@ -210,15 +233,18 @@ function OnShift({ t, lang, home, onChange, onReload }: { t: T; lang: Lang; home
 
   useEffect(() => {
     void loadRuns();
-    // Until the driver's live updates arrive, look for new or changed runs every 20 seconds.
-    const timer = setInterval(() => document.visibilityState === "visible" && void loadRuns(), 20_000);
+  }, [loadRuns, tick]);
+
+  useEffect(() => {
+    // Live updates bring new and changed runs at once; without them, look every 20 seconds.
+    const timer = setInterval(() => document.visibilityState === "visible" && !live && void loadRuns(), 20_000);
     const onVisible = () => document.visibilityState === "visible" && void loadRuns();
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [loadRuns]);
+  }, [loadRuns, live]);
   const since = new Date(shift.startedAt).toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-GB", { hour: "2-digit", minute: "2-digit" });
 
   const act = async (action: ShiftAction) => {
@@ -238,6 +264,11 @@ function OnShift({ t, lang, home, onChange, onReload }: { t: T; lang: Lang; home
     return (
       <>
         <GpsLine t={t} state={gps} />
+        {updated && (
+          <button className="notice" onClick={() => setUpdated(false)}>
+            {t("runUpdated")}
+          </button>
+        )}
         <RunScreen t={t} lang={lang} run={run} onChanged={loadRuns} />
         {runs!.length > 1 && <p className="muted">{t("moreRuns", { n: String(runs!.length - 1) })}</p>}
       </>

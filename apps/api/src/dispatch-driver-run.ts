@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, or } from "drizzle-orm";
 import type { Actor } from "@crumb/core";
 import type { DeliveryAction, DeliveryState, ExceptionCategory } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
@@ -168,4 +168,23 @@ export async function reportDriverIssue(db: Db, driver: DriverRow, issue: Driver
   const d = DRIVER_ISSUES[issue as keyof typeof DRIVER_ISSUES];
   const input: ExceptionInput = { category: d.category, driverId: driver.id, details: note ? `${d.note}: ${note}` : d.note };
   return openException(db, driver.organizationId, input, await exceptionSubject(db, driver.organizationId, input), actor);
+}
+
+/**
+ * Drivers to tell about a change to these orders (for their live topic): whoever carries them on
+ * a committed run now, and whoever's committed assignment ended since the change began (taken off,
+ * moved, cancelled, delivered). The message is only "changed": the app reloads its own runs.
+ */
+export async function driversOfTasks(db: Db, taskIds: string[], since: Date): Promise<string[]> {
+  if (!taskIds.length) return [];
+  const rows = await db
+    .selectDistinct({ driverId: dispatchAssignments.driverId })
+    .from(dispatchAssignments)
+    .where(
+      and(
+        inArray(dispatchAssignments.deliveryTaskId, taskIds),
+        or(inArray(dispatchAssignments.state, ["locked", "active"]), and(inArray(dispatchAssignments.state, ["completed", "cancelled", "superseded"]), gte(dispatchAssignments.updatedAt, new Date(since.getTime() - 1000)))),
+      ),
+    );
+  return rows.map((r) => r.driverId);
 }

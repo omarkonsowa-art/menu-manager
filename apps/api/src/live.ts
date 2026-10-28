@@ -7,8 +7,8 @@ import type { AppEnv } from "./env";
  * Crumb Dispatch live updates (milestone step 5). The apps/dispatch-live Worker keeps one Durable
  * Object per topic with its open WebSockets; this side decides who may listen and publishes
  * after each committed change. Topics: `branch:<id>` (dispatcher console), `driver:<id>` (driver
- * app) and `track:<taskId>` (customer tracking); driver topics aren't served yet. A track topic only
- * ever hears "changed": the page reloads its own filtered view, so nothing internal goes out on it.
+ * app) and `track:<taskId>` (customer tracking). A driver or track topic only ever hears "changed":
+ * the app reloads its own filtered view, so nothing about other drivers or customers goes out on it.
  */
 
 /** One update. `ephemeral` ones (GPS) reach whoever listens now and are never replayed. */
@@ -48,6 +48,8 @@ interface Scope {
   tasks: Map<string, "changed" | "gps">;
   events: CrumbEvent[];
   locations: Map<string, LiveMessage>;
+  /** Drivers whose app should reload: their shift changed, or (found after commit) their runs did. */
+  drivers: Set<string>;
 }
 const scope = new AsyncLocalStorage<Scope>();
 
@@ -61,6 +63,12 @@ export function noteBranches(ids: Iterable<string>) {
 export function noteTasks(ids: Iterable<string>, kind: "changed" | "gps" = "changed") {
   const s = scope.getStore();
   if (s) for (const id of ids) if (s.tasks.get(id) !== "changed") s.tasks.set(id, kind);
+}
+
+/** Drivers whose app should reload what it shows, beyond the ones whose orders changed. */
+export function noteDrivers(ids: Iterable<string>) {
+  const s = scope.getStore();
+  if (s) for (const id of ids) s.drivers.add(id);
 }
 
 /** Events a dispatch change recorded; published to their branch once the change has committed. */
@@ -94,20 +102,46 @@ export function messagesFor(s: Scope): Map<string, LiveMessage[]> {
   }
   // A driver moving is worth a reload of the map, but not a replay to a page that reconnects later.
   for (const [taskId, kind] of tasks) out.set(`track:${taskId}`, [kind === "gps" ? { type: "changed", ephemeral: true } : { type: "changed" }]);
+  for (const driverId of s.drivers) out.set(`driver:${driverId}`, [{ type: "changed" }]);
   return out;
 }
+
+/** Orders a request changed (not just moved on the map), whose drivers may need to hear about it. */
+export function changedTasks(s: Scope): string[] {
+  const ids = new Set([...s.tasks].filter(([, kind]) => kind === "changed").map(([id]) => id));
+  for (const e of s.events) {
+    const taskId = (e.metadata as { deliveryTaskId?: unknown } | undefined)?.deliveryTaskId;
+    if (typeof taskId === "string") ids.add(taskId);
+  }
+  return [...ids];
+}
+
+/**
+ * Finds the drivers a change concerns from the orders it changed: who carries them now, and who
+ * just lost them. Given the orders and when the request started. Runs after the change committed.
+ */
+export type DriversOf = (taskIds: string[], since: Date) => Promise<string[]>;
 
 /**
  * Around every dispatch change: collects what it touched, and once it has answered without an
  * error (so its transaction committed) publishes to each branch's topic. Publishing never fails
  * the change: a listener that missed it catches up with `?since=` or reloads on "reset".
  */
-export function liveChanges(live: LiveUpdates | undefined): MiddlewareHandler<AppEnv> {
+export function liveChanges(live: LiveUpdates | undefined, driversOf?: DriversOf): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (!live || c.req.method === "GET") return next();
-    const s: Scope = { branches: new Set(), tasks: new Map(), events: [], locations: new Map() };
+    const s: Scope = { branches: new Set(), tasks: new Map(), events: [], locations: new Map(), drivers: new Set() };
+    const started = new Date();
     await scope.run(s, next);
     if (c.res.status >= 400) return;
+    const changed = changedTasks(s);
+    if (driversOf && changed.length) {
+      try {
+        for (const id of await driversOf(changed, started)) s.drivers.add(id);
+      } catch (e) {
+        console.error(`Finding drivers to tell failed: ${(e as Error).message}`);
+      }
+    }
     const work = Promise.all(
       [...messagesFor(s)].map(([topic, messages]) => live.publish(topic, messages).catch((e) => console.error(`Live update to ${topic} failed: ${(e as Error).message}`))),
     );

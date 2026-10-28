@@ -6,7 +6,7 @@ import { activeModules } from "../accounts";
 import { audit } from "../audit";
 import { brandTarget, branchTarget, can, demand, type Principal, type Target } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
-import { addTaskToRun, branchDrivers, createDriver, createRun, extraBranchIds, fleetDrivers, getDriver, updateDriver, EMPLOYMENTS, VEHICLES, type DriverChanges, moveTask, removeTaskFromRun, reorderStops, routeVersions, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, setPredictedReady, runAction, runBranchIds, shiftAction, shiftBranchId, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
+import { addTaskToRun, branchDrivers, createDriver, createRun, extraBranchIds, fleetDrivers, getDriver, updateDriver, EMPLOYMENTS, VEHICLES, type DriverChanges, moveTask, removeTaskFromRun, reorderStops, routeVersions, driverBranchId, getRun, kitchenAction, openTasks, recordLocations, setPredictedReady, runAction, runBranchIds, shiftAction, shiftBranchId, shiftPlace, startShift, taskAction, taskBranchId, type DriverInput, type LocationPoint } from "../dispatch";
 import { approveDiscrepancy, branchCod, branchShiftCash, codExposure, codWarning, recordCashMovement, recordReconciliation, setCodLimit, shiftCod, type CashMovement } from "../dispatch-cod";
 import { branchExceptions, exceptionAction, exceptionSubject, getException, openException, type ExceptionInput } from "../dispatch-exceptions";
 import { branchBatches, recommendForTask, runSequence } from "../dispatch-recommend";
@@ -17,7 +17,8 @@ import { driverDays } from "../dispatch-stats";
 import { snapshotTravel } from "../dispatch-travel";
 import { assertPhoneFree, issueDriverPin, normalizePhone } from "../dispatch-driver";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
-import { liveChanges, noteBranches, noteLocation, noteTasks } from "../live";
+import { liveChanges, noteBranches, noteDrivers, noteLocation, noteTasks } from "../live";
+import { driversOfTasks } from "../dispatch-driver-run";
 import { driverTasksOnTheWay } from "../dispatch-track";
 
 /** Most GPS points one request may carry (a driver app flushing its offline queue). */
@@ -39,7 +40,8 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   });
 
   /** After each change, tell the branches it touched (live updates). */
-  app.use("/dispatch/*", liveChanges(deps.live));
+  // Drivers whose committed orders a change touched hear about it on their own topic.
+  app.use("/dispatch/*", liveChanges(deps.live, (taskIds, since) => driversOfTasks(db, taskIds, since)));
 
   /** Service errors carry an HTTP status (400, 404, 409, 422); anything else is a bug and stays a 500. */
   const service = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -251,8 +253,12 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const shiftId = c.req.param("shiftId");
     const b = await body<{ action: ShiftAction }>(c);
     const action = oneOf(b.action, Object.keys(SHIFT.actions) as ShiftAction[], "action");
-    await demandOn(p, "dispatch.assign", [await service(() => shiftBranchId(db, orgId, shiftId))]);
-    return c.json({ state: await service(() => shiftAction(db, orgId, shiftId, action)) });
+    const shift = await service(() => shiftPlace(db, orgId, shiftId));
+    await demandOn(p, "dispatch.assign", [shift.branchId]);
+    const state = await service(() => shiftAction(db, orgId, shiftId, action));
+    // The driver's app shows their shift: a break or clock-out from the console reaches it.
+    noteDrivers([shift.driverId]);
+    return c.json({ state });
   });
 
   /**
