@@ -68,8 +68,22 @@ export function registerPlaceRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
           .where(inArray(branches.id, ids))
       : [];
 
+  /**
+   * Whether guests see each branch on the brand chooser right now, and if not, why: its menu was
+   * never published (or is offline), or it has no whole-branch code to open. The guest page simply
+   * leaves such a brand out, so the dashboard has to say it.
+   */
+  const shownOn = async (ids: string[]) => {
+    const doors = new Set(
+      ids.length ? (await db.select({ id: qrCodes.branchId }).from(qrCodes).where(and(inArray(qrCodes.branchId, ids), eq(qrCodes.active, true), isNull(qrCodes.table)))).map((q) => q.id) : [],
+    );
+    const live = await Promise.all(ids.map(async (id) => [id, (await store.kv.get(keys.live(id))) !== null] as const));
+    return new Map(live.map(([id, published]) => [id, !published ? ("not-published" as const) : !doors.has(id) ? ("no-branch-code" as const) : null]));
+  };
+
   const view = async (place: PlaceRow) => {
     const rows = await branchesOf(place.branchIds);
+    const hidden = await shownOn(place.branchIds);
     return {
       token: place.token,
       label: place.label,
@@ -78,7 +92,7 @@ export function registerPlaceRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       createdAt: place.createdAt,
       branches: place.branchIds.flatMap((id) => {
         const b = rows.find((r) => r.id === id);
-        return b ? [{ id, brandId: b.brandId, name: { en: b.nameEn, ar: b.nameAr }, brand: { en: b.brandEn, ar: b.brandAr } }] : [];
+        return b ? [{ id, brandId: b.brandId, name: { en: b.nameEn, ar: b.nameAr }, brand: { en: b.brandEn, ar: b.brandAr }, hiddenBecause: hidden.get(id) ?? null }] : [];
       }),
     };
   };

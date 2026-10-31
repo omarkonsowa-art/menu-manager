@@ -247,10 +247,17 @@ describe("multi-brand QR code", () => {
     expect((await raw("owner", "POST", "/places", { branchIds: [seed.branchA.id] })).status).toBe(400);
     expect((await raw("owner", "POST", "/places", { branchIds: [seed.branchA.id, seed.branchB.id] })).status).toBe(400);
     expect((await raw("owner", "POST", "/places", { branchIds: [seed.branchA.id, "brn_nope"] })).status).toBe(404);
-    const made = await seed.call<{ url: string; label: string; active: boolean; branches: { brand: { en: string } }[] }>("POST", "/places", { label: "Food court", branchIds: [seed.branchA.id, other.id] });
+    const made = await seed.call<{ url: string; label: string; active: boolean; branches: { brand: { en: string }; hiddenBecause: string | null }[] }>("POST", "/places", { label: "Food court", branchIds: [seed.branchA.id, other.id] });
     expect(made.url).toMatch(/^http:\/\/menu\.local\/p\/[A-Za-z0-9_-]+$/);
     expect(made.branches.map((b) => b.brand.en)).toEqual(["Seekh Mashwy", "Malakite"]);
+    expect(made.branches.map((b) => b.hiddenBecause)).toEqual([null, null]);
     url = made.url;
+    // A brand whose branch menu was never published is left off the guest page, and the dashboard says so.
+    const later = await seed.call<{ id: string }>("POST", "/brands", { slug: "lebanero", nameEn: "Lebanero", nameAr: "ليبانيرو" });
+    const unpublished = await seed.call<{ id: string }>("POST", `/brands/${later.id}/branches`, { slug: "hub", nameEn: "Hub", nameAr: "الهب" });
+    const second = await seed.call<{ token: string; branches: { hiddenBecause: string | null }[] }>("POST", "/places", { branchIds: [seed.branchA.id, unpublished.id] });
+    expect(second.branches.map((b) => b.hiddenBecause)).toEqual([null, "not-published"]);
+    await seed.call("PATCH", `/places/${second.token}`, { active: false });
     // Someone who doesn't reach every branch on it doesn't see it.
     expect(await (await raw("branch", "GET", "/places")).json()).toEqual([]);
     const svg = await raw("owner", "GET", `/places${placePath().slice(2)}/code.svg`);
@@ -276,6 +283,12 @@ describe("multi-brand QR code", () => {
 
   it("goes straight to the menu when only one brand is open, and switches off and back on with the same link", async () => {
     await seed.call("PATCH", `/qr/${other.qrToken}`, { active: false });
+    // The dashboard says why a brand is missing from the guest page.
+    const [listed] = await seed.call<{ branches: { id: string; hiddenBecause: string | null }[] }[]>("GET", "/places");
+    expect(listed!.branches.map((b) => [b.id, b.hiddenBecause])).toEqual([
+      [seed.branchA.id, null],
+      [other.id, "no-branch-code"],
+    ]);
     let res = await fetchGuest(placePath());
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(`/m/${seed.branchA.qrToken}`);
