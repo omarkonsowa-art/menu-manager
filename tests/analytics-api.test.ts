@@ -121,7 +121,8 @@ describe("analytics read access", () => {
 
     // Days rolled up before these figures existed are filled in by the hourly job.
     await dbHandle.db.execute(sql`DELETE FROM analytics_daily_order_list`);
-    const run = await runRollup(dbHandle.db, { now: Date.now() + 2 * 86_400_000 });
+    // Three days ahead, so today is never one of the two days rolled up (a clock change can shift a day by an hour).
+    const run = await runRollup(dbHandle.db, { now: Date.now() + 3 * 86_400_000 });
     expect(run.backfilled).toContain(today);
     expect((await get(tokens.owner!, `/brands/${seed.brandId}/orderlist?from=${today}&to=${today}`)).body).toMatchObject({ addSessions: 1, dishesAdded: 2 });
   });
