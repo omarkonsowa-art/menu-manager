@@ -123,7 +123,10 @@ export async function runRollup(db: Db, { day, now = Date.now() }: { day?: strin
   await ensureAnalyticsSchema(db);
   // Deleted organizations first, so the rollup doesn't count their events again.
   const deletedOrganizations = await purgeDeletedOrganizations(db);
-  const days = day ? [day] : [localDay(now - 86_400_000), localDay(now)];
+  // Yesterday by the calendar, not 24 hours ago: on the night clocks go back, 24 hours ago is still today.
+  const today = localDay(now);
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const days = day ? [day] : [yesterday, today];
   for (const d of days) await rollupDay(db, d);
   // Fill in the Order list figures for days rolled up before they existed, a few per run.
   const backfilled = day ? [] : (await daysMissingOrderList(db, retentionCutoff(now))).filter((d) => !days.includes(d));

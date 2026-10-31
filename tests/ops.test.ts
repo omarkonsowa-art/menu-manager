@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { createLocalDb } from "@menu/db/local";
 import { uuidv7, type AnalyticsEvent } from "@menu/analytics";
-import { ensureAnalyticsSchema, ingest, localDay, rollupDay } from "@menu/analytics-server";
+import { dayRange, ensureAnalyticsSchema, ingest, localDay, rollupDay } from "@menu/analytics-server";
 import { checkMenus, type UptimeTarget } from "@menu/ops";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
@@ -62,7 +62,11 @@ describe("uptime checks", () => {
     expect(unreachable).toMatchObject({ ok: false, status: 0 });
 
     // Results from the last half hour: branch A up every minute, branch B down for 3 of 30 minutes.
-    const now = Date.now();
+    // The report is per Cairo month, so in a month's first half hour the checks end just before it
+    // starts and the previous month is read instead (deploys at 00:05 on 1 November failed).
+    const monthStart = dayRange(`${localDay(Date.now()).slice(0, 7)}-01`).start;
+    const now = Date.now() - monthStart < 31 * 60_000 ? monthStart : Date.now();
+    const month = localDay(now - 60_000).slice(0, 7);
     const stored = [];
     for (let i = 30; i >= 1; i--) {
       const at = new Date(now - i * 60_000).toISOString();
@@ -71,7 +75,7 @@ describe("uptime checks", () => {
     }
     expect((await call("/ops/uptime", { method: "POST", token: OPS_TOKEN, body: { checker: "test", results: stored } })).body).toEqual({ stored: 60 });
 
-    const rel = await call(`/platform/ops/reliability?month=${today.slice(0, 7)}`);
+    const rel = await call(`/platform/ops/reliability?month=${month}`);
     expect(rel.status).toBe(200);
     const a = rel.body.branches.find((b: { branchId: string }) => b.branchId === seed.branchA.id);
     const b = rel.body.branches.find((b: { branchId: string }) => b.branchId === seed.branchB.id);
@@ -80,7 +84,9 @@ describe("uptime checks", () => {
     expect(b.availability.downMinutes).toBeGreaterThanOrEqual(2);
     // Half an hour of checks can't prove a monthly target either way.
     expect(a.availability.meetsTarget).toBeNull();
-    expect(a).toMatchObject({ live: true, publishes: 1 });
+    // The seed published each branch once, this month.
+    const current = await call(`/platform/ops/reliability?month=${localDay(Date.now()).slice(0, 7)}`);
+    expect(current.body.branches.find((x: { branchId: string }) => x.branchId === seed.branchA.id)).toMatchObject({ live: true, publishes: 1 });
   });
 
   it("the checker needs its token, and the endpoints don't exist without one configured", async () => {

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { createLocalDb } from "@menu/db/local";
 import { uuidv7, type AnalyticsEvent } from "@menu/analytics";
 import { sql } from "drizzle-orm";
-import { ensureAnalyticsSchema, ingest, localDay, rollupDay, runRollup } from "@menu/analytics-server";
+import { dayRange, ensureAnalyticsSchema, ingest, localDay, rollupDay, runRollup } from "@menu/analytics-server";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
 import { acceptInvite, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail } from "../scripts/seed";
@@ -121,7 +121,10 @@ describe("analytics read access", () => {
 
     // Days rolled up before these figures existed are filled in by the hourly job.
     await dbHandle.db.execute(sql`DELETE FROM analytics_daily_order_list`);
-    const run = await runRollup(dbHandle.db, { now: Date.now() + 2 * 86_400_000 });
+    // Midday two calendar days on, so the job's own today and yesterday never include `today`
+    // (48 hours on is only one day on when Cairo's clocks go back, as on 2026-10-29).
+    const later = new Date(Date.parse(`${today}T00:00:00Z`) + 2 * 86_400_000).toISOString().slice(0, 10);
+    const run = await runRollup(dbHandle.db, { now: dayRange(later).start + 12 * 3_600_000 });
     expect(run.backfilled).toContain(today);
     expect((await get(tokens.owner!, `/brands/${seed.brandId}/orderlist?from=${today}&to=${today}`)).body).toMatchObject({ addSessions: 1, dishesAdded: 2 });
   });
