@@ -293,6 +293,7 @@ export function createApi(deps: ApiDeps) {
       "content-disposition": `attachment; filename="export${POS_ADAPTERS[provider as PosProvider]!.extension}"; filename*=UTF-8''${encodeURIComponent(x.fileName)}`,
       "cache-control": "no-store",
       "x-prices-changed": String(x.changed),
+      ...(x.reason ? { "x-export-reason": x.reason } : {}),
     });
   });
 

@@ -56,6 +56,20 @@ export const POS: Dictionary = {
     other: "{n} صنفًا لها صور في فودكس وليس لها صور هنا.",
   },
   "Copy the Foodics photos": "نسخ صور فودكس",
+  "No dish of this brand is linked to an item in the file yet, so the file is unchanged. Import the POS file and accept it first.":
+    "لا يوجد صنف من هذا البراند مربوط بصنف في الملف بعد، لذا لم يتغير الملف. استورد ملف نظام نقاط البيع واقبله أولًا.",
+  "None of the file's price lists is matched to this brand's branches, so the file is unchanged. Import the file again and match its price lists to the branches.":
+    "لا توجد قائمة أسعار في الملف مربوطة بفروع هذا البراند، لذا لم يتغير الملف. استورد الملف مرة أخرى واربط قوائم أسعاره بالفروع.",
+  "Every price in the file already matches the catalog, so the file is unchanged.": "كل الأسعار في الملف مطابقة للكتالوج بالفعل، لذا لم يتغير الملف.",
+  "The changed prices have no place in the file, so it is unchanged.": "الأسعار المتغيرة ليس لها مكان في الملف، لذا لم يتغير.",
+  "No price changed, so the file is unchanged.": "لم يتغير أي سعر، لذا لم يتغير الملف.",
+  "Request failed ({status})": "فشل الطلب ({status})",
+  "{n} prices written into the file.": {
+    one: "تمت كتابة سعر واحد في الملف.",
+    two: "تمت كتابة سعرين في الملف.",
+    few: "تمت كتابة {n} أسعار في الملف.",
+    other: "تمت كتابة {n} سعرًا في الملف.",
+  },
   "+ New branch for {brand}, named from this list": "+ فرع جديد لـ{brand}، باسم من هذه القائمة",
   'This brand has no branches yet, so the Deyafa prices have nowhere to go. Below, pick "+ New branch" on each of this brand\'s dine-in lists: the branch is named from the list, and its Talabat and Breadfast lists follow.':
     "لا توجد فروع لهذا البراند بعد، فلا مكان لأسعار ضيافة. اختر بالأسفل «+ فرع جديد» لكل قائمة صالة لهذا البراند: يُسمّى الفرع من اسم القائمة، وتتبعه قوائم طلبات وبريد فاست.",

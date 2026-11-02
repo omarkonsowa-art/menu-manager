@@ -545,6 +545,12 @@ export async function acceptPosImport(db: Db, jobId: string, body: PosAcceptBody
  * one, for the price lists mapped to branches of the given brands. Other lists, items and columns
  * stay exactly as the POS wrote them.
  */
+/**
+ * Why an export wrote no price: no dish is linked to a POS item (the import wasn't accepted), no price
+ * list is matched to the brand's branches, every price already matches, or the file had no cell for them.
+ */
+export type ExportReason = "no_links" | "no_lists" | "same" | "not_written";
+
 export async function exportPos(db: Db, store: MenuStore, orgId: string, provider: PosProvider, brandIds: string[], part?: string) {
   const adapter = adapterFor(provider);
   if (part && !adapter.priceFiles?.includes(part)) throw new HTTPException(400, { message: `Unknown ${adapter.label} file` });
@@ -633,5 +639,23 @@ export async function exportPos(db: Db, store: MenuStore, orgId: string, provide
     throw new HTTPException(404, { message: e instanceof Error ? e.message : String(e) });
   }
   const stem = (written.fileName ?? file.fileName).replace(/\.[^.]+$/, "");
-  return { file: written.file, fileName: `${stem} - ${new Date().toISOString().slice(0, 10)}${adapter.extension}`, contentType: adapter.contentType, changed: written.written.length, skipped: written.skipped.length, baseFile: file.fileName };
+  // Why nothing changed, so the page can say so instead of handing back the file as it was.
+  const reason: ExportReason | null = written.written.length
+    ? null
+    : !refs.size
+      ? "no_links"
+      : !listMap.size && !everywhere.size
+        ? "no_lists"
+        : changes.length
+          ? "not_written"
+          : "same";
+  return {
+    file: written.file,
+    fileName: `${stem} - ${new Date().toISOString().slice(0, 10)}${adapter.extension}`,
+    contentType: adapter.contentType,
+    changed: written.written.length,
+    skipped: written.skipped.length,
+    baseFile: file.fileName,
+    reason,
+  };
 }
