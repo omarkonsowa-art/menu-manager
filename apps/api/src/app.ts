@@ -29,6 +29,7 @@ import { registerNotificationRoutes } from "./routes/notifications";
 import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerOpsRoutes } from "./routes/ops";
 import { registerScheduleRoutes } from "./routes/schedules";
+import { registerBranchLocationRoutes } from "./routes/branch-location";
 import { registerDesignRoutes } from "./routes/design";
 import { registerSupportRoutes } from "./routes/support";
 import { registerSuggestionRoutes } from "./routes/suggestions";
@@ -138,6 +139,7 @@ export function createApi(deps: ApiDeps) {
   registerAnalyticsRoutes(app, deps);
   registerOpsRoutes(app, deps);
   registerScheduleRoutes(app, deps);
+  registerBranchLocationRoutes(app, deps);
   registerDesignRoutes(app, deps);
   registerBulkRoutes(app, deps);
   registerHistoryRoutes(app, deps);

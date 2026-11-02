@@ -6,6 +6,7 @@ import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Notice, useAction } from "../ui";
 import { nm, t, tn, tx } from "../i18n";
+import { EditLocation } from "./BranchLocation";
 
 const slugOf = (s: string) =>
   s
@@ -26,6 +27,7 @@ export function Branches() {
   const [copyTo, setCopyTo] = useState<Branch | null>(null);
   const [contactOf, setContactOf] = useState<Branch | null>(null);
   const [renaming, setRenaming] = useState<Branch | null>(null);
+  const [locationOf, setLocationOf] = useState<Branch | null>(null);
   const [done, setDone] = useState<{ text: string; branchId?: string } | null>(null);
 
   return (
@@ -83,6 +85,11 @@ export function Branches() {
                     {t("Edit contact and info")}
                   </button>
                 )}
+                {can("branch.manage") && (
+                  <button className="ghost" onClick={() => setLocationOf(b)}>
+                    {t("Location")}
+                  </button>
+                )}
                 {can("branch.assign") && brandBranches.length > 1 && (
                   <button className="ghost" onClick={() => setCopyTo(b)}>
                     {t("Copy setup from another branch")}
@@ -113,6 +120,16 @@ export function Branches() {
             setDone({ text: t("{branch}'s contact is saved. Guests see it after the branch's next publish.", { branch: nm(contactOf) }), branchId: contactOf.id });
             setContactOf(null);
             await reload();
+          }}
+        />
+      )}
+      {locationOf && (
+        <EditLocation
+          branch={locationOf}
+          onClose={() => setLocationOf(null)}
+          onDone={() => {
+            setDone({ text: t("{branch} is pinned on the map. Crumb Dispatch uses it for routes and travel times from now on.", { branch: nm(locationOf) }) });
+            setLocationOf(null);
           }}
         />
       )}

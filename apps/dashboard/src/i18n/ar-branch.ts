@@ -417,4 +417,17 @@ export const BRANCH: Dictionary = {
   "Its QR codes and menu link stay the same. Guests see the new name after the branch's next publish.": "أكواد QR ورابط المنيو كما هي. يرى الضيوف الاسم الجديد بعد النشر التالي للفرع.",
   "The branch is renamed. Guests see the new name after the branch's next publish.": "تمت إعادة تسمية الفرع. يرى الضيوف الاسم الجديد بعد النشر التالي للفرع.",
   "Name (Arabic)": "الاسم (بالعربية)",
+  // Branch location (BranchLocation.tsx): the pickup point Crumb Dispatch routes from.
+  "Branch location": "موقع الفرع",
+  "Location of {branch}": "موقع {branch}",
+  "Where drivers pick up orders. Crumb Dispatch uses it for the map, travel times and customer tracking.": "المكان الذي يستلم منه السائقون الطلبات. يستخدمه Crumb Dispatch للخريطة وأوقات التوصيل وتتبع العملاء.",
+  "Find on map": "ابحث على الخريطة",
+  Latitude: "خط العرض",
+  Longitude: "خط الطول",
+  "No match for that address. Place the pin on the map yourself.": "لا نتيجة لهذا العنوان. ضع الدبوس على الخريطة بنفسك.",
+  "Found {address}. Check the pin is on the branch's door and drag it if not.": "تم العثور على {address}. تأكد أن الدبوس على باب الفرع واسحبه إن لم يكن.",
+  "The map didn't load. Type the pin's latitude and longitude instead.": "لم تُحمَّل الخريطة. اكتب خط العرض وخط الطول بدلًا من ذلك.",
+  "Map: click to place the branch's pin": "الخريطة: انقر لوضع دبوس الفرع",
+  "{n} other branches share this location and move with it.": { one: "فرع آخر يشارك هذا الموقع ويتحرك معه.", two: "فرعان آخران يشاركان هذا الموقع ويتحركان معه.", few: "{n} فروع أخرى تشارك هذا الموقع وتتحرك معه.", other: "{n} فرعًا آخر يشارك هذا الموقع ويتحرك معه." },
+  "{branch} is pinned on the map. Crumb Dispatch uses it for routes and travel times from now on.": "تم تثبيت {branch} على الخريطة. يستخدمه Crumb Dispatch للمسارات وأوقات التوصيل من الآن.",
 };
