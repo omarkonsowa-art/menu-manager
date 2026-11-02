@@ -44,6 +44,19 @@ export function newPin(): string {
   return out.join("");
 }
 
+/**
+ * A PIN a manager chose for the driver: exactly PIN_LENGTH digits, and not one anyone would guess
+ * first (one digit repeated, or a straight run like 123456 or 987654). Throws 400 otherwise.
+ */
+export function chosenPin(raw: unknown): string {
+  const pin = typeof raw === "string" ? raw.trim() : "";
+  if (!new RegExp(`^\\d{${PIN_LENGTH}}$`).test(pin)) throw fail(400, `The PIN must be ${PIN_LENGTH} digits`);
+  const d = [...pin].map(Number);
+  const steps = new Set(d.slice(1).map((x, i) => (x - d[i]! + 10) % 10));
+  if (steps.size === 1 && (steps.has(0) || steps.has(1) || steps.has(9))) throw fail(400, "That PIN is too easy to guess. Pick another.");
+  return pin;
+}
+
 /** One driver per phone number across Crumb, so sign-in needs no organization code. */
 export async function assertPhoneFree(db: Db, phone: string, driverId?: string) {
   const [taken] = await db
@@ -54,10 +67,12 @@ export async function assertPhoneFree(db: Db, phone: string, driverId?: string) 
 }
 
 /**
- * Issues a new PIN for the driver and returns it, the only time it is readable. The phone defaults
- * to the staff record's. Every signed-in driver app of theirs is signed out.
+ * Issues a new PIN for the driver and returns it, the only time it is readable. The manager may
+ * choose it (pinInput, checked by chosenPin); otherwise Crumb makes one. The phone defaults to the
+ * staff record's. Every signed-in driver app of theirs is signed out.
  */
-export async function issueDriverPin(db: Db, organizationId: string, driverId: string, phoneInput: unknown, setBy: string): Promise<{ pin: string; phone: string }> {
+export async function issueDriverPin(db: Db, organizationId: string, driverId: string, phoneInput: unknown, setBy: string, pinInput?: unknown): Promise<{ pin: string; phone: string }> {
+  const chosen = pinInput == null || pinInput === "" ? null : chosenPin(pinInput);
   const [row] = await db
     .select({ driver: dispatchDrivers, staffPhone: coreStaff.phone })
     .from(dispatchDrivers)
@@ -67,7 +82,7 @@ export async function issueDriverPin(db: Db, organizationId: string, driverId: s
   const phone = normalizePhone(phoneInput ?? row.staffPhone);
   if (!phone) throw fail(400, phoneInput == null ? "This driver has no phone number on file. Send one." : "That doesn't look like a phone number");
   await assertPhoneFree(db, phone, driverId);
-  const pin = newPin();
+  const pin = chosen ?? newPin();
   const values = { phone, pinHash: await hashPassword(pin), failedAttempts: 0, lockedUntil: null, pinSetAt: new Date(), pinSetBy: setBy };
   await db.transaction(async (tx) => {
     await tx.insert(dispatchDriverLogins).values({ driverId, organizationId, ...values }).onConflictDoUpdate({ target: dispatchDriverLogins.driverId, set: values });

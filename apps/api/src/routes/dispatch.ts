@@ -15,7 +15,7 @@ import { searchOrders } from "../dispatch-search";
 import { branchSetup } from "../dispatch-setup";
 import { driverDays } from "../dispatch-stats";
 import { snapshotTravel } from "../dispatch-travel";
-import { assertPhoneFree, issueDriverPin, normalizePhone } from "../dispatch-driver";
+import { assertPhoneFree, chosenPin, issueDriverPin, normalizePhone } from "../dispatch-driver";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { liveChanges, noteBranches, noteDrivers, noteLocation, noteTasks } from "../live";
 import { driversOfTasks } from "../dispatch-driver-run";
@@ -187,7 +187,8 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   /**
    * Making someone a driver needs dispatch.drivers.manage on every branch they'll serve. Send
    * staffId for someone already on the staff, or staff { name, phone } to add a new person: they
-   * get their driver app PIN straight away, answered once and never audited.
+   * get their driver app PIN straight away, answered once and never audited. Send pin to choose
+   * it; otherwise Crumb makes one.
    */
   app.post("/dispatch/drivers", async (c) => {
     const { p, orgId } = ctx(c);
@@ -199,6 +200,9 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (newStaff && !phone) throw new HTTPException(400, { message: "Give the driver's phone number: they sign in to the driver app with it" });
     if (b.branchIds !== undefined && (!Array.isArray(b.branchIds) || b.branchIds.some((x) => typeof x !== "string"))) throw new HTTPException(400, { message: "branchIds must be a list of branch ids" });
     await demandOn(p, "dispatch.drivers.manage", [b.homeBranchId, ...(b.branchIds ?? [])]);
+    // Check a chosen PIN before anything is made, so a bad one doesn't leave a driver without a PIN.
+    const pinInput = (b as { pin?: unknown }).pin;
+    const chosen = pinInput == null || pinInput === "" ? undefined : await service(async () => chosenPin(pinInput));
     if (phone) await service(() => assertPhoneFree(db, phone));
     const input: DriverInput = {
       ...(newStaff ? { staff: { name: b.staff!.name, phone: phone! } } : { staffId: b.staffId }),
@@ -212,8 +216,8 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const id = await service(() => createDriver(db, orgId, input));
     await audit(db, { ...actorOf(p), action: "dispatch.driver.create", entity: "driver", entityId: id, branchId: input.homeBranchId, after: input });
     if (!phone) return c.json({ id }, 201);
-    const login = await service(() => issueDriverPin(db, orgId, id, phone, p.user.id));
-    await audit(db, { ...actorOf(p), action: "dispatch.driver.pin_issued", entity: "driver", entityId: id, branchId: input.homeBranchId, after: { phone: login.phone } });
+    const login = await service(() => issueDriverPin(db, orgId, id, phone, p.user.id, chosen));
+    await audit(db, { ...actorOf(p), action: "dispatch.driver.pin_issued", entity: "driver", entityId: id, branchId: input.homeBranchId, after: { phone: login.phone, chosen: chosen !== undefined } });
     return c.json({ id, pin: login.pin, phone: login.phone }, 201);
   });
 

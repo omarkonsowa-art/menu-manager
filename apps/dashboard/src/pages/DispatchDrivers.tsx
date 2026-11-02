@@ -39,7 +39,14 @@ interface Draft {
   branchIds: string[];
   vehicle: Vehicle;
   capacityUnits: number;
+  /** Empty: Crumb makes the PIN. */
+  pin: string;
 }
+
+/** Six digits, the same rule the API checks (apps/api/src/dispatch-driver.ts chosenPin). */
+const PIN_PATTERN = "\\d{6}";
+const pinOk = (pin: string) => pin === "" || /^\d{6}$/.test(pin);
+const digitsOnly = (v: string) => v.replace(/\D/g, "").slice(0, 6);
 
 /** A new PIN, shown once: the driver signs in to the driver app with their phone number and it. */
 interface Issued {
@@ -89,10 +96,12 @@ export function DispatchDrivers() {
     ]);
     return { rows: driverRows(live, days, cod), fleet };
   }, [branchId, manage]);
-  const blank = (): Draft => ({ name: "", phone: "", homeBranchId: branchId, branchIds: [], vehicle: "motorbike", capacityUnits: 4 });
+  const blank = (): Draft => ({ name: "", phone: "", homeBranchId: branchId, branchIds: [], vehicle: "motorbike", capacityUnits: 4, pin: "" });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<{ id: string; branchIds: string[]; vehicle: Vehicle; capacityUnits: number } | null>(null);
   const [issued, setIssued] = useState<Issued | null>(null);
+  /** The driver whose PIN is being changed, and the PIN typed for them (empty: Crumb makes one). */
+  const [pinFor, setPinFor] = useState<{ driver: FleetDriver; pin: string } | null>(null);
   const action = useAction();
 
   if (error) return <Notice kind="error">{error}</Notice>;
@@ -111,6 +120,7 @@ export function DispatchDrivers() {
         branchIds: draft.branchIds.filter((b) => b !== draft.homeBranchId),
         vehicle: draft.vehicle,
         capacityUnits: draft.capacityUnits,
+        ...(draft.pin ? { pin: draft.pin } : {}),
       }),
     );
     if (!made) return;
@@ -119,15 +129,13 @@ export function DispatchDrivers() {
     await reload();
   };
 
-  const resetPin = async (d: FleetDriver) => {
-    const ok = await ask({
-      title: t("Give {name} a new PIN?", { name: d.name }),
-      body: t("Their old PIN stops working and the driver app signs them out. Tell them the new PIN in person or by phone."),
-      confirmLabel: t("New PIN"),
-    });
-    if (!ok) return;
-    const res = await action.run(() => api<{ pin: string; phone: string }>("POST", `/dispatch/drivers/${d.driver.id}/pin`, {}));
-    if (res) setIssued({ name: d.name, phone: res.phone, pin: res.pin });
+  const savePin = async () => {
+    if (!pinFor) return;
+    const d = pinFor.driver;
+    const res = await action.run(() => api<{ pin: string; phone: string }>("POST", `/dispatch/drivers/${d.driver.id}/pin`, pinFor.pin ? { pin: pinFor.pin } : {}));
+    if (!res) return;
+    setPinFor(null);
+    setIssued({ name: d.name, phone: res.phone, pin: res.pin });
     await reload();
   };
 
@@ -251,7 +259,10 @@ export function DispatchDrivers() {
             {f && (
               <div className="row-end inline">
                 {!f.login && <span className="pill warn">{t("No PIN yet")}</span>}
-                <button className="ghost small-button" disabled={action.busy} onClick={() => void resetPin(f)}>
+                <button className="ghost small-button" disabled={action.busy} onClick={() => {
+                    setIssued(null);
+                    setPinFor({ driver: f, pin: "" });
+                  }}>
                   {f.login ? t("Reset PIN") : t("Set PIN")}
                 </button>
                 <button className="ghost small-button" disabled={action.busy} onClick={() => setEditing({ id: f.driver.id, branchIds: f.branchIds, vehicle: f.driver.vehicle, capacityUnits: f.driver.capacityUnits })}>
@@ -301,6 +312,41 @@ export function DispatchDrivers() {
           </p>
         </div>
       )}
+      {pinFor && (
+        <form
+          className="card stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void savePin();
+          }}
+        >
+          <h2>{pinFor.driver.login ? t("New PIN for {name}", { name: pinFor.driver.name }) : t("Set a PIN for {name}", { name: pinFor.driver.name })}</h2>
+          <label>
+            {t("PIN (optional)")}
+            <input
+              inputMode="numeric"
+              autoComplete="off"
+              pattern={PIN_PATTERN}
+              value={pinFor.pin}
+              onChange={(e) => setPinFor((x) => x && { ...x, pin: digitsOnly(e.target.value) })}
+              placeholder={t("6 digits")}
+              autoFocus
+            />
+          </label>
+          <p className="muted small">
+            {t("Type 6 digits to choose the PIN, or leave it empty and Crumb makes one.")}{" "}
+            {pinFor.driver.login && t("Their old PIN stops working and the driver app signs them out. Tell them the new PIN in person or by phone.")}
+          </p>
+          <div className="row-end inline">
+            <button className="primary" disabled={action.busy || !pinOk(pinFor.pin)}>
+              {pinFor.pin ? t("Set this PIN") : t("Make a PIN")}
+            </button>
+            <button type="button" className="ghost" onClick={() => setPinFor(null)}>
+              {t("Cancel")}
+            </button>
+          </div>
+        </form>
+      )}
       {draft && (
         <form
           className="card stack"
@@ -345,9 +391,13 @@ export function DispatchDrivers() {
             </label>
           </div>
           <BranchChecks branches={branches} homeBranchId={draft.homeBranchId} value={draft.branchIds} onChange={(ids) => set("branchIds", ids)} />
-          <p className="muted small">{t("Crumb makes a PIN for the driver when you add them. Their phone number can only be used by one driver.")}</p>
+          <label>
+            {t("PIN (optional)")}
+            <input inputMode="numeric" autoComplete="off" pattern={PIN_PATTERN} value={draft.pin} onChange={(e) => set("pin", digitsOnly(e.target.value))} placeholder={t("6 digits")} />
+          </label>
+          <p className="muted small">{t("Type 6 digits to choose the driver's PIN, or leave it empty and Crumb makes one. Their phone number can only be used by one driver.")}</p>
           <div className="row-end inline">
-            <button className="primary" disabled={action.busy || !draft.name.trim() || !draft.phone.trim()}>
+            <button className="primary" disabled={action.busy || !draft.name.trim() || !draft.phone.trim() || !pinOk(draft.pin)}>
               {t("Add driver")}
             </button>
             <button type="button" className="ghost" onClick={() => setDraft(null)}>
