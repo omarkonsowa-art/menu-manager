@@ -17,6 +17,12 @@ export const PLACES: Dictionary = {
   "For each brand at this location, choose its branch here. Leave out brands that aren't there.": "لكل براند موجود في المكان ده، اختار فرعه هنا. سيب البراندات اللي مش موجودة.",
   "Not at this location": "مش موجود في المكان ده",
   "Make code": "اعمل الكود",
+  "menu not published yet": "المنيو لسه ما اتنشرش",
+  "its branch QR code is switched off": "كود الفرع متقفل",
+  "Guests don't see these yet: {list}.": "الضيوف لسه مش شايفين: {list}.",
+  "Scanning this code says the menu isn't found until one of them is published.": "لما حد يعمل سكان للكود هيظهرله إن المنيو مش موجود لحد ما واحد منهم يتنشر.",
+  "With only one brand to show, scanning opens its menu directly instead of the brand choice.": "بما إن فيه براند واحد بس ظاهر، السكان هيفتح المنيو بتاعه على طول من غير اختيار البراند.",
+  "The others show as usual.": "الباقيين ظاهرين عادي.",
   // Server messages.
   "branchIds must list 2 to 12 branches": "لازم تختار من 2 لـ 12 فرع",
   "Pick one branch per brand": "اختار فرع واحد لكل براند",
