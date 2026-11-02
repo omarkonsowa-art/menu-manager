@@ -8,18 +8,30 @@ import { orderRef } from "./DispatchQueue";
 import { dropOn } from "./dispatchSearch";
 
 /**
- * What each driver marker says (Omar, 2026-10-27): idle, on an order or on the way back, by colour
- * and a small sign beside the initials, so the fleet reads at a glance. Idle drivers get a dot.
+ * What each driver marker says (Omar, 2026-10-27 and 2026-11-02): what the driver is doing now, by a
+ * colour of its own and an icon beside the initials, so the fleet reads at a glance. Green waiting at
+ * the branch, violet on the way to collect, clay with orders on board, blue on the way back, grey on
+ * break, amber dashed when the location is old.
  */
-const ACTIVITY: Record<DriverActivity, { label: string; glyph?: string }> = {
-  idle: { label: "Idle" },
-  picking_up: { label: "Picking up", glyph: "↓" },
-  delivering: { label: "Delivering", glyph: "→" },
-  returning: { label: "Returning", glyph: "↩" },
-  on_break: { label: "On break", glyph: "‖" },
-  gps_stale: { label: "No recent location", glyph: "!" },
-  off: { label: "Off shift" },
+const ACTIVITY: Record<DriverActivity, { label: string; icon: string }> = {
+  idle: { label: "Idle", icon: "M3.5 8.5l3 3 6-7" },
+  picking_up: { label: "Picking up", icon: "M4 6.5h8l-.8 6.5H4.8zM6 6.5V5.2a2 2 0 0 1 4 0v1.3" },
+  delivering: { label: "Delivering", icon: "M2.5 7.5L13.5 3 9 13.5 7.6 9z" },
+  returning: { label: "Returning", icon: "M2.8 8.2L8 3.6l5.2 4.6M4.5 7v6h7V7" },
+  on_break: { label: "On break", icon: "M6 4.5v7M10 4.5v7" },
+  gps_stale: { label: "No recent location", icon: "M8 3.5v6M8 12.3v.2" },
+  off: { label: "Off shift", icon: "M4 8h8" },
 };
+
+function ActivityIcon({ activity }: { activity: DriverActivity }) {
+  return (
+    <span className="ld-marker-icon" aria-hidden="true">
+      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d={ACTIVITY[activity].icon} />
+      </svg>
+    </span>
+  );
+}
 /** The order the key lists them in. */
 const KEY: DriverActivity[] = ["idle", "picking_up", "delivering", "returning", "on_break", "gps_stale"];
 
@@ -229,9 +241,9 @@ export function DispatchMap(props: {
           const p = where.get(`d:${d.driver.id}`)!;
           const load = carrying(points, d.driver.id);
           const activity = driverActivity(d);
-          const { label, glyph } = ACTIVITY[activity];
-          // More than one order on board shows how many ("→2").
-          const sign = glyph && load > 1 && (activity === "delivering" || activity === "picking_up") ? `${glyph}${load}` : glyph;
+          const { label } = ACTIVITY[activity];
+          // More than one order on board shows how many.
+          const count = load > 1 && (activity === "delivering" || activity === "picking_up") ? load : null;
           return (
             <button
               key={d.driver.id}
@@ -244,8 +256,9 @@ export function DispatchMap(props: {
               onClick={() => onSelect({ kind: "driver", id: d.driver.id })}
               {...dropOn(d.driver.id, onDropOrder)}
             >
+              <ActivityIcon activity={activity} />
               <span className="ld-marker-initials">{initials(d.name)}</span>
-              {sign && <span className="ld-marker-glyph">{sign}</span>}
+              {count && <span className="ld-marker-load">{count}</span>}
             </button>
           );
         })}
@@ -261,8 +274,8 @@ export function DispatchMap(props: {
         <div className="ld-map-legend muted small">
           {shown.map((a) => (
             <span key={a} className="ld-legend-driver">
-              <span className={`ld-legend-chip activity-${a}`} aria-hidden="true">
-                {ACTIVITY[a].glyph}
+              <span className={`ld-legend-chip activity-${a}`}>
+                <ActivityIcon activity={a} />
               </span>
               {t(ACTIVITY[a].label)}
             </span>

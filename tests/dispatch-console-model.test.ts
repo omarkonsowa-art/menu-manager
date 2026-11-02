@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertLevel, carrying, driverActivity, nextScheduled, fleetSummary, GROUPS, initials, mapDriverState, mapFocus, plot, type MapPoints, readyInMinutes, slaBar, sortSection, type DispatchDriver, type DispatchException, type DispatchTask } from "../apps/dashboard/src/pages/dispatchModel";
+import { alertLevel, carrying, driverActivity, foldedGroups, nextScheduled, fleetSummary, GROUPS, initials, mapDriverState, mapFocus, plot, type MapPoints, readyInMinutes, slaBar, sortSection, type DispatchDriver, type DispatchException, type DispatchTask } from "../apps/dashboard/src/pages/dispatchModel";
 
 /** Live Dispatch's queue order, SLA bar, fleet bar and map plot (vault: specs/Crumb Dispatch console layout). */
 const NOW = new Date("2026-10-26T20:00:00Z");
@@ -207,5 +207,17 @@ describe("Driver markers", () => {
     expect(driverActivity(driver("a", "on_break"))).toBe("on_break");
     expect(driverActivity(driver("a", "gps_stale"))).toBe("gps_stale");
     expect(driverActivity(driver("a", "unavailable", false))).toBe("off");
+  });
+});
+
+describe("Queue groups", () => {
+  const at = (id: string, queue: DispatchTask["queue"]) => ({ task: { id }, queue }) as unknown as DispatchTask;
+  it("folds Upcoming and Active while anything needs action, unless opened or holding the selected order", () => {
+    const calm = [at("p", "preparing"), at("r", "on_route")];
+    expect([...foldedGroups(calm, new Set(), null)]).toEqual([]);
+    const busy = [...calm, at("x", "at_risk")];
+    expect([...foldedGroups(busy, new Set(), null)]).toEqual(["upcoming", "active"]);
+    expect([...foldedGroups(busy, new Set(["upcoming"]), null)]).toEqual(["active"]);
+    expect([...foldedGroups(busy, new Set(), "r")]).toEqual(["upcoming"]);
   });
 });

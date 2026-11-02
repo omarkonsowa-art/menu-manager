@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { locale, t, tn } from "../i18n";
 import { money } from "../ui";
-import { GROUPS, nextScheduled, readyInMinutes, slaBar, sortSection, type DispatchTask, type Queue, type SlaState } from "./dispatchModel";
+import { foldedGroups, GROUPS, nextScheduled, readyInMinutes, slaBar, sortSection, type DispatchTask, type Queue, type SlaState } from "./dispatchModel";
 import { CrumbMark } from "./DispatchRecommend";
 import { partnerOf, type BatchProposal } from "./dispatchRecommend";
 import { DRAG_TYPE } from "./dispatchSearch";
@@ -35,6 +35,17 @@ function rememberedSections(): Partial<Record<Queue, boolean>> {
     return JSON.parse(localStorage.getItem(REMEMBER) ?? "{}") as Partial<Record<Queue, boolean>>;
   } catch {
     return {};
+  }
+}
+
+/** Whether this device shows one line per order instead of full cards. */
+const COMPACT = "crumb-dispatch:compact";
+
+function rememberedCompact(): boolean {
+  try {
+    return localStorage.getItem(COMPACT) === "1";
+  } catch {
+    return false;
   }
 }
 
@@ -102,6 +113,18 @@ export function DispatchQueue(props: {
     return x ? orderRef(x) : `#${id.slice(-6)}`;
   };
   const [open, setOpen] = useState(rememberedSections);
+  const [compact, setCompact] = useState(rememberedCompact);
+  /** Groups opened by hand while something needs action; for this visit only, since the queue changes all the time. */
+  const [opened, setOpened] = useState<Set<(typeof GROUPS)[number]["key"]>>(() => new Set());
+  const folded = foldedGroups(tasks, opened, selected);
+  const switchCompact = () => {
+    setCompact(!compact);
+    try {
+      localStorage.setItem(COMPACT, compact ? "0" : "1");
+    } catch {
+      /* private mode: nothing to remember */
+    }
+  };
   const toggle = (q: Queue, isOpen: boolean) => {
     const next = { ...open, [q]: !isOpen };
     setOpen(next);
@@ -113,10 +136,38 @@ export function DispatchQueue(props: {
   };
 
   return (
-    <section className="ld-queue" aria-label={t("Orders")}>
-      {GROUPS.map((g) => (
+    <section className={`ld-queue${compact ? " compact" : ""}`} aria-label={t("Orders")}>
+      {GROUPS.map((g, i) =>
+        folded.has(g.key) ? (
+          // Folded while something needs action: one line with each section's count.
+          <div key={g.key} className={`ld-group group-${g.key} folded`}>
+            <button type="button" className="ld-group-name ld-group-fold" aria-expanded={false} onClick={() => setOpened(new Set([...opened, g.key]))}>
+              <span>{t(GROUP_LABEL[g.key])}</span>
+              <span className="ld-group-counts">
+                {g.sections.map((s) => (
+                  <span key={s.key}>
+                    {t(SECTION_LABEL[s.key])} <strong>{tasks.filter((x) => x.queue === s.key).length}</strong>
+                  </span>
+                ))}
+              </span>
+              <span className="ld-chevron" aria-hidden="true" />
+            </button>
+          </div>
+        ) : (
         <div key={g.key} className={`ld-group group-${g.key}`}>
-          <h2 className="ld-group-name">{t(GROUP_LABEL[g.key])}</h2>
+          <div className="ld-group-name">
+            <h2>{t(GROUP_LABEL[g.key])}</h2>
+            {i === 0 && (
+              <button type="button" className="ld-compact-switch" aria-pressed={compact} onClick={switchCompact}>
+                {t("Compact")}
+              </button>
+            )}
+            {opened.has(g.key) && (
+              <button type="button" className="ld-group-unfold" onClick={() => setOpened(new Set([...opened].filter((k) => k !== g.key)))} aria-label={t("Fold {group}", { group: t(GROUP_LABEL[g.key]) })}>
+                <span className="ld-chevron" aria-hidden="true" />
+              </button>
+            )}
+          </div>
           {g.sections.map((s) => {
             const rows = sortSection(s.key, tasks.filter((x) => x.queue === s.key), now);
             // A closed section opens by itself while one of its orders is late.
@@ -150,7 +201,7 @@ export function DispatchQueue(props: {
                           }}
                           onDragEnd={() => onDrag(null)}
                         >
-                          <div className="ld-card-row">
+                          <div className="ld-card-row ld-card-top">
                             {canPick(x) && (
                               <input
                                 type="checkbox"
@@ -167,29 +218,40 @@ export function DispatchQueue(props: {
                               }}>
                               {orderRef(x)}
                             </button>
-                            <span className="ld-card-state">{readiness(x, now)}</span>
+                            {compact && <span className="ld-card-state">{readiness(x, now)}</span>}
+                            {compact && x.task.codAmount > 0 && <span className="ld-card-cod">{money(x.task.codAmount)}</span>}
+                            {compact && pairs.has(x.task.id) && x.task.deliveryState === "planning" && <CrumbMark />}
+                            {compact && (moved.has(x.task.id) || x.task.customerComingAt) && (
+                              <span className="ld-card-alert" title={moved.has(x.task.id) ? t("New drop-off point to check") : t("Customer is coming")}>
+                                !
+                              </span>
+                            )}
+                            {/* Before it's due, minutes to a promised time hours away say nothing. */}
+                            {x.sla && x.queue !== "scheduled" ? <strong className="ld-sla-left">{slaText(x.sla)}</strong> : !compact && <span className="ld-card-state">{readiness(x, now)}</span>}
                           </div>
-                          {/* Before it's due, minutes to a promised time hours away say nothing. */}
-                          {x.sla && x.queue !== "scheduled" && (
-                            <div className="ld-card-row ld-sla">
-                              <span className="muted">{t("SLA")}</span>
-                              <SlaBar x={x} now={now} />
-                              <strong className="ld-sla-left">{slaText(x.sla)}</strong>
-                            </div>
-                          )}
-                          <div className="ld-card-row muted small">
-                            <span>{tn(x.task.capacityUnits ?? 1, "{n} unit", "{n} units")}</span>
-                            {x.task.codAmount > 0 && <span>{t("COD {amount}", { amount: money(x.task.codAmount) })}</span>}
-                            {x.task.pin?.needed && <span>{t("PIN")}</span>}
-                          </div>
-                          {(moved.has(x.task.id) || x.task.customerComingAt) && (
-                            <div className="ld-card-row small ld-card-flag">{moved.has(x.task.id) ? t("New drop-off point to check") : t("Customer is coming")}</div>
-                          )}
-                          {pairs.has(x.task.id) && x.task.deliveryState === "planning" && (
-                            <div className="ld-card-row small ld-card-crumb">
-                              <CrumbMark />
-                              <span>{t("Best plan: {driver} + {order}", { driver: pairs.get(x.task.id)!.name ?? t("Driver"), order: refOf(partnerOf(pairs.get(x.task.id)!, x.task.id)) })}</span>
-                            </div>
+                          {!compact && (
+                            <>
+                              {x.sla && x.queue !== "scheduled" && (
+                                <div className="ld-card-row ld-sla">
+                                  <SlaBar x={x} now={now} />
+                                </div>
+                              )}
+                              <div className="ld-card-row ld-card-meta">
+                                {x.sla && x.queue !== "scheduled" && <span className="ld-card-ready">{readiness(x, now)}</span>}
+                                <span>{tn(x.task.capacityUnits ?? 1, "{n} unit", "{n} units")}</span>
+                                {x.task.codAmount > 0 && <span>{t("COD {amount}", { amount: money(x.task.codAmount) })}</span>}
+                                {x.task.pin?.needed && <span>{t("PIN")}</span>}
+                              </div>
+                              {(moved.has(x.task.id) || x.task.customerComingAt) && (
+                                <div className="ld-card-row small ld-card-flag">{moved.has(x.task.id) ? t("New drop-off point to check") : t("Customer is coming")}</div>
+                              )}
+                              {pairs.has(x.task.id) && x.task.deliveryState === "planning" && (
+                                <div className="ld-card-row small ld-card-crumb">
+                                  <CrumbMark />
+                                  <span>{t("Best plan: {driver} + {order}", { driver: pairs.get(x.task.id)!.name ?? t("Driver"), order: refOf(partnerOf(pairs.get(x.task.id)!, x.task.id)) })}</span>
+                                </div>
+                              )}
+                            </>
                           )}
                         </article>
                       );
@@ -200,7 +262,8 @@ export function DispatchQueue(props: {
             );
           })}
         </div>
-      ))}
+        ),
+      )}
     </section>
   );
 }

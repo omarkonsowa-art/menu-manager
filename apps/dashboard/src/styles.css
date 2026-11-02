@@ -45,6 +45,7 @@
   --danger-line: color-mix(in srgb, var(--danger) 30%, var(--surface));
   --info-soft: #efe9e0;
   --transit: #4a6a88; /* a driver on the way back to the branch */
+  --pickup: #75609a; /* a driver on the way to collect */
   --transit-soft: color-mix(in srgb, var(--transit) 14%, var(--surface));
   --info-line: var(--line);
   --sold-soft: color-mix(in srgb, var(--warn) 7%, var(--surface));
@@ -93,6 +94,7 @@
     --danger-line: color-mix(in srgb, var(--danger) 36%, var(--surface));
     --info-soft: #26211c;
     --transit: #8fb0cf;
+    --pickup: #b9a6d8;
     --info-line: var(--line-strong);
     --sold-soft: color-mix(in srgb, var(--warn) 9%, var(--surface));
     --scrim: rgb(6 5 4 / 0.6);
@@ -1419,12 +1421,30 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .ld-columns { position: relative; display: grid; grid-template-columns: minmax(340px, 420px) minmax(0, 1fr) 280px; gap: 10px; block-size: max(520px, calc(100dvh - 190px)); transition: grid-template-columns 0.18s ease; }
 .ld-columns.panel-wide { grid-template-columns: minmax(340px, 420px) minmax(0, 1fr) 400px; }
 .ld-columns.panel-folded { grid-template-columns: minmax(340px, 420px) minmax(0, 1fr) 40px; }
-.ld-queue, .ld-panel, .ld-map { background: var(--surface); border: 1px solid var(--line); border-radius: var(--ld-radius); min-block-size: 0; overflow: auto; }
+/* Each column is its own surface: a firm edge and a slight lift off the page, so the eye finds it at once. */
+.ld-queue, .ld-panel, .ld-map { background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--ld-radius); box-shadow: 0 1px 3px rgb(33 28 24 / 0.08); min-block-size: 0; overflow: auto; }
 
 /* Queue */
-.ld-queue { padding: 4px 0 8px; }
-.ld-group + .ld-group { border-top: 1px solid var(--line); margin-top: 4px; }
-.ld-group-name { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0; padding: 10px 14px 2px; }
+.ld-queue { padding: 0 0 8px; }
+/* Group names are bands across the queue that stay in view while their orders scroll under them. */
+.ld-group-name { position: sticky; top: 0; z-index: 2; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-2); margin: 0; padding: 7px 14px; background: var(--app); border-bottom: 1px solid var(--line-strong); }
+.ld-group + .ld-group .ld-group-name { border-top: 1px solid var(--line-strong); }
+.ld-group-name { display: flex; align-items: center; gap: 8px; }
+.ld-group-name h2 { flex: 1; margin: 0; font: inherit; letter-spacing: inherit; color: inherit; }
+.group-needs_action .ld-group-name { color: var(--text); }
+.ld-compact-switch, .ld-group-unfold { min-height: 0; padding: 1px 8px; border-radius: 999px; font-size: 0.68rem; font-weight: 600; letter-spacing: 0.02em; text-transform: none; background: transparent; border: 1px solid var(--line-strong); color: var(--text-2); }
+.ld-group-name .ld-compact-switch[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--on-strong); }
+.ld-group-unfold { padding: 3px 7px; }
+/* A folded group is one line: its name and each section's count, opened with a click. */
+.ld-group-fold { inline-size: 100%; border-radius: 0; border-inline: 0; border-top: 0; min-height: 0; cursor: pointer; text-align: start; }
+.ld-group-fold:hover { background: var(--hover); }
+.ld-group-fold > span:first-child { flex: none; }
+.ld-group-counts { flex: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 0.8rem; color: var(--muted); }
+.ld-group-counts strong { color: var(--text-2); font-weight: 700; }
+.ld-group-fold .ld-chevron { transform: rotate(-45deg); }
+[dir="rtl"] .ld-group-fold .ld-chevron { transform: rotate(45deg); }
+/* Sections are rows of their own, and their orders sit in a sunken well below them. */
+.ld-section + .ld-section { border-top: 1px solid var(--line); }
 .ld-section-head { display: flex; align-items: center; gap: 8px; inline-size: 100%; background: transparent; border: 0; border-radius: 0; padding: 8px 14px; min-height: 0; color: var(--text-2); font-weight: 600; font-size: 0.875rem; text-align: start; }
 .group-needs_action .ld-section-head { color: var(--text); font-size: 0.94rem; padding-block: 9px; }
 .ld-section-head:hover { background: var(--row-hover); }
@@ -1433,12 +1453,15 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .section-ready_unassigned .ld-section-dot { background: var(--warn); }
 .ld-section-name { flex: 1; }
 .ld-section-next { font-weight: 500; font-variant-numeric: tabular-nums; }
-.ld-section-count { color: var(--muted); font-weight: 600; }
-.section-at_risk.has-rows .ld-section-count { color: var(--danger); }
+.ld-section-count { min-inline-size: 22px; padding: 0 7px; border-radius: 999px; background: var(--pill); color: var(--text-2); font-weight: 600; font-size: 0.8rem; line-height: 1.6; text-align: center; }
+.section-at_risk.has-rows .ld-section-count { background: var(--danger); color: var(--on-strong); }
+.section-ready_unassigned.has-rows .ld-section-count { background: var(--warn); color: var(--on-strong); }
 .ld-chevron { inline-size: 7px; block-size: 7px; border-inline-end: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); transition: transform 0.18s ease; margin-inline-start: 4px; }
 .ld-section-head[aria-expanded="false"] .ld-chevron { transform: rotate(-45deg); }
-[dir="rtl"] .ld-section-head[aria-expanded="false"] .ld-chevron { transform: rotate(135deg); }
-.ld-cards { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 8px; }
+/* In Arabic the chevron's border sits on the other side, so the turns differ: down when open, pointing left when closed. */
+[dir="rtl"] .ld-chevron { transform: rotate(-45deg); }
+[dir="rtl"] .ld-section-head[aria-expanded="false"] .ld-chevron { transform: rotate(45deg); }
+.ld-cards { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: var(--bg); border-top: 1px solid var(--line); }
 .ld-empty { margin: 0 4px 2px; font-size: 0.8rem; }
 .ld-card { border: 1px solid var(--line); border-inline-start-width: 3px; border-radius: var(--ld-card-radius); padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; background: var(--raised); transition: box-shadow 0.12s ease, border-color 0.12s ease; }
 .ld-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow-pop); }
@@ -1447,11 +1470,26 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .ld-card.selected { outline: 2px solid var(--text); outline-offset: -1px; box-shadow: var(--shadow-pop); }
 .ld-card.picked { border-color: var(--accent); background: var(--accent-soft); }
 .ld-card-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ld-card-ref { background: none; border: 0; padding: 0; min-height: 0; font-size: 1rem; font-weight: 600; color: var(--text); }
+/* What a dispatcher reads first is big: the order number and the time left. The rest steps back. */
+.ld-card-top { flex-wrap: nowrap; }
+.ld-card-ref { background: none; border: 0; padding: 0; min-height: 0; font-size: 1.12rem; font-weight: 700; color: var(--text); }
 .ld-card-state { margin-inline-start: auto; font-size: 0.8rem; color: var(--text-2); }
+.ld-card-top .ld-sla-left { margin-inline-start: auto; font-size: 1.05rem; font-weight: 700; }
+.ld-card-top .ld-card-state + .ld-sla-left, .ld-card-top .ld-card-cod + .ld-sla-left, .ld-card-top .ld-crumb-mark + .ld-sla-left, .ld-card-top .ld-card-alert + .ld-sla-left { margin-inline-start: 8px; }
+.ld-card-meta { font-size: 0.78rem; color: var(--muted); gap: 4px 10px; }
+.ld-card-meta .ld-card-ready { color: var(--text-2); }
+/* Compact: one line per order for busy shifts. */
+.ld-queue.compact .ld-cards { gap: 3px; padding-block: 5px; }
+.ld-queue.compact .ld-card { padding: 5px 9px; }
+.ld-queue.compact .ld-card-ref { font-size: 0.98rem; }
+.ld-queue.compact .ld-card-state { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ld-queue.compact .ld-card-top .ld-sla-left { font-size: 0.92rem; }
+.ld-card-cod { font-size: 0.78rem; color: var(--text-2); white-space: nowrap; }
+.ld-card-alert { display: inline-grid; place-items: center; inline-size: 16px; block-size: 16px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 0.68rem; font-weight: 700; flex: none; }
 .ld-pick { margin: 0; }
 .ld-sla { font-size: 0.8rem; flex-wrap: nowrap; }
 .ld-sla-left { font-size: 0.875rem; font-weight: 600; white-space: nowrap; }
+.ld-card .sla-bar { block-size: 5px; }
 .ld-card.tone-warn .ld-sla-left { color: var(--warn); }
 .ld-card.tone-danger .ld-sla-left { color: var(--danger); }
 .ld-card-flag { color: var(--accent-ink); }
@@ -1499,22 +1537,25 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .ld-dropoff-label { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 2px; font-size: 0.66rem; font-weight: 600; color: var(--muted); white-space: nowrap; pointer-events: none; }
 .ld-dropoff.selected .ld-dropoff-label { color: var(--text); }
 .ld-map .dim { opacity: 0.25; }
-.ld-marker { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 3px; min-height: 0; padding: 3px 7px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; background: var(--raised); color: var(--text); border: 1.5px solid var(--line-strong); box-shadow: var(--shadow-pop); transition: opacity 0.15s ease; }
-.ld-marker-glyph { font-weight: 600; color: var(--text-2); direction: ltr; unicode-bidi: isolate; }
-/* Driver states (Omar, 2026-10-27): idle has a green dot; an order fills the marker with the accent (outlined while collecting); returning is blue. */
-.ld-marker.activity-idle, .ld-legend-chip.activity-idle { border-color: var(--ok); }
-.ld-marker.activity-idle::before, .ld-legend-chip.activity-idle::before { content: ""; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--ok); }
-.ld-marker.activity-picking_up, .ld-legend-chip.activity-picking_up { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
-.ld-marker.activity-delivering, .ld-legend-chip.activity-delivering { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
-.ld-marker.activity-returning, .ld-legend-chip.activity-returning { border-color: var(--transit); background: var(--transit-soft); color: var(--transit); }
-.ld-marker.activity-on_break, .ld-marker.activity-off, .ld-legend-chip.activity-on_break { color: var(--muted); border-style: dashed; }
-.ld-marker.activity-gps_stale, .ld-legend-chip.activity-gps_stale { border-color: var(--warn); border-style: dashed; }
-.ld-marker.activity-picking_up .ld-marker-glyph, .ld-marker.activity-delivering .ld-marker-glyph, .ld-marker.activity-returning .ld-marker-glyph, .ld-marker.activity-gps_stale .ld-marker-glyph { color: inherit; }
-.ld-marker.activity-gps_stale .ld-marker-glyph { color: var(--warn); }
+.ld-marker { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 4px; min-height: 0; padding: 2px 8px 2px 2px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; background: var(--raised); color: var(--text); border: 2px solid var(--goal, var(--line-strong)); box-shadow: var(--shadow-pop); transition: opacity 0.15s ease; }
+/* The icon sits in a disc of the driver's colour; the count of orders on board follows the initials. */
+.ld-marker-icon { display: inline-grid; place-items: center; inline-size: 20px; block-size: 20px; border-radius: 50%; background: var(--goal, var(--line-strong)); color: var(--on-strong); flex: none; }
+.ld-marker-load { min-inline-size: 16px; padding: 0 4px; border-radius: 999px; background: var(--goal); color: var(--on-strong); font-size: 0.68rem; line-height: 16px; text-align: center; }
+/* What the driver is doing, one colour each (Omar, 2026-11-02). */
+.activity-idle { --goal: var(--ok); }
+.activity-picking_up { --goal: var(--pickup); }
+.activity-delivering { --goal: var(--accent); }
+.activity-returning { --goal: var(--transit); }
+.activity-on_break, .activity-off { --goal: var(--faint); }
+.activity-gps_stale { --goal: var(--warn); }
+.ld-marker.activity-delivering { background: color-mix(in srgb, var(--accent) 14%, var(--raised)); }
+.ld-marker.activity-on_break, .ld-marker.activity-off { color: var(--muted); border-style: dashed; }
+.ld-marker.activity-gps_stale { border-style: dashed; }
 .ld-legend-driver, .ld-legend-run { display: inline-flex; align-items: center; gap: 5px; margin-inline-end: 12px; white-space: nowrap; }
-.ld-legend-chip { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 22px; block-size: 14px; padding: 0 5px; border-radius: 999px; border: 1.5px solid var(--line-strong); background: var(--raised); font-size: 0.66rem; font-weight: 700; line-height: 1; direction: ltr; }
+.ld-legend-chip { display: inline-flex; }
+.ld-legend-chip .ld-marker-icon { inline-size: 16px; block-size: 16px; }
+.ld-legend-chip .ld-marker-icon svg { inline-size: 10px; block-size: 10px; }
 .ld-map .ld-marker.selected { background: var(--text); color: var(--on-strong); border-color: var(--text); z-index: 2; }
-.ld-map .ld-marker.selected .ld-marker-glyph { color: inherit; }
 
 /* Context panel */
 .ld-panel { padding: 12px 14px; position: relative; }
@@ -1533,8 +1574,9 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .ld-status { font-size: 0.8rem; color: var(--text-2); }
 .ld-status.status-available { color: var(--ok); }
 .ld-status.status-gps_stale { color: var(--warn); }
-.ld-block { border-top: 1px solid var(--line); padding: 9px 0; }
-.ld-block h3 { font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+/* Each block in Live Details is a box with a heading band, so Exceptions, Drivers and the rest read as separate parts. */
+.ld-block { border: 1px solid var(--line); border-radius: var(--ld-card-radius); padding: 0 10px 6px; margin-top: 10px; background: var(--raised); }
+.ld-block h3 { font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); margin: 0 -10px 6px; padding: 6px 10px; font-weight: 700; background: var(--bg); border-bottom: 1px solid var(--line); border-radius: var(--ld-card-radius) var(--ld-card-radius) 0 0; }
 .ld-block p { margin: 0 0 4px; }
 .ld-line { display: flex; justify-content: space-between; gap: 12px; font-size: 0.86rem; padding: 2px 0; }
 .ld-line > span:last-child { text-align: end; }
@@ -1644,12 +1686,17 @@ kbd { display: inline-block; min-inline-size: 1.4em; padding: 0 5px; font: 600 0
 .ld-crumb-tag { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: 6px; font-size: 0.7rem; color: var(--accent-ink); font-weight: 600; white-space: nowrap; }
 
 /* Fleet bar */
-.ld-fleet { display: flex; flex-wrap: wrap; gap: 6px 28px; padding: 7px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--ld-radius); }
+.ld-fleet { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 7px 16px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--ld-radius); box-shadow: 0 1px 3px rgb(33 28 24 / 0.08); }
+.ld-metric + .ld-metric { border-inline-start: 1px solid var(--line); padding-inline-start: 16px; }
 .ld-metric { display: flex; flex-direction: column; gap: 1px; min-inline-size: 64px; }
 .ld-metric-label { font-size: 0.66rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
 .ld-metric strong { font-size: 1rem; font-weight: 600; color: var(--text); }
 .ld-metric.tone-warn strong { color: var(--warn); }
 .ld-metric.tone-danger strong { color: var(--danger); }
+/* Counts that need the dispatcher now are filled, so they stand out from the rest of the bar. */
+.ld-metric.filled strong { align-self: flex-start; padding: 0 9px; border-radius: 999px; color: var(--on-strong); }
+.ld-metric.filled.tone-warn strong { background: var(--warn); }
+.ld-metric.filled.tone-danger strong { background: var(--danger); }
 
 /* Narrower screens: queue and panel side by side with the map under them, then one column on phones. */
 @container (max-width: 1100px) {

@@ -137,9 +137,9 @@ function useSelection(): [Selection, (s: Selection) => void] {
 }
 
 /** One figure in the fleet bar: a small label over the number. */
-function Metric({ label, value, tone }: { label: string; value: number | string; tone?: "warn" | "danger" }) {
+function Metric({ label, value, tone, filled }: { label: string; value: number | string; tone?: "warn" | "danger"; filled?: boolean }) {
   return (
-    <span className={`ld-metric${tone ? ` tone-${tone}` : ""}`}>
+    <span className={`ld-metric${tone ? ` tone-${tone}` : ""}${filled ? " filled" : ""}`}>
       <span className="ld-metric-label">{label}</span>
       <strong>{value}</strong>
     </span>
@@ -523,8 +523,8 @@ export function Dispatch() {
         <Metric label={t("Active runs")} value={fleet.activeRuns} />
         {fleet.onBreak > 0 && <Metric label={t("On break")} value={fleet.onBreak} />}
         <Metric label={t("Active orders")} value={fleet.active} />
-        {fleet.atRisk > 0 && <Metric label={t("At risk")} value={fleet.atRisk} tone="danger" />}
-        <Metric label={t("Ready <15m")} value={fleet.readySoon} />
+        {fleet.atRisk > 0 && <Metric label={t("At risk")} value={fleet.atRisk} tone="danger" filled />}
+        <Metric label={t("Ready <15m")} value={fleet.readySoon} tone={fleet.readySoon > 0 ? "warn" : undefined} filled={fleet.readySoon > 0} />
         <Metric label={t("SLA")} value={fleet.onTime == null ? "—" : `${fleet.onTime}%`} tone={fleet.onTime != null && fleet.onTime < 90 ? "warn" : undefined} />
         <Metric label={t("Load")} value={fleet.load == null ? "—" : `${fleet.load}%`} tone={fleet.load != null && fleet.load >= 90 ? "warn" : undefined} />
       </footer>

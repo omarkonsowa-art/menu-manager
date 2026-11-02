@@ -511,4 +511,5 @@ export const DISPATCH: Dictionary = {
   "Branch pinned on the map": "الفرع محدد على الخريطة",
   "Order source connected": "مصدر الطلبات مربوط",
   "Drivers assigned": "تم تعيين طيارين",
+  "Fold {group}": "طيّ {group}",
 };
