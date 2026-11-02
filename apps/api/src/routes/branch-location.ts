@@ -54,8 +54,8 @@ export function registerBranchLocationRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const { p, t } = await onBranch(c);
     const b = await c.req.json<{ address?: unknown; lat?: unknown; lng?: unknown }>().catch(() => null);
     if (!b || typeof b !== "object") throw bad("Send a JSON body");
-    const point = { lat: Number(b.lat), lng: Number(b.lng) };
-    if (b.lat === null || b.lng === null || b.lat === undefined || b.lng === undefined || !validLatLng(point)) throw bad("lat and lng must be a point on the map");
+    const point = { lat: b.lat, lng: b.lng };
+    if (typeof point.lat !== "number" || typeof point.lng !== "number" || !validLatLng(point)) throw bad("lat and lng must be a point on the map");
     if (b.address !== undefined && b.address !== null && typeof b.address !== "string") throw bad("address must be text");
     const address = (b.address as string | null | undefined)?.trim().slice(0, 300) || null;
 
@@ -66,7 +66,13 @@ export function registerBranchLocationRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       const [branch] = await db.select({ nameEn: branches.nameEn, nameAr: branches.nameAr, timezone: branches.timezone }).from(branches).where(eq(branches.id, t.branchId));
       const id = newId("loc");
       await db.insert(coreLocations).values({ id, organizationId: t.orgId, nameEn: branch!.nameEn, nameAr: branch!.nameAr, address, ...point, timezone: branch!.timezone });
-      await db.insert(coreBranchLocations).values({ branchId: t.branchId, locationId: id });
+      // Two first saves at once: the one that links second drops its new location and moves the winner's.
+      const linked = await db.insert(coreBranchLocations).values({ branchId: t.branchId, locationId: id }).onConflictDoNothing().returning();
+      if (!linked.length) {
+        await db.delete(coreLocations).where(eq(coreLocations.id, id));
+        const [won] = await db.select({ id: coreBranchLocations.locationId }).from(coreBranchLocations).where(eq(coreBranchLocations.branchId, t.branchId));
+        await db.update(coreLocations).set({ address, ...point }).where(eq(coreLocations.id, won!.id));
+      }
     }
     const after = { address, ...point };
     await audit(db, { ...actorOf(p), action: "update", entity: "branch_location", entityId: t.branchId, before: before ? { address: before.address, lat: before.lat, lng: before.lng } : null, after });

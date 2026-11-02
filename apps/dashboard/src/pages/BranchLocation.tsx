@@ -111,15 +111,19 @@ export function EditLocation({ branch, onClose, onDone }: { branch: Branch; onCl
   }, [branch.id]);
 
   const pin: LatLng | null = lat.trim() && lng.trim() && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180 ? { lat: Number(lat), lng: Number(lng) } : null;
+  // Bumped on every pin change, so an address search that answers after the pin moved doesn't move it back.
+  const moves = useRef(0);
   const setPin = (p: LatLng) => {
+    moves.current++;
     setLat(String(p.lat));
     setLng(String(p.lng));
   };
 
   const find = async () => {
     setSearchNote(null);
+    const asked = moves.current;
     const r = await search.run(() => api<{ result: { lat: number; lng: number; address: string } | null }>("POST", `/branches/${branch.id}/location/search`, { address: address.trim(), language: lang() }));
-    if (!r) return;
+    if (!r || moves.current !== asked) return;
     if (!r.result) return setSearchNote(t("No match for that address. Place the pin on the map yourself."));
     setPin({ lat: round(r.result.lat), lng: round(r.result.lng) });
     setSearchNote(t("Found {address}. Check the pin is on the branch's door and drag it if not.", { address: r.result.address }));
@@ -156,11 +160,11 @@ export function EditLocation({ branch, onClose, onDone }: { branch: Branch; onCl
             <div className="grid-2">
               <label>
                 {t("Latitude")}
-                <input dir="ltr" inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} placeholder="31.2286" />
+                <input dir="ltr" inputMode="decimal" value={lat} onChange={(e) => (moves.current++, setLat(e.target.value))} placeholder="31.2286" />
               </label>
               <label>
                 {t("Longitude")}
-                <input dir="ltr" inputMode="decimal" value={lng} onChange={(e) => setLng(e.target.value)} placeholder="29.9617" />
+                <input dir="ltr" inputMode="decimal" value={lng} onChange={(e) => (moves.current++, setLng(e.target.value))} placeholder="29.9617" />
               </label>
             </div>
             {loc.sharedWith > 0 && <p className="muted small">{tn(loc.sharedWith, "One other branch shares this location and moves with it.", "{n} other branches share this location and move with it.")}</p>}

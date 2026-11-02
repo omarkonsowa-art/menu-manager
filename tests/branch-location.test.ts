@@ -61,6 +61,9 @@ describe("branch location", () => {
     expect(await status(accounts.owner("PUT", path, { lat: 200, lng: 0 }))).toBe(400);
     expect(await status(accounts.owner("PUT", path, { address: "x" }))).toBe(400);
     expect(await status(accounts.owner("PUT", path, { lat: "abc", lng: 1 }))).toBe(400);
+    // Strings and empty values are not coordinates, even when Number() would turn them into 0.
+    expect(await status(accounts.owner("PUT", path, { lat: "", lng: "" }))).toBe(400);
+    expect(await status(accounts.owner("PUT", path, { lat: "31.2", lng: 29.9 }))).toBe(400);
   });
 
   it("searches addresses through the maps provider", async () => {
