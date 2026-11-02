@@ -161,6 +161,20 @@ export function driverActivity(d: DispatchDriver): DriverActivity {
   }
 }
 
+type GroupKey = (typeof GROUPS)[number]["key"];
+
+/**
+ * Which queue groups fold to a one-line summary (Omar, 2026-11-02): while anything needs action,
+ * Upcoming and Active step back so the urgent orders fill the column. A group the dispatcher opened,
+ * or the one holding the selected order, stays open.
+ */
+export function foldedGroups(tasks: DispatchTask[], opened: ReadonlySet<GroupKey>, selected: string | null): Set<GroupKey> {
+  const urgent = GROUPS[0]!.sections.some((s) => tasks.some((x) => x.queue === s.key));
+  if (!urgent) return new Set();
+  const holding = tasks.find((x) => x.task.id === selected)?.queue;
+  return new Set(GROUPS.filter((g) => g.key !== "needs_action" && !opened.has(g.key) && !g.sections.some((s) => s.key === holding)).map((g) => g.key));
+}
+
 /** Driver is out with orders. */
 const isBusy = (d: DispatchDriver) => d.status === "on_run" || d.status === "at_pickup" || d.status === "reserved";
 
