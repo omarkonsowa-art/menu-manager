@@ -15,7 +15,7 @@ import { audit } from "./audit";
 import { newQrToken, newId } from "./ids";
 import { assertOptionInBrand, assertProductInBrand, branchTarget, brandTarget, can, demand, importTarget, loadGrants, productTarget, reaches, scopeCovers, type Principal } from "./auth/access";
 import { resolveSession, SESSION_COOKIE } from "./auth/sessions";
-import { createBrand, type BrandInput } from "./brands";
+import { createBrand, createBranch, type BrandInput } from "./brands";
 import { actorOf, merchant, type ApiDeps, type AppEnv } from "./env";
 import { registerAuthRoutes } from "./routes/auth";
 import { registerPlatformRoutes } from "./routes/platform";
@@ -184,12 +184,7 @@ export function createApi(deps: ApiDeps) {
     const t = await brandTarget(db, p, c.req.param("brandId"));
     demand(p, "branch.manage", t);
     const b = await c.req.json<{ slug: string; nameEn: string; nameAr: string }>();
-    const row = { id: newId("brn"), brandId: t.brandId!, slug: b.slug, nameEn: b.nameEn, nameAr: b.nameAr };
-    await db.insert(branches).values(row);
-    const token = newQrToken();
-    await db.insert(qrCodes).values({ token, branchId: row.id, label: "Tables" });
-    await audit(db, { ...actorOf(p), action: "create", entity: "branch", entityId: row.id, after: row });
-    return c.json({ ...row, qrToken: token }, 201);
+    return c.json(await createBranch(db, t.brandId!, b, actorOf(p)), 201);
   });
 
   /* ----- imports ----- */
@@ -240,8 +235,10 @@ export function createApi(deps: ApiDeps) {
   app.put("/imports/:id/pos-lists", async (c) => {
     const p = merchant(c);
     demand(p, "import.run", await importTarget(db, p, c.req.param("id")));
-    const body = await c.req.json<{ lists?: { listId: string; branchId: string | null; channel: string }[] }>();
+    const body = await c.req.json<{ lists?: { listId: string; branchId: string | null; channel: string; newBranch?: boolean }[] }>();
     if (!Array.isArray(body.lists)) throw new HTTPException(400, { message: "Send the lists to change" });
+    // A list can start a new branch of the import's brand, named from the list.
+    if (body.lists.some((l) => l.newBranch)) demand(p, "branch.manage", await importTarget(db, p, c.req.param("id")));
     return c.json(await remapPosImport(db, deps.store, c.req.param("id"), body.lists, actorOf(p)));
   });
 
