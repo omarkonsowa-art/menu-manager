@@ -13,11 +13,34 @@ interface Place {
   label: string;
   active: boolean;
   url: string;
-  branches: { id: string; brandId: string; name: Localized; brand: Localized }[];
+  branches: { id: string; brandId: string; name: Localized; brand: Localized; hiddenBecause: "not-published" | "no-branch-code" | null }[];
 }
 
 const loc = (x: Localized) => (lang() === "ar" ? x.ar || x.en : x.en || x.ar);
 const placeName = (p: Place) => p.label || t("Multi-brand code");
+
+/**
+ * The guest page leaves out a brand whose branch menu isn't published (or has no branch code), and
+ * with one brand left it opens that menu straight away, with none it says the menu isn't found.
+ * Say so on the card, or a fresh code looks broken when scanned.
+ */
+function GuestWarning({ place }: { place: Place }) {
+  const hidden = place.branches.filter((b) => b.hiddenBecause);
+  if (!place.active || !hidden.length) return null;
+  const why = (b: Place["branches"][number]) =>
+    `${loc(b.brand)} · ${loc(b.name)} (${b.hiddenBecause === "not-published" ? t("menu not published yet") : t("its branch QR code is switched off")})`;
+  const shown = place.branches.length - hidden.length;
+  return (
+    <Notice kind="warning">
+      {t("Guests don't see these yet: {list}.", { list: hidden.map(why).join(t(", ")) })}{" "}
+      {shown === 0
+        ? t("Scanning this code says the menu isn't found until one of them is published.")
+        : shown === 1
+          ? t("With only one brand to show, scanning opens its menu directly instead of the brand choice.")
+          : t("The others show as usual.")}
+    </Notice>
+  );
+}
 
 /**
  * Multi-brand QR codes: for a location where the organization runs several brands side by side,
@@ -66,6 +89,7 @@ export function Places() {
                 {!p.active && <span className="pill">{t("Off")}</span>}
               </div>
               <p className="muted small">{p.branches.map((b) => `${loc(b.brand)} · ${loc(b.name)}`).join(t(", "))}</p>
+              <GuestWarning place={p} />
               <img src={`/api/places/${p.token}/code.svg`} alt={t("QR code for {name}", { name: placeName(p) })} width={140} height={140} loading="lazy" />
               <a className="small qr-url" href={p.url} target="_blank" rel="noreferrer">
                 {p.url}

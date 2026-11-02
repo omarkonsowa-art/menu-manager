@@ -8,6 +8,7 @@ import { schema, type Db } from "@menu/db";
 import { contentTypeOf, PHOTO_LIMITS, sniffImage } from "@menu/core";
 import { newId } from "./ids";
 import { audit, type AuditActor } from "./audit";
+import { createBranch } from "./brands";
 import type { MenuStore } from "./store";
 
 /**
@@ -57,8 +58,27 @@ export function guessBranch(listName: string, brand: { nameAr: string; nameEn: s
   return hits.length === 1 ? hits[0]!.id : null;
 }
 
-/** Saves the file's price lists for the organization: new ones get a guessed branch and channel, known ones keep theirs. */
-async function syncLists(db: Db, orgId: string, provider: PosProvider, menu: PosMenu): Promise<PosListMapping[]> {
+const CHANNEL_WORDS = nameTokens("طلبات بريد فاست كريم مرسول talabat breadfast careem mrsool", 1);
+
+/** Where a price list sells, without its channel: "طلبات سيخ مشوي الدقي" and "سيخ مشوي الدقي" are the same place. */
+const placeOf = (listName: string) => [...nameTokens(listName, 1)].filter((w) => !CHANNEL_WORDS.has(w)).sort().join(" ");
+
+/** A branch name from a price list's name, without the brand and channel words: "سيخ مشوي الدقي" → "الدقي". */
+export function branchNameFromList(listName: string, brandNameAr: string): string {
+  const skip = new Set([...nameTokens(brandNameAr, 1), ...CHANNEL_WORDS]);
+  const words = listName.trim().split(/\s+/).filter((w) => {
+    const t = [...nameTokens(w, 1)];
+    return !t.length || !t.every((x) => skip.has(x));
+  });
+  return words.join(" ").trim() || listName.trim();
+}
+
+/**
+ * Saves the file's price lists for the organization: new ones get a guessed branch and channel, known
+ * ones keep theirs. On a new upload (rematch), a known list still without a branch is guessed again,
+ * so a branch added since picks up its codes; while reviewing, a list a person set to "Not used" stays so.
+ */
+async function syncLists(db: Db, orgId: string, provider: PosProvider, menu: PosMenu, rematch = false): Promise<PosListMapping[]> {
   const saved = await db.select().from(posPriceLists).where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider)));
   const known = new Map(saved.map((l) => [l.listId, l]));
   const orgBrands = await db.select().from(brands).where(eq(brands.organizationId, orgId));
@@ -67,8 +87,14 @@ async function syncLists(db: Db, orgId: string, provider: PosProvider, menu: Pos
   for (const l of menu.priceLists) {
     const k = known.get(l.id);
     if (k) {
-      if (k.name !== l.name) await db.update(posPriceLists).set({ name: l.name, updatedAt: new Date() }).where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider), eq(posPriceLists.listId, l.id)));
-      out.push({ listId: l.id, name: l.name, branchId: k.branchId, channel: k.channel, ...(l.allBranches ? { allBranches: true } : {}) });
+      let branchId = k.branchId;
+      if (rematch && !branchId && !l.allBranches) {
+        const guesses = orgBrands.map((b) => guessBranch(l.name, b, orgBranches.filter((x) => x.brandId === b.id))).filter((x): x is string => !!x);
+        if (guesses.length === 1) branchId = guesses[0]!;
+      }
+      if (k.name !== l.name || branchId !== k.branchId)
+        await db.update(posPriceLists).set({ name: l.name, branchId, updatedAt: new Date() }).where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider), eq(posPriceLists.listId, l.id)));
+      out.push({ listId: l.id, name: l.name, branchId, channel: k.channel, ...(l.allBranches ? { allBranches: true } : {}) });
       continue;
     }
     if (l.allBranches) {
@@ -168,7 +194,7 @@ export async function createPosImport(db: Db, store: MenuStore, orgId: string, b
   const key = fileKey(orgId, provider, hash, stored.extension);
   if (!(await store.r2.head(key))) await store.r2.put(key, bytes, { httpMetadata: { contentType: stored.contentType } });
   await db.insert(posFiles).values({ id: newId("pos"), organizationId: orgId, pos: provider, fileName, fileHash: hash, fileKey: key, uploadedBy: by.actor });
-  const lists = await syncLists(db, orgId, provider, menu);
+  const lists = await syncLists(db, orgId, provider, menu, true);
   const preview = await previewFor(db, brandId, menu, lists);
   const id = newId("imp");
   await db.insert(importJobs).values({ id, brandId, fileName, status: "previewed", kind: "deyafa", fileHash: hash, preview, createdBy: by.actor });
@@ -188,20 +214,49 @@ async function jobFile(db: Db, store: MenuStore, jobId: string) {
 }
 
 /** Change which branch and channel price lists belong to, then match again. */
-export async function remapPosImport(db: Db, store: MenuStore, jobId: string, changes: { listId: string; branchId: string | null; channel: string }[], by: AuditActor) {
+export async function remapPosImport(
+  db: Db,
+  store: MenuStore,
+  jobId: string,
+  changes: { listId: string; branchId: string | null; channel: string; newBranch?: boolean }[],
+  by: AuditActor,
+) {
   const { job, orgId, provider, menu } = await jobFile(db, store, jobId);
   if (job.status !== "previewed") throw new HTTPException(409, { message: `Import already ${job.status}` });
   const orgBranches = new Set(
     (await db.select({ id: branches.id }).from(branches).innerJoin(brands, eq(brands.id, branches.brandId)).where(eq(brands.organizationId, orgId))).map((b) => b.id),
   );
+  const fileLists = new Map(menu.priceLists.map((l) => [l.id, l]));
+  const saved = await db.select().from(posPriceLists).where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider)));
+  const setList = (listId: string, set: { branchId: string | null; channel?: string }) =>
+    db.update(posPriceLists).set({ ...set, updatedAt: new Date() }).where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider), eq(posPriceLists.listId, listId)));
   for (const c of changes) {
-    if (c.branchId && !orgBranches.has(c.branchId)) throw new HTTPException(400, { message: "Unknown branch" });
+    let branchId = c.branchId;
+    const list = fileLists.get(c.listId);
+    if (c.newBranch) {
+      // A branch of the import's brand, named after the list ("سيخ مشوي الدقي" → "الدقي"); rename it on the Branches page.
+      if (!list || list.allBranches) throw new HTTPException(400, { message: "Unknown price list" });
+      const [brand] = await db.select().from(brands).where(eq(brands.id, job.brandId));
+      const name = branchNameFromList(list.name, brand!.nameAr);
+      const taken = new Set((await db.select({ slug: branches.slug }).from(branches).where(eq(branches.brandId, job.brandId))).map((b) => b.slug));
+      let slug = `${provider}-${c.listId}`.toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 40);
+      for (let n = 2; taken.has(slug); n++) slug = `${provider}-${c.listId}-${n}`.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+      branchId = (await createBranch(db, job.brandId, { slug, nameEn: name, nameAr: name }, by)).id;
+      orgBranches.add(branchId);
+    }
+    if (branchId && !orgBranches.has(branchId)) throw new HTTPException(400, { message: "Unknown branch" });
     const channel = c.channel.trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 32);
     if (!channel) throw new HTTPException(400, { message: "Pick a channel" });
-    await db
-      .update(posPriceLists)
-      .set({ branchId: c.branchId, channel, updatedAt: new Date() })
-      .where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider), eq(posPriceLists.listId, c.listId)));
+    await setList(c.listId, { branchId, channel });
+    // The same place's other channels (its Talabat and Breadfast codes) follow, unless already matched.
+    if (branchId && list && !list.allBranches) {
+      const place = placeOf(list.name);
+      for (const other of menu.priceLists) {
+        if (other.id === c.listId || other.allBranches || placeOf(other.name) !== place) continue;
+        if (saved.find((x) => x.listId === other.id)?.branchId) continue;
+        await setList(other.id, { branchId });
+      }
+    }
   }
   const lists = await syncLists(db, orgId, provider, menu);
   const preview = await previewFor(db, job.brandId, menu, lists, (job.preview as PosImportPreview).merges);

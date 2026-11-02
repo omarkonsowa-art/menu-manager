@@ -50,8 +50,11 @@ function priceRange(it: Item) {
  * Review of a POS menu file (Deyafa or Foodics): which branch and channel each price list is for, which POS item
  * is which dish, and the choices to add. Accepting writes the POS prices into the draft.
  */
+/** The branch picker's choice that makes a branch from the price list. */
+const NEW_BRANCH = "__new";
+
 export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandId: string; job: PosImportJob; onDone: (r: PosAcceptResult) => void; onDiscard: () => void }) {
-  const { branches, brands } = useOrg();
+  const { branches, brands, reload: reloadOrg } = useOrg();
   const { can } = useSession();
   const [job, setJob] = useState(initial);
   const [links, setLinks] = useState<Record<string, PosTarget | null>>({});
@@ -98,7 +101,7 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
   const confident = p.items.filter((i) => i.match && i.match.how !== "suggested");
   const groupKey = (g: PosImportJob["preview"]["newGroups"][number]) => `${g.itemCode}:${g.categoryCode}`;
 
-  const remap = async (listId: string, change: { branchId?: string | null; channel?: string }) => {
+  const remap = async (listId: string, change: { branchId?: string | null; channel?: string; newBranch?: boolean }) => {
     const l = p.lists.find((x) => x.listId === listId)!;
     const next = await run(() =>
       api<PosImportJob>("PUT", `/imports/${job.id}/pos-lists`, {
@@ -107,11 +110,14 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
             listId,
             branchId: change.branchId !== undefined ? change.branchId : l.branchId,
             channel: change.channel ?? l.channel,
+            ...(change.newBranch ? { newBranch: true } : {}),
           },
         ],
       }),
     );
     if (next) setJob(next);
+    // A branch made from the list shows in every branch picker.
+    if (next && change.newBranch) await reloadOrg();
   };
 
   /** Merge a set of repeated choices or not, or pick the price a merged option takes; then match again. */
@@ -179,6 +185,9 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
   );
 
   const foodics = p.provider === "foodics";
+  const noBranches = !foodics && !branches.some((x) => x.brandId === brandId);
+  const canAddBranch = !foodics && can("branch.manage");
+  const brandLabel = nm(brands.find((b) => b.id === brandId) ?? { nameEn: "", nameAr: "" });
   const ours = (l: (typeof p.lists)[number]) => !!l.allBranches || (!!l.branchId && branches.find((x) => x.id === l.branchId)?.brandId === brandId);
   const mine = p.lists.filter(ours);
   const others = p.lists.filter((l) => !ours(l));
@@ -213,8 +222,14 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
               ) : (
                 <>
                   <td>
-                    <Select value={l.branchId ?? ""} disabled={busy} onChange={(e) => void remap(l.listId, { branchId: e.target.value || null })} aria-label={t("Branch")}>
+                    <Select
+                      value={l.branchId ?? ""}
+                      disabled={busy}
+                      onChange={(e) => void remap(l.listId, e.target.value === NEW_BRANCH ? { branchId: null, newBranch: true } : { branchId: e.target.value || null })}
+                      aria-label={t("Branch")}
+                    >
                       <option value="">{t("Not used")}</option>
+                      {canAddBranch && <option value={NEW_BRANCH}>{t("+ New branch for {brand}, named from this list", { brand: brandLabel })}</option>}
                       {brands.map((b) => (
                         <optgroup key={b.id} label={nm(b)}>
                           {branches
@@ -266,9 +281,16 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
           ? t("Foodics exports one price for all branches, products ending in \"- Breadfast\" as the Breadfast price of the same dish, and price tags as an aggregator's own prices. Pick the channel each price tag is for.")
           : t("Say which branch and channel each Deyafa price list is for. Lists for other brands' branches are used when importing for that brand.")}
       </p>
+      {noBranches && (
+        <Notice kind="info">
+          {canAddBranch
+            ? t("This brand has no branches yet, so the Deyafa prices have nowhere to go. Below, pick \"+ New branch\" on each of this brand's dine-in lists: the branch is named from the list, and its Talabat and Breadfast lists follow.")
+            : t("This brand has no branches yet, so the Deyafa prices have nowhere to go. Ask someone who can manage branches to add them, then import again.")}
+        </Notice>
+      )}
       {listTable(mine)}
       {others.length > 0 && (
-        <details>
+        <details open={noBranches}>
           <summary>{tn(others.length, "{n} other price list (other brands, or not used)", "{n} other price lists (other brands, or not used)")}</summary>
           {listTable(others)}
         </details>
