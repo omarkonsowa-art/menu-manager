@@ -157,7 +157,8 @@ describe("guest menu in Chromium", () => {
     const dish = await republishWithNewPrice();
     // Coming back to the tab checks right away (otherwise every 30 seconds). A check already in
     // flight from before the republish ignores the event, so each poll comes back to the tab again.
-    // Fetching and drawing the new menu can take over expect.poll's default 1 s on a busy runner.
+    // Fetching and drawing the new menu can take over expect.poll's default 1 s on a busy runner
+    // (one deploy run on 2026-10-31 still missed 10 s; the next run at the same hour passed).
     await expect
       .poll(
         () =>
@@ -165,7 +166,7 @@ describe("guest menu in Chromium", () => {
             document.dispatchEvent(new Event("visibilitychange"));
             return JSON.parse(document.getElementById("menu-meta")!.textContent!).publicationId;
           }),
-        { timeout: 10_000, interval: 250 },
+        { timeout: 30_000, interval: 250 },
       )
       .not.toBe(oldPub);
     const shown = await page.locator(`#main .dish[data-product-id="${dish.id}"] .price`).first().textContent();
