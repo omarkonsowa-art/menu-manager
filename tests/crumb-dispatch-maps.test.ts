@@ -92,19 +92,27 @@ describe("Google provider", () => {
     expect((await withFallback(partial).travelMatrix([roushdy], [smouha], "car"))[0]![0]!.source).toBe("estimate");
   });
 
-  it("use Mapbox for travel and Google only for addresses, each only when its key is set", async () => {
+  it("use Mapbox for travel and addresses, with Google swappable for addresses", async () => {
     expect(mapsFromEnv({}).provider.name).toBe("estimate");
     expect(mapsFromEnv({}).browserKey).toBeNull();
-    const f = fakeFetch(({ url }) =>
-      url.includes("mapbox") ? { code: "Ok", durations: [[300]], distances: [[2500]] } : { status: "OK", results: [{ formatted_address: "Roushdy", geometry: { location: roushdy } }] },
-    );
+    const answer = ({ url }: Call) =>
+      url.includes("geocode/v6") ? { type: "FeatureCollection", features: [{ geometry: { coordinates: [roushdy.lng, roushdy.lat] }, properties: { full_address: "Roushdy, Alexandria" } }] }
+      : url.includes("mapbox") ? { code: "Ok", durations: [[300]], distances: [[2500]] }
+      : { status: "OK", results: [{ formatted_address: "Roushdy", geometry: { location: roushdy } }] };
+    const f = fakeFetch(answer);
     const on = mapsFromEnv({ MAPBOX_TOKEN: "mb", MAPBOX_PUBLIC_TOKEN: "pk.b", GOOGLE_MAPS_API_KEY: "g" }, f.impl);
     expect(on.provider.name).toBe("mapbox");
     expect(on.browserKey).toBe("pk.b");
     expect((await on.provider.travelMatrix([roushdy], [smouha], "car", { traffic: false }))[0]![0]!.source).toBe("road");
-    expect(await on.provider.geocode("Roushdy")).toMatchObject(roushdy);
-    expect(f.calls.map((c) => new URL(c.url).host)).toEqual(["api.mapbox.com", "maps.googleapis.com"]);
-    // Google alone no longer answers travel times.
+    expect(await on.provider.geocode("Roushdy")).toEqual({ ...roushdy, address: "Roushdy, Alexandria" });
+    expect(f.calls.map((c) => new URL(c.url).host)).toEqual(["api.mapbox.com", "api.mapbox.com"]);
+
+    // MAPS_GEOCODER=google switches only address search back to Google.
+    const g = fakeFetch(answer);
+    const swapped = mapsFromEnv({ MAPBOX_TOKEN: "mb", GOOGLE_MAPS_API_KEY: "g", MAPS_GEOCODER: "google" }, g.impl);
+    expect(await swapped.provider.geocode("Roushdy")).toMatchObject(roushdy);
+    expect(new URL(g.calls[0]!.url).host).toBe("maps.googleapis.com");
+    // Google alone geocodes but never answers travel times.
     expect(mapsFromEnv({ GOOGLE_MAPS_API_KEY: "g" }).provider.name).toBe("estimate");
   });
 });
@@ -195,5 +203,16 @@ describe("Mapbox provider", () => {
     await expect(down.travelMatrix([roushdy], [smouha], "car")).rejects.toThrow(/^Mapbox answered 401$/);
     const t = (await withFallback(down).travelMatrix([roushdy], [smouha], "car"))[0]?.[0];
     expect(t!.source).toBe("estimate");
+  });
+
+  it("geocodes with permanent results, filtered by country, and treats no match as null", async () => {
+    const f = fakeFetch(() => ({ type: "FeatureCollection", features: [{ geometry: { coordinates: [smouha.lng, smouha.lat] }, properties: { full_address: "Smouha, Alexandria, Egypt" } }] }));
+    expect(await mapboxMaps("mb", f.impl).geocode("Smouha", { region: "eg", language: "ar" })).toEqual({ ...smouha, address: "Smouha, Alexandria, Egypt" });
+    const url = new URL(f.calls[0]!.url);
+    expect(url.pathname).toBe("/search/geocode/v6/forward");
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ q: "Smouha", limit: "1", permanent: "true", country: "eg", language: "ar" });
+    const none = fakeFetch(() => ({ type: "FeatureCollection", features: [] }));
+    expect(await mapboxMaps("mb", none.impl).geocode("nowhere")).toBeNull();
+    await expect(mapboxMaps("secret", fakeFetch(() => ({ message: "Forbidden" }), 403).impl).geocode("x")).rejects.toThrow(/^Mapbox Geocoding answered 403$/);
   });
 });

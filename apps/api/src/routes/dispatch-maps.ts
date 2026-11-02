@@ -10,7 +10,7 @@ const VEHICLES: readonly Vehicle[] = ["motorbike", "car", "bicycle", "on_foot"];
 
 /**
  * The map and travel times for the Dispatcher Console. Registered after registerDispatchRoutes, so
- * its module gate applies. Calls that Google bills need dispatch.assign; the map setup needs only
+ * its module gate applies. Calls the maps provider bills need dispatch.assign; the map setup needs only
  * dispatch.view. Without a maps key every answer is a straight-line estimate.
  */
 export function registerDispatchMapRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
@@ -50,7 +50,7 @@ export function registerDispatchMapRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return c.json(await branchMap(deps.db, merchant(c).user.organizationId!, c.req.param("branchId")!));
   });
 
-  /** Travel times from each origin to each destination, with live traffic when Google is on. */
+  /** Travel times from each origin to each destination, with live traffic when asked for (Mapbox driving-traffic). */
   app.post("/dispatch/branches/:branchId/travel-times", async (c) => {
     await onBranch(c, "dispatch.assign");
     const b = await body<{ origins: LatLng[]; destinations: LatLng[]; vehicle: Vehicle }>(c);
