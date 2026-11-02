@@ -7,7 +7,7 @@ import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
 import type { LiveMessage, LiveUpdates } from "../apps/api/src/live";
-import { DRIVER_COOKIE, MAX_FAILED_PINS, newPin, normalizePhone } from "../apps/api/src/dispatch-driver";
+import { chosenPin, DRIVER_COOKIE, MAX_FAILED_PINS, newPin, normalizePhone } from "../apps/api/src/dispatch-driver";
 import { acceptInvite, client, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail, type ApiCall } from "../scripts/seed";
 import { memoryStore } from "./helpers";
 
@@ -63,6 +63,13 @@ describe("Driver sign-in", () => {
     expect(normalizePhone("00201001234567")).toBe("01001234567");
     expect(normalizePhone("12")).toBeNull();
     expect(newPin()).toMatch(/^\d{6}$/);
+  });
+
+  it("accepts a chosen 6-digit PIN unless it's too easy to guess", () => {
+    expect(chosenPin("482915")).toBe("482915");
+    expect(chosenPin(" 120034 ")).toBe("120034");
+    for (const bad of ["12345", "1234567", "12a456", "", 482915]) expect(() => chosenPin(bad)).toThrow(/6 digits/);
+    for (const easy of ["000000", "777777", "123456", "654321", "890123", "345678", "121212", "112211", "101010", "123123", "907907"]) expect(() => chosenPin(easy)).toThrow(/too easy/);
   });
 
   it("lets only fleet managers issue a PIN, audited without the PIN", async () => {
@@ -228,6 +235,36 @@ describe("Setting drivers up from the Dispatcher Console", () => {
     expect(row).toMatchObject({ name: "Mostafa", branchIds: [seed.branchB.id], login: { phone: "01112223333" } });
     expect(row.driver.vehicle).toBe("car");
     expect(JSON.stringify(fleet)).not.toContain("pinHash");
+  });
+
+  it("lets a fleet manager choose the PIN when adding a driver and when changing it", async () => {
+    const fresh = { staff: { name: "Custom PIN driver", phone: "01556667777" }, homeBranchId: seed.branchA.id };
+    // A bad PIN is refused before anyone is made.
+    expect(await status(accounts.owner("POST", "/dispatch/drivers", { ...fresh, pin: "111111" }))).toBe(400);
+    expect(await status(accounts.owner("POST", "/dispatch/drivers", { ...fresh, pin: "12ab" }))).toBe(400);
+    expect(await dbHandle.db.select().from(schema.coreStaff).where(eq(schema.coreStaff.name, "Custom PIN driver"))).toHaveLength(0);
+
+    const made = await accounts.owner<{ id: string; pin: string }>("POST", "/dispatch/drivers", { ...fresh, pin: "482915" });
+    expect(made.pin).toBe("482915");
+    const app = driverApp();
+    expect((await app("POST", "/driver/auth/login", { phone: "01556667777", pin: "482915" })).status).toBe(200);
+
+    expect(await status(dispatcher("POST", `/dispatch/drivers/${made.id}/pin`, { pin: "730261" }))).toBe(403);
+    expect(await status(accounts.owner("POST", `/dispatch/drivers/${made.id}/pin`, { pin: "123456" }))).toBe(400);
+    // The refused change left the old PIN and session alone.
+    expect((await app("GET", "/driver/me")).status).toBe(200);
+
+    const changed = await accounts.owner<{ pin: string }>("POST", `/dispatch/drivers/${made.id}/pin`, { pin: "730261" });
+    expect(changed.pin).toBe("730261");
+    expect((await app("GET", "/driver/me")).status).toBe(401);
+    expect((await driverApp()("POST", "/driver/auth/login", { phone: "01556667777", pin: "482915" })).status).toBe(400);
+    expect((await driverApp()("POST", "/driver/auth/login", { phone: "01556667777", pin: "730261" })).status).toBe(200);
+
+    const audits = await dbHandle.db.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityId, made.id), eq(schema.auditLog.action, "dispatch.driver.pin_issued")));
+    expect(audits.map((a) => (a.after as { chosen: boolean }).chosen)).toEqual([true, true]);
+    const logged = JSON.stringify(audits.map((a) => a.after)) + JSON.stringify((await dbHandle.db.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, made.id))).map((a) => a.after));
+    expect(logged).not.toContain("482915");
+    expect(logged).not.toContain("730261");
   });
 
   it("changes branches, vehicle and capacity, and takes a driver off the fleet once their shift is over", async () => {

@@ -58,12 +58,15 @@ export function registerDriverRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return { p, orgId, driver };
   };
 
-  /** Answers the new PIN once. Only that it changed is audited, never the PIN. */
+  /**
+   * Sets a new PIN: the one the manager sends as pin, or one Crumb makes. Answers it once. Only
+   * that it changed (and whether the manager chose it) is audited, never the PIN.
+   */
   app.post("/dispatch/drivers/:driverId/pin", async (c) => {
     const { p, orgId, driver } = await managerOf(c);
-    const b = await c.req.json<{ phone?: string }>().catch(() => ({}) as { phone?: string });
-    const { pin, phone } = await service(() => issueDriverPin(db, orgId, driver.id, b.phone, p.user.id));
-    await audit(db, { ...actorOf(p), action: "dispatch.driver.pin_issued", entity: "driver", entityId: driver.id, branchId: driver.homeBranchId, after: { phone } });
+    const b = await c.req.json<{ phone?: string; pin?: string }>().catch(() => ({}) as { phone?: string; pin?: string });
+    const { pin, phone } = await service(() => issueDriverPin(db, orgId, driver.id, b.phone, p.user.id, b.pin));
+    await audit(db, { ...actorOf(p), action: "dispatch.driver.pin_issued", entity: "driver", entityId: driver.id, branchId: driver.homeBranchId, after: { phone, chosen: b.pin != null && b.pin !== "" } });
     return c.json({ pin, phone });
   });
 
