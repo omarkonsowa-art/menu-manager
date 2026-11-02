@@ -2,14 +2,16 @@ import { straightLineMaps, withFallback, type Geocode, type LatLng, type MapsPro
 import { mapboxMaps } from "./dispatch-mapbox";
 
 /**
- * Maps for Crumb Dispatch (decided 2026-10-26): Mapbox for travel times and routes and for the
- * console map, Google only to turn written addresses into coordinates.
+ * Maps for Crumb Dispatch (decided 2026-10-26): Mapbox for travel times, routes and the console
+ * map. Written addresses: Mapbox too for now (Omar, 2026-11-02); Google stays swappable with
+ * MAPS_GEOCODER=google.
  *
  * Keys (set with `wrangler secret put`, never in the repository):
- * - MAPBOX_TOKEN: secret server token for the Matrix and Directions APIs.
+ * - MAPBOX_TOKEN: secret server token for the Matrix, Directions and Geocoding APIs.
  * - MAPBOX_PUBLIC_TOKEN: public token (pk.…) for the console map, restricted by URL to the
  *   dashboard and Dispatch console hosts. Public tokens are visible to the page by design.
- * - GOOGLE_MAPS_API_KEY: server key restricted to the Geocoding API.
+ * - GOOGLE_MAPS_API_KEY: optional server key restricted to the Geocoding API, used when
+ *   MAPS_GEOCODER=google (or when there's no Mapbox token).
  *
  * googleMaps below also answers travel times (Routes API); it stays as an alternative provider
  * but mapsFromEnv only uses its geocoding.
@@ -122,12 +124,15 @@ export interface DispatchMaps {
 
 /**
  * Travel times from Mapbox when MAPBOX_TOKEN is set, straight-line estimates otherwise; any Mapbox
- * failure falls back to estimates. Addresses are geocoded by Google when GOOGLE_MAPS_API_KEY is set.
+ * failure falls back to estimates. Addresses are geocoded by Mapbox, or by Google when
+ * MAPS_GEOCODER=google and GOOGLE_MAPS_API_KEY is set (Google is also used when it's the only key).
  */
 export function mapsFromEnv(env: Record<string, string | undefined>, fetchImpl?: typeof fetch): DispatchMaps {
   const warn = (err: unknown) => console.warn("dispatch maps fell back to estimates:", (err as Error).message);
   const travel = env.MAPBOX_TOKEN ? withFallback(mapboxMaps(env.MAPBOX_TOKEN, fetchImpl), warn) : straightLineMaps;
-  const geocoder = env.GOOGLE_MAPS_API_KEY ? withFallback(googleMaps(env.GOOGLE_MAPS_API_KEY, fetchImpl), warn) : straightLineMaps;
+  const google = env.GOOGLE_MAPS_API_KEY ? withFallback(googleMaps(env.GOOGLE_MAPS_API_KEY, fetchImpl), warn) : null;
+  const mapbox = env.MAPBOX_TOKEN ? travel : null;
+  const geocoder = (env.MAPS_GEOCODER === "google" ? (google ?? mapbox) : (mapbox ?? google)) ?? straightLineMaps;
   return {
     provider: {
       name: travel.name,

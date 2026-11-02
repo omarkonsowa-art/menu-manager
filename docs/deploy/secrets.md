@@ -12,9 +12,9 @@ the value. Staging and production get different values.
 | `ANTHROPIC_API_KEY` | API | Claude API key for reading menu PDFs and photos | Omar | PDF and photo imports are refused; spreadsheet imports still work |
 | `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN` | API | Cloudflare account id and an API token with only **Account Analytics: Read**, so the cost page counts menus served per branch | Omar, in Cloudflare > My Profile > API Tokens | With guest analytics off, the cost page can't count visits and splits plans evenly |
 | `NEON_API_KEY`, `NEON_PROJECT_ID` | API | A Neon API key and the project id (`menu-production`'s on production), so the cost page shows Neon's own compute and storage for the billing period | Omar, in Neon > Account settings > API keys | The database line is estimated from activity only |
-| `MAPBOX_TOKEN` | API | Mapbox access token for Crumb Dispatch travel times (**Matrix** and **Directions** APIs): a second token with the default public scopes and **no** URL restriction (server calls send no referrer), kept secret | Omar, in Mapbox > Account > Tokens | Dispatch uses straight-line estimates for travel times |
+| `MAPBOX_TOKEN` | API | Mapbox access token for Crumb Dispatch travel times and address search (**Matrix**, **Directions** and **Geocoding** APIs; addresses are looked up as permanent results because Dispatch stores them): a second token with the default public scopes and **no** URL restriction (server calls send no referrer), kept secret | Omar, in Mapbox > Account > Tokens | Dispatch uses straight-line estimates for travel times |
 | `MAPBOX_PUBLIC_TOKEN` | API | Mapbox public token (pk.…) for the Dispatcher Console map, with URL restrictions to the dashboard and Dispatch hosts (`admin-test.crumblabs.app` and `dispatch-test.crumblabs.app` on staging, `admin.crumblabs.app` and `dispatch.crumblabs.app` on production). It reaches the browser by design | Omar, same place | The console shows no basemap |
-| `GOOGLE_MAPS_API_KEY` | API | Google key restricted to the **Geocoding API** only, so Dispatch can turn typed addresses into coordinates | Omar, in Google Cloud > APIs & Services > Credentials (billing must be on) | Typed addresses can't be placed on the map |
+| `GOOGLE_MAPS_API_KEY` | API | Optional. Google key restricted to the **Geocoding API**, used for address search only when `MAPS_GEOCODER` is `google` (or there is no Mapbox token) | Omar, in Google Cloud > APIs & Services > Credentials (billing must be on) | Mapbox answers address search |
 
 ## Worker settings (not secret, in `wrangler.toml` under `[env.*.vars]`)
 
@@ -24,6 +24,7 @@ the value. Staging and production get different values.
 | `GUEST_BASE_URL` | API | `https://menu.crumblabs.app` (QR links) |
 | `EMAIL_FROM` | API | `Menu Manager <no-reply@crumblabs.app>` |
 | `MENUS_SERVED_DATASET` | API | `menus_served` (`menus_served_staging` on staging): the dataset the cost page reads |
+| `MAPS_GEOCODER` | API | Optional: `google` to search addresses with Google instead of Mapbox (needs `GOOGLE_MAPS_API_KEY`). Unset means Mapbox |
 | `IMPORT_AI_*` | API | Optional AI import limits (model, prices, $1 per job, $20 per organization a month, 3 jobs per branch a month) and `IMPORT_AI_USD_PER_CREDIT` (default $0.01: restaurants see AI use in credits, never dollars); defaults in `apps/api/src/ai-import.ts` |
 
 ## Bindings (ids in `wrangler.toml`, not secret)

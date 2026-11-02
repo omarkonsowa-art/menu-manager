@@ -1,11 +1,13 @@
-import type { LatLng, MapsProvider, Route, Travel, Vehicle } from "@crumb/dispatch";
+import type { Geocode, LatLng, MapsProvider, Route, Travel, Vehicle } from "@crumb/dispatch";
 import { MapsError } from "./dispatch-maps";
 
 /**
- * Mapbox for Crumb Dispatch travel times: the Matrix API for travel matrices (the per-order
- * snapshot) and the Directions API for a route through ordered stops. Stops are never reordered
- * here; sequencing is Crumb's own. Mapbox doesn't geocode for Dispatch: written addresses go to
- * Google (see mapsFromEnv).
+ * Mapbox for Crumb Dispatch: the Matrix API for travel matrices (the per-order snapshot), the
+ * Directions API for a route through ordered stops, and the Geocoding API (v6) for written
+ * addresses. Stops are never reordered here; sequencing is Crumb's own.
+ *
+ * Geocoding asks for Mapbox's "permanent" results: a dispatcher's pick becomes the customer's
+ * stored drop-off point, and Mapbox's terms allow storing only permanent results.
  *
  * MAPBOX_TOKEN is a secret server token (`wrangler secret put`), never in the repository.
  */
@@ -76,8 +78,18 @@ export function mapboxMaps(token: string, fetchImpl: typeof fetch = (input, init
       };
     },
 
-    async geocode() {
-      return null;
+    async geocode(address, opts = {}): Promise<Geocode | null> {
+      const q = new URLSearchParams({ q: address, limit: "1", permanent: "true", access_token: token });
+      // Our region is an ISO country code ("eg"), which is what Mapbox's country filter takes.
+      if (opts.region) q.set("country", opts.region.slice(0, 2).toLowerCase());
+      if (opts.language) q.set("language", opts.language);
+      const res = await fetchImpl(`${API}/search/geocode/v6/forward?${q}`);
+      if (!res.ok) throw new MapsError(`Mapbox Geocoding answered ${res.status}`, res.status);
+      const body = (await res.json()) as { features?: { geometry?: { coordinates?: unknown[] }; properties?: { full_address?: string; name?: string } }[] };
+      const hit = body.features?.[0];
+      const [lng, lat] = hit?.geometry?.coordinates ?? [];
+      if (typeof lat !== "number" || typeof lng !== "number") return null;
+      return { lat, lng, address: hit?.properties?.full_address ?? hit?.properties?.name ?? address };
     },
   };
 }
