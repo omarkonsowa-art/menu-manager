@@ -46,14 +46,18 @@ export function newPin(): string {
 
 /**
  * A PIN a manager chose for the driver: exactly PIN_LENGTH digits, and not one anyone would guess
- * first (one digit repeated, or a straight run like 123456 or 987654). Throws 400 otherwise.
+ * first: a straight run like 123456 or 987654, only one or two different digits (111111, 121212),
+ * or one half repeated (123123). Throws 400 otherwise.
  */
 export function chosenPin(raw: unknown): string {
   const pin = typeof raw === "string" ? raw.trim() : "";
   if (!new RegExp(`^\\d{${PIN_LENGTH}}$`).test(pin)) throw fail(400, `The PIN must be ${PIN_LENGTH} digits`);
   const d = [...pin].map(Number);
   const steps = new Set(d.slice(1).map((x, i) => (x - d[i]! + 10) % 10));
-  if (steps.size === 1 && (steps.has(0) || steps.has(1) || steps.has(9))) throw fail(400, "That PIN is too easy to guess. Pick another.");
+  const run = steps.size === 1 && (steps.has(1) || steps.has(9));
+  // Two digits only (111111, 121212, 112211) or one half repeated (123123).
+  const patterned = new Set(d).size <= 2 || pin.slice(0, PIN_LENGTH / 2) === pin.slice(PIN_LENGTH / 2);
+  if (run || patterned) throw fail(400, "That PIN is too easy to guess. Pick another.");
   return pin;
 }
 

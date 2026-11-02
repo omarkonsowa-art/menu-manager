@@ -69,7 +69,7 @@ describe("Driver sign-in", () => {
     expect(chosenPin("482915")).toBe("482915");
     expect(chosenPin(" 120034 ")).toBe("120034");
     for (const bad of ["12345", "1234567", "12a456", "", 482915]) expect(() => chosenPin(bad)).toThrow(/6 digits/);
-    for (const easy of ["000000", "777777", "123456", "654321", "890123", "345678"]) expect(() => chosenPin(easy)).toThrow(/too easy/);
+    for (const easy of ["000000", "777777", "123456", "654321", "890123", "345678", "121212", "112211", "101010", "123123", "907907"]) expect(() => chosenPin(easy)).toThrow(/too easy/);
   });
 
   it("lets only fleet managers issue a PIN, audited without the PIN", async () => {
