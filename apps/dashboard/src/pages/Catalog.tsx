@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { api, get, type EditorCatalog, type EditorProduct } from "../api";
 import { Glyph, useOrg } from "../Shell";
@@ -11,11 +11,13 @@ import {
   BUILT_IN_VIEWS,
   ISSUE_FILTER_LABELS,
   ISSUE_LABELS,
+  MATCH_LABELS,
   NO_FILTERS,
   STATUS_LABELS,
   basePrice,
   buildRows,
   isFiltered,
+  matchedField,
   matches,
   needsAttention,
   tagKeys,
@@ -164,6 +166,7 @@ export function Catalog() {
 
   return (
     <PendingItemsProvider value={pendingItems}>
+    <SearchQuery.Provider value={query}>
     <div className={`catalog density-${density}${arranging ? " arranging" : ""}`}>
       <div className="page-head">
         <div>
@@ -315,6 +318,7 @@ export function Catalog() {
         </div>
       )}
     </div>
+    </SearchQuery.Provider>
     </PendingItemsProvider>
   );
 }
@@ -688,6 +692,9 @@ function SectionGroup({
   );
 }
 
+/** The catalog search, so each row can say where it matched. */
+const SearchQuery = createContext("");
+
 function ItemRow({
   row,
   section,
@@ -725,6 +732,8 @@ function ItemRow({
   onChanged: (msg?: string) => Promise<void>;
   onFailed: (e: unknown) => void;
 }) {
+  const query = useContext(SearchQuery);
+  const hit = useMemo(() => matchedField(row.product, query), [row.product, query]);
   const { can } = useSession();
   // Only people who can change something get selection boxes; the bulk bar would have nothing to offer.
   const mayChange = can("catalog.edit") || can("price.edit") || can("menu.edit");
@@ -790,6 +799,7 @@ function ItemRow({
           )}
         </span>
         <OtherName en={p.name.en} ar={p.name.ar} className="item-ar" missing={<em className="faint">لا يوجد اسم عربي</em>} />
+        {hit && <small className="match-note">{t(MATCH_LABELS[hit.field], { value: hit.value ?? "" })}</small>}
         </div>
       </td>
       <td className="c-sections">

@@ -425,4 +425,8 @@ export const CATALOG: Dictionary = {
   "Put the earlier value back in the form; nothing changes until you save": "أرجع القيمة السابقة إلى النموذج؛ لن يتغير شيء حتى تحفظ",
   "Put back": "إرجاع",
   "Older changes": "تغييرات أقدم",
+  "Matches the description": "يطابق الوصف",
+  "Matches the SKU {value}": "يطابق رمز الصنف {value}",
+  "Matches POS code {value}": "يطابق كود نظام الكاشير {value}",
+  "Matches a tag": "يطابق وسمًا",
 };
