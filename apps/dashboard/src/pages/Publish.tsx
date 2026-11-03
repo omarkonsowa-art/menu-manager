@@ -4,6 +4,7 @@ import { usePreviewPage } from "../guestPreview";
 import { ApiError, api, get, type ChangeCategory, type DraftPreview, type Publication, type QrCode, type ScheduledRelease } from "../api";
 import { useConfirm } from "../Confirm";
 import { countFor } from "../UnpublishedChanges";
+import { APPROVAL_PILL, approvalState } from "../approvalState";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { CATEGORY_LABELS, CopyButton, Loading, Notice, dateTime, useAction, useLoad } from "../ui";
@@ -131,6 +132,8 @@ export function Publish() {
   // Approval is needed and this person can't give it: publishing would only be refused, so the page
   // offers asking for approval instead. Owners (or anyone a rule lets approve their own changes) just publish.
   const awaitsApproval = !!c && c.needsApproval.length > 0 && !c.selfApproves && request?.status !== "approved";
+  const approval = c ? approvalState(c) : "none";
+  const last = c?.lastRequest;
   const problems = c?.problems ?? [];
   const warnings = c?.warnings ?? [];
   const view = preview.data?.view;
@@ -186,7 +189,7 @@ export function Publish() {
                 {[...byCategory.entries()].map(([cat, lines]) => (
                   <div key={cat} className="change-group">
                     <h3>
-                      {CATEGORY_LABELS[cat] ? t(CATEGORY_LABELS[cat]) : cat} {c.needsApproval.includes(cat) && <span className="pill warn">{t("Needs approval")}</span>}
+                      {CATEGORY_LABELS[cat] ? t(CATEGORY_LABELS[cat]) : cat} {c.needsApproval.includes(cat) && approval !== "none" && <span className={`pill ${APPROVAL_PILL[approval].tone}`}>{t(APPROVAL_PILL[approval].label)}</span>}
                     </h3>
                     <ul>
                       {lines.slice(0, 30).map((line, i) => (
@@ -202,6 +205,18 @@ export function Publish() {
                   </Notice>
                 )}
                 {request?.status === "approved" && <Notice kind="success">{t("Approved. Ready to publish.")}</Notice>}
+                {approval === "rejected" && last && (
+                  <Notice kind="warning">
+                    {tx("Approval was rejected {when}. {link}", { when: dateTime(last.decidedAt ?? last.createdAt), link: <Link to={`/approvals/${last.id}`}>{t("View request")}</Link> })}
+                    {last.reason && <div>{t("Reason: {reason}", { reason: last.reason })}</div>}
+                    <div className="muted small">{t("Change the draft if needed, then ask for approval again.")}</div>
+                  </Notice>
+                )}
+                {approval === "expired" && last && (
+                  <Notice kind="warning">
+                    {tx("Changes were edited after approval was asked for, so that approval no longer applies. Ask for approval again. {link}", { link: <Link to={`/approvals/${last.id}`}>{t("View request")}</Link> })}
+                  </Notice>
+                )}
                 {awaitsApproval && !request && problems.length === 0 && (
                   <div className="stack">
                     <label>
