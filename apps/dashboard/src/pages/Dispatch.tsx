@@ -14,6 +14,7 @@ import { assignConflict, createPositions, createRefresher, isStale, positionFrom
 import { alertLevel, fleetSummary, setupLeft, type BranchSetup, type DispatchDriver, type DispatchException, type DispatchTask, type MapPoints } from "./dispatchModel";
 import { bestPairs, type Batches } from "./dispatchRecommend";
 import { ConsoleSearch, DropPreview, isTyping, ShortcutHelp } from "./DispatchSearch";
+import { DispatchTestMode } from "./DispatchTestMode";
 
 export type { DispatchDriver, DispatchTask } from "./dispatchModel";
 
@@ -413,6 +414,8 @@ export function Dispatch() {
         </span>
         <ConsoleSearch branchId={branchId} tasks={data.tasks} drivers={data.drivers} onPick={select} />
         <span className="spacer" />
+        {/* Staging only: the API has no test-mode routes anywhere else, so this shows nothing there. */}
+        {can("dispatch.drivers.manage") && mayAssign && <DispatchTestMode branchId={branchId} onChange={() => void reload()} />}
         <button type="button" className="ghost icon-button ld-help" onClick={() => setHelp((o) => !o)} aria-expanded={help} title={t("Keyboard shortcuts (?)")} aria-label={t("Keyboard shortcuts")}>
           ?
         </button>

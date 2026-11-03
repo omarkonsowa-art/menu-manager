@@ -404,4 +404,6 @@ export const PUBLISH: Dictionary = {
   "An offer's dishes": "أصناف عرض",
   "Requires publishing": "يحتاج نشر",
   "Goes live immediately": "يظهر للضيوف فورًا",
+  "Guests see the menu published {time} ({kind}).": "الضيوف يرون المنيو المنشور {time} ({kind}).",
+  "Went live {time}": "أصبح متاحًا للضيوف {time}",
 };

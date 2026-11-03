@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { usePreviewPage } from "../guestPreview";
 import { ApiError, api, get, type ChangeCategory, type DraftPreview, type Publication, type QrCode, type ScheduledRelease } from "../api";
@@ -46,11 +46,34 @@ export function Publish() {
     await Promise.all([changes.reload(), preview.reload(), history.reload(), scheduled.reload()]);
   };
 
+  // A release that is due (or running) is watched until it has gone live or failed, so the page
+  // never keeps saying "Scheduled" after the menu changed. Releases run within a minute of their time.
+  // Each release is watched on its own, so one that stays overdue doesn't stop the page following later ones.
+  const dueKey = (scheduled.data ?? [])
+    .filter((r) => r.status === "scheduled" || r.status === "running")
+    .map((r) => Date.parse(r.scheduledAt))
+    .join(",");
+  useEffect(() => {
+    const due = dueKey ? dueKey.split(",").map(Number) : [];
+    if (!due.length) return;
+    const tick = () => {
+      const now = Date.now();
+      if (document.visibilityState === "visible" && due.some((at) => now >= at && now < at + WATCH_MS)) void refresh();
+    };
+    const timer = setInterval(tick, 15_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dueKey, branchId]);
+
   const publish = async () => {
     setResult(null);
     try {
       const r = await api<{ unchanged?: boolean; selfApproved?: boolean }>("POST", `/branches/${branchId}/publish`);
-      setResult(r.unchanged ? t("Nothing new to publish. Guests already see this menu.") : r.selfApproved ? t("Published. Your approval was recorded in the activity log.") : t("Published. Guests see the new menu now."));
+      setResult(r.unchanged ? t("Nothing new to publish. Guests already see this menu.") : r.selfApproved ? t("Published. Your approval was recorded in the activity log.") : t("Published. New visits see it now, and menus already open on phones update within about a minute."));
       await refresh();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body.problems)) {
@@ -131,6 +154,7 @@ export function Publish() {
   // Approval is needed and this person can't give it: publishing would only be refused, so the page
   // offers asking for approval instead. Owners (or anyone a rule lets approve their own changes) just publish.
   const awaitsApproval = !!c && c.needsApproval.length > 0 && !c.selfApproves && request?.status !== "approved";
+  const live = history.data?.find((p) => p.id === c?.livePublicationId);
   const problems = c?.problems ?? [];
   const warnings = c?.warnings ?? [];
   const view = preview.data?.view;
@@ -141,6 +165,11 @@ export function Publish() {
         <div>
           <h1>{t("Preview & Publish")}</h1>
           <p className="muted">{t("{branch}: check the draft, then make it live for guests.", { branch: nm(branch) })}</p>
+          {live && (
+            <p className="muted small">
+              <span className="pill ok">{t("Live")}</span> {t("Guests see the menu published {time} ({kind}).", { time: dateTime(live.createdAt), kind: kindLabel(live) })}
+            </p>
+          )}
         </div>
       </div>
       <Notice kind="success">{result}</Notice>
@@ -270,6 +299,7 @@ export function Publish() {
                       <td>{cairoTime(r.scheduledAt)}</td>
                       <td>
                         <span className={`pill ${RELEASE_STATUS[r.status].tone}`}>{t(RELEASE_STATUS[r.status].label)}</span>
+                        {r.ranAt && (r.status === "published" || r.status === "late_published") && <div className="muted small">{t("Went live {time}", { time: cairoTime(r.ranAt) })}</div>}
                         {r.reason && <div className="muted small">{r.reason}</div>}
                         {r.scheduledByName && <div className="muted small">{t("Scheduled by {name}", { name: r.scheduledByName })}</div>}
                       </td>
@@ -320,7 +350,7 @@ export function Publish() {
                     <tr key={p.id}>
                       <td>{dateTime(p.createdAt)}</td>
                       <td>
-                        {p.kind === "availability" ? t("Sold-out update") : p.kind === "design" ? t("Design update") : p.kind === "rollback" ? t("Went back to an earlier version") : t("Full publish")}
+                        {kindLabel(p)}
                         {p.id === c?.livePublicationId && <span className="pill ok">{t("Live")}</span>}
                       </td>
                     </tr>
@@ -373,6 +403,12 @@ export function Publish() {
 
 /** Scheduled releases are picked and shown in Cairo time (all pilot branches are in Egypt) and stored in UTC. */
 export const SCHEDULE_TZ = "Africa/Cairo";
+
+/** How long after a release's time the page keeps checking whether it went live. */
+const WATCH_MS = 10 * 60_000;
+
+const kindLabel = (p: Publication) =>
+  p.kind === "availability" ? t("Sold-out update") : p.kind === "design" ? t("Design update") : p.kind === "rollback" ? t("Went back to an earlier version") : t("Full publish");
 
 const RELEASE_STATUS: Record<ScheduledRelease["status"], { label: string; tone: string }> = {
   scheduled: { label: "Scheduled", tone: "" },

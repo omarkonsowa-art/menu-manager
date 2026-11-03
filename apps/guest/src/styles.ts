@@ -95,11 +95,11 @@ button{font:inherit;color:inherit;cursor:pointer}
 main{padding:4px 16px 0}
 .cat{scroll-margin-top:120px;padding-top:var(--section-gap,22px)}
 .cat h2{font-family:var(--font-display);font-size:22px;font-weight:700;margin:0 0 2px;display:flex;align-items:baseline;justify-content:space-between;gap:8px;text-wrap:balance}
-.dish{cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:14px;padding:var(--dish-pad,14px) 0;border:0;border-bottom:1px solid var(--line);width:100%;background:none;text-align:start}
+.dish{cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:14px;padding:var(--dish-pad,14px) 0;border-bottom:1px solid var(--line)}
 .cat .dish:last-child{border-bottom:0}
 .dish-text{min-width:0}
 .rolling main{clip-path:inset(0 -24px -40px -24px)}
-.dish h3{margin:0;font-size:15.5px;font-weight:600;line-height:1.35}
+.dish h3{margin:0;font-size:15.5px;font-weight:600;line-height:1.35}.dish h3 button{all:unset;cursor:pointer}.dish h3 button:focus-visible{outline:2px solid var(--ember);outline-offset:2px}
 .dish p{margin:4px 0 0;font-size:13px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .price-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 8px;margin-top:4px}
 .price-row .price{min-width:0;margin-top:0}

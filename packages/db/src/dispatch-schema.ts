@@ -474,3 +474,20 @@ export const dispatchDriverOperations = dispatch.table(
   },
   (t) => [uniqueIndex("driver_operations_op").on(t.driverId, t.opId), index("driver_operations_time").on(t.receivedAt)],
 );
+
+/**
+ * Made-up orders, drivers and their staff and customers from staging's test mode
+ * (apps/api/src/dispatch-test-data.ts), so they can be cleared again without touching real data.
+ * Only the staging API can write here: production never turns test mode on.
+ */
+export const dispatchTestRecords = dispatch.table(
+  "test_records",
+  {
+    kind: text("kind", { enum: ["order", "customer", "staff", "driver"] }).notNull(),
+    entityId: text("entity_id").notNull(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: text("branch_id").notNull().references(() => branches.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.entityId] }), index("test_records_branch").on(t.branchId, t.kind)],
+);
