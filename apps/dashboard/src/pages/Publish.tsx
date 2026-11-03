@@ -48,13 +48,17 @@ export function Publish() {
 
   // A release that is due (or running) is watched until it has gone live or failed, so the page
   // never keeps saying "Scheduled" after the menu changed. Releases run within a minute of their time.
-  const due = (scheduled.data ?? []).filter((r) => r.status === "scheduled" || r.status === "running").map((r) => Date.parse(r.scheduledAt));
-  const nextDue = due.length ? Math.min(...due) : null;
+  // Each release is watched on its own, so one that stays overdue doesn't stop the page following later ones.
+  const dueKey = (scheduled.data ?? [])
+    .filter((r) => r.status === "scheduled" || r.status === "running")
+    .map((r) => Date.parse(r.scheduledAt))
+    .join(",");
   useEffect(() => {
-    if (nextDue === null) return;
+    const due = dueKey ? dueKey.split(",").map(Number) : [];
+    if (!due.length) return;
     const tick = () => {
       const now = Date.now();
-      if (document.visibilityState === "visible" && now >= nextDue && now < nextDue + WATCH_MS) void refresh();
+      if (document.visibilityState === "visible" && due.some((at) => now >= at && now < at + WATCH_MS)) void refresh();
     };
     const timer = setInterval(tick, 15_000);
     document.addEventListener("visibilitychange", tick);
@@ -63,7 +67,7 @@ export function Publish() {
       document.removeEventListener("visibilitychange", tick);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nextDue, branchId]);
+  }, [dueKey, branchId]);
 
   const publish = async () => {
     setResult(null);
