@@ -205,11 +205,12 @@ export function Publish() {
                   </Notice>
                 )}
                 {request?.status === "approved" && <Notice kind="success">{t("Approved. Ready to publish.")}</Notice>}
-                {approval === "rejected" && last && (
+                {/* An Owner (self-approver) still sees why someone else's request was turned down. */}
+                {(approval === "rejected" || (approval === "self" && last?.status === "rejected")) && last && (
                   <Notice kind="warning">
                     {tx("Approval was rejected {when}. {link}", { when: dateTime(last.decidedAt ?? last.createdAt), link: <Link to={`/approvals/${last.id}`}>{t("View request")}</Link> })}
                     {last.reason && <div>{t("Reason: {reason}", { reason: last.reason })}</div>}
-                    <div className="muted small">{t("Change the draft if needed, then ask for approval again.")}</div>
+                    {approval === "rejected" && <div className="muted small">{t("Change the draft if needed, then ask for approval again.")}</div>}
                   </Notice>
                 )}
                 {approval === "expired" && last && (
