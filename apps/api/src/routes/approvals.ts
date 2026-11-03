@@ -364,7 +364,10 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { swee
       .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "rollback"), eq(approvalRequests.changeHash, plan.hash), inArray(approvalRequests.status, ["pending", "approved"])))
       .orderBy(desc(approvalRequests.createdAt))
       .limit(1);
-    return c.json({ publicationId: plan.target.id, livePublicationId: plan.live?.id ?? null, changes: plan.changes, categories: plan.categories, needsApproval: plan.needsApproval, approvalRequest: request ?? null });
+    // Whether this person may go back without anyone else (the same check POST /rollback makes), so
+    // the dialog offers "Ask for approval" up front instead of after a refused "Go back now".
+    const selfApproves = !plan.needsApproval.length || mayApprove(p, t, plan.needsApproval, plan.rules, new Set([p.user.id])).ok;
+    return c.json({ publicationId: plan.target.id, livePublicationId: plan.live?.id ?? null, changes: plan.changes, categories: plan.categories, needsApproval: plan.needsApproval, selfApproves, approvalRequest: request ?? null });
   });
 
   /**
