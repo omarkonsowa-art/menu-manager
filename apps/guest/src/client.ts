@@ -186,6 +186,10 @@ function markSaved() {
       const acts = $(".acts", row) ?? row.appendChild(Object.assign(document.createElement("span"), { className: "acts" }));
       acts.insertAdjacentHTML("beforeend", quickAddHTML(lang));
     }
+    // Add says what it will do: dishes with choices open so the guest picks them (see quickAdd).
+    const p = data?.products[d.dataset.productId!];
+    const add = $(".qadd", d);
+    if (add && p) add.ariaLabel = `${p.optionGroups.some((g) => g.options.length) ? t().pickFirst : t().quickAdd}: ${pick(p.name, lang)}`;
     const n = countOf(d.dataset.productId!);
     const tile = $(".tile", d);
     const mark = $(".saved-mark", tile);
@@ -486,11 +490,19 @@ function openSheet(html: string, kind: "dish" | "order", again = false) {
   scrim.dataset.kind = kind;
   scrim.classList.toggle("under", kind === "order");
   $("#orderbtn").classList.toggle("small", kind === "order");
-  scrim.innerHTML = `<div class="sheet${stay ? " static" : ""}" role="dialog" aria-modal="true">${html}</div>`;
+  if (scrim.hidden) opener = document.activeElement as HTMLElement;
+  const had = !stay || scrim.contains(document.activeElement);
+  scrim.innerHTML = `<div class="sheet${stay ? " static" : ""}" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`;
   scrim.hidden = false;
   document.body.style.overflow = "hidden";
-  return $(".sheet", scrim);
+  const sheet = $(".sheet", scrim);
+  sheet.setAttribute("aria-label", $("h2", sheet)?.textContent ?? "");
+  // Focus moves into the sheet when it opens (and stays there on a redraw), and back on close.
+  if (had) sheet.focus({ preventScroll: true });
+  return sheet;
 }
+/** The control that opened the sheet, focused again when it closes. */
+let opener: HTMLElement | null = null;
 function closeSheet() {
   if (scrim.hidden || closing) return;
   if (scrim.dataset.kind === "dish") measure()?.detailClosed();
@@ -503,6 +515,7 @@ function closeSheet() {
     scrim.innerHTML = "";
     scrim.dataset.kind = "";
     document.body.style.overflow = "";
+    opener?.focus({ preventScroll: true });
   };
   if (!sheet || !Element.prototype.animate || reduced()) return done();
   const isOrder = scrim.dataset.kind === "order";
@@ -519,7 +532,17 @@ scrim.addEventListener("click", (e) => {
   if (e.target === scrim) closeSheet();
 });
 document.addEventListener("keydown", (e) => {
+  if (scrim.hidden || closing) return;
   if (e.key === "Escape") closeSheet();
+  // Tab and Shift+Tab go round the open sheet's controls instead of leaving it.
+  else if (e.key === "Tab") {
+    const els = $$<HTMLElement>("button:not(:disabled),input,textarea", scrim);
+    const a = document.activeElement;
+    if (!scrim.contains(a) || a === els[e.shiftKey ? 0 : els.length - 1] || (e.shiftKey && a === scrim.firstChild)) {
+      e.preventDefault();
+      els[e.shiftKey ? els.length - 1 : 0]?.focus();
+    }
+  }
 });
 
 /** A dish: pick size and options, choose how many, add it to the Order. */
@@ -657,13 +680,6 @@ $("#main").addEventListener("click", (e) => {
   // The menu data may still be loading; the tap that asked is still the guest's own.
   const tapped = e.isTrusted;
   withData(() => (q ? quickAdd(q, d.dataset.productId!, tapped) : r ? quickRemove(r, d.dataset.productId!) : openDish(d.dataset.productId!, d.dataset.placementId, tapped)));
-});
-$("#main").addEventListener("keydown", (e) => {
-  const d = e.target as HTMLElement;
-  if ((e.key === "Enter" || e.key === " ") && d.classList.contains("dish")) {
-    e.preventDefault();
-    withData(() => openDish(d.dataset.productId!, d.dataset.placementId, e.isTrusted));
-  }
 });
 
 /** The Order as a guest check. An estimate only: nothing is sent anywhere. */
