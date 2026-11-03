@@ -209,7 +209,7 @@ function BranchSummary({ branch, pending, close, refresh }: { branch: Branch; pe
     setNote(null);
     try {
       const r = await api<{ unchanged?: boolean }>("POST", `/branches/${branch.id}/publish`);
-      setNote({ kind: "success", text: r.unchanged ? t("Nothing new to publish.") : t("Published. Guests see the new menu now.") });
+      setNote({ kind: "success", text: r.unchanged ? t("Nothing new to publish.") : t("Published. New visits see it now, and menus already open on phones update within about a minute.") });
       refresh();
     } catch (e) {
       // Problems and approvals are explained in full on the Preview & Publish page.

@@ -25,7 +25,7 @@ type Dish = { id: string; name: { en: string }; badges?: string[]; dietary?: str
 let dishes: Dish[];
 
 const live = (branchId: string): MenuSnapshot => store.liveSnapshot(branchId)!;
-const cardOf = (page: string, productId: string) => page.match(new RegExp(`<div role="button" tabindex="0" class="dish[^"]*" data-product-id="${productId}"[\\s\\S]*?(?=<div role="button"|</section>)`))?.[0] ?? "";
+const cardOf = (page: string, productId: string) => page.match(new RegExp(`<div class="dish[^"]*" data-product-id="${productId}"[\\s\\S]*?(?=<div class="dish[ \\"]|</section>)`))?.[0] ?? "";
 const patch = (id: string, body: unknown) =>
   api.request(`/api/products/${id}`, { method: "PATCH", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
 const catalog = async () => (await owner<{ products: Dish[] }>("GET", `/brands/${seed.brandId}/catalog`)).products;

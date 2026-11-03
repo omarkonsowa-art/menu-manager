@@ -35,6 +35,11 @@ export interface ApiDeps {
   trackBaseUrl?: string;
   /** Crumb Dispatch live updates (apps/dispatch-live). Missing: nothing is pushed and sockets answer 503. */
   live?: LiveUpdates;
+  /**
+   * Crumb Dispatch test mode: made-up orders and drivers for trying the console. Staging only; see
+   * testModeOn in dispatch-test-data.ts. Off or missing: its routes don't exist.
+   */
+  dispatchTestMode?: boolean;
   /** Fetches POS photos (Foodics image links) for copying into dish photos. Default: global fetch. */
   photoFetch?: typeof fetch;
 }

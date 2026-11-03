@@ -413,4 +413,6 @@ export const PUBLISH: Dictionary = {
   "Reason: {reason}": "السبب: {reason}",
   "Change the draft if needed, then ask for approval again.": "عدّل المسودة إذا لزم، ثم اطلب الموافقة مرة أخرى.",
   "Changes were edited after approval was asked for, so that approval no longer applies. Ask for approval again. {link}": "تم تعديل التغييرات بعد طلب الموافقة، فلم تعد تلك الموافقة سارية. اطلب الموافقة مرة أخرى. {link}",
+  "Guests see the menu published {time} ({kind}).": "الضيوف يرون المنيو المنشور {time} ({kind}).",
+  "Went live {time}": "أصبح متاحًا للضيوف {time}",
 };

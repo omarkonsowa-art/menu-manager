@@ -24,7 +24,7 @@ const page = async (token: string, init: { headers?: Record<string, string> } = 
 };
 
 /** Dish rows with this exact English name. */
-const dishes_ = (html: string, name: string) => html.split('<div role="button" tabindex="0" class="dish').filter((row) => row.includes(`<h3>${name}</h3>`));
+const dishes_ = (html: string, name: string) => html.split(/<div class="dish(?=[ "])/).filter((row) => row.includes(`<h3><button>${name}</button></h3>`));
 const dish_ = (html: string, name: string) => dishes_(html, name)[0] ?? "";
 /** The single price on the first row of this name that has one (not a "from" price). */
 const singlePrice = (html: string, name: string) => dishes_(html, name).map((row) => row.match(/<div class="price"><span>([^<]+)</)?.[1]).find(Boolean);
@@ -160,9 +160,9 @@ describe("availability", () => {
     expect(dish_(a, "Lamb Chops")).toContain('<span class="tag sold">Sold out</span>');
     expect(dish_(a, "Lamb Chops")).toMatch(/^ is-sold"/);
     expect(dish_(a, "Lamb Chops")).not.toContain('class="qadd"');
-    expect(a).not.toContain("<h3>Pickles</h3>");
+    expect(a).not.toContain('<h3><button>Pickles</button></h3>');
     const b = (await page(seed.branchB.qrToken, { headers: { "accept-language": "en" } })).html;
-    expect(b).toContain("<h3>Pickles</h3>");
+    expect(b).toContain('<h3><button>Pickles</button></h3>');
   });
 });
 
@@ -175,14 +175,14 @@ describe("publishing", () => {
     await seed.call("PATCH", `/products/${dish.id}`, { nameEn: "House Pickles" });
 
     const draftOnly = await page(seed.branchB.qrToken, { headers: { "accept-language": "en" } });
-    expect(draftOnly.html).toContain("<h3>Pickles</h3>");
+    expect(draftOnly.html).toContain('<h3><button>Pickles</button></h3>');
 
     const result = await seed.call<{ publicationId: string; unchanged: boolean }>("POST", `/branches/${seed.branchB.id}/publish`);
     expect(result.unchanged).toBe(false);
     const after = await page(seed.branchB.qrToken, { headers: { "accept-language": "en" } });
     expect(after.res.status).toBe(200);
     expect(after.res.headers.get("x-menu-publication")).not.toBe(pubBefore);
-    expect(after.html).toContain("<h3>House Pickles</h3>");
+    expect(after.html).toContain('<h3><button>House Pickles</button></h3>');
   });
 
   it("does not create a new version when nothing changed", async () => {
@@ -194,7 +194,7 @@ describe("publishing", () => {
     const pubs = await seed.call<{ id: string }[]>("GET", `/branches/${seed.branchB.id}/publications`);
     await seed.call("POST", `/branches/${seed.branchB.id}/rollback`, { publicationId: pubs.at(-1)!.id });
     const { html } = await page(seed.branchB.qrToken, { headers: { "accept-language": "en" } });
-    expect(html).toContain("<h3>Pickles</h3>");
+    expect(html).toContain('<h3><button>Pickles</button></h3>');
     await seed.call("POST", `/branches/${seed.branchB.id}/rollback`, { publicationId: pubs[0]!.id });
   });
 
@@ -225,7 +225,7 @@ describe("analytics hooks", () => {
     const { html } = await page(seed.branchA.qrToken, { headers: { "accept-language": "en" } });
     const unavailable = JSON.parse(html.match(/<script type="application\/json" id="menu-unavailable">([^<]*)<\/script>/)![1]!);
     expect(unavailable).toContain("pickles مخلل");
-    expect(html).not.toContain("<h3>Pickles</h3>");
+    expect(html).not.toContain('<h3><button>Pickles</button></h3>');
   });
 });
 
