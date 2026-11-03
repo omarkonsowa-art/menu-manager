@@ -232,7 +232,8 @@ legend { font-weight: 600; font-size: 0.82rem; padding: 0 4px; }
 .brand-mark { font: 600 0.95rem var(--font-display); letter-spacing: 0.01em; color: var(--text); white-space: nowrap; }
 .spacer { flex: 1; }
 /* The Dispatcher Console on its own address: a top bar and the queue, no sidebar. */
-.dispatch-shell { min-height: 100vh; }
+/* The console never scrolls sideways: whatever is wider than the screen is clipped, not scrolled to. */
+.dispatch-shell { min-height: 100vh; overflow-x: clip; }
 .dispatch-shell .topbar select { width: auto; max-width: min(240px, 30vw); }
 @media (max-width: 640px) { .dispatch-shell .topbar a.button { display: none; } }
 .nav-toggle { color: var(--muted); }
@@ -1058,6 +1059,10 @@ input, textarea, button.select { border-radius: 11px; box-shadow: var(--well); }
 .filters { top: 80px; }
 /* The console's top bar is about a fifth shorter than the dashboard's: the screen is for operations. */
 .dispatch-shell .topbar { height: 46px; margin-bottom: 8px; }
+/* The band hides only the gaps above and beside the bar, so it never covers the top of the page under it. */
+.dispatch-shell .topbar::before { inset: -12px -12px -8px; }
+/* On a narrow screen the bar wraps onto a second line rather than running off the edge. */
+@media (max-width: 900px) { .dispatch-shell .topbar { height: auto; min-height: 46px; flex-wrap: wrap; row-gap: 6px; padding-block: 7px; } }
 .dispatch-shell .topbar select { height: 32px; min-height: 0; padding-block: 0; }
 .dispatch-shell .topbar .button, .dispatch-shell .topbar .user-menu { min-height: 0; height: 32px; padding-block: 0; }
 .dispatch-shell .user-menu .who { display: inline; }
@@ -1394,9 +1399,9 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
  */
 .pill.danger { background: var(--danger-soft); color: var(--danger); }
 .dispatch-shell { --panel-radius: 16px; }
-.dispatch-shell .page:has(.live-dispatch) { max-width: none; padding: 12px 14px 14px; }
+.dispatch-shell .page:has(.live-dispatch) { max-width: none; padding: 12px 14px 14px; display: flex; flex-direction: column; min-block-size: calc(100dvh - 66px); }
 /* Timers, counts and money keep their width as they change, so nothing next to them jumps. */
-.live-dispatch { container-type: inline-size; display: flex; flex-direction: column; gap: 10px; font-variant-numeric: tabular-nums; --ld-radius: 12px; --ld-card-radius: 8px; }
+.live-dispatch { flex: 1 1 auto; container-type: inline-size; display: flex; flex-direction: column; gap: 10px; font-variant-numeric: tabular-nums; --ld-radius: 12px; --ld-card-radius: 8px; }
 .live-dispatch .tone-warn { color: var(--warn); }
 .live-dispatch .tone-danger { color: var(--danger); }
 
@@ -1418,7 +1423,7 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .ld-alerts.alerts-critical { color: var(--danger); border-color: var(--danger-line); background: var(--danger-soft); }
 
 /* Queue wide enough for a full card; the panel narrow until something is selected, a strip when folded. */
-.ld-columns { position: relative; display: grid; grid-template-columns: minmax(340px, 420px) minmax(0, 1fr) 280px; gap: 10px; block-size: max(520px, calc(100dvh - 190px)); transition: grid-template-columns 0.18s ease; }
+.ld-columns { position: relative; display: grid; grid-template-columns: minmax(340px, 420px) minmax(0, 1fr) 280px; gap: 10px; flex: 1 1 0; min-block-size: 520px; transition: grid-template-columns 0.18s ease; }
 .ld-columns.panel-wide { grid-template-columns: minmax(340px, 420px) minmax(0, 1fr) 400px; }
 .ld-columns.panel-folded { grid-template-columns: minmax(340px, 420px) minmax(0, 1fr) 40px; }
 /* Each column is its own surface: a firm edge and a slight lift off the page, so the eye finds it at once. */
@@ -1700,7 +1705,7 @@ kbd { display: inline-block; min-inline-size: 1.4em; padding: 0 5px; font: 600 0
 
 /* Narrower screens: queue and panel side by side with the map under them, then one column on phones. */
 @container (max-width: 1100px) {
-  .ld-columns, .ld-columns.panel-wide, .ld-columns.panel-folded { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); block-size: auto; }
+  .ld-columns, .ld-columns.panel-wide, .ld-columns.panel-folded { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); flex: none; min-block-size: 0; }
   /* Folded on a narrow screen, the panel is a one-line button rather than a strip. */
   .ld-panel.folded { align-self: start; }
   .ld-unfold { flex-direction: row; justify-content: center; padding: 10px; }
