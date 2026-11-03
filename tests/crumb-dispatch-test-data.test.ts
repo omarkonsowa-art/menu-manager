@@ -5,7 +5,7 @@ import { eq, inArray } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
-import { openTasks, branchDrivers, createDriver } from "../apps/api/src/dispatch";
+import { openTasks, branchDrivers, createDriver, createRun, runAction, taskAction } from "../apps/api/src/dispatch";
 import { clearTestData, driverPlans, generateTestData, moveTestDrivers, testModeOn } from "../apps/api/src/dispatch-test-data";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
 import { ingestOrder } from "../apps/api/src/orders";
@@ -133,6 +133,23 @@ describe("Dispatch test data", () => {
     expect((await db.select().from(schema.coreCustomers)).map((c) => c.name)).toEqual(["Mona"]);
     expect(await db.select().from(schema.coreOrders).where(inArray(schema.coreOrders.id, [real.orderId]))).toHaveLength(1);
     expect(await db.select().from(schema.dispatchTestRecords).where(eq(schema.dispatchTestRecords.branchId, seed.branchA.id))).toEqual([]);
+  });
+
+  it("won't clear while a real order is on the road with a test driver", async () => {
+    const db = dbHandle.db;
+    const actor = { kind: "user" as const, id: "test" };
+    await generateTestData(db, accounts.orgId, seed.branchA.id, { orders: 0, drivers: 1 }, actor, seeded(5));
+    const [driver] = (await branchDrivers(db, accounts.orgId, seed.branchA.id)).filter((d) => d.name.startsWith("TEST · "));
+    const real = await ingestOrder(db, accounts.orgId, { source: "foodics", externalRef: "REAL-2", branchId: seed.branchA.id, channel: "delivery", state: "accepted", placedAt: new Date().toISOString(), subtotal: 10000, total: 10000, paymentType: "card", items: [{ name: "Filetto", quantity: 1, unitPrice: 10000 }] }, { kind: "integration", id: "foodics" });
+    const [task] = await db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.orderId, real.orderId));
+    const runId = await createRun(db, accounts.orgId, { driverId: driver!.driver.id, taskIds: [task!.id] }, actor);
+    await runAction(db, accounts.orgId, runId, "LOCK", 1, actor);
+    const picked = await taskAction(db, accounts.orgId, task!.id, "PICK_UP", task!.version + 1, actor);
+    await expect(clearTestData(db, accounts.orgId, seed.branchA.id)).rejects.toMatchObject({ status: 409 });
+    await taskAction(db, accounts.orgId, task!.id, "COMPLETE_DELIVERY", picked.version, actor);
+    expect(await clearTestData(db, accounts.orgId, seed.branchA.id)).toEqual({ orders: 0, drivers: 1 });
+    const [after] = await db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.id, task!.id));
+    expect(after!.deliveryState).toBe("delivered");
   });
 
   it("leaves nothing to clear on another branch", async () => {

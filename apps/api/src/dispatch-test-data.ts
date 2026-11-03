@@ -136,7 +136,8 @@ export async function generateTestData(db: Db, organizationId: string, branchId:
   if (!(orders >= 0 && orders <= MAX_ORDERS) || !(drivers >= 0 && drivers <= MAX_DRIVERS)) throw fail(400, `Make up to ${MAX_ORDERS} orders and ${MAX_DRIVERS} drivers at a time`);
   if (!orders && !drivers) throw fail(400, "Ask for at least one order or driver");
   const home = await branchPoint(db, branchId);
-  const stamp = now.getTime().toString(36).slice(-5).toUpperCase();
+  // The whole time in base 36, so references never repeat between batches (ingestion would update the old order).
+  const stamp = now.getTime().toString(36).toUpperCase();
 
   // Drivers: the first is always on shift, so there is someone to assign to.
   const plans = driverPlans(drivers, rnd);
@@ -321,6 +322,13 @@ export async function clearTestData(db: Db, organizationId: string, branchId: st
         .from(dispatchAssignments)
         .where(and(inArray(dispatchAssignments.runId, runIds), inArray(dispatchAssignments.state, ["proposed", "soft", "locked", "active"]), taskIds.length ? notInArray(dispatchAssignments.deliveryTaskId, taskIds) : sql`true`));
       if (realOnRuns.length) {
+        // A real order already on the road with a test driver can't go back to the queue: finish it first.
+        const [onRoad] = await t
+          .select({ ref: coreOrders.externalRef })
+          .from(dispatchDeliveryTasks)
+          .innerJoin(coreOrders, eq(coreOrders.id, dispatchDeliveryTasks.orderId))
+          .where(and(inArray(dispatchDeliveryTasks.id, realOnRuns.map((r) => r.id)), inArray(dispatchDeliveryTasks.deliveryState, ["picked_up", "at_customer"])));
+        if (onRoad) throw fail(409, `Real order ${onRoad.ref} is on the road with a test driver. Complete or fail it, then clear the test data`);
         await t
           .update(dispatchDeliveryTasks)
           .set({ deliveryState: "planning", version: sql`${dispatchDeliveryTasks.version} + 1`, updatedAt: new Date() })
