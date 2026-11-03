@@ -30,7 +30,7 @@ export async function openLocal() {
     port: GUEST_PORT,
     ...(withAnalytics ? { analytics: { token: LOCAL_INGEST_TOKEN, ingest: (req) => analytics.fetch(req) } } : {}),
   });
-  const api = createApi({ db, store: guest.store, guestBaseUrl: guest.url, mailer, appBaseUrl: APP_BASE_URL, trackBaseUrl: process.env.TRACK_BASE_URL ?? "http://localhost:5175", secureCookies: false, ai: aiImportFromEnv(process.env) });
+  const api = createApi({ db, store: guest.store, guestBaseUrl: guest.url, mailer, appBaseUrl: APP_BASE_URL, trackBaseUrl: process.env.TRACK_BASE_URL ?? "http://localhost:5175", secureCookies: false, ai: aiImportFromEnv(process.env), dispatchTestMode: true });
   return { api, db, mailer, analytics: withAnalytics ? analytics : null, guestUrl: guest.url, close: async () => { await close(); await guest.mf.dispose(); } };
 }
 

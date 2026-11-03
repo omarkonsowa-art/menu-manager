@@ -89,7 +89,7 @@ export const COMMON: Dictionary = {
   "Publish several branches…": "انشر عدة فروع…",
   "{n} changes": { one: "تغيير واحد", two: "تغييران", few: "{n} تغييرات", other: "{n} تغيير" },
   "Nothing new to publish.": "لا يوجد جديد للنشر.",
-  "Published. Guests see the new menu now.": "تم النشر. الضيوف يرون المنيو الجديد الآن.",
+  "Published. New visits see it now, and menus already open on phones update within about a minute.": "تم النشر. الزيارات الجديدة ترى المنيو الجديد الآن، والمنيو المفتوح على الهواتف يتحدث خلال دقيقة تقريبًا.",
   "This can't be published from here yet. Open Preview & Publish to see why.": "لا يمكن النشر من هنا بعد. افتح «معاينة ونشر» لمعرفة السبب.",
   "Unpublished at {branch}": "غير منشور في {branch}",
   "{n} items changed since the live menu. Guests see none of this until it's published.": {

@@ -402,4 +402,6 @@ export const PUBLISH: Dictionary = {
   "Tapping it opens": "الضغط عليه يفتح",
   "A section": "قسم",
   "An offer's dishes": "أصناف عرض",
+  "Guests see the menu published {time} ({kind}).": "الضيوف يرون المنيو المنشور {time} ({kind}).",
+  "Went live {time}": "أصبح متاحًا للضيوف {time}",
 };
