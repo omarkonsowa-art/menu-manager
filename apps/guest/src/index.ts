@@ -74,7 +74,9 @@ function chooseLang(c: { req: { query(k: string): string | undefined; header(k: 
 async function loadMenu(env: Env, token: string): Promise<{ snap: MenuSnapshot; hidden: boolean } | null> {
   const branchId = await env.MENU_KV.get(keys.qr(token));
   if (!branchId) return null;
-  const [snapshotKey, hidden] = await Promise.all([env.MENU_KV.get(keys.live(branchId)), env.MENU_KV.get(keys.hidden(branchId))]);
+  // The live pointer is read with KV's shortest edge cache (30 s, default 60 s), so a phone that
+  // already has the menu open picks up a new release sooner.
+  const [snapshotKey, hidden] = await Promise.all([env.MENU_KV.get(keys.live(branchId), { cacheTtl: 30 }), env.MENU_KV.get(keys.hidden(branchId))]);
   if (!snapshotKey) return null;
   const snap = await loadSnapshot(env, snapshotKey);
   return snap ? { snap, hidden: hidden !== null } : null;
@@ -99,7 +101,9 @@ async function livePublication(env: Env, token: string): Promise<string | null> 
   const branchId = await env.MENU_KV.get(keys.qr(token));
   if (!branchId) return null;
   // A suspended restaurant's menus are offline, so open pages are never told they're current.
-  const [snapshotKey, hidden] = await Promise.all([env.MENU_KV.get(keys.live(branchId)), env.MENU_KV.get(keys.hidden(branchId))]);
+  // The live pointer is read with KV's shortest edge cache (30 s, default 60 s), so a phone that
+  // already has the menu open picks up a new release sooner.
+  const [snapshotKey, hidden] = await Promise.all([env.MENU_KV.get(keys.live(branchId), { cacheTtl: 30 }), env.MENU_KV.get(keys.hidden(branchId))]);
   if (!snapshotKey || hidden !== null) return null;
   const prefix = keys.snapshot(branchId, "").slice(0, -".json".length);
   const pub = snapshotKey.startsWith(prefix) ? snapshotKey.slice(prefix.length, -".json".length) : "";
