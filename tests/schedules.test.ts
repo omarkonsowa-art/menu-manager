@@ -49,7 +49,7 @@ const invite = async (email: string, roleKey: string, scopeType: string, scopeId
 
 const live = (branchId: string): MenuSnapshot => store.liveSnapshot(branchId)!;
 const html = (branchId: string, when: Date) => renderMenu(live(branchId), "en", "qr", when);
-const cardOf = (page: string, productId: string) => page.match(new RegExp(`<div role="button" tabindex="0" class="dish[^"]*" data-product-id="${productId}"[\\s\\S]*?(?=<div role="button"|</section>)`))?.[0] ?? "";
+const cardOf = (page: string, productId: string) => page.match(new RegExp(`<div class="dish[^"]*" data-product-id="${productId}"[\\s\\S]*?(?=<div class="dish[ \\"]|</section>)`))?.[0] ?? "";
 
 beforeAll(async () => {
   dbHandle = await createLocalDb();
