@@ -31,6 +31,9 @@ TRACK_BASE_URL = "https://track-test.crumblabs.app"
 EMAIL_FROM = "Menu Manager (staging) <no-reply@crumblabs.app>"
 # The guest Worker's served-menu dataset, read by the cost page when CF_ANALYTICS_TOKEN is set.
 MENUS_SERVED_DATASET = "menus_served_staging"
+# Crumb Dispatch test mode: made-up orders and drivers on the console. Staging only: never set it for
+# production (the API also refuses it on production addresses).
+DISPATCH_TEST_MODE = "on"
 
 # Crumb Dispatch live updates (apps/dispatch-live): deploy it before this Worker.
 [[env.staging.services]]

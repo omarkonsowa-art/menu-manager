@@ -512,4 +512,16 @@ export const DISPATCH: Dictionary = {
   "Order source connected": "مصدر الطلبات مربوط",
   "Drivers assigned": "تم تعيين طيارين",
   "Fold {group}": "طيّ {group}",
+
+  // Staging test mode (DispatchTestMode.tsx)
+  "Test mode": "وضع التجربة",
+  "Staging test mode: made-up orders and drivers": "وضع التجربة على بيئة الاختبار: طلبات وطيارين وهميين",
+  "{orders} orders · {drivers} drivers": "{orders} طلب · {drivers} طيار",
+  "Staging only. Made-up orders and drivers appear around the branch, named TEST, with random states. They go through the same steps as real ones.": "على بيئة الاختبار فقط. تظهر طلبات وطيارين وهميين حول الفرع، باسم TEST وبحالات عشوائية، ويمرون بنفس الخطوات مثل الحقيقيين.",
+  "Pin the branch on the map first (Brand > Branches > Location).": "ثبّت موقع الفرع على الخريطة أولاً (البراند > الفروع > الموقع).",
+  "Add test data": "أضف بيانات تجربة",
+  "Keep test drivers moving": "حرّك طياري التجربة باستمرار",
+  "{orders} test orders and {drivers} test drivers now": "الآن {orders} طلب تجربة و{drivers} طيار تجربة",
+  "Clear test data": "امسح بيانات التجربة",
+  "Delete all test orders and test drivers at this branch? Real orders and drivers stay.": "حذف كل طلبات وطياري التجربة في هذا الفرع؟ الطلبات والطيارين الحقيقيين يبقون كما هم.",
 };

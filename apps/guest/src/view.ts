@@ -25,7 +25,8 @@ export const UI = {
     add: "Add to order",
     added: "Added",
     soldOutToday: "Sold out today",
-    quickAdd: "Quick add",
+    quickAdd: "Add to order",
+    pickFirst: "Choose options",
     addShort: "Add",
     addedShort: "Added",
     order: "Order",
@@ -81,7 +82,8 @@ export const UI = {
     add: "أضف إلى الطلب",
     added: "تمت الإضافة",
     soldOutToday: "نفد اليوم",
-    quickAdd: "إضافة سريعة",
+    quickAdd: "أضف إلى الطلب",
+    pickFirst: "اختر الإضافات",
     addShort: "أضف",
     addedShort: "تمت",
     order: "طلبي",
@@ -266,15 +268,16 @@ export function dishTile(p: SnapshotProduct, kind: Glyph, extraClass = "", opts:
  * One dish row. data-product-id is an analytics hook: keep it stable. Its data-placement-id
  * (section id:product id) is added by the page script, since repeating every product id on the
  * server cost about 2 KB per page.
- * The row is a div with role=button because it holds the quick-add button (buttons can't nest).
+ * The dish name is the row's own button (the whole row still opens it on a tap), so the Favorite,
+ * Add and − buttons the page script adds sit beside it rather than nested inside another control.
  */
 export function dishRow(p: SnapshotProduct, c: SnapshotCategory, data: MenuData, lang: Locale, now: PriceShown, eager = false): string {
   const ui = UI[lang];
   const promo = now.promotionIds.length ? ` data-promotion-id="${esc(now.promotionIds.join(" "))}"` : "";
   const sold = p.availability === "sold_out";
   const desc = say(p.description, lang);
-  return `<div role="button" tabindex="0" class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}"${promo}>` +
-    `<div class="dish-text"><h3>${say(p.name, lang)}</h3>${desc ? `<p>${desc}</p>` : ""}` +
+  return `<div class="dish${sold ? " is-sold" : ""}" data-product-id="${esc(p.id)}"${promo}>` +
+    `<div class="dish-text"><h3><button>${say(p.name, lang)}</button></h3>${desc ? `<p>${desc}</p>` : ""}` +
     `<div class="price-row"><div class="price">${priceHTML(now, data, lang)}${sold ? ` <span class="tag sold">${ui.soldOut}</span>` : ""}${tagsHTML(p, lang)}</div>` +
     `</div></div>` +
     dishTile(p, kindOf(c), "", { eager, sizes: tileSizes(data) }) +
