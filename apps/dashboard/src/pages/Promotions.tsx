@@ -9,6 +9,7 @@ import { useSession } from "../session";
 import { ScheduleEditor, cleanSchedule, scheduleText } from "../schedule";
 import { Bilingual, Loading, Notice, money, parsePounds, toPounds, useAction, useLoad } from "../ui";
 import { nm, t, useLang } from "../i18n";
+import { useSectionFind } from "../SectionFind";
 
 /** A catalog name ({ en, ar }) in the dashboard's language. */
 const ln = (n: { en: string; ar: string }) => nm({ nameEn: n.en, nameAr: n.ar });
@@ -186,6 +187,7 @@ function EditPromotion(props: {
   const [allBranches, setAllBranches] = useState(p?.allBranches ?? false);
   const [branchIds, setBranchIds] = useState<string[]>(p?.branchIds ?? []);
   const [categoryIds, setCategoryIds] = useState<string[]>(p?.categoryIds ?? []);
+  const sectionFind = useSectionFind(catalog.categories, categoryIds);
   const [productIds, setProductIds] = useState<string[]>(p?.productIds ?? []);
   const [optionIds, setOptionIds] = useState<string[]>(p?.optionIds ?? []);
   const [allowZeroPrice, setAllowZeroPrice] = useState(p?.allowZeroPrice ?? false);
@@ -280,8 +282,9 @@ function EditPromotion(props: {
 
         <div>
           <p className="label">{t("Whole sections")}</p>
+          {sectionFind.box}
           <div className="chips">
-            {catalog.categories.map((c) => (
+            {sectionFind.shown.map((c) => (
               <button type="button" key={c.id} className={`chip${categoryIds.includes(c.id) ? " on" : ""}`} aria-pressed={categoryIds.includes(c.id)} onClick={() => toggle(setCategoryIds)(c.id)}>
                 {ln(c.name)}
               </button>

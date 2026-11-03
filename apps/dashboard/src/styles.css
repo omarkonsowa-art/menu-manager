@@ -627,6 +627,10 @@ span.error { color: var(--danger); }
 .menu-heading { margin: 8px 10px 4px; }
 .menu-sep { height: 1px; background: var(--line); margin: 4px 6px; }
 .menu-search { margin: 2px 4px 4px; width: calc(100% - 8px); }
+/* A find box above a long list of sections (SectionFind.tsx) */
+.section-find { display: grid; gap: 4px; margin: 2px 0 6px; }
+.section-find input { width: 100%; }
+.popover-panel .section-find { margin: 2px 4px 6px; width: calc(100% - 8px); }
 .menu-scroll { max-height: 320px; overflow-y: auto; }
 .menu-empty { margin: 6px 10px; }
 @media (max-width: 760px) {

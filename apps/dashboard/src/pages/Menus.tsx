@@ -7,6 +7,7 @@ import { useConfirm } from "../Confirm";
 import { Bilingual, Loading, Notice, useAction, useLoad } from "../ui";
 import { lname } from "../branchModel";
 import { nm, t, tn, tx } from "../i18n";
+import { useSectionFind } from "../SectionFind";
 
 /**
  * Brand menus: named sets of sections, such as Breakfast or Ramadan. Each branch chooses which
@@ -119,6 +120,7 @@ function EditMenu({ brandId, menu, sections, onClose, onSaved }: { brandId: stri
   const [chosen, setChosen] = useState<string[]>(menu?.categoryIds ?? []);
   const { busy, error, setError, run } = useAction();
   const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
+  const sectionFind = useSectionFind(sections, chosen);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -147,8 +149,9 @@ function EditMenu({ brandId, menu, sections, onClose, onSaved }: { brandId: stri
         </div>
         <div>
           <p className="label">{t("Sections in this menu ({n})", { n: chosen.length })}</p>
+          {sectionFind.box}
           <div className="check-list">
-            {sections.map((s) => (
+            {sectionFind.shown.map((s) => (
               <label key={s.id} className="check">
                 <input type="checkbox" checked={chosen.includes(s.id)} onChange={() => toggle(s.id)} />
                 <Bilingual en={s.name.en} ar={s.name.ar} />
