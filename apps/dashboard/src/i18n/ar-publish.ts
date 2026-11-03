@@ -404,4 +404,6 @@ export const PUBLISH: Dictionary = {
   "An offer's dishes": "أصناف عرض",
   "Offer prices recalculated from the price changes above.": "أسعار العروض أُعيد حسابها من تغييرات الأسعار أعلاه.",
   "Calculated": "محسوب",
+  "Guests see the menu published {time} ({kind}).": "الضيوف يرون المنيو المنشور {time} ({kind}).",
+  "Went live {time}": "أصبح متاحًا للضيوف {time}",
 };
