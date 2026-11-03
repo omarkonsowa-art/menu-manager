@@ -68,6 +68,14 @@ async function mapbox(container: HTMLElement, token: string, language: string): 
       reject(e.error ?? new Error("The street map didn't load"));
     });
   });
+  // Mapbox only tracks the window's size. Folding or widening the Live details panel resizes the map's
+  // column without one, so watch the container itself and redraw once per frame while it changes.
+  let frame = 0;
+  const sized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => map.resize());
+  });
+  sized?.observe(container);
   return {
     project: (p) => map.project([p.lng, p.lat]),
     fit(points) {
@@ -100,7 +108,11 @@ async function mapbox(container: HTMLElement, token: string, language: string): 
       map.setLayoutProperty(TRAFFIC.source, "visibility", on ? "visible" : "none");
     },
     onMove: (cb) => void map.on("move", cb).on("resize", cb),
-    destroy: () => map.remove(),
+    destroy() {
+      sized?.disconnect();
+      cancelAnimationFrame(frame);
+      map.remove();
+    },
   };
 }
 
