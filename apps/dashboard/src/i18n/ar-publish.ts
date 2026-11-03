@@ -402,4 +402,6 @@ export const PUBLISH: Dictionary = {
   "Tapping it opens": "الضغط عليه يفتح",
   "A section": "قسم",
   "An offer's dishes": "أصناف عرض",
+  "Offer prices recalculated from the price changes above.": "أسعار العروض أُعيد حسابها من تغييرات الأسعار أعلاه.",
+  "Calculated": "محسوب",
 };

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router";
-import { SAVED_EVENT, get, setSupportOrg, type Branch, type Brand } from "./api";
+import { SAVED_EVENT, editCount, get, setSupportOrg, type Branch, type Brand } from "./api";
 import { useSession } from "./session";
 import { Loading, MenuItem, Notice, Popover, dateTime, useLoad, useStored } from "./ui";
 import { InboxLink } from "./pages/Notifications";
@@ -246,13 +246,13 @@ export function RestaurantShell() {
                     {open ? (
                       <NavLink className="nav-branch has-sub current" data-open to={`/branches/${b.id}/menu`} end>
                         <span className="nav-label">{nm(b)}</span>
-                        <NavCount n={pending.data?.get(b.id)?.changes.length} />
+                        <NavCount n={editCount(pending.data?.get(b.id)?.changes ?? [])} />
                         <span className="nav-caret" aria-hidden />
                       </NavLink>
                     ) : (
                       <NavLink className="nav-branch has-sub" data-open={false} to={`/branches/${b.id}/${scope === "branch" ? section || "menu" : "menu"}`} title={t("Open the {name} branch", { name: nm(b) })}>
                         <span className="nav-label">{nm(b)}</span>
-                        <NavCount n={pending.data?.get(b.id)?.changes.length} />
+                        <NavCount n={editCount(pending.data?.get(b.id)?.changes ?? [])} />
                         <span className="nav-caret" aria-hidden />
                       </NavLink>
                     )}

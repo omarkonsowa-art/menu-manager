@@ -1732,3 +1732,6 @@ kbd { display: inline-block; min-inline-size: 1.4em; padding: 0 5px; font: 600 0
 .color-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .color-swatch { width: 22px; height: 22px; min-width: 0; padding: 0; border-radius: 6px; border: 1px solid rgba(0, 0, 0, 0.2); }
 .color-swatch.on { outline: 2px solid var(--brand-accent); outline-offset: 1px; }
+
+/* Preview & Publish: an offer price recalculated by a price edit, listed under that edit. */
+.change-group ul.calculated { margin: 2px 0 0; padding-inline-start: 18px; color: var(--muted); font-size: 0.92em; }

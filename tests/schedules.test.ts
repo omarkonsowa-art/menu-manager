@@ -127,7 +127,11 @@ describe("promotions", () => {
     await owner("PUT", `/branches/${seed.branchA.id}/products/${dish.id}`, { priceOverride: dish.price + 2000 });
     const changes = await owner<{ categories: string[]; changes: { category: string; text: string }[] }>("GET", `/branches/${seed.branchA.id}/changes`);
     expect(changes.categories).toEqual(["price.branch", "promotion"]);
-    const offer = changes.changes.find((c) => c.category === "promotion")!.text;
+    const promo = changes.changes.find((c) => c.category === "promotion")! as { text: string; calculated?: boolean; productId?: string };
+    // It follows from the price edit, so the dashboard lists it under that edit and doesn't count it twice.
+    expect(promo).toMatchObject({ calculated: true, productId: dish.id });
+    expect(changes.changes.find((c) => c.category === "price.branch")).not.toHaveProperty("calculated");
+    const offer = promo.text;
     expect(offer).toBe(`${dish.name.en}: Lunch deal offer price ${plain(Math.round(dish.price * 0.85))} → ${plain(Math.round((dish.price + 2000) * 0.85))}`);
     await owner("POST", `/branches/${seed.branchA.id}/publish`);
   });

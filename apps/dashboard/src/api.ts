@@ -249,7 +249,12 @@ export interface Change {
   category: ChangeCategory;
   text: string;
   productId?: string;
+  /** Follows from another change (an offer price recalculated after a price edit): shown under it, not counted as an edit. */
+  calculated?: true;
 }
+
+/** How many edits a list of changes holds: recalculated offer prices go with the price edit that moved them. */
+export const editCount = (changes: Change[]) => changes.filter((c) => !c.calculated).length;
 
 export interface ApprovalRequest {
   id: string;
