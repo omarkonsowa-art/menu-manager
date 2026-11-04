@@ -148,6 +148,8 @@ export function Catalog() {
   const issueCount = (i: Issue) => liveRows.filter((r) => r.issues.includes(i)).length;
   const attention = liveRows.filter((r) => needsAttention(r.issues)).length;
   const health = liveRows.length ? Math.round(((liveRows.length - attention) / liveRows.length) * 100) : 100;
+  // Content completeness is its own number: photos and descriptions don't stop an item going live.
+  const complete = liveRows.length ? Math.round((liveRows.filter((r) => !r.issues.length).length / liveRows.length) * 100) : 100;
   const brandBranches = branches.filter((b) => b.brandId === brandId);
   const drawerProduct = openId ? products.get(openId) : undefined;
 
@@ -213,7 +215,7 @@ export function Catalog() {
         </div>
       </div>
 
-      <HealthLine health={health} attention={attention} counts={(["missing_ar", "missing_en", "missing_price", "unplaced", "missing_photo", "missing_desc"] as Issue[]).map((i) => [i, issueCount(i)] as const)} onPick={(i) => setFilters({ ...NO_FILTERS, issues: [i] })} fill={can("catalog.edit") && (issueCount("missing_ar") || issueCount("missing_en")) ? `/brands/${brandId}/translations` : undefined} />
+      <HealthLine health={health} complete={complete} attention={attention} counts={(["missing_ar", "missing_en", "missing_price", "unplaced", "missing_photo", "missing_desc"] as Issue[]).map((i) => [i, issueCount(i)] as const)} onPick={(i) => setFilters({ ...NO_FILTERS, issues: [i] })} fill={can("catalog.edit") && (issueCount("missing_ar") || issueCount("missing_en")) ? `/brands/${brandId}/translations` : undefined} />
 
       {arranging ? (
         <div className="arrange-hint">
@@ -324,12 +326,15 @@ export function Catalog() {
 }
 
 /** One quiet line: how much of the catalog is guest-ready, and shortcuts to what isn't. */
-function HealthLine({ health, attention, counts, onPick, fill }: { health: number; attention: number; counts: (readonly [Issue, number])[]; onPick: (i: IssueFilter) => void; fill?: string }) {
+function HealthLine({ health, complete, attention, counts, onPick, fill }: { health: number; complete: number; attention: number; counts: (readonly [Issue, number])[]; onPick: (i: IssueFilter) => void; fill?: string }) {
   const shown = counts.filter(([, n]) => n > 0);
   return (
     <div className="health-line">
-      <span className="health-score">
-        {tx("Catalog health {score}", { score: <strong>{health}%</strong> })}
+      <span className="health-score" title={t("Items with names in both languages, a price and a section.")}>
+        {tx("Ready for guests {score}", { score: <strong>{health}%</strong> })}
+      </span>
+      <span className="health-score" title={t("Items that also have a photo and a description.")}>
+        {tx("Content complete {score}", { score: <strong>{complete}%</strong> })}
       </span>
       {!shown.length && <span className="muted">{t("Every item has names in both languages, a price and a section.")}</span>}
       {attention > 0 && (

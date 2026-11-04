@@ -78,7 +78,10 @@ export const CATALOG: Dictionary = {
   "Archived — {n}": "المؤرشف — {n}",
   "Archived items and sections keep their history. They leave branch menus on the next publish, and Restore brings them back where they were.":
     "الأصناف والأقسام المؤرشفة تحتفظ بسجلها. تختفي من منيو الفروع في النشر القادم، و«استعادة» ترجعها لمكانها.",
-  "Catalog health {score}": "جاهزية المنيو الأساسي {score}",
+  "Ready for guests {score}": "جاهز للضيوف {score}",
+  "Content complete {score}": "اكتمال المحتوى {score}",
+  "Items with names in both languages, a price and a section.": "الأصناف التي لها اسم باللغتين وسعر وقسم.",
+  "Items that also have a photo and a description.": "الأصناف التي لها أيضًا صورة ووصف.",
   "Every item has names in both languages, a price and a section.": "كل صنف له اسم باللغتين وسعر وقسم.",
   "{n} need attention": { one: "صنف واحد يحتاج مراجعة", two: "صنفان يحتاجان مراجعة", few: "{n} أصناف تحتاج مراجعة", other: "{n} صنف يحتاج مراجعة" },
   "{n} missing Arabic": "{n} بدون عربي",
