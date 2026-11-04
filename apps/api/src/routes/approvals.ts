@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { and, asc, desc, eq, inArray, ne, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, ne, notInArray } from "drizzle-orm";
 import { missingTexts } from "@menu/core";
 import { schema } from "@menu/db";
 import { branchTarget, brandTarget, can, demand, loadGrants, reaches, type Principal } from "../auth/access";
@@ -188,7 +188,18 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { swee
       .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "publish"), eq(approvalRequests.changeHash, hash), inArray(approvalRequests.status, ["pending", "approved"])))
       .orderBy(desc(approvalRequests.createdAt))
       .limit(1);
-    return c.json({ livePublicationId: live?.id ?? null, changes, categories, needsApproval, selfApproves, problems, warnings, untranslated, changeHash: hash, approvalRequest: request ?? null });
+    // With no request for this draft, the latest one since the live version was published that was
+    // turned down or stopped applying after edits, so the page can say why approval is needed again.
+    const [lastRequest] =
+      request || !needsApproval.length
+        ? []
+        : await db
+            .select()
+            .from(approvalRequests)
+            .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "publish"), inArray(approvalRequests.status, ["rejected", "stale"]), ...(live ? [gt(approvalRequests.createdAt, live.createdAt)] : [])))
+            .orderBy(desc(approvalRequests.createdAt))
+            .limit(1);
+    return c.json({ livePublicationId: live?.id ?? null, changes, categories, needsApproval, selfApproves, problems, warnings, untranslated, changeHash: hash, approvalRequest: request ?? null, lastRequest: lastRequest ?? null });
   });
 
   /**

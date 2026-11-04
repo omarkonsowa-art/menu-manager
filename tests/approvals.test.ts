@@ -114,10 +114,17 @@ describe("branch price changes", () => {
     expect(req2.id).not.toBe(req.id);
     await branchMgr("PUT", `/branches/${seed.branchA.id}/products/${dish.id}`, { priceOverride: 88800 });
     await expect(brandMgr("POST", `/approval-requests/${req2.id}/approve`)).rejects.toThrow(/edited after this request/);
+    // The publish page is told why approval is needed again.
+    type Pending = { approvalRequest: Request | null; lastRequest: (Request & { reason: string | null }) | null };
+    let pending = await branchMgr<Pending>("GET", `/branches/${seed.branchA.id}/changes`);
+    expect(pending.approvalRequest).toBeNull();
+    expect(pending.lastRequest).toMatchObject({ id: req2.id, status: "stale" });
 
     const req3 = await branchMgr<Request>("POST", `/branches/${seed.branchA.id}/approval-requests`);
     await brandMgr("POST", `/approval-requests/${req3.id}/reject`, { reason: "Too high" });
     expect(mailer.last("branch-manager@local.test", "approval_rejected")!.text).toContain("Too high");
+    pending = await branchMgr<Pending>("GET", `/branches/${seed.branchA.id}/changes`);
+    expect(pending.lastRequest).toMatchObject({ id: req3.id, status: "rejected", reason: "Too high" });
     expect((await raw(branchMgrToken, "POST", `/branches/${seed.branchA.id}/publish`)).status).toBe(409);
 
     await branchMgr("PUT", `/branches/${seed.branchA.id}/products/${dish.id}`, { priceOverride: null });
