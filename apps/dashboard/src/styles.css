@@ -1733,6 +1733,10 @@ kbd { display: inline-block; min-inline-size: 1.4em; padding: 0 5px; font: 600 0
 .color-swatch { width: 22px; height: 22px; min-width: 0; padding: 0; border-radius: 6px; border: 1px solid rgba(0, 0, 0, 0.2); }
 .color-swatch.on { outline: 2px solid var(--brand-accent); outline-offset: 1px; }
 
+/* POS import: items not on the menu yet, one collapsible group per POS section. */
+.pos-section { border-top: 1px solid var(--line); padding: 6px 0; }
+.pos-section > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0; }
+.pos-section > .row-end { margin: 4px 0; }
 /* Staging test mode on the Dispatcher Console (DispatchTestMode.tsx): amber, so test data is never mistaken for real. */
 .ld-test { position: relative; display: inline-flex; }
 .ld-test-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 3px 10px; min-height: 0; background: transparent; border: 1px dashed var(--warn-line); color: var(--warn); }

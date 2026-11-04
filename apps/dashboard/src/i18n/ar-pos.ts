@@ -218,4 +218,15 @@ export const POS: Dictionary = {
   "Every dish of the master catalog with its sections, descriptions, master price and options, in the same columns as the import template. Edit it and import it back on the Import page.":
     "كل أصناف المنيو الأساسي بأقسامها ووصفها وسعرها الأساسي واختياراتها، بنفس أعمدة نموذج الاستيراد. عدّله ثم استورده مرة أخرى من صفحة الاستيراد.",
   "Download Excel sheet": "تنزيل ملف الإكسل",
+  "Importing into {brand}": "الاستيراد إلى {brand}",
+  "Foodics prices apply to every branch, so every product in the file is included, including other brands' products if the file has them. Leave out sections that aren't {brand}'s below.": "أسعار فودكس تسري على كل الفروع، لذلك يدخل كل منتج في الملف، ومنها منتجات العلامات الأخرى إن وُجدت. استبعد بالأسفل الأقسام التي لا تخص {brand}.",
+  "Only POS items with a price at {brand}'s branches are included: {branches}.": "تدخل فقط أصناف نظام الكاشير التي لها سعر في فروع {brand}: {branches}.",
+  "No POS item has a price at {brand}'s branches yet. Assign the price lists below first.": "لا يوجد صنف في نظام الكاشير له سعر في فروع {brand} بعد. حدّد قوائم الأسعار بالأسفل أولًا.",
+  "New section": "قسم جديد",
+  "Leave this section out": "استبعد هذا القسم",
+  "Add its dishes": "أضف أصنافه",
+  "priced at {branches}": "له سعر في {branches}",
+  "Accepting changes the {brand} draft. Linked to the POS with its prices: {matched}. New dishes: {created} (new sections: {sections}). Choice groups added: {groups}. Guests see nothing until each branch publishes.": "القبول يغيّر مسودة {brand}. مربوط بنظام الكاشير بأسعاره: {matched}. أصناف جديدة: {created} (أقسام جديدة: {sections}). مجموعات اختيارات مضافة: {groups}. لا يرى الضيوف شيئًا حتى ينشر كل فرع.",
+  "New dishes would start {n} sections {brand} doesn't have: {sections}. Check they belong to {brand}, or leave them out.": { one: "الأصناف الجديدة ستبدأ قسمًا واحدًا غير موجود في {brand}: {sections}. تأكد أنه يخص {brand}، أو استبعده.", two: "الأصناف الجديدة ستبدأ قسمين غير موجودين في {brand}: {sections}. تأكد أنهما يخصان {brand}، أو استبعدهما.", few: "الأصناف الجديدة ستبدأ {n} أقسام غير موجودة في {brand}: {sections}. تأكد أنها تخص {brand}، أو استبعدها.", other: "الأصناف الجديدة ستبدأ {n} قسمًا غير موجود في {brand}: {sections}. تأكد أنها تخص {brand}، أو استبعدها." },
+  "{n} new dishes": { one: "صنف جديد واحد", two: "صنفان جديدان", few: "{n} أصناف جديدة", other: "{n} صنف جديد" },
 };
