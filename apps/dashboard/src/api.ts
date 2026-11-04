@@ -284,6 +284,8 @@ export interface PendingChanges {
   selfApproves?: boolean;
   changeHash: string;
   approvalRequest: ApprovalRequest | null;
+  /** With no request for this draft: the latest since the live version that was rejected or went out of date after edits. */
+  lastRequest?: ApprovalRequest | null;
   /** Block publishing and approval requests until fixed. */
   problems?: string[];
   /** Shown before publishing, but don't block it. */

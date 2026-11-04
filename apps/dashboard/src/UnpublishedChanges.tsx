@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { APPROVAL_LINE, approvalState } from "./approvalState";
 import { Link } from "react-router";
 import { ApiError, SAVED_EVENT, api, editCount, get, type Branch, type Change, type PendingChanges, type SavedDetail } from "./api";
 import { useSession } from "./session";
@@ -201,6 +202,7 @@ function BranchSummary({ branch, pending, close, refresh }: { branch: Branch; pe
   const items = byItem(pending.changes);
   const problems = pending.problems ?? [];
   const blocked = problems.length > 0;
+  const approval = approvalState(pending);
 
   const publish = async () => {
     setBusy(true);
@@ -233,7 +235,7 @@ function BranchSummary({ branch, pending, close, refresh }: { branch: Branch; pe
         {items.length > 12 && <li className="muted">{t("and {n} more on Preview & Publish", { n: items.length - 12 })}</li>}
       </ul>
       {problems.length > 0 && <p className="draft-note error">{tn(problems.length, "{n} problem to fix before publishing.", "{n} problems to fix before publishing.")}</p>}
-      {pending.needsApproval.length > 0 && <p className="draft-note">{t("Some changes need approval.")}</p>}
+      {approval !== "none" && <p className={`draft-note${approval === "approved" ? " success" : ""}`}>{t(APPROVAL_LINE[approval])}</p>}
       {note && <p className={`draft-note ${note.kind}`}>{note.text}</p>}
       <div className="draft-actions">
         <Link className="button" to={`/branches/${branch.id}/publish`} onClick={close}>
