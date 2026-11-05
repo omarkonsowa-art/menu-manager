@@ -340,6 +340,8 @@ export interface RollbackPlan {
   changes: Change[];
   categories: ChangeCategory[];
   needsApproval: ChangeCategory[];
+  /** This person may go back without anyone else's approval (nothing needs it, or they may approve it themselves). */
+  selfApproves?: boolean;
   approvalRequest: ApprovalRequest | null;
 }
 
