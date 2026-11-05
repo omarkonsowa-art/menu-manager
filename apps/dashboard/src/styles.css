@@ -1733,6 +1733,8 @@ kbd { display: inline-block; min-inline-size: 1.4em; padding: 0 5px; font: 600 0
 .color-swatch { width: 22px; height: 22px; min-width: 0; padding: 0; border-radius: 6px; border: 1px solid rgba(0, 0, 0, 0.2); }
 .color-swatch.on { outline: 2px solid var(--brand-accent); outline-offset: 1px; }
 
+/* Under an item's name in search results: where the search matched when it wasn't the name. */
+.match-note { display: block; font-size: 0.75rem; color: var(--brand-accent, var(--muted)); }
 /* A note under a column heading, such as when that column's edits reach guests. */
 .th-note { display: block; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 0.68rem; color: var(--muted); }
 /* POS import: items not on the menu yet, one collapsible group per POS section. */
