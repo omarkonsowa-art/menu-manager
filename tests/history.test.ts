@@ -92,6 +92,9 @@ describe("branch history", () => {
 
     const plan = await owner<{ needsApproval: string[]; changes: { text: string }[] }>("GET", `/branches/${seed.branchA.id}/rollback/${first}`);
     expect(plan.needsApproval).toEqual(["price.master"]);
+    // The dialog knows before "Go back now" whether this person needs someone else.
+    expect(plan).toMatchObject({ selfApproves: true });
+    expect((await brandMgr<{ selfApproves: boolean }>("GET", `/branches/${seed.branchA.id}/rollback/${first}`)).selfApproves).toBe(false);
     expect((await raw("branch@local.test", "POST", `/branches/${seed.branchA.id}/rollback`, { publicationId: first })).status).toBe(403);
     const blocked = await raw("brand@local.test", "POST", `/branches/${seed.branchA.id}/rollback`, { publicationId: first });
     expect(blocked.status).toBe(409);
