@@ -122,6 +122,25 @@ export function searchText(p: EditorProduct): string {
   return normalize([p.name.en, p.name.ar, p.description.en, p.description.ar, p.sku ?? "", p.posRef ?? "", ...tagKeys(p).map(tagLabelEn)].join(" "));
 }
 
+/** Fields search looks at besides the names, in the order a match is reported. Labels are English keys for t(). */
+export type MatchField = "description" | "sku" | "posRef" | "tag";
+export const MATCH_LABELS: Record<MatchField, string> = { description: "Matches the description", sku: "Matches the SKU {value}", posRef: "Matches POS code {value}", tag: "Matches a tag" };
+
+/**
+ * Where a search found an item when it wasn't in either name (the names are on screen already), so a
+ * result never appears without a reason. Null when there's no search or a name matched.
+ */
+export function matchedField(p: { name: { en: string; ar: string }; description: { en: string; ar: string }; sku?: string | null; posRef?: string | null; badges?: unknown; dietary?: unknown }, query: string): { field: MatchField; value?: string } | null {
+  const words = normalize(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  const has = (text: string) => words.some((w) => normalize(text).includes(w));
+  if (has(`${p.name.en} ${p.name.ar}`)) return null;
+  if (has(`${p.description.en} ${p.description.ar}`)) return { field: "description" };
+  if (p.sku && has(p.sku)) return { field: "sku", value: p.sku };
+  if (p.posRef && has(p.posRef)) return { field: "posRef", value: p.posRef };
+  return { field: "tag" };
+}
+
 export interface Row {
   product: EditorProduct;
   sectionIds: string[];
