@@ -8,6 +8,7 @@ import { useSession } from "../session";
 import { Loading, Notice, toPounds, useAction, useLoad } from "../ui";
 import { lname } from "../branchModel";
 import { nm, t, tn, tx } from "../i18n";
+import { useSectionFind } from "../SectionFind";
 
 /* ----- shapes returned by the bulk endpoints ----- */
 
@@ -48,12 +49,14 @@ function DishPicker({ catalog, productIds, categoryIds, onChange }: { catalog: C
   const matches = q ? catalog.products.filter((p) => `${p.name.en} ${p.name.ar}`.toLowerCase().includes(q)).slice(0, 40) : [];
   const total = new Set([...inSections, ...productIds]).size;
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  const sectionFind = useSectionFind(catalog.categories, categoryIds);
   return (
     <div className="stack">
       <div>
         <p className="label">{t("Whole sections")}</p>
+        {sectionFind.box}
         <div className="chips">
-          {catalog.categories.map((c) => (
+          {sectionFind.shown.map((c) => (
             <button key={c.id} type="button" className={`chip${categoryIds.includes(c.id) ? " on" : ""}`} aria-pressed={categoryIds.includes(c.id)} onClick={() => onChange(productIds, toggle(categoryIds, c.id))}>
               {lname(c.name)}
             </button>
@@ -422,6 +425,7 @@ function ReuseSections({ brandId, onSaved }: { brandId: string; onSaved: () => v
   const [fromBrandId, setFromBrandId] = useState(others[0]?.id ?? "");
   const source = useLoad(async () => (fromBrandId ? get<Catalog>(`/brands/${fromBrandId}/catalog`) : null), [fromBrandId]);
   const [categoryIds, setCategoryIds] = useState<string[]>([]);
+  const copyFind = useSectionFind(source.data?.categories ?? [], categoryIds);
   const [done, setDone] = useState<string | null>(null);
   const { busy, error, run } = useAction();
   const dishes = useMemo(() => new Set(source.data?.categories.filter((c) => categoryIds.includes(c.id)).flatMap((c) => c.productIds)).size, [source.data, categoryIds]);
@@ -456,8 +460,9 @@ function ReuseSections({ brandId, onSaved }: { brandId: string; onSaved: () => v
         <Loading />
       ) : (
         <>
+        {copyFind.box}
         <div className="check-list">
-          {source.data.categories.map((c) => (
+          {copyFind.shown.map((c) => (
             <label key={c.id} className="check">
               <input type="checkbox" checked={categoryIds.includes(c.id)} onChange={() => setCategoryIds((ids) => (ids.includes(c.id) ? ids.filter((x) => x !== c.id) : [...ids, c.id]))} />
               <span>{lname(c.name)}</span>

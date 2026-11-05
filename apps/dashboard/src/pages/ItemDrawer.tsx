@@ -13,6 +13,7 @@ import { DishHoursDialog } from "./DishHours";
 import { ItemHistory, type Restorable } from "./ItemHistory";
 import { useConfirm } from "../Confirm";
 import { lang, mainName, OtherName, t, tn } from "../i18n";
+import { useSectionFind } from "../SectionFind";
 
 const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -44,6 +45,7 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
     sectionIds: current,
   });
   const [form, setForm] = useState(start);
+  const sectionFind = useSectionFind(sections, form.sectionIds);
   const [dialog, setDialog] = useState<"modifiers" | "schedule" | null>(null);
   const { busy, error, setError, run } = useAction();
   // A different item opened in the same drawer starts fresh.
@@ -184,9 +186,10 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
           </DrawerSection>
 
           <DrawerSection title={t("Menu sections")} aside={t("{shown} of {total}", { shown: form.sectionIds.length, total: sections.length })}>
+            {sectionFind.box}
             {sections.length ? (
               <div className="check-columns">
-                {sections.map((s) => (
+                {sectionFind.shown.map((s) => (
                   <label key={s.id} className="check">
                     <input type="checkbox" checked={form.sectionIds.includes(s.id)} disabled={!editSections} onChange={() => setForm((f) => ({ ...f, sectionIds: toggle(f.sectionIds, s.id) }))} />
                     <span>{nameOf(s.name)}</span>

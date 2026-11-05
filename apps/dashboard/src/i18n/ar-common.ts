@@ -54,6 +54,9 @@ export const COMMON: Dictionary = {
   "Defaults for every {brand} branch": "الإعدادات الافتراضية لكل فروع {brand}",
   "Find a branch": "ابحث عن فرع",
   "No branch matches.": "لا يوجد فرع مطابق.",
+  "Find a section": "ابحث عن قسم",
+  "No section matches.": "لا يوجد قسم مطابق.",
+  "Jump to section": "انتقل إلى قسم",
   Branch: "الفرع",
   "Changes here affect {branch} only. Names, descriptions and default prices come from the {brand} Master Catalog.":
     "التغييرات هنا تخص فرع {branch} فقط. الأسماء والأوصاف والأسعار الافتراضية تأتي من المنيو الأساسي لـ {brand}.",

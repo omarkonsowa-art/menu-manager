@@ -35,6 +35,7 @@ import { BulkBar } from "./CatalogBulk";
 import { DishOptions } from "./DishOptions";
 import { DishHoursDialog } from "./DishHours";
 import { lang, mainName, nm, OtherName, t, tn, tx } from "../i18n";
+import { useSectionFind } from "../SectionFind";
 
 type Density = "comfortable" | "compact";
 type Dialogs =
@@ -76,8 +77,9 @@ export function Catalog() {
   const rows = useMemo(() => (all ? buildRows(all) : new Map<string, Row>()), [all]);
   const products = useMemo(() => new Map((all?.products ?? []).map((p) => [p.id, p])), [all]);
 
-  const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  // Kept for this tab, so the search is still there after opening another page and coming back.
+  const [query, setQuery] = useStored(`menu-manager:catalog-query:${brandId}`, "", "session");
+  const [filters, setFilters] = useStored<Filters>(`menu-manager:catalog-filters:${brandId}`, NO_FILTERS, "session");
   const [density, setDensity] = useStored<Density>("menu-manager:catalog-density", "comfortable");
   const [expanded, setExpanded] = useStored<string[] | null>(`menu-manager:catalog-open:${brandId}`, null);
   const [savedViews, setSavedViews] = useStored<SavedView[]>(`menu-manager:catalog-views:${brandId}`, []);
@@ -93,12 +95,10 @@ export function Catalog() {
     const t = setTimeout(() => setToast(null), 7000);
     return () => clearTimeout(t);
   }, [toast]);
-  // Moving to another brand starts clean.
+  // Moving to another brand starts clean. The search and filters are kept per brand, so they follow by themselves.
   useEffect(() => {
     setSelected([]);
     setOpenId(null);
-    setFilters(NO_FILTERS);
-    setQuery("");
   }, [brandId]);
 
   /** Reload first, so the message never shows next to the catalog as it was before the change. */
@@ -408,17 +408,7 @@ function FilterBar({
       <div className="filter-row">
         <input type="search" className="search" placeholder={t("Search items, SKU or tags · English or عربي")} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("Search items")} />
         <Popover label={label(t("Sections"), "sections")} className="filter-btn" panelClass="filter-panel">
-          {() => (
-            <div className="menu-scroll check-menu">
-              {sections.map((s) => (
-                <label key={s.id} className="check">
-                  <input type="checkbox" checked={filters.sections.includes(s.id)} onChange={() => flip("sections", s.id)} />
-                  <span>{nameOf(s.name)}</span>
-                  <small className="muted">{s.productIds.length}</small>
-                </label>
-              ))}
-            </div>
-          )}
+          {() => <SectionChecks sections={sections} chosen={filters.sections} onFlip={(id) => flip("sections", id)} />}
         </Popover>
         <Popover label={label(t("Status"), "status")} className="filter-btn" panelClass="filter-panel">
           {() => (
@@ -519,6 +509,25 @@ type Group = { section: Section | null; id: string; total: number; items: string
 
 /** Drag state shared by every section while arranging. */
 let dragging: { kind: "item"; sectionId: string; productId: string } | { kind: "section"; sectionId: string } | null = null;
+
+/** The Sections filter: a check per section, with a find box when there are many. */
+function SectionChecks({ sections, chosen, onFlip }: { sections: Section[]; chosen: string[]; onFlip: (id: string) => void }) {
+  const { shown, box } = useSectionFind(sections, chosen);
+  return (
+    <>
+      {box}
+      <div className="menu-scroll check-menu">
+        {shown.map((s) => (
+          <label key={s.id} className="check">
+            <input type="checkbox" checked={chosen.includes(s.id)} onChange={() => onFlip(s.id)} />
+            <span>{nameOf(s.name)}</span>
+            <small className="muted">{s.productIds.length}</small>
+          </label>
+        ))}
+      </div>
+    </>
+  );
+}
 
 function SectionGroup({
   group,

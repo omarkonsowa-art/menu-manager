@@ -182,11 +182,15 @@ export function MenuItem({ onClick, children, danger, disabled, hint }: { onClic
   );
 }
 
-/** Read and write a small preference on this device; storage can be blocked, so it never throws. */
-export function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
+/**
+ * Read and write a small preference on this device; storage can be blocked, so it never throws.
+ * "session" keeps it only for this browser tab, such as a search to come back to after publishing.
+ */
+export function useStored<T>(key: string, initial: T, area: "local" | "session" = "local"): [T, (v: T) => void] {
+  const store = () => (area === "session" ? sessionStorage : localStorage);
   const [value, setValue] = useState<T>(() => {
     try {
-      const raw = localStorage.getItem(key);
+      const raw = store().getItem(key);
       return raw == null ? initial : (JSON.parse(raw) as T);
     } catch {
       return initial;
@@ -194,7 +198,7 @@ export function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
   });
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(key);
+      const raw = store().getItem(key);
       setValue(raw == null ? initial : (JSON.parse(raw) as T));
     } catch {
       /* nothing stored */
@@ -205,12 +209,13 @@ export function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
     (v: T) => {
       setValue(v);
       try {
-        localStorage.setItem(key, JSON.stringify(v));
+        store().setItem(key, JSON.stringify(v));
       } catch {
         /* private mode */
       }
     },
-    [key],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [key, area],
   );
   return [value, set];
 }

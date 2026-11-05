@@ -8,6 +8,7 @@ import { Glyph, useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Loading, MenuItem, Notice, Popover, dateTime, money, parsePounds, toPounds, useLoad, useStored } from "../ui";
 import { MATCH_LABELS, matchedField, normalize } from "../catalogModel";
+import { SectionJump } from "../SectionFind";
 import { branchCounts, hasPriceOverride, lname } from "../branchModel";
 import { mainName, nm, OtherName, t, tn, tr, tx, useLang } from "../i18n";
 import { StatusMark } from "./Catalog";
@@ -75,8 +76,9 @@ export function BranchMenu() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offers.reload]);
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  // Kept for this tab, so a search survives going to Preview & Publish and back.
+  const [query, setQuery] = useStored(`menu-manager:branch-query:${branchId}`, "", "session");
+  const [filter, setFilter] = useStored<Filter>(`menu-manager:branch-filter:${branchId}`, "all", "session");
   const [toast, setToast] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -152,6 +154,18 @@ export function BranchMenu() {
   const setAll = (o: boolean) => {
     if (filtering) setClosedWhileFiltering(o ? [] : shownGroups.map((g) => g.id));
     else setExpanded(o ? shownGroups.map((g) => g.id) : []);
+  };
+
+  /** Open a section and bring it into view. */
+  const jumpTo = (id: string) => {
+    if (!isOpen(id)) toggleOpen(id);
+    // Land the heading just under the sticky search and filter bar.
+    requestAnimationFrame(() => {
+      const row = document.querySelector(`#section-${CSS.escape(id)} .group-row`);
+      if (!row) return;
+      const bar = document.querySelector(".filters")?.getBoundingClientRect().bottom ?? 0;
+      window.scrollTo({ top: window.scrollY + row.getBoundingClientRect().top - bar - 8, behavior: "smooth" });
+    });
   };
 
   const patch = (id: string, next: Partial<BranchProduct>) => setData((list) => (list ?? []).map((x) => (x.id === id ? { ...x, ...next } : x)));
@@ -298,6 +312,19 @@ export function BranchMenu() {
         <div className="filter-row secondary">
           <span className="muted small">{tn(visible.size, "{n} item shown", "{n} items shown")}</span>
           <span className="spacer" />
+          {shownGroups.length > 5 && (
+            <Popover label={<>{t("Jump to section")}<Glyph name="chevron" /></>} className="link quiet" panelClass="filter-panel" align="end">
+              {(close) => (
+                <SectionJump
+                  sections={shownGroups.map((g) => ({ id: g.id, name: g.id === OTHER ? { en: t(g.name.en), ar: t(g.name.en) } : g.name, count: g.ids.length }))}
+                  onPick={(id) => {
+                    close();
+                    jumpTo(id);
+                  }}
+                />
+              )}
+            </Popover>
+          )}
           <button className="link quiet" onClick={() => setAll(!allOpen)}>
             {allOpen ? t("Collapse all sections") : t("Expand all sections")}
           </button>
@@ -337,7 +364,7 @@ export function BranchMenu() {
             // The catch-all group has an English name only; it is shown through t().
             const title = g.id === OTHER ? t(g.name.en) : mainName(g.name.en, g.name.ar);
             return (
-              <tbody key={g.id} className={`group${isOpen(g.id) ? " open" : ""}`}>
+              <tbody key={g.id} id={`section-${g.id}`} className={`group${isOpen(g.id) ? " open" : ""}`}>
                 <tr className="group-row">
                   <td className="c-check">
                     {g.ids.length > 0 && (
