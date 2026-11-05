@@ -212,7 +212,7 @@ export function Publish() {
             {!c ? (
               <Loading />
             ) : c.changes.length === 0 ? (
-              <p className="muted">{t("None. Guests see the current draft.")}</p>
+              <p className="muted">{t("None. The published menu already matches the draft.")}</p>
             ) : (
               <>
                 {[...byCategory.entries()].map(([cat, lines]) => (

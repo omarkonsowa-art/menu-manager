@@ -145,7 +145,7 @@ export function PublishAll() {
                       <Link to={`/branches/${b.id}/publish`}>{nm(b)}</Link>
                     </td>
                     <td>
-                      {p.changes.length ? tn(p.changes.length, "{n} change: {categories}", "{n} changes: {categories}", { categories: labels(p.categories) }) : <span className="muted">{t("Nothing, guests see the draft")}</span>}
+                      {p.changes.length ? tn(p.changes.length, "{n} change: {categories}", "{n} changes: {categories}", { categories: labels(p.categories) }) : <span className="muted">{t("Nothing to publish: the published menu matches the draft")}</span>}
                       {p.problems?.length ? <div className="error small">{t("Fix first: {problems}", { problems: p.problems.map(trLine).join(t("; ")) })}</div> : null}
                     </td>
                     <td>
