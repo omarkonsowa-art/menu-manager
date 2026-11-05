@@ -107,6 +107,7 @@ export function RestaurantShell() {
   const [menuOpen, setMenuOpen] = usePhoneMenu();
   const [collapsed, setCollapsed] = useStored("menu-manager:nav-collapsed", false);
   const pending = usePending(brandBranches.map((b) => b.id));
+  const [othersOpen, setOthersOpen] = useStored("menu-manager:nav-other-branches", false);
 
   if (me?.organizationSuspended)
     return (
@@ -135,6 +136,9 @@ export function RestaurantShell() {
     else navigate(`/branches/${nextBranchId}/${scope === "branch" ? section || "menu" : "menu"}`);
   };
 
+  /** Unpublished changes waiting at a branch, for the sidebar counts. */
+  const countOf = (id: string) => editCount(pending.data?.get(id)?.changes ?? []);
+  const otherBranches = brandBranches.filter((b) => b.id !== branch?.id);
   const scopeName = scope === "branch" ? nm(branch) : scope === "master" ? t(BRAND_SCOPE[section] ?? "Master Catalog") : t("Organization");
   const mayBulk = can("price.edit") || can("branch.assign") || can("branch.price.edit") || can("availability.submit") || can("availability.publish");
 
@@ -236,39 +240,44 @@ export function RestaurantShell() {
               {can("catalog.view") && <NavLink to={`/brands/${brand.id}/history`}><NavIcon name="history" /><span className="nav-label">{t("Catalog History")}</span></NavLink>}
             </>
           )}
-          {brand && brandBranches.length > 0 && (
+          {brand && branch && brandBranches.length > 0 && (
             <>
-              <p className="nav-heading">{t("Branches")}</p>
-              {brandBranches.map((b) => {
-                const open = scope === "branch" && b.id === branchId;
-                return (
-                  <div key={b.id} className="nav-branch-group">
-                    {open ? (
-                      <NavLink className="nav-branch has-sub current" data-open to={`/branches/${b.id}/menu`} end>
+              {/* One branch's tools at a time: the branch being worked on, then the others folded away. */}
+              <p className="nav-heading">{t("Branch")}</p>
+              <div className="nav-branch-group">
+                <NavLink className="nav-branch has-sub current" data-open to={`/branches/${branch.id}/menu`} end>
+                  <span className="nav-label">{nm(branch)}</span>
+                  <NavCount n={countOf(branch.id)} />
+                  <span className="nav-caret" aria-hidden />
+                </NavLink>
+                <NavSub open>
+                  <NavLink className="sub" to={`/branches/${branch.id}/menu`}>{t("Items & Availability")}</NavLink>
+                  <NavLink className="sub" to={`/branches/${branch.id}/overrides`}>{t("Overrides")}</NavLink>
+                  <NavLink className="sub" to={`/branches/${branch.id}/schedule`}>{t("Menus & Scheduling")}</NavLink>
+                  <NavLink className="sub" to={`/branches/${branch.id}/publish`}>{t("Preview & Publish")}</NavLink>
+                  <NavLink className="sub" to={`/branches/${branch.id}/qr`}>{t("QR Codes & Links")}</NavLink>
+                  <NavLink className="sub" to={`/branches/${branch.id}/history`}>{t("Publishing History")}</NavLink>
+                  {/* Only organizations with Crumb Dispatch hand out dispatch.* capabilities. */}
+                  {can("dispatch.view") && <DispatchLink branchId={branch.id} />}
+                </NavSub>
+              </div>
+              {otherBranches.length > 0 && (
+                <div className="nav-branch-group">
+                  <button type="button" className="nav-branch nav-others has-sub" data-open={othersOpen} aria-expanded={othersOpen} onClick={() => setOthersOpen(!othersOpen)}>
+                    <span className="nav-label">{tn(otherBranches.length, "{n} other branch", "{n} other branches")}</span>
+                    <NavCount n={otherBranches.reduce((n, b) => n + (countOf(b.id) ?? 0), 0)} />
+                    <span className="nav-caret" aria-hidden />
+                  </button>
+                  <NavSub open={othersOpen}>
+                    {otherBranches.map((b) => (
+                      <NavLink key={b.id} className="sub nav-other" to={`/branches/${b.id}/${scope === "branch" ? section || "menu" : "menu"}`} title={t("Open the {name} branch", { name: nm(b) })}>
                         <span className="nav-label">{nm(b)}</span>
-                        <NavCount n={editCount(pending.data?.get(b.id)?.changes ?? [])} />
-                        <span className="nav-caret" aria-hidden />
+                        <NavCount n={countOf(b.id)} />
                       </NavLink>
-                    ) : (
-                      <NavLink className="nav-branch has-sub" data-open={false} to={`/branches/${b.id}/${scope === "branch" ? section || "menu" : "menu"}`} title={t("Open the {name} branch", { name: nm(b) })}>
-                        <span className="nav-label">{nm(b)}</span>
-                        <NavCount n={editCount(pending.data?.get(b.id)?.changes ?? [])} />
-                        <span className="nav-caret" aria-hidden />
-                      </NavLink>
-                    )}
-                    <NavSub open={open}>
-                      <NavLink className="sub" to={`/branches/${b.id}/menu`}>{t("Items & Availability")}</NavLink>
-                      <NavLink className="sub" to={`/branches/${b.id}/overrides`}>{t("Overrides")}</NavLink>
-                      <NavLink className="sub" to={`/branches/${b.id}/schedule`}>{t("Menus & Scheduling")}</NavLink>
-                      <NavLink className="sub" to={`/branches/${b.id}/publish`}>{t("Preview & Publish")}</NavLink>
-                      <NavLink className="sub" to={`/branches/${b.id}/qr`}>{t("QR Codes & Links")}</NavLink>
-                      <NavLink className="sub" to={`/branches/${b.id}/history`}>{t("Publishing History")}</NavLink>
-                      {/* Only organizations with Crumb Dispatch hand out dispatch.* capabilities. */}
-                      {can("dispatch.view") && <DispatchLink branchId={b.id} />}
-                    </NavSub>
-                  </div>
-                );
-              })}
+                    ))}
+                  </NavSub>
+                </div>
+              )}
             </>
           )}
           <p className="nav-heading">{t("Organization")}</p>

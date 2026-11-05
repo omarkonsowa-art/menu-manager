@@ -1003,6 +1003,12 @@ a.rail-settings.active, a.rail-settings:hover { background: var(--rail-hi); }
 .nav-branch-group .nav-sub > div::before, .nav-sub > div::before { content: ""; position: absolute; inset-block: 4px; inset-inline-start: 19px; border-inline-start: 1px solid var(--line-strong); }
 .nav-count { flex: none; min-width: 22px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 999px; font: 500 0.7rem var(--font-mono); color: var(--muted); background: var(--bg); box-shadow: var(--well); }
 .sidebar a.nav-branch::before { content: none; }
+/* "N other branches": a button that folds the rest of the brand's branches away, styled like a sidebar link. */
+.sidebar button.nav-others { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 11px; border: 1px solid transparent; font-size: 0.86rem; color: var(--muted); cursor: pointer; }
+.sidebar button.nav-others:hover { background: var(--hover); color: var(--text); }
+.sidebar button.nav-others:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sidebar button.nav-others .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar button.nav-others[data-open="true"] .nav-caret { transform: rotate(45deg); opacity: 0.8; }
 .signout { margin-top: auto; }
 
 /* top bar sits inside the content column, on the page itself */

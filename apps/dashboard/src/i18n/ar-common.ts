@@ -136,4 +136,5 @@ export const COMMON: Dictionary = {
   "Expand all sections": "فتح كل الأقسام",
   "Select {name}": "تحديد {name}",
   English: "الإنجليزية",
+  "{n} other branches": { one: "فرع آخر", two: "فرعان آخران", few: "{n} فروع أخرى", other: "{n} فرعًا آخر" },
 };
