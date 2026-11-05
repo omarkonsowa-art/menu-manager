@@ -61,6 +61,7 @@ export function Approvals() {
         <div>
           <h1>{t("Approvals")}</h1>
           <p className="muted">{t("Changes waiting for a second person, and the ones you asked for.")}</p>
+          <p className="muted small">{t("Owners can always approve their own changes; it's recorded in the activity log.")}</p>
         </div>
         <div className="segmented" role="group" aria-label={t("Show")}>
           <button className={status === "pending" ? "on" : ""} aria-pressed={status === "pending"} onClick={() => setStatus("pending")}>

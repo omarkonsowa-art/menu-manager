@@ -171,7 +171,8 @@ function GoBack({ branchId, version, onClose, onDone }: { branchId: string; vers
   const { busy, error, setError, run } = useAction();
   const p = plan.data;
   const request = p?.approvalRequest;
-  const ask = needsAsk && !request;
+  // Known before anything is clicked: going back needs someone else, so the dialog asks for approval.
+  const ask = (needsAsk || (!!p?.needsApproval.length && p.selfApproves === false)) && !request;
 
   const goBack = async () => {
     setError(null);

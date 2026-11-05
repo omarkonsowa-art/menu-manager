@@ -321,8 +321,12 @@ export function BranchMenu() {
               <th aria-label={t("Select")} />
               <th>{t("Item")}</th>
               <th className="num">{t("Master")}</th>
-              <th>{t("{branch} price", { branch: nm(branch) })}</th>
-              <th>{t("Availability")}</th>
+              <th>
+                {t("{branch} price", { branch: nm(branch) })} <small className="th-note">{t("Requires publishing")}</small>
+              </th>
+              <th>
+                {t("Availability")} {can("availability.publish") && <small className="th-note">{t("Goes live immediately")}</small>}
+              </th>
               <th>{t("Status")}</th>
               <th aria-label={t("Actions")} />
             </tr>
