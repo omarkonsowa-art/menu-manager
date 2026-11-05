@@ -149,8 +149,24 @@ export function Publish() {
   };
 
   const c = changes.data;
-  const byCategory = new Map<ChangeCategory, string[]>();
-  for (const ch of c?.changes ?? []) byCategory.set(ch.category, [...(byCategory.get(ch.category) ?? []), ch.text]);
+  // Offer prices recalculated after a price edit are listed under that edit, marked as calculated, so one
+  // price change doesn't read as two. They stay counted in their own category for approval.
+  const edited = new Set((c?.changes ?? []).filter((ch) => !ch.calculated && ch.productId).map((ch) => ch.productId));
+  const calculatedFor = (productId?: string) => (productId ? (c?.changes ?? []).filter((ch) => ch.calculated && ch.productId === productId) : []);
+  const byCategory = new Map<ChangeCategory, { text: string; under: string[] }[]>();
+  for (const cat of c?.categories ?? []) byCategory.set(cat, []);
+  for (const ch of c?.changes ?? []) {
+    if (!byCategory.has(ch.category)) byCategory.set(ch.category, []);
+    if (ch.calculated && edited.has(ch.productId)) continue;
+    byCategory.get(ch.category)!.push({ text: ch.text, under: ch.calculated ? [] : calculatedFor(ch.productId).map((x) => x.text) });
+  }
+  // A product's calculated lines are shown once, under its first edit.
+  const shownUnder = new Set<string>();
+  for (const lines of byCategory.values())
+    for (const l of lines) {
+      l.under = l.under.filter((u) => !shownUnder.has(u));
+      l.under.forEach((u) => shownUnder.add(u));
+    }
   const request = c?.approvalRequest;
   // Approval is needed and this person can't give it: publishing would only be refused, so the page
   // offers asking for approval instead. Owners (or anyone a rule lets approve their own changes) just publish.
@@ -220,9 +236,21 @@ export function Publish() {
                     <h3>
                       {CATEGORY_LABELS[cat] ? t(CATEGORY_LABELS[cat]) : cat} {c.needsApproval.includes(cat) && approval !== "none" && <span className={`pill ${APPROVAL_PILL[approval].tone}`}>{t(APPROVAL_PILL[approval].label)}</span>}
                     </h3>
+                    {!lines.length && <p className="muted small">{t("Offer prices recalculated from the price changes above.")}</p>}
                     <ul>
                       {lines.slice(0, 30).map((line, i) => (
-                        <li key={i}>{trLine(line)}</li>
+                        <li key={i}>
+                          {trLine(line.text)}
+                          {line.under.length > 0 && (
+                            <ul className="calculated">
+                              {line.under.map((u, j) => (
+                                <li key={j}>
+                                  {trLine(u)} <span className="pill">{t("Calculated")}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </li>
                       ))}
                       {lines.length > 30 && <li className="muted">{t("and {n} more", { n: lines.length - 30 })}</li>}
                     </ul>

@@ -401,6 +401,8 @@ export const PUBLISH: Dictionary = {
   "Tapping it opens": "الضغط عليه يفتح",
   "A section": "قسم",
   "An offer's dishes": "أصناف عرض",
+  "Offer prices recalculated from the price changes above.": "أسعار العروض أُعيد حسابها من تغييرات الأسعار أعلاه.",
+  "Calculated": "محسوب",
   "Nothing new: guests already see this menu": "لا جديد: الضيوف يرون هذا المنيو بالفعل",
   "Nothing was published, so no branch was left half done. Sort out these branches or leave them out, then publish again.": "لم يُنشر شيء، فلم يبقَ أي فرع نصف منشور. عالج هذه الفروع أو استبعدها، ثم انشر مرة أخرى.",
   "Publishing {n} branches together. Keep this page open; it can take up to a minute.": { one: "جارٍ نشر فرع واحد. اترك هذه الصفحة مفتوحة؛ قد يستغرق ذلك دقيقة.", two: "جارٍ نشر فرعين معًا. اترك هذه الصفحة مفتوحة؛ قد يستغرق ذلك دقيقة.", few: "جارٍ نشر {n} فروع معًا. اترك هذه الصفحة مفتوحة؛ قد يستغرق ذلك دقيقة.", other: "جارٍ نشر {n} فرع معًا. اترك هذه الصفحة مفتوحة؛ قد يستغرق ذلك دقيقة." },

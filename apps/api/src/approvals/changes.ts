@@ -27,6 +27,8 @@ export interface Change {
   /** Plain-language line shown to approvers, e.g. "Lamb Chops: branch price 299 → 310". */
   text: string;
   productId?: string;
+  /** Follows from another change in this list (an offer price that moved because the price under it did), not an edit of its own. */
+  calculated?: true;
 }
 
 export async function buildSource(db: Db, branchId: string): Promise<MenuSource | null> {
@@ -171,7 +173,7 @@ function diffSchedules(out: Change[], live: MenuSource | null, draft: MenuSource
       const was = before[productId]?.offers?.find((x) => x.promotionId === o.promotionId);
       if (was && same({ b: was.base, o: was.options }, { b: o.base, o: o.options })) continue;
       const price = (x: typeof o | undefined) => (x ? money(x.base ?? Math.min(...Object.values(x.options))) : "none");
-      out.push({ category: "promotion", text: `${nameOf(p.name)}: ${nameOf(o.name)} offer price ${price(was)} → ${price(o)}`, productId });
+      out.push({ category: "promotion", text: `${nameOf(p.name)}: ${nameOf(o.name)} offer price ${price(was)} → ${price(o)}`, productId, calculated: true });
     }
   }
 }

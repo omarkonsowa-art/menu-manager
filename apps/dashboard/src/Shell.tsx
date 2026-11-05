@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router";
-import { SAVED_EVENT, get, setSupportOrg, type Branch, type Brand } from "./api";
+import { SAVED_EVENT, editCount, get, setSupportOrg, type Branch, type Brand } from "./api";
 import { useSession } from "./session";
 import { Loading, MenuItem, Notice, Popover, dateTime, useLoad, useStored } from "./ui";
 import { InboxLink } from "./pages/Notifications";
@@ -137,7 +137,7 @@ export function RestaurantShell() {
   };
 
   /** Unpublished changes waiting at a branch, for the sidebar counts. */
-  const countOf = (id: string) => pending.data?.get(id)?.changes.length;
+  const countOf = (id: string) => editCount(pending.data?.get(id)?.changes ?? []);
   const otherBranches = brandBranches.filter((b) => b.id !== branch?.id);
   const scopeName = scope === "branch" ? nm(branch) : scope === "master" ? t(BRAND_SCOPE[section] ?? "Master Catalog") : t("Organization");
   const mayBulk = can("price.edit") || can("branch.assign") || can("branch.price.edit") || can("availability.submit") || can("availability.publish");

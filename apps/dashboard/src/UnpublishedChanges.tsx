@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { APPROVAL_LINE, approvalState } from "./approvalState";
 import { Link } from "react-router";
-import { ApiError, SAVED_EVENT, api, get, type Branch, type Change, type PendingChanges, type SavedDetail } from "./api";
+import { ApiError, SAVED_EVENT, api, editCount, get, type Branch, type Change, type PendingChanges, type SavedDetail } from "./api";
 import { useSession } from "./session";
 import { Popover } from "./ui";
 import { nm, t, tn, tr, trLine } from "./i18n";
@@ -156,7 +156,7 @@ export function UnpublishedChanges({ scope, brandId, branch, brandBranches }: { 
     const c = data.get(branch.id);
     if (!c || c.changes.length === 0) return <span className="draft-pill clean">{t("All changes published")}</span>;
     return (
-      <Popover label={<><span className="draft-dot" aria-hidden />{tn(c.changes.length, "{n} unpublished change", "{n} unpublished changes")}</>} className="draft-pill" title={tn(c.changes.length, "{n} unpublished change at {branch}. Review", "{n} unpublished changes at {branch}. Review", { branch: nm(branch) })} panelClass="draft-panel" align="end">
+      <Popover label={<><span className="draft-dot" aria-hidden />{tn(editCount(c.changes), "{n} unpublished change", "{n} unpublished changes")}</>} className="draft-pill" title={tn(editCount(c.changes), "{n} unpublished change at {branch}. Review", "{n} unpublished changes at {branch}. Review", { branch: nm(branch) })} panelClass="draft-panel" align="end">
         {(close) => (
           <OnOpen run={recheck}>
             <BranchSummary branch={branch} pending={c} close={close} refresh={refresh} />
@@ -180,7 +180,7 @@ export function UnpublishedChanges({ scope, brandId, branch, brandBranches }: { 
                 <Link to={`/branches/${b.id}/publish`} onClick={close}>
                   {nm(b)}
                 </Link>
-                <span className="muted">{tn(data.get(b.id)!.changes.length, "{n} change", "{n} changes")}</span>
+                <span className="muted">{tn(editCount(data.get(b.id)!.changes), "{n} change", "{n} changes")}</span>
               </li>
             ))}
           </ul>
