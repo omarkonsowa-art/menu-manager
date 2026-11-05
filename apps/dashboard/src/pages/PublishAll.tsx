@@ -32,6 +32,8 @@ export function PublishAll() {
   const [note, setNote] = useState("");
   const [blocked, setBlocked] = useState<Blocked[]>([]);
   const [result, setResult] = useState<string | null>(null);
+  /** What happened to each branch in the last publish, listed under the result. */
+  const [outcome, setOutcome] = useState<{ branchId: string; text: string }[]>([]);
   const [confirming, setConfirming] = useState(false);
   const { busy, error, setError, run } = useAction();
 
@@ -45,10 +47,12 @@ export function PublishAll() {
   const publish = async () => {
     setResult(null);
     setBlocked([]);
+    setOutcome([]);
     setError(null);
     try {
       const r = await api<PublishResults>("POST", `/brands/${brandId}/publish`, { branchIds: selected });
       const fresh = r.results.filter((x) => !x.unchanged);
+      setOutcome(r.results.map((x) => ({ branchId: x.branchId, text: x.unchanged ? t("Nothing new: guests already see this menu") : t("Published") })));
       setResult(
         fresh.length
           ? fresh.some((x) => x.selfApproved)
@@ -61,7 +65,7 @@ export function PublishAll() {
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body.blocked)) {
         setBlocked(e.body.blocked as Blocked[]);
-        setError(t("Nothing was published. These branches have to be sorted out first, or left out."));
+        setError(t("Nothing was published, so no branch was left half done. Sort out these branches or leave them out, then publish again."));
       } else setError(e instanceof Error ? e.message : String(e));
     }
   };
@@ -91,7 +95,18 @@ export function PublishAll() {
           <p className="muted">{t("{brand}: put several branches' drafts live in one step. If any can't go out yet, none of them does.", { brand: nm(brand) })}</p>
         </div>
       </div>
-      <Notice kind="success">{result}</Notice>
+      <Notice kind="success">
+        {result}
+        {outcome.length > 1 && (
+          <ul className="problems">
+            {outcome.map((o) => (
+              <li key={o.branchId}>
+                <strong>{nameOf(o.branchId)}:</strong> {o.text}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Notice>
       <Notice kind="error">{error || pending.error}</Notice>
       {blocked.length > 0 && (
         <Notice kind="warning">
@@ -130,7 +145,7 @@ export function PublishAll() {
                       <Link to={`/branches/${b.id}/publish`}>{nm(b)}</Link>
                     </td>
                     <td>
-                      {p.changes.length ? tn(p.changes.length, "{n} change: {categories}", "{n} changes: {categories}", { categories: labels(p.categories) }) : <span className="muted">{t("Nothing, guests see the draft")}</span>}
+                      {p.changes.length ? tn(p.changes.length, "{n} change: {categories}", "{n} changes: {categories}", { categories: labels(p.categories) }) : <span className="muted">{t("Nothing to publish: the published menu matches the draft")}</span>}
                       {p.problems?.length ? <div className="error small">{t("Fix first: {problems}", { problems: p.problems.map(trLine).join(t("; ")) })}</div> : null}
                     </td>
                     <td>
@@ -186,10 +201,10 @@ export function PublishAll() {
               submitLabel={t("Publish now")}
               busy={busy}
               error={null}
-              onClose={() => setConfirming(false)}
+              onClose={() => busy || setConfirming(false)}
               onSubmit={() => {
-                setConfirming(false);
-                void run(publish);
+                // The dialog stays open while the branches publish, so it's clear the work is going on.
+                void run(publish).finally(() => setConfirming(false));
               }}
             >
               <ul className="confirm-list">
@@ -202,11 +217,16 @@ export function PublishAll() {
                       <span className="muted">
                         {n ? tn(n, "{n} change: {categories}", "{n} changes: {categories}", { categories: labels(c!.categories) }) : t("Nothing new")}
                       </span>
+                      {busy && <span className="pill">{t("Publishing…")}</span>}
                     </li>
                   );
                 })}
               </ul>
-              <p className="muted small">{t("Guests see the new menus as soon as this finishes. If any branch can't go out yet, none of them does.")}</p>
+              <p className="muted small" role="status">
+                {busy
+                  ? tn(selected.length, "Publishing {n} branch. Keep this page open; it can take up to a minute.", "Publishing {n} branches together. Keep this page open; it can take up to a minute.")
+                  : t("Guests see the new menus as soon as this finishes. If any branch can't go out yet, none of them does.")}
+              </p>
             </Dialog>
           )}
         </>

@@ -430,4 +430,6 @@ export const BRANCH: Dictionary = {
   "Map: click to place the branch's pin": "الخريطة: انقر لوضع دبوس الفرع",
   "{n} other branches share this location and move with it.": { one: "فرع آخر يشارك هذا الموقع ويتحرك معه.", two: "فرعان آخران يشاركان هذا الموقع ويتحركان معه.", few: "{n} فروع أخرى تشارك هذا الموقع وتتحرك معه.", other: "{n} فرعًا آخر يشارك هذا الموقع ويتحرك معه." },
   "{branch} is pinned on the map. Crumb Dispatch uses it for routes and travel times from now on.": "تم تثبيت {branch} على الخريطة. يستخدمه Crumb Dispatch للمسارات وأوقات التوصيل من الآن.",
+  "The guest menu shows this section with {n} items: some are also in other sections, and are listed here only once.": "منيو الضيوف يعرض هذا القسم بعدد {n} صنف: بعضها موجود في أقسام أخرى أيضًا، ويُعرض هنا مرة واحدة فقط.",
+  "+{n} listed in earlier sections": { one: "+صنف واحد معروض في قسم سابق", two: "+صنفان معروضان في أقسام سابقة", few: "+{n} أصناف معروضة في أقسام سابقة", other: "+{n} صنف معروض في أقسام سابقة" },
 };

@@ -7,7 +7,7 @@ import { useConfirm } from "../Confirm";
 import { Glyph, useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Loading, MenuItem, Notice, Popover, dateTime, money, parsePounds, toPounds, useLoad, useStored } from "../ui";
-import { normalize } from "../catalogModel";
+import { MATCH_LABELS, matchedField, normalize } from "../catalogModel";
 import { SectionJump } from "../SectionFind";
 import { branchCounts, hasPriceOverride, lname } from "../branchModel";
 import { mainName, nm, OtherName, t, tn, tr, tx, useLang } from "../i18n";
@@ -117,15 +117,20 @@ export function BranchMenu() {
     );
   }, [data, query, filter, offers.data]);
 
-  /** Items under the first section they appear in, so each item is listed (and edited) once. */
+  /**
+   * Items under the first section they appear in, so each item is listed (and edited) once. `elsewhere`
+   * counts the section's items already listed under an earlier one: the guest menu shows them here too.
+   */
   const groups = useMemo(() => {
     if (!data) return [];
     const seen = new Set<string>();
-    const out: { id: string; name: { en: string; ar: string }; ids: string[]; total: number }[] = [];
+    const out: { id: string; name: { en: string; ar: string }; ids: string[]; total: number; elsewhere?: number }[] = [];
     for (const c of catalog.data?.categories ?? []) {
-      const ids = c.productIds.filter((id) => !seen.has(id) && data.some((p) => p.id === id));
+      const sold = c.productIds.filter((id) => data.some((p) => p.id === id));
+      const ids = sold.filter((id) => !seen.has(id));
+      const elsewhere = sold.length - ids.length;
       ids.forEach((id) => seen.add(id));
-      if (ids.length) out.push({ id: c.id, name: c.name, ids: ids.filter((id) => visible.has(id)), total: ids.length });
+      if (ids.length || elsewhere) out.push({ id: c.id, name: c.name, ids: ids.filter((id) => visible.has(id)), total: ids.length, elsewhere });
     }
     const rest = data.filter((p) => !seen.has(p.id)).map((p) => p.id);
     if (rest.length) out.push({ id: OTHER, name: { en: catalog.data ? "Not in any section" : "Items", ar: "" }, ids: rest.filter((id) => visible.has(id)), total: rest.length });
@@ -343,8 +348,12 @@ export function BranchMenu() {
               <th aria-label={t("Select")} />
               <th>{t("Item")}</th>
               <th className="num">{t("Master")}</th>
-              <th>{t("{branch} price", { branch: nm(branch) })}</th>
-              <th>{t("Availability")}</th>
+              <th>
+                {t("{branch} price", { branch: nm(branch) })} <small className="th-note">{t("Requires publishing")}</small>
+              </th>
+              <th>
+                {t("Availability")} {can("availability.publish") && <small className="th-note">{t("Goes live immediately")}</small>}
+              </th>
               <th>{t("Status")}</th>
               <th aria-label={t("Actions")} />
             </tr>
@@ -375,6 +384,11 @@ export function BranchMenu() {
                       <Glyph name={isOpen(g.id) ? "caret-down" : "caret-right"} />
                       <span className="group-title">{title}</span>
                       <span className="group-count">{filtering && g.ids.length !== g.total ? t("{shown} of {total}", { shown: g.ids.length, total: g.total }) : g.total}</span>
+                      {!!g.elsewhere && (
+                        <small className="muted" title={t("The guest menu shows this section with {n} items: some are also in other sections, and are listed here only once.", { n: g.total + g.elsewhere })}>
+                          {tn(g.elsewhere, "+{n} listed in an earlier section", "+{n} listed in earlier sections")}
+                        </small>
+                      )}
                       {g.id !== OTHER && <OtherName en={g.name.en} ar={g.name.ar} className="group-ar" />}
                     </button>
                   </td>
@@ -386,6 +400,7 @@ export function BranchMenu() {
                       <BranchRow
                         key={id}
                         p={p}
+                        query={query}
                         offer={offers.data?.get(id)}
                         branchName={branch ? nm(branch) : t("this branch")}
                         checked={selected.includes(id)}
@@ -450,6 +465,7 @@ export function BranchMenu() {
 
 function BranchRow({
   p,
+  query,
   offer,
   branchName,
   checked,
@@ -465,6 +481,8 @@ function BranchRow({
   onOptionAvailability,
 }: {
   p: BranchProduct;
+  /** The search, so the row can say it matched the description when the name didn't. */
+  query: string;
   offer?: Offer;
   branchName: string;
   checked: boolean;
@@ -481,6 +499,7 @@ function BranchRow({
 }) {
   const { can } = useSession();
   const ask = useConfirm();
+  const hit = matchedField(p, query);
   const sizeGroup = p.optionGroups.find((g) => g.kind === "size" && g.options.length);
   const hasOptions = p.optionGroups.some((g) => g.options.length);
   const optionOverrides = Object.keys(p.optionPriceOverrides ?? {}).length;
@@ -503,6 +522,7 @@ function BranchRow({
               <span className="item-name static">{mainName(p.name.en, p.name.ar)}</span>
             </span>
             <OtherName en={p.name.en} ar={p.name.ar} className="item-ar" />
+            {hit && <small className="match-note">{t(MATCH_LABELS[hit.field], { value: hit.value ?? "" })}</small>}
           </div>
         </td>
         <td className="num c-master muted" data-label={t("Master")}>{masterLabel}</td>

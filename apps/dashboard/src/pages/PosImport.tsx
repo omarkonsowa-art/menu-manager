@@ -37,6 +37,16 @@ const dec = (v: string): PosTarget | null => {
   return optionId ? { productId: productId!, optionId } : { productId: productId! };
 };
 
+/** Section names compared the way the import matches them to existing sections (spelling variants of Arabic letters ignored). */
+const sectionKey = (ar: string, en = "") =>
+  ar
+    .replace(/[\u064B-\u0652\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/\s+/g, " ")
+    .trim() || en.trim().toLowerCase();
+
 /** "EGP 75" or "EGP 75 – 80" across the branches' dine-in prices. */
 function priceRange(it: Item) {
   const all = Object.values(it.prices.dine_in ?? {});
@@ -100,6 +110,26 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
   const groupsShown = p.newGroups.filter((g) => !g.productId.startsWith(NEW_PREFIX) || adding(itemByCode.get(g.productId.slice(NEW_PREFIX.length))!));
   const confident = p.items.filter((i) => i.match && i.match.how !== "suggested");
   const groupKey = (g: PosImportJob["preview"]["newGroups"][number]) => `${g.itemCode}:${g.categoryCode}`;
+
+  // Scope: which of this brand's branches the file's prices reach, and why each POS item is here.
+  const branchName = (id: string) => nm(branches.find((b) => b.id === id)) || t("A branch");
+  const soldAt = (it: Item) => [...new Set(Object.values(it.prices).flatMap((byBranch) => Object.keys(byBranch)))];
+  const pricedBranches = [...new Set(p.items.flatMap(soldAt))];
+  // POS items with no match, by their POS category, so a whole section from another brand is easy to leave out.
+  const existingSections = new Set((catalog.data?.categories ?? []).map((c) => sectionKey(c.name.ar, c.name.en)));
+  const posSections = [...unmatched.reduce((m, it) => {
+    const key = sectionKey(it.categoryName, it.categoryNameEn);
+    const s = m.get(key) ?? { key, name: nm({ nameEn: it.categoryNameEn ?? it.categoryName, nameAr: it.categoryName }) || t("Other"), items: [] as Item[] };
+    s.items.push(it);
+    return m.set(key, s);
+  }, new Map<string, { key: string; name: string; items: Item[] }>()).values()];
+  const isNewSection = (key: string) => !!catalog.data && !existingSections.has(key);
+  const newSections = posSections.filter((s) => isNewSection(s.key) && s.items.some(adding));
+  const setSection = (items: Item[], add: boolean) => {
+    const dishes = items.filter((it) => it.role === "dish");
+    setCreate((x) => ({ ...x, ...Object.fromEntries(dishes.map((it) => [it.code, add])) }));
+    setLinks((x) => ({ ...x, ...Object.fromEntries(dishes.map((it) => [it.code, null])) }));
+  };
 
   const remap = async (listId: string, change: { branchId?: string | null; channel?: string; newBranch?: boolean }) => {
     const l = p.lists.find((x) => x.listId === listId)!;
@@ -275,6 +305,17 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
             )}
       </p>
 
+      <Notice kind="info">
+        <strong>{t("Importing into {brand}", { brand: brandLabel })}</strong>
+        <div>
+          {foodics
+            ? t("Foodics prices apply to every branch, so every product in the file is included, including other brands' products if the file has them. Leave out sections that aren't {brand}'s below.", { brand: brandLabel })
+            : pricedBranches.length
+              ? t("Only POS items with a price at {brand}'s branches are included: {branches}.", { brand: brandLabel, branches: pricedBranches.map(branchName).join(t(", ")) })
+              : t("No POS item has a price at {brand}'s branches yet. Assign the price lists below first.", { brand: brandLabel })}
+        </div>
+      </Notice>
+
       <h3>{t("Price lists")}</h3>
       <p className="muted small">
         {foodics
@@ -348,30 +389,60 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
           <p className="muted small">
             {t("New dishes are added with their section, names, prices and choices, and switched on at the branches that sell them. If one is a dish we have under another name, pick it instead; pick \"Not on our menu\" to leave it out.")}
           </p>
-          <ul className="plain-list">
-            {unmatched.map((it) => (
-              <li key={it.code}>
-                <span className="grow">
-                  <span dir="rtl">{it.name}</span>
-                  {it.nameEn && <span> · {it.nameEn}</span>}{" "}
-                  <small className="muted">
-                    {nm({ nameEn: it.categoryNameEn ?? it.categoryName, nameAr: it.categoryName })} · {priceRange(it)}
-                  </small>
-                </span>
-                <Select
-                  value={chosen(it) ? enc(chosen(it)!) : adding(it) ? NEW_DISH : NOT_ON_MENU}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setCreate((x) => ({ ...x, [it.code]: v === NEW_DISH }));
-                    setLinks((x) => ({ ...x, [it.code]: v === NEW_DISH ? null : dec(v) }));
-                  }}
-                  aria-label={t("Dish")}
-                >
-                  {dishChoices(it)}
-                </Select>
-              </li>
-            ))}
-          </ul>
+          {newSections.length > 0 && (
+            <Notice kind="warning">
+              {tn(
+                newSections.length,
+                "New dishes would start {n} section {brand} doesn't have: {sections}. Check it belongs to {brand}, or leave it out.",
+                "New dishes would start {n} sections {brand} doesn't have: {sections}. Check they belong to {brand}, or leave them out.",
+                { brand: brandLabel, sections: newSections.map((x) => x.name).join(t(", ")) },
+              )}
+            </Notice>
+          )}
+          {posSections.map((sec) => {
+            const added = sec.items.filter(adding).length;
+            return (
+              <details key={sec.key} className="pos-section" open={posSections.length <= 4}>
+                <summary>
+                  <strong>{sec.name}</strong> <span className="muted">{tn(sec.items.length, "{n} item", "{n} items")}{added ? ` · ${tn(added, "{n} new dish", "{n} new dishes")}` : ""}</span>
+                  {isNewSection(sec.key) && <span className="pill warn">{t("New section")}</span>}
+                </summary>
+                <div className="row-end">
+                  <button type="button" className="ghost" onClick={() => setSection(sec.items, false)}>
+                    {t("Leave this section out")}
+                  </button>
+                  <button type="button" className="ghost" onClick={() => setSection(sec.items, true)}>
+                    {t("Add its dishes")}
+                  </button>
+                </div>
+                <ul className="plain-list">
+                  {sec.items.map((it) => (
+                    <li key={it.code}>
+                        <span className="grow">
+                          <span dir="rtl">{it.name}</span>
+                          {it.nameEn && <span> · {it.nameEn}</span>}{" "}
+                          <small className="muted">
+                            {priceRange(it)}
+                            {!foodics && soldAt(it).length > 0 && ` · ${t("priced at {branches}", { branches: soldAt(it).map(branchName).join(t(", ")) })}`}
+                          </small>
+                        </span>
+                        <Select
+                          value={chosen(it) ? enc(chosen(it)!) : adding(it) ? NEW_DISH : NOT_ON_MENU}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setCreate((x) => ({ ...x, [it.code]: v === NEW_DISH }));
+                            setLinks((x) => ({ ...x, [it.code]: v === NEW_DISH ? null : dec(v) }));
+                          }}
+                          aria-label={t("Dish")}
+                        >
+                          {dishChoices(it)}
+                        </Select>
+                      </li>
+                  ))}
+                </ul>
+              </details>
+            );
+          })}
         </>
       )}
 
@@ -497,6 +568,15 @@ export function PosImport({ brandId, job: initial, onDone, onDiscard }: { brandI
         </label>
       )}
 
+      <p className="muted small" role="status">
+        {t("Accepting changes the {brand} draft. Linked to the POS with its prices: {matched}. New dishes: {created} (new sections: {sections}). Choice groups added: {groups}. Guests see nothing until each branch publishes.", {
+          brand: brandLabel,
+          matched: p.items.filter((i) => chosen(i)).length,
+          created: newDishes.length,
+          sections: newSections.length,
+          groups: groupsShown.filter((g) => !skipGroups.has(groupKey(g))).length,
+        })}
+      </p>
       <Notice kind="error">{error ?? catalog.error}</Notice>
       {copying && <Notice kind="info">{t("Copying photos from Foodics: {done} of {total}. Keep this page open until it finishes.", copying)}</Notice>}
       <div className="row-end">

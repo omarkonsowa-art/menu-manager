@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { and, asc, desc, eq, inArray, ne, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, ne, notInArray } from "drizzle-orm";
 import { missingTexts } from "@menu/core";
 import { schema } from "@menu/db";
 import { branchTarget, brandTarget, can, demand, loadGrants, reaches, type Principal } from "../auth/access";
@@ -188,7 +188,18 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { swee
       .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "publish"), eq(approvalRequests.changeHash, hash), inArray(approvalRequests.status, ["pending", "approved"])))
       .orderBy(desc(approvalRequests.createdAt))
       .limit(1);
-    return c.json({ livePublicationId: live?.id ?? null, changes, categories, needsApproval, selfApproves, problems, warnings, untranslated, changeHash: hash, approvalRequest: request ?? null });
+    // With no request for this draft, the latest one since the live version was published that was
+    // turned down or stopped applying after edits, so the page can say why approval is needed again.
+    const [lastRequest] =
+      request || !needsApproval.length
+        ? []
+        : await db
+            .select()
+            .from(approvalRequests)
+            .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "publish"), inArray(approvalRequests.status, ["rejected", "stale"]), ...(live ? [gt(approvalRequests.createdAt, live.createdAt)] : [])))
+            .orderBy(desc(approvalRequests.createdAt))
+            .limit(1);
+    return c.json({ livePublicationId: live?.id ?? null, changes, categories, needsApproval, selfApproves, problems, warnings, untranslated, changeHash: hash, approvalRequest: request ?? null, lastRequest: lastRequest ?? null });
   });
 
   /**
@@ -364,7 +375,10 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { swee
       .where(and(eq(approvalRequests.branchId, t.branchId), eq(approvalRequests.kind, "rollback"), eq(approvalRequests.changeHash, plan.hash), inArray(approvalRequests.status, ["pending", "approved"])))
       .orderBy(desc(approvalRequests.createdAt))
       .limit(1);
-    return c.json({ publicationId: plan.target.id, livePublicationId: plan.live?.id ?? null, changes: plan.changes, categories: plan.categories, needsApproval: plan.needsApproval, approvalRequest: request ?? null });
+    // Whether this person may go back without anyone else (the same check POST /rollback makes), so
+    // the dialog offers "Ask for approval" up front instead of after a refused "Go back now".
+    const selfApproves = !plan.needsApproval.length || mayApprove(p, t, plan.needsApproval, plan.rules, new Set([p.user.id])).ok;
+    return c.json({ publicationId: plan.target.id, livePublicationId: plan.live?.id ?? null, changes: plan.changes, categories: plan.categories, needsApproval: plan.needsApproval, selfApproves, approvalRequest: request ?? null });
   });
 
   /**
