@@ -1352,6 +1352,14 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 @media (prefers-reduced-motion: reduce) { .feature-tile, .feature-tile svg, input.switch, input.switch::after { transition: none; } }
 @media (max-width: 520px) { .layout-picks { gap: 6px; } button.layout-tile { padding: 6px; font-size: 0.76rem; } }
 
+/* Import: how the file changes the catalog, and the list of what changes. */
+.import-modes { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.import-modes legend { font-weight: 600; margin-bottom: 4px; }
+.import-modes .check { align-items: flex-start; }
+.import-plan .plan-group ul { margin: 6px 0 0; padding-inline-start: 18px; }
+.import-plan .plan-group summary, .import-plan .plan-group h4 { font-weight: 600; cursor: pointer; margin: 0; }
+.import-plan .plan-removed { border-inline-start: 3px solid var(--warn); padding-inline-start: 10px; }
+
 /* Media library (Menu Design, Brand Assets) */
 .media-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin: 4px 0 12px; }
 .media-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
@@ -1765,11 +1773,3 @@ kbd { display: inline-block; min-inline-size: 1.4em; padding: 0 5px; font: 600 0
 .ld-test-row input { inline-size: 72px; }
 .ld-test-panel .ld-test-check { display: flex; align-items: center; justify-content: flex-start; gap: 6px; font-size: 0.8rem; }
 .ld-test-panel .ld-test-check input { inline-size: auto; margin: 0; }
-
-/* Import: how the file changes the catalog, and the list of what changes. */
-.import-modes { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
-.import-modes legend { font-weight: 600; margin-bottom: 4px; }
-.import-modes .check { align-items: flex-start; }
-.import-plan .plan-group ul { margin: 6px 0 0; padding-inline-start: 18px; }
-.import-plan .plan-group summary, .import-plan .plan-group h4 { font-weight: 600; cursor: pointer; margin: 0; }
-.import-plan .plan-removed { border-inline-start: 3px solid var(--warn); padding-inline-start: 10px; }
