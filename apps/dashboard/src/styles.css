@@ -1765,3 +1765,11 @@ kbd { display: inline-block; min-inline-size: 1.4em; padding: 0 5px; font: 600 0
 .ld-test-row input { inline-size: 72px; }
 .ld-test-panel .ld-test-check { display: flex; align-items: center; justify-content: flex-start; gap: 6px; font-size: 0.8rem; }
 .ld-test-panel .ld-test-check input { inline-size: auto; margin: 0; }
+
+/* Import: how the file changes the catalog, and the list of what changes. */
+.import-modes { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.import-modes legend { font-weight: 600; margin-bottom: 4px; }
+.import-modes .check { align-items: flex-start; }
+.import-plan .plan-group ul { margin: 6px 0 0; padding-inline-start: 18px; }
+.import-plan .plan-group summary, .import-plan .plan-group h4 { font-weight: 600; cursor: pointer; margin: 0; }
+.import-plan .plan-removed { border-inline-start: 3px solid var(--warn); padding-inline-start: 10px; }

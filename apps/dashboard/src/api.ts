@@ -423,6 +423,37 @@ export interface ImportIssue {
   rows: number[];
 }
 
+/** How an accepted sheet changes the catalog (see apps/api/src/imports.ts). */
+export type ImportMode = "merge" | "update" | "replace";
+
+/** Everything accepting a sheet in one mode would add, update and take out. Branches are ids, named in `branches`. */
+export interface ImportPlan {
+  mode: ImportMode;
+  dishes: {
+    added: { name: Localized; branches: string[] }[];
+    updated: { name: Localized; branches: string[]; fields: string[]; price?: { from: number | null; to: number | null } }[];
+    unchanged: number;
+    skipped: { name: Localized; branches: string[] }[];
+  };
+  sections: { added: Localized[]; renamed: { from: Localized; to: Localized }[] };
+  placements: { added: { section: Localized; dish: Localized; branches: string[] }[]; removed: { section: Localized; dish: Localized; branches: string[] }[]; reordered: Localized[] };
+  options: Record<"added" | "changed" | "removed", { dish: Localized; option: Localized; from?: number; to?: number; branches: string[] }[]>;
+  branches: { id: string; name: Localized }[];
+  removals: number;
+}
+
+export interface ImportAcceptResult {
+  created: number;
+  updated: number;
+  unchanged: number;
+  priceChanges: unknown[];
+  mode: ImportMode;
+  placementsAdded: number;
+  placementsRemoved: number;
+  optionsRemoved: number;
+  branches: number;
+}
+
 export interface ImportJob {
   id: string;
   preview: {

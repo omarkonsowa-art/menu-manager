@@ -6,7 +6,7 @@ import { schema } from "@menu/db";
 import { loadBranchStates, loadCatalog, getBranchProduct, getBranchWithBrand } from "./catalog";
 import { nextRestock } from "./restock";
 import { forgetNextRelease } from "./release-timer";
-import { acceptImport, createImportJob } from "./imports";
+import { acceptImport, createImportJob, importMode, importPlan, lastUndoableImport, undoImport } from "./imports";
 import { acceptPosImport, createPosImport, exportPos, fetchPosPhoto, mergePosImport, missingPosPhotos, remapPosImport, type PosAcceptBody } from "./pos";
 import { FOODICS_FILE_KINDS, FoodicsFilesError, POS_ADAPTERS, bundleFoodics, detectPos, packFoodics, type FoodicsBundle, type FoodicsFileKind, type PosMerges, type PosProvider } from "@menu/importer";
 import { DEFAULT_AI_CONFIG, aiBudget, createAiImportJob, creditsFor, estimateAiImport, importContext, mediaTypeOf } from "./ai-import";
@@ -332,7 +332,31 @@ export function createApi(deps: ApiDeps) {
       return c.json(await acceptPosImport(db, c.req.param("id"), await c.req.json<PosAcceptBody>().catch(() => ({})), actorOf(p)));
     }
     demand(p, ["import.run", "catalog.edit", "price.edit"], t);
-    return c.json(await acceptImport(db, c.req.param("id"), actorOf(p)));
+    const body = await c.req.json<{ mode?: string; confirmRemovals?: boolean }>().catch(() => ({}) as { mode?: string; confirmRemovals?: boolean });
+    return c.json(await acceptImport(db, c.req.param("id"), actorOf(p), { mode: importMode(body.mode), confirmRemovals: body.confirmRemovals === true }));
+  });
+
+  /** Everything accepting a sheet in this mode would add, update and take out, with sections and branches. */
+  app.get("/imports/:id/plan", async (c) => {
+    const p = merchant(c);
+    demand(p, "import.run", await importTarget(db, p, c.req.param("id")));
+    return c.json(await importPlan(db, c.req.param("id"), importMode(c.req.query("mode"))));
+  });
+
+  /** Undo one accepted sheet or PDF import: only what it changed goes back. */
+  app.post("/imports/:id/undo", async (c) => {
+    const p = merchant(c);
+    const t = await importTarget(db, p, c.req.param("id"));
+    demand(p, ["import.run", "catalog.edit", "price.edit"], t);
+    return c.json(await undoImport(db, c.req.param("id"), actorOf(p)));
+  });
+
+  /** The brand's latest import that can still be undone, so the Import page can offer it. */
+  app.get("/brands/:brandId/imports/last", async (c) => {
+    const p = merchant(c);
+    const t = await brandTarget(db, p, c.req.param("brandId"));
+    demand(p, "import.run", t);
+    return c.json({ last: await lastUndoableImport(db, t.brandId!) });
   });
 
   /* ----- master catalog ----- */

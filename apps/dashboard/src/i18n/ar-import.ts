@@ -1,0 +1,52 @@
+import type { Dictionary } from "./phrase";
+
+/** Arabic for choosing how an Excel import changes the catalog, its full list of changes, and undo. */
+export const IMPORT: Dictionary = {
+  "How should this file change the catalog?": "كيف يغيّر هذا الملف المنيو الأساسي؟",
+  "Add and update": "إضافة وتحديث",
+  "Adds new dishes and sections and updates dishes already here. Nothing is taken out and nothing is reordered.":
+    "يضيف الأصناف والأقسام الجديدة ويحدّث الأصناف الموجودة. لا يُحذف شيء ولا يتغير أي ترتيب.",
+  "Update only": "تحديث فقط",
+  "Only updates dishes already in the catalog: names, descriptions, prices and options. Adds nothing and leaves sections alone.":
+    "يحدّث الأصناف الموجودة في المنيو الأساسي فقط: الأسماء والأوصاف والأسعار والاختيارات. لا يضيف شيئًا ولا يغيّر الأقسام.",
+  "Replace sections": "استبدال الأقسام",
+  "Each section in the file ends up exactly as the file lists it: dishes it doesn't list are taken out of that section. Sections not in the file are left alone.":
+    "كل قسم في الملف يصبح كما هو في الملف تمامًا: الأصناف غير المذكورة فيه تُحذف من هذا القسم. الأقسام غير الموجودة في الملف لا تتغير.",
+  "What accepting changes": "ما الذي يتغير عند القبول",
+  "Working out the changes…": "جارٍ حساب التغييرات…",
+  "Nothing in the catalog changes: every dish in the file is already here as it is.": "لن يتغير شيء في المنيو الأساسي: كل أصناف الملف موجودة بالفعل كما هي.",
+  "{n} new dishes": "{n} صنف جديد",
+  "{n} dishes updated": "تحديث {n} صنف",
+  "{n} unchanged": "{n} بدون تغيير",
+  "{n} placements added": "إضافة {n} صنف إلى أقسام",
+  "{n} placements taken out": "حذف {n} صنف من أقسام",
+  "{n} placements taken out.": "تم حذف {n} صنف من أقسام.",
+  "Branch drafts that change: {branches}. Guests see nothing until each branch is published.": "مسودات الفروع التي تتغير: {branches}. لا يرى الضيوف شيئًا حتى يُنشر كل فرع.",
+  "No branch draft changes: these dishes aren't switched on at any branch yet.": "لا تتغير أي مسودة فرع: هذه الأصناف غير مفعّلة في أي فرع بعد.",
+  "not on any branch yet": "غير مفعّل في أي فرع بعد",
+  "Taken out": "ما سيُحذف",
+  "{dish} leaves {section}": "{dish} يُحذف من {section}",
+  "{option} is removed from {dish}": "{option} يُحذف من {dish}",
+  Added: "ما سيُضاف",
+  "New section: {section}": "قسم جديد: {section}",
+  "New dish: {dish}": "صنف جديد: {dish}",
+  "{dish} goes into {section}": "{dish} يُضاف إلى {section}",
+  "{option} is added to {dish}": "{option} يُضاف إلى {dish}",
+  Updated: "ما سيتحدث",
+  "{dish}: price {from} → {to}": "{dish}: السعر {from} ← {to}",
+  "{dish}: name or description": "{dish}: الاسم أو الوصف",
+  "{option} on {dish}: {from} → {to}": "{option} في {dish}: {from} ← {to}",
+  "Section {from} is renamed {to}": "القسم {from} يصبح اسمه {to}",
+  "{section} follows the file's order": "{section} يأخذ ترتيب الملف",
+  "{n} dishes in the file aren't in the catalog, so Update only leaves them out: {dishes}.": "{n} صنف في الملف غير موجود في المنيو الأساسي، لذلك يتركه \"تحديث فقط\": {dishes}.",
+  "I've checked the {n} things taken out above.": "راجعت العناصر المحذوفة أعلاه ({n}).",
+  "no price": "بدون سعر",
+  "Undo this import?": "التراجع عن هذا الاستيراد؟",
+  'Everything "{file}" added, updated or took out goes back to how it was before, in the draft. Other edits are kept.':
+    "كل ما أضافه \"{file}\" أو حدّثه أو حذفه يرجع كما كان قبله، في المسودة. التعديلات الأخرى تبقى كما هي.",
+  "Undo the import": "تراجع عن الاستيراد",
+  "Undo this import": "التراجع عن هذا الاستيراد",
+  '"{file}" was undone. The catalog draft is back to how it was before it.': "تم التراجع عن \"{file}\". مسودة المنيو الأساسي رجعت كما كانت قبله.",
+  'Last import: "{file}", {when}.': "آخر استيراد: \"{file}\"، {when}.",
+  "Undo it": "تراجع عنه",
+};

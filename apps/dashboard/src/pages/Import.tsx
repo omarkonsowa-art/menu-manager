@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useParams } from "react-router";
-import { ApiError, api, get, type AiBudget, type AiEstimate, type ImportIssue, type ImportJob, type PosAcceptResult, type PosImportJob } from "../api";
+import { ApiError, api, get, type AiBudget, type AiEstimate, type ImportAcceptResult, type ImportIssue, type ImportJob, type ImportMode, type PosAcceptResult, type PosImportJob } from "../api";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { PublishLink } from "../PublishLink";
@@ -9,6 +9,8 @@ import { copyPosPhotos, type PosPhoto } from "../posPhotos";
 import { locale, nm, t, tn, tx } from "../i18n";
 import { PosImport } from "./PosImport";
 import { Select } from "../Select";
+import { useConfirm } from "../Confirm";
+import { ImportPlanReview } from "./ImportPlan";
 
 const SEVERITY = { error: "Must fix", warning: "Check", info: "Note" } as const;
 /** Files read without AI: Excel sheets, Deyafa POS menu exports (.xls) and Foodics products exports (.csv). */
@@ -102,7 +104,11 @@ export function Import() {
   const [job, setJob] = useState<ImportJob | null>(null);
   const [posJob, setPosJob] = useState<PosImportJob | null>(null);
   const [posDone, setPosDone] = useState<(PosAcceptResult & { provider: PosImportJob["preview"]["provider"] }) | null>(null);
-  const [accepted, setAccepted] = useState<{ created: number; updated: number; unchanged: number; priceChanges: unknown[] } | null>(null);
+  const [accepted, setAccepted] = useState<(ImportAcceptResult & { jobId: string }) | null>(null);
+  // The latest sheet or PDF import that can still be undone, offered until something newer happens.
+  const last = useLoad(() => get<{ last: { id: string; fileName: string; at: string; mode: ImportMode } | null }>(`/brands/${brandId}/imports/last`), [brandId]);
+  const [undone, setUndone] = useState<string | null>(null);
+  const ask = useConfirm();
   const { busy, error, setError, run } = useAction();
   // Foodics photos an import offered that didn't make it into their dishes (page left mid-copy, or a failed copy).
   const canPhotos = can("catalog.edit") && can("media.upload");
@@ -188,13 +194,33 @@ export function Import() {
     }
   };
 
-  const accept = async () => {
+  const accept = async (mode: ImportMode, confirmRemovals: boolean) => {
     if (!job) return;
-    const r = await run(() => api<NonNullable<typeof accepted>>("POST", `/imports/${job.id}/accept`));
+    const id = job.id;
+    const r = await run(() => api<ImportAcceptResult>("POST", `/imports/${id}/accept`, { mode, confirmRemovals }));
     if (r) {
-      setAccepted(r);
+      setAccepted({ ...r, jobId: id });
+      setUndone(null);
       setJob(null);
       pick(null);
+      void last.reload();
+    }
+  };
+
+  /** Undo one import: only what it changed goes back; later edits elsewhere are kept. */
+  const undo = async (id: string, fileName: string) => {
+    const ok = await ask({
+      title: t("Undo this import?"),
+      body: t("Everything \"{file}\" added, updated or took out goes back to how it was before, in the draft. Other edits are kept.", { file: fileName }),
+      confirmLabel: t("Undo the import"),
+      danger: true,
+    });
+    if (!ok) return;
+    const r = await run(() => api<{ ok: true }>("POST", `/imports/${id}/undo`));
+    if (r) {
+      setAccepted(null);
+      setUndone(fileName);
+      void last.reload();
     }
   };
 
@@ -376,8 +402,25 @@ export function Import() {
                 prices: accepted.priceChanges.length,
               })
             : t("Imported: {created} new dishes, {updated} updated, {unchanged} unchanged. Changes are in the draft.", { created: accepted.created, updated: accepted.updated, unchanged: accepted.unchanged })}{" "}
-          <PublishLink brandId={brandId!} />
+          {!!accepted.placementsRemoved && `${tn(accepted.placementsRemoved, "{n} placement taken out.", "{n} placements taken out.")} `}
+          <PublishLink brandId={brandId!} />{" "}
+          {last.data?.last?.id === accepted.jobId && (
+            <button className="ghost small" disabled={busy} onClick={() => void undo(accepted.jobId, last.data!.last!.fileName)}>
+              {t("Undo this import")}
+            </button>
+          )}
         </Notice>
+      )}
+
+      {undone && <Notice kind="success">{t("\"{file}\" was undone. The catalog draft is back to how it was before it.", { file: undone })}</Notice>}
+
+      {!accepted && !job && !posJob && last.data?.last && (
+        <p className="muted small">
+          {t("Last import: \"{file}\", {when}.", { file: last.data.last.fileName, when: new Date(last.data.last.at).toLocaleString(locale()) })}{" "}
+          <button className="ghost small" disabled={busy} onClick={() => void undo(last.data!.last!.id, last.data!.last!.fileName)}>
+            {t("Undo it")}
+          </button>
+        </p>
       )}
 
       {posDone && (
@@ -486,18 +529,7 @@ export function Import() {
                 : tn(errors.length, "{n} item must be fixed in the sheet, or it'll be imported without a price.", "{n} items must be fixed in the sheet, or they'll be imported without a price.")}
             </Notice>
           )}
-          <div className="row-end">
-            <button className="ghost" onClick={() => setJob(null)}>
-              {t("Discard")}
-            </button>
-            {can("catalog.edit") && can("price.edit") ? (
-              <button className="primary" disabled={busy} onClick={() => void accept()}>
-                {busy ? t("Importing…") : t("Accept into the draft")}
-              </button>
-            ) : (
-              <span className="muted">{t("Someone who can edit the catalog and master prices must accept this import.")}</span>
-            )}
-          </div>
+          <ImportPlanReview key={job.id} jobId={job.id} busy={busy} canAccept={can("catalog.edit") && can("price.edit")} onAccept={(mode, confirmRemovals) => void accept(mode, confirmRemovals)} onDiscard={() => setJob(null)} />
         </section>
       )}
     </>
