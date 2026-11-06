@@ -1765,3 +1765,7 @@ kbd { display: inline-block; min-inline-size: 1.4em; padding: 0 5px; font: 600 0
 .ld-test-row input { inline-size: 72px; }
 .ld-test-panel .ld-test-check { display: flex; align-items: center; justify-content: flex-start; gap: 6px; font-size: 0.8rem; }
 .ld-test-panel .ld-test-check input { inline-size: auto; margin: 0; }
+
+/* Export: saved prices the POS file has no place for. */
+.unmatched-prices { margin: 6px 0 0; padding-inline-start: 18px; }
+.unmatched-prices li + li { margin-top: 4px; }

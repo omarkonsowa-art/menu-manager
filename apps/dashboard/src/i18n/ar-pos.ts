@@ -229,4 +229,14 @@ export const POS: Dictionary = {
   "Accepting changes the {brand} draft. Linked to the POS with its prices: {matched}. New dishes: {created} (new sections: {sections}). Choice groups added: {groups}. Guests see nothing until each branch publishes.": "القبول يغيّر مسودة {brand}. مربوط بنظام الكاشير بأسعاره: {matched}. أصناف جديدة: {created} (أقسام جديدة: {sections}). مجموعات اختيارات مضافة: {groups}. لا يرى الضيوف شيئًا حتى ينشر كل فرع.",
   "New dishes would start {n} sections {brand} doesn't have: {sections}. Check they belong to {brand}, or leave them out.": { one: "الأصناف الجديدة ستبدأ قسمًا واحدًا غير موجود في {brand}: {sections}. تأكد أنه يخص {brand}، أو استبعده.", two: "الأصناف الجديدة ستبدأ قسمين غير موجودين في {brand}: {sections}. تأكد أنهما يخصان {brand}، أو استبعدهما.", few: "الأصناف الجديدة ستبدأ {n} أقسام غير موجودة في {brand}: {sections}. تأكد أنها تخص {brand}، أو استبعدها.", other: "الأصناف الجديدة ستبدأ {n} قسمًا غير موجود في {brand}: {sections}. تأكد أنها تخص {brand}، أو استبعدها." },
   "{n} new dishes": { one: "صنف جديد واحد", two: "صنفان جديدان", few: "{n} أصناف جديدة", other: "{n} صنف جديد" },
+  "{n} saved prices can't go into the file:": "{n} سعر محفوظ لا يمكن وضعه في الملف:",
+  "And {n} more.": "و{n} غيرها.",
+  "Dine-in branch price": "سعر الصالة الخاص بالفرع",
+  "The file has no price list for this branch and channel. Import the file again and match the list to the branch.":
+    "الملف ليس فيه قائمة أسعار لهذا الفرع وهذه القناة. استورد الملف مرة أخرى واربط القائمة بالفرع.",
+  "The dish isn't linked to an item in the file. Link it on the Import page or fill in its POS reference.":
+    "الصنف غير مربوط بصنف في الملف. اربطه في صفحة الاستيراد أو أدخل مرجع نظام الكاشير (POS) الخاص به.",
+  "The item isn't in this branch's price list in the file. Add it in the POS, then import the file again.":
+    "الصنف غير موجود في قائمة أسعار هذا الفرع في الملف. أضفه في نظام الكاشير، ثم استورد الملف مرة أخرى.",
+  "The file has no price cell for it.": "الملف ليس فيه خانة سعر له.",
 };

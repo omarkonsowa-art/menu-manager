@@ -297,8 +297,23 @@ export function createApi(deps: ApiDeps) {
       "content-disposition": `attachment; filename="export${POS_ADAPTERS[provider as PosProvider]!.extension}"; filename*=UTF-8''${encodeURIComponent(x.fileName)}`,
       "cache-control": "no-store",
       "x-prices-changed": String(x.changed),
+      "x-prices-unmatched": String(x.unmatched.length),
       ...(x.reason ? { "x-export-reason": x.reason } : {}),
     });
+  });
+
+  /** What an export would write, and every saved branch or delivery price it can't put in the file and why. Nothing is downloaded. */
+  app.get("/pos/:provider/export/check", async (c) => {
+    const p = merchant(c);
+    const provider = c.req.param("provider");
+    if (!(provider in POS_ADAPTERS)) throw new HTTPException(404, { message: "Unknown POS" });
+    const orgId = p.user.organizationId!;
+    const only = c.req.query("brandId");
+    const orgBrands = await db.select({ id: brands.id }).from(brands).where(eq(brands.organizationId, orgId));
+    const brandIds = orgBrands.map((b) => b.id).filter((id) => (!only || id === only) && can(p, "import.run", { orgId, brandId: id }));
+    if (!brandIds.length) throw new HTTPException(403, { message: "You can't export menus for this organization" });
+    const x = await exportPos(db, deps.store, orgId, provider as PosProvider, brandIds, c.req.query("file") || undefined);
+    return c.json({ changed: x.changed, reason: x.reason, baseFile: x.baseFile, unmatched: x.unmatched });
   });
 
   /** This month's AI import spend and limits, shown before any paid import. */
