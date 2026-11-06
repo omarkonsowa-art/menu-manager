@@ -71,13 +71,14 @@ function chooseLang(c: { req: { query(k: string): string | undefined; header(k: 
   return { lang: fallback, fromQuery: false };
 }
 
-async function loadMenu(env: Env, token: string): Promise<{ snap: MenuSnapshot; hidden: boolean } | null> {
+async function loadMenu(env: Env, token: string): Promise<{ snap: MenuSnapshot; hidden: boolean; table: string | null } | null> {
   const branchId = await env.MENU_KV.get(keys.qr(token));
   if (!branchId) return null;
-  const [snapshotKey, hidden] = await Promise.all([env.MENU_KV.get(keys.live(branchId)), env.MENU_KV.get(keys.hidden(branchId))]);
+  // The table is read alongside, so a table code costs no extra wait.
+  const [snapshotKey, hidden, table] = await Promise.all([env.MENU_KV.get(keys.live(branchId)), env.MENU_KV.get(keys.hidden(branchId)), env.MENU_KV.get(keys.qrTable(token))]);
   if (!snapshotKey) return null;
   const snap = await loadSnapshot(env, snapshotKey);
-  return snap ? { snap, hidden: hidden !== null } : null;
+  return snap ? { snap, hidden: hidden !== null, table } : null;
 }
 
 async function loadSnapshot(env: Env, snapshotKey: string): Promise<MenuSnapshot | null> {
@@ -153,7 +154,7 @@ app.get("/m/:token", async (c) => {
   } catch {
     // Counting must never break the menu.
   }
-  return c.html(renderMenu(snap, lang, token, now, { analytics: analyticsOn(c.env) }));
+  return c.html(renderMenu(snap, lang, token, now, { analytics: analyticsOn(c.env), table: found.table }));
 });
 
 // The brand QR, when the restaurant switched its branch picker on. Branch QR links never come here.

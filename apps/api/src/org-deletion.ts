@@ -150,7 +150,10 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
       await store.kv.delete(keys.live(id));
       await store.kv.delete(keys.hidden(id));
     }
-    for (const token of qrTokens) await store.kv.delete(keys.qr(token));
+    for (const token of qrTokens) {
+      await store.kv.delete(keys.qr(token));
+      await store.kv.delete(keys.qrTable(token));
+    }
     for (const token of placeTokens) await store.kv.delete(keys.place(token));
     if (store.r2.delete) {
       // Replaced and removed photos are kept for undo and older publications, so the dish rows don't
