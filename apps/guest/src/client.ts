@@ -1169,6 +1169,10 @@ async function applyPublication(publicationId: string): Promise<boolean> {
   if (el) scrollTo(0, scrollY + el.getBoundingClientRect().top - offset);
   spy();
   armExpiry(menuExpiry(data, new Date()).getTime());
+  // Say so, so a guest who saw the old prices knows the screen changed under them.
+  document.querySelector(".fresh")?.remove();
+  document.body.insertAdjacentHTML("beforeend", `<p class="offline fresh" role="status">${esc(t().fresh)}</p>`);
+  setTimeout(() => document.querySelector(".fresh")?.remove(), 6000);
   return true;
 }
 
@@ -1194,6 +1198,8 @@ async function checkLive() {
 setInterval(checkLive, 30_000);
 document.addEventListener("visibilitychange", checkLive);
 addEventListener("online", checkLive);
+// A tab restored from the back-forward cache fires neither: check as soon as it is shown again.
+addEventListener("pageshow", (e) => e.persisted && void checkLive());
 if (fromSaved) void checkLive();
 // Keep the menu readable offline once it has loaded (see /m/sw.js).
 if ("serviceWorker" in navigator && location.protocol !== "file:") {

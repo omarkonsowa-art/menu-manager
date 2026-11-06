@@ -175,6 +175,41 @@ describe("guest menu in Chromium", () => {
     expect(await badge()).toBe("1");
     expect(Math.abs((await page.evaluate(() => scrollY)) - scrolled)).toBeLessThan(200);
     expect(await page.evaluate((id) => Math.abs(document.getElementById(id)!.getBoundingClientRect().top) < 400, anchor)).toBe(true);
+    // The guest is told the menu changed under them (audit: open menus looked stale after a publish).
+    expect(await page.locator(".fresh[role=status]").textContent()).toBe("The menu was just updated");
+  });
+
+  it("updates each open phone with its own branch's publish, including a tab restored from the back-forward cache", async () => {
+    const other = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" });
+    await other.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+    const phoneB = await other.newPage();
+    try {
+      await page.goto(menuUrl());
+      await phoneB.goto(`${guest.url}/m/${seed.branchB.qrToken}?lang=en`);
+      const pubOf = (p: Page) => p.evaluate(() => JSON.parse(document.getElementById("menu-meta")!.textContent!).publicationId as string);
+      const [a0, b0] = [await pubOf(page), await pubOf(phoneB)];
+      const liveOf = async (token: string) => ((await (await guest.mf.dispatchFetch(`http://menu.local/m/${token}/live`)).json()) as { publicationId: string }).publicationId;
+
+      // Branch A publishes: its phone updates, branch B's phone keeps its menu.
+      await republishWithNewPrice();
+      const nudge = (p: Page) => p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await expect.poll(async () => (await nudge(page), pubOf(page)), { timeout: 30_000, interval: 250 }).toBe(await liveOf(seed.branchA.qrToken));
+      expect(await pubOf(page)).not.toBe(a0);
+      await nudge(phoneB);
+      await phoneB.waitForTimeout(500);
+      expect(await pubOf(phoneB)).toBe(b0);
+
+      // Branch B publishes while its tab was in the back-forward cache: showing it again checks at once.
+      const products = await seed.call<BranchProduct[]>("GET", `/branches/${seed.branchB.id}/products`);
+      const dish = products.find((p) => p.price != null && !p.optionGroups.length)!;
+      await seed.call("PUT", `/branches/${seed.branchB.id}/products/${dish.id}`, { priceOverride: dish.price! + 900 });
+      await seed.call("POST", `/branches/${seed.branchB.id}/publish`);
+      const restored = (p: Page) => p.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+      await expect.poll(async () => (await restored(phoneB), pubOf(phoneB)), { timeout: 30_000, interval: 250 }).toBe(await liveOf(seed.branchB.qrToken));
+      expect(await phoneB.locator(".fresh").count()).toBe(1);
+    } finally {
+      await other.close();
+    }
   });
 
   it("shows the saved copy offline with when it was saved, in both languages", async () => {
