@@ -91,6 +91,8 @@ async function syncLists(db: Db, orgId: string, provider: PosProvider, menu: Pos
       if (rematch && !branchId && !l.allBranches) {
         const guesses = orgBrands.map((b) => guessBranch(l.name, b, orgBranches.filter((x) => x.brandId === b.id))).filter((x): x is string => !!x);
         if (guesses.length === 1) branchId = guesses[0]!;
+        // Else the branch its place's other lists are matched to ("طلبات سيخ مشوي الدقي" → the branch of "سيخ مشوي الدقي").
+        else branchId = withPlaceBranches(saved).find((x) => x.listId === l.id)?.branchId ?? null;
       }
       if (k.name !== l.name || branchId !== k.branchId)
         await db.update(posPriceLists).set({ name: l.name, branchId, updatedAt: new Date() }).where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider), eq(posPriceLists.listId, l.id)));
@@ -561,7 +563,7 @@ export async function exportPos(db: Db, store: MenuStore, orgId: string, provide
   const original = new Uint8Array(await obj.arrayBuffer());
   const menu = readMenu(provider, original);
 
-  const lists = await db.select().from(posPriceLists).where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider)));
+  const lists = withPlaceBranches(await db.select().from(posPriceLists).where(and(eq(posPriceLists.organizationId, orgId), eq(posPriceLists.pos, provider))));
   const branchRows = brandIds.length ? await db.select().from(branches).where(inArray(branches.brandId, brandIds)) : [];
   const branchBrand = new Map(branchRows.map((b) => [b.id, b.brandId]));
   const listMap = new Map(lists.filter((l) => l.branchId && branchBrand.has(l.branchId)).map((l) => [l.listId, l]));
@@ -594,6 +596,13 @@ export async function exportPos(db: Db, store: MenuStore, orgId: string, provide
   );
 
   const changes: PosPriceChange[] = [];
+  // Which saved branch and channel prices have a cell in the file (written, or already the same), so
+  // the rest can be named instead of silently left out (audit: delivery prices missing from the export).
+  const covered = new Map<string, PosPriceChange | null>();
+  const keyOf = (branchId: string, ch: string, productId: string, optionId = "") => `${branchId}/${ch}/${productId}/${optionId}`;
+  const cover = (key: string, change: PosPriceChange | null) => {
+    if (!covered.get(key)) covered.set(key, change);
+  };
   // A price every branch charges (Foodics) is the master price, or the price most branches charge
   // on the list's channel (Breadfast); branch prices aren't in that file.
   const savedChannel = new Map(lists.map((l) => [l.listId, l.channel]));
@@ -612,7 +621,9 @@ export async function exportPos(db: Db, store: MenuStore, orgId: string, provide
             : combinedPrice(roleOf.get(p.itemCode) ?? "dish", ref.kind)
               ? (ref.dishPrice ?? 0) + (ref.price ?? 0)
               : ref.price;
-      if (ours !== null && (p.price === null || Math.round(p.price * 100) !== ours)) changes.push({ listId: p.listId, itemCode: p.itemCode, price: ours / 100 });
+      let change: PosPriceChange | null = null;
+      if (ours !== null && (p.price === null || Math.round(p.price * 100) !== ours)) changes.push((change = { listId: p.listId, itemCode: p.itemCode, price: ours / 100 }));
+      for (const b of branchRows.filter((b) => b.brandId === brandId)) cover(keyOf(b.id, ch, ref.productId, ref.optionId), change);
       continue;
     }
     const l = listMap.get(p.listId);
@@ -630,7 +641,9 @@ export async function exportPos(db: Db, store: MenuStore, orgId: string, provide
     }
     else ours = channel.get(`${l.branchId}/${l.channel}/${ref.productId}/${ref.optionId ?? ""}`);
     if (ours === null || ours === undefined) continue;
-    if (p.price === null || Math.round(p.price * 100) !== ours) changes.push({ listId: p.listId, itemCode: p.itemCode, price: ours / 100 });
+    let change: PosPriceChange | null = null;
+    if (p.price === null || Math.round(p.price * 100) !== ours) changes.push((change = { listId: p.listId, itemCode: p.itemCode, price: ours / 100 }));
+    cover(keyOf(l.branchId!, l.channel, ref.productId, ref.optionId), change);
   }
   let written: ReturnType<typeof adapter.write>;
   try {
@@ -638,6 +651,16 @@ export async function exportPos(db: Db, store: MenuStore, orgId: string, provide
   } catch (e) {
     throw new HTTPException(404, { message: e instanceof Error ? e.message : String(e) });
   }
+  const unmatched = await unmatchedPrices(db, {
+    branchRows,
+    covered,
+    skipped: new Set(written.skipped.map((x) => `${x.listId}/${x.itemCode}`)),
+    channel: [...channel.entries()],
+    overrides: [...overrides.entries()],
+    hasList: (branchId: string, ch: string) => [...listMap.values()].some((l) => l.branchId === branchId && l.channel === ch) || [...everywhere.values()].includes(ch),
+    coded: new Set([...refs.values()].map((r) => `${r.productId}/${r.optionId ?? ""}`)),
+    part,
+  });
   const stem = (written.fileName ?? file.fileName).replace(/\.[^.]+$/, "");
   // Why nothing changed, so the page can say so instead of handing back the file as it was.
   const reason: ExportReason | null = written.written.length
@@ -657,5 +680,97 @@ export async function exportPos(db: Db, store: MenuStore, orgId: string, provide
     skipped: written.skipped.length,
     baseFile: file.fileName,
     reason,
+    unmatched,
   };
+}
+
+/**
+ * A price list with no branch takes the branch of the lists for the same place: "طلبات سيخ مشوي الدقي"
+ * follows "سيخ مشوي الدقي" when that one is matched and the other wasn't (lists matched by hand before
+ * delivery codes followed their branch). Only when the place's matched lists agree on one branch.
+ */
+export function withPlaceBranches<T extends { listId: string; name: string; branchId: string | null }>(lists: T[]): T[] {
+  const byPlace = new Map<string, Set<string>>();
+  for (const l of lists) {
+    if (!l.branchId) continue;
+    const place = placeOf(l.name);
+    byPlace.set(place, (byPlace.get(place) ?? new Set()).add(l.branchId));
+  }
+  return lists.map((l) => {
+    if (l.branchId) return l;
+    const found = byPlace.get(placeOf(l.name));
+    return found?.size === 1 ? { ...l, branchId: [...found][0]! } : l;
+  });
+}
+
+/** Why a saved price isn't in the exported file: no price list for that branch and channel, no POS code, no row for it in the list, or no cell. */
+export type UnmatchedReason = "no_list" | "no_code" | "not_in_list" | "not_written";
+export interface UnmatchedPrice {
+  branchId: string;
+  branch: { en: string; ar: string };
+  channel: string;
+  productId: string;
+  optionId: string;
+  dish: { en: string; ar: string };
+  option?: { en: string; ar: string };
+  price: number;
+  reason: UnmatchedReason;
+}
+
+/**
+ * Saved delivery prices and branch prices that the export couldn't put in the file. Dine-in branch
+ * prices only count for dishes the POS knows; delivery prices always do, since the Delivery prices
+ * page exists to fill the POS file.
+ */
+async function unmatchedPrices(
+  db: Db,
+  x: {
+    branchRows: (typeof branches.$inferSelect)[];
+    covered: Map<string, PosPriceChange | null>;
+    skipped: Set<string>;
+    channel: [string, number][];
+    overrides: [string, number | null][];
+    hasList: (branchId: string, channel: string) => boolean;
+    coded: Set<string>;
+    part?: string;
+  },
+): Promise<UnmatchedPrice[]> {
+  // A Foodics export writes one file at a time; only its products file holds dish prices.
+  if (x.part && x.part !== "products") return [];
+  const wanted: { branchId: string; channel: string; productId: string; optionId: string; price: number }[] = [];
+  for (const [k, price] of x.channel) {
+    const [branchId, channel, productId, optionId] = k.split("/") as [string, string, string, string];
+    wanted.push({ branchId, channel, productId, optionId, price });
+  }
+  for (const [k, price] of x.overrides) {
+    if (price === null) continue;
+    const [branchId, productId] = k.split("/") as [string, string];
+    if (x.coded.has(`${productId}/`)) wanted.push({ branchId, channel: DINE_IN, productId, optionId: "", price });
+  }
+  const out: Omit<UnmatchedPrice, "branch" | "dish" | "option">[] = [];
+  for (const w of wanted) {
+    const key = `${w.branchId}/${w.channel}/${w.productId}/${w.optionId}`;
+    if (x.covered.has(key)) {
+      const ch = x.covered.get(key);
+      if (ch && x.skipped.has(`${ch.listId}/${ch.itemCode}`)) out.push({ ...w, reason: "not_written" });
+      continue;
+    }
+    const reason: UnmatchedReason = !x.hasList(w.branchId, w.channel) ? "no_list" : !x.coded.has(`${w.productId}/${w.optionId}`) ? "no_code" : "not_in_list";
+    out.push({ ...w, reason });
+  }
+  if (!out.length) return [];
+  const productIds = [...new Set(out.map((o) => o.productId))];
+  const optionIds = [...new Set(out.map((o) => o.optionId).filter(Boolean))];
+  const names = new Map((await db.select({ id: products.id, en: products.nameEn, ar: products.nameAr, archived: products.archivedAt }).from(products).where(inArray(products.id, productIds))).map((r) => [r.id, r]));
+  const optNames = new Map(optionIds.length ? (await db.select({ id: options.id, en: options.nameEn, ar: options.nameAr }).from(options).where(inArray(options.id, optionIds))).map((r) => [r.id, r]) : []);
+  const branchOf = new Map(x.branchRows.map((b) => [b.id, b]));
+  return out
+    .filter((o) => names.has(o.productId) && !names.get(o.productId)!.archived && (!o.optionId || optNames.has(o.optionId)))
+    .map((o) => {
+      const b = branchOf.get(o.branchId)!;
+      const d = names.get(o.productId)!;
+      const opt = o.optionId ? optNames.get(o.optionId) : undefined;
+      return { ...o, branch: { en: b.nameEn, ar: b.nameAr }, dish: { en: d.en, ar: d.ar }, ...(opt ? { option: { en: opt.en, ar: opt.ar } } : {}) };
+    })
+    .sort((a, b) => a.branch.en.localeCompare(b.branch.en) || a.channel.localeCompare(b.channel) || a.dish.ar.localeCompare(b.dish.ar));
 }

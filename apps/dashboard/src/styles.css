@@ -1230,6 +1230,10 @@ body.switching-lang .shell, body.switching-lang .auth { pointer-events: none; }
 .lang-thumb { position: absolute; z-index: 0; inset-block: 2px; left: 2px; width: calc(50% - 2px); border-radius: 999px; background: var(--raised); box-shadow: var(--lift); transition: transform 0.55s cubic-bezier(.65, 0, .35, 1); }
 .lang-switch[data-lang="ar"] .lang-thumb { transform: translateX(100%); }
 @media (prefers-reduced-motion: reduce) { .lang-thumb { transition: none; } }
+
+/* Export: saved prices the POS file has no place for. */
+.unmatched-prices { margin: 6px 0 0; padding-inline-start: 18px; }
+.unmatched-prices li + li { margin-top: 4px; }
 .auth-card > .lang-switch { align-self: flex-end; }
 /* The English second line under an Arabic name keeps the right edge of its cell. */
 [dir="rtl"] .item-ar[lang="en"], [dir="rtl"] .drawer-ar[lang="en"] { text-align: right; font-family: var(--font-ui); }

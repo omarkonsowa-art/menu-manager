@@ -3,7 +3,8 @@ import { useParams } from "react-router";
 import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { Select } from "../Select";
-import { Notice } from "../ui";
+import { Notice, useLoad } from "../ui";
+import { get } from "../api";
 import { nm, t, tn } from "../i18n";
 
 type Format = "excel" | "deyafa" | "foodics";
@@ -15,6 +16,48 @@ const REASONS: Record<string, string> = {
   same: "Every price in the file already matches the catalog, so the file is unchanged.",
   not_written: "The changed prices have no place in the file, so it is unchanged.",
 };
+
+/** A saved price the POS file has no cell for (GET /pos/:provider/export/check). */
+interface Unmatched {
+  branchId: string;
+  branch: { en: string; ar: string };
+  channel: string;
+  productId: string;
+  optionId: string;
+  dish: { en: string; ar: string };
+  option?: { en: string; ar: string };
+  price: number;
+  reason: "no_list" | "no_code" | "not_in_list" | "not_written";
+}
+
+const CHANNEL_LABEL: Record<string, string> = { dine_in: "Dine-in branch price", talabat: "Talabat", breadfast: "Breadfast", careem: "Careem", mrsool: "Mrsool" };
+const UNMATCHED_WHY: Record<Unmatched["reason"], string> = {
+  no_list: "The file has no price list for this branch and channel. Import the file again and match the list to the branch.",
+  no_code: "The dish isn't linked to an item in the file. Link it on the Import page or fill in its POS reference.",
+  not_in_list: "The item isn't in this branch's price list in the file. Add it in the POS, then import the file again.",
+  not_written: "The file has no price cell for it.",
+};
+const loc = (x: { en: string; ar: string }) => nm({ nameEn: x.en, nameAr: x.ar });
+
+/** Saved prices that won't be in the downloaded file, each with why and what to do. */
+function UnmatchedPrices({ rows }: { rows: Unmatched[] }) {
+  return (
+    <Notice kind="warning">
+      <strong>{tn(rows.length, "{n} saved price can't go into the file:", "{n} saved prices can't go into the file:")}</strong>
+      <ul className="unmatched-prices">
+        {rows.slice(0, 50).map((r) => (
+          <li key={`${r.branchId}/${r.channel}/${r.productId}/${r.optionId}`}>
+            {loc(r.branch)} · {CHANNEL_LABEL[r.channel] ? t(CHANNEL_LABEL[r.channel]!) : r.channel} · {loc(r.dish)}
+            {r.option && ` (${loc(r.option)})`} · {(r.price / 100).toLocaleString("en", { maximumFractionDigits: 2 })}
+            <br />
+            <small className="muted">{t(UNMATCHED_WHY[r.reason])}</small>
+          </li>
+        ))}
+      </ul>
+      {rows.length > 50 && <small className="muted">{t("And {n} more.", { n: rows.length - 50 })}</small>}
+    </Notice>
+  );
+}
 
 /** The file name the server gave, from Content-Disposition (filename* first: it keeps Arabic names). */
 function fileNameOf(res: Response, fallback: string) {
@@ -38,6 +81,13 @@ export function Export() {
   const id = encodeURIComponent(brandId!);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ kind: "success" | "info" | "error"; text: string } | null>(null);
+
+  // Saved branch and delivery prices the POS file has no place for, named before anyone downloads.
+  const posFormat = format === "deyafa" || format === "foodics" ? format : null;
+  const unmatched = useLoad(
+    () => (posFormat && pos ? get<{ unmatched: Unmatched[] }>(`/pos/${posFormat}/export/check?brandId=${id}`).catch(() => ({ unmatched: [] })) : Promise.resolve({ unmatched: [] as Unmatched[] })),
+    [posFormat, id, pos],
+  );
 
   /** Download a POS file, then say how many prices went in, or why none did. */
   const download = async (url: string) => {
@@ -63,6 +113,7 @@ export function Export() {
           ? { kind: "success", text: tn(changed, "{n} price written into the file.", "{n} prices written into the file.") }
           : { kind: "info", text: reason && REASONS[reason] ? t(REASONS[reason]!) : t("No price changed, so the file is unchanged.") },
       );
+      void unmatched.reload();
     } catch (e) {
       setDone({ kind: "error", text: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -131,6 +182,7 @@ export function Export() {
           </>
         )}
         {done && format !== "excel" && <Notice kind={done.kind}>{done.text}</Notice>}
+        {posFormat && !!unmatched.data?.unmatched.length && <UnmatchedPrices rows={unmatched.data.unmatched} />}
         {format === "excel" && (
           <>
             <p className="muted">{t("Every dish of the master catalog with its sections, descriptions, master price and options, in the same columns as the import template. Edit it and import it back on the Import page.")}</p>
