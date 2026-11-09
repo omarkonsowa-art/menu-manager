@@ -171,6 +171,8 @@ export function menuAt(snap: MenuSnapshot, at: Date): MenuNow {
 /** Storage keys shared by the publisher (API) and the reader (guest worker). */
 export const keys = {
   qr: (token: string) => `qr:${token}`,
+  /** The table a table QR code is on ("5", "Terrace 2"), so the guest's Order can show it. Absent for whole-branch codes. */
+  qrTable: (token: string) => `qrtable:${token}`,
   live: (branchId: string) => `live:${branchId}`,
   /** Set while the platform has suspended the branch's organization and taken its menus offline. */
   hidden: (branchId: string) => `hidden:${branchId}`,

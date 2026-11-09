@@ -77,6 +77,8 @@ export async function publishBranch(db: Db, store: MenuStore, branchId: string, 
   for (const q of qrs) {
     if (q.active) await store.kv.put(keys.qr(q.token), branchId);
     else await store.kv.delete(keys.qr(q.token));
+    if (q.active && q.table) await store.kv.put(keys.qrTable(q.token), q.table);
+    else await store.kv.delete(keys.qrTable(q.token));
   }
 
   await syncPicker(db, store, source.brand.id);

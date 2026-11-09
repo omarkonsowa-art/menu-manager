@@ -56,7 +56,7 @@ const $$ = <T extends Element = HTMLElement>(s: string, root: ParentNode = docum
 const root = document.documentElement;
 root.classList.add("js");
 
-const meta: { branchId: string; publicationId: string; qrId: string } = JSON.parse($("#menu-meta").textContent!);
+const meta: { branchId: string; publicationId: string; qrId: string; table?: string } = JSON.parse($("#menu-meta").textContent!);
 let unavailable: string[] = (JSON.parse($("#menu-unavailable").textContent!) as string[]).map(normalizeQuery);
 /**
  * Both languages of the menu, fetched right after the page shows so the first paint stays
@@ -716,7 +716,7 @@ function openOrder(confirming = false, again = false) {
   const sheet = openSheet(
     `<div class="grab"></div>
 <div class="sheet-head"><h2>${PAD()}${ui.order}</h2><button type="button" class="x" data-close aria-label="${ui.close}">✕</button></div>
-<div class="check"><div class="check-head"><strong>${esc(pick(data.brand.name, lang))}</strong><span>${ui.table}</span></div>${order.length ? rows : emptyHTML()}
+<div class="check"><div class="check-head"><strong>${esc(pick(data.brand.name, lang))}</strong>${meta.table ? `<span>${esc(/^(table|طاولة)/i.test(meta.table) ? meta.table : ui.table(meta.table))}</span>` : ""}</div>${order.length ? rows : emptyHTML()}
 <div class="est"><span>${ui.estimate}</span><strong>${esc(money(orderTotal()))}</strong></div>
 <p class="hint" style="text-align:start;margin:4px 0 6px">${ui.estimateNote}</p></div>
 <div class="order-foot">${foot}</div>`,

@@ -33,6 +33,8 @@ const HUMP = `<svg class="hump" viewBox="0 0 112 30" aria-hidden="true"><path d=
 export interface RenderOptions {
   /** Load the analytics collector and show the privacy link. Off until the privacy notice is approved. */
   analytics?: boolean;
+  /** The table the scanned code is on, shown on the guest's Order for the waiter. */
+  table?: string | null;
   /**
    * Draw for a dashboard preview frame, which has no guest worker behind it: the script reads the
    * menu data from the page itself, photos and the logo load from the guest site, and the
@@ -116,7 +118,7 @@ ${linksHTML(data) ? `<section class="info" id="links">${linksHTML(data)}</sectio
 </div>
 <nav class="tabbar" id="tabbar" dir="ltr" hidden><div class="bar"><div class="side"></div>${HUMP}<div class="side"></div></div>${tabNote(data)}<div class="safe"></div><button type="button" class="orderbtn" id="orderbtn" aria-label="${ui.order}">${PAD()}</button></nav>
 <div class="scrim" id="scrim" hidden></div>
-<script type="application/json" id="menu-meta">${scriptJson({ publicationId: snap.publicationId, branchId: snap.branch.id, brandId: snap.brand.id, qrId: token })}</script>
+<script type="application/json" id="menu-meta">${scriptJson({ publicationId: snap.publicationId, branchId: snap.branch.id, brandId: snap.brand.id, qrId: token, ...(opts.table ? { table: opts.table } : {}) })}</script>
 <script type="application/json" id="menu-schedule">${scriptJson({ ...scheduleMeta(view), expires: menuExpiry(snap, at).toISOString() })}</script>
 <script type="application/json" id="menu-unavailable">${scriptJson(view.unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase()))}</script>
 <script>${CLIENT_JS}</script>

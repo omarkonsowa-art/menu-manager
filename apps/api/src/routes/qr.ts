@@ -45,6 +45,8 @@ export function registerQrRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   const sync = async (q: { token: string; branchId: string; active: boolean; table: string | null }, brandId: string, before?: { table: string | null }) => {
     if (q.active) await store.kv.put(keys.qr(q.token), q.branchId);
     else await store.kv.delete(keys.qr(q.token));
+    if (q.active && q.table) await store.kv.put(keys.qrTable(q.token), q.table);
+    else await store.kv.delete(keys.qrTable(q.token));
     if (q.table === null || before?.table === null) await syncPicker(db, store, brandId);
   };
 
