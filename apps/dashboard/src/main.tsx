@@ -1,6 +1,7 @@
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { ConfirmProvider } from "./Confirm";
+import { installDialogFocus } from "./dialogFocus";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { SessionProvider, useSession } from "./session";
 import { ConsoleShell, RestaurantShell, useOrg } from "./Shell";
@@ -207,6 +208,7 @@ document.addEventListener("click", (e) => {
 
 if (isDispatchHost()) document.title = "Crumb Dispatch";
 
+installDialogFocus();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {/* Everything below is drawn again in the chosen language when it changes. */}
