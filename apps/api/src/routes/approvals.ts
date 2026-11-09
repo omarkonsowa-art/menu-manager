@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { and, asc, desc, eq, gt, inArray, ne, notInArray } from "drizzle-orm";
-import { missingTexts } from "@menu/core";
+import { keys, missingTexts } from "@menu/core";
 import { schema } from "@menu/db";
 import { branchTarget, brandTarget, can, demand, loadGrants, reaches, type Principal } from "../auth/access";
 import type { Capability } from "../auth/capabilities";
@@ -268,8 +268,57 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { swee
         409,
       );
     }
-    const results = [];
-    for (const { t, plan } of plans) results.push({ branchId: t.branchId, ...(await executePublish(p, t, plan)) });
+    // All or nothing, also when publishing itself fails part way (storage or database down): every
+    // branch this batch already put live goes back to what guests saw before, and the answer names
+    // the branch that failed. What each branch showed before, to put back:
+    const before = new Map<string, { id: string; snapshotKey: string } | null>();
+    for (const { t } of plans) {
+      const live = await livePublication(db, t.branchId);
+      before.set(t.branchId, live ? { id: live.id, snapshotKey: live.snapshotKey } : null);
+    }
+    const results: ({ branchId: string; approvalRequestId?: string } & PublishResult)[] = [];
+    try {
+      // Nobody is told a branch went live until every branch has.
+      for (const { t, plan } of plans) results.push({ branchId: t.branchId, ...(await executePlan(db, store, p, t, plan)) });
+    } catch (e) {
+      const failed = plans[results.length]!.t;
+      // The failed branch too: it may have got as far as pointing guests at its new menu.
+      const touched = [...results.filter((r) => !r.unchanged).map((r) => r.branchId), failed.branchId];
+      const reverted: string[] = [];
+      // Branches whose putting back failed too (the same outage): named, so someone checks them.
+      const stuck: string[] = [];
+      for (const branchId of touched) {
+        const prev = before.get(branchId) ?? null;
+        try {
+          if (prev) await store.kv.put(keys.live(branchId), prev.snapshotKey);
+          else await store.kv.delete(keys.live(branchId));
+          await db.update(branches).set({ livePublicationId: prev?.id ?? null }).where(eq(branches.id, branchId));
+          const r = results.find((x) => x.branchId === branchId);
+          // Its approval can be used again for the retry.
+          if (r?.approvalRequestId) await db.update(approvalRequests).set({ status: "approved" }).where(eq(approvalRequests.id, r.approvalRequestId));
+          if (branchId !== failed.branchId) reverted.push(await branchName(branchId));
+          await audit(db, { ...actorOf(p), action: "publish.reverted", entity: "branch", entityId: branchId, after: { restoredPublicationId: prev?.id ?? null, failedBranchId: failed.branchId } });
+        } catch (again) {
+          console.error(`Putting ${branchId} back after a failed batch publish failed: ${again instanceof Error ? again.message : String(again)}`);
+          stuck.push(await branchName(branchId).catch(() => branchId));
+        }
+      }
+      const name = await branchName(failed.branchId);
+      const message = e instanceof Error ? e.message : String(e);
+      console.error(`Publishing ${failed.branchId} failed in a batch of ${plans.length}: ${message}`);
+      return c.json(
+        {
+          error: stuck.length
+            ? `Publishing ${name} failed, and ${stuck.join(", ")} couldn't be put back to what guests saw before. Open each branch's Publishing History to check what guests see, then publish again.`
+            : `Publishing ${name} failed, so nothing was published${reverted.length ? `: ${reverted.join(", ")} went back to what guests saw before` : ""}. Drafts are kept. Try again; if it fails again, publish ${name} on its own to see why.`,
+          failed: { branchId: failed.branchId, name, message },
+          reverted,
+          stuck,
+        },
+        500,
+      );
+    }
+    for (const [i, { t, plan }] of plans.entries()) await announcePublished(p, t, results[i]!, plan.mode === "approved" ? { requestedBy: plan.match.requestedBy } : {});
     return c.json({ results });
   });
 
