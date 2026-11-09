@@ -438,8 +438,8 @@ export const importJobs = pgTable("import_jobs", {
   id: id(),
   brandId: text("brand_id").notNull().references(() => brands.id),
   fileName: text("file_name").notNull(),
-  /** failed: the AI extraction gave up (the attempts it made are still costed here). */
-  status: text("status", { enum: ["previewed", "accepted", "discarded", "failed"] }).notNull(),
+  /** failed: the AI extraction gave up (the attempts it made are still costed here). undone: accepted, then undone (preview.applied says what it changed). */
+  status: text("status", { enum: ["previewed", "accepted", "discarded", "failed", "undone"] }).notNull(),
   preview: jsonb("preview").notNull(),
   /**
    * xlsx, ai for PDFs and photos read by Claude, deyafa for a Deyafa POS menu export (.xls), or
