@@ -92,6 +92,8 @@ export function ItemDrawer({ product, sections, onClose, onSaved, onChangedInPla
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      // Escape in an open picker in the drawer (a select, a colour picker) closes only that picker.
+      if (e.defaultPrevented || document.querySelector('.drawer [aria-haspopup][aria-expanded="true"]')) return;
       if (e.key === "Escape" && !dialog) void close();
     };
     document.addEventListener("keydown", key);

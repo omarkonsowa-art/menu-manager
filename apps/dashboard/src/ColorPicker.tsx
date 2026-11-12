@@ -61,6 +61,7 @@ export function ColorField({ value, onChange, label, onOpen, swatches }: { value
         type="button"
         className={`color-chip${open ? " open" : ""}`}
         aria-label={t("{name}: {hex}", { name: label, hex })}
+        aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {
           if (!open) onOpen?.();
