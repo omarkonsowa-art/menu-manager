@@ -326,8 +326,8 @@ interface Applied {
   createdCategories: string[];
   products: { id: string; before: FieldValues }[];
   categories: { id: string; before: { nameEn: string; nameAr: string } }[];
-  /** Every placement the touched sections had before. */
-  placements: { categoryIds: string[]; before: { categoryId: string; productId: string; sort: number }[] };
+  /** Every placement the touched sections had before, and right after the import (missing on older jobs). */
+  placements: { categoryIds: string[]; before: { categoryId: string; productId: string; sort: number }[]; after?: { categoryId: string; productId: string; sort: number }[] };
   groups: { inserted: string[]; updated: GroupRow[]; deleted: GroupRow[] };
   options: { inserted: string[]; updated: OptionRow[]; deleted: OptionRow[] };
   /** Branch prices and availability of options the import removed (they go with the option). */
@@ -416,6 +416,8 @@ export async function acceptImport(db: Db, jobId: string, by: AuditActor, opts: 
     for (const r of ops.placeRemove) await tx.delete(placements).where(and(eq(placements.categoryId, r.categoryId), eq(placements.productId, r.productId)));
     for (const s of ops.placeSort) await tx.update(placements).set({ sort: s.sort }).where(and(eq(placements.categoryId, s.categoryId), eq(placements.productId, s.productId)));
     if (ops.placeAdd.length) await tx.insert(placements).values(ops.placeAdd);
+    // What the touched sections hold now, so undo can tell whether someone changed them since.
+    if (touchedCats.length) applied.placements.after = placementRows(await tx.select().from(placements).where(inArray(placements.categoryId, touchedCats)));
 
     applied.at = new Date().toISOString();
     const result: AcceptResult = {
@@ -435,6 +437,8 @@ export async function acceptImport(db: Db, jobId: string, by: AuditActor, opts: 
     return result;
   });
 }
+
+const placementRows = (rows: { categoryId: string; productId: string; sort: number }[]) => rows.map((p) => ({ categoryId: p.categoryId, productId: p.productId, sort: p.sort }));
 
 /**
  * Undo one accepted import: put back exactly what it changed (dishes, sections, placements and
@@ -459,6 +463,21 @@ export async function undoImport(db: Db, jobId: string, by: AuditActor): Promise
     if (edited.length)
       throw new HTTPException(409, { message: `These dishes were edited after the import, so it can't be undone without losing that work: ${edited.map((p) => p.nameEn).join(", ")}.` });
 
+    // Sections whose dishes or order changed after the import (a dish added or taken out, a reorder):
+    // putting their placements back would quietly undo that work too.
+    if (applied.placements.after && applied.placements.categoryIds.length) {
+      const now = placementRows(await tx.select().from(placements).where(inArray(placements.categoryId, applied.placements.categoryIds)));
+      const key = (p: { categoryId: string; productId: string; sort: number }) => `${p.productId}:${p.sort}`;
+      const changed = applied.placements.categoryIds.filter((id) => {
+        const a = applied.placements.after!.filter((p) => p.categoryId === id).map(key).sort().join();
+        const b = now.filter((p) => p.categoryId === id).map(key).sort().join();
+        return a !== b;
+      });
+      if (changed.length) {
+        const names = (await tx.select({ nameEn: categories.nameEn, nameAr: categories.nameAr }).from(categories).where(inArray(categories.id, changed))).map((c) => c.nameEn || c.nameAr);
+        throw new HTTPException(409, { message: `These sections were changed after the import, so it can't be undone without losing that work: ${names.join(", ")}.` });
+      }
+    }
     // Placements of the touched sections go back to exactly what they were.
     if (applied.placements.categoryIds.length) {
       await tx.delete(placements).where(inArray(placements.categoryId, applied.placements.categoryIds));

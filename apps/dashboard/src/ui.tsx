@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "./api";
-import { locale, t, tr } from "./i18n";
+import { locale, t, tr, trLine } from "./i18n";
 
 /**
  * Load data for a screen, with loading and error state, and a way to reload after a change. When
@@ -49,7 +49,8 @@ export function useAction() {
     try {
       return await fn();
     } catch (e) {
-      setError(tr(e instanceof ApiError || e instanceof Error ? e.message : String(e)));
+      // Whole server lines with names in them ("These sections were changed …: Grills") read in Arabic too.
+      setError(trLine(e instanceof ApiError || e instanceof Error ? e.message : String(e)));
       return undefined;
     } finally {
       setBusy(false);

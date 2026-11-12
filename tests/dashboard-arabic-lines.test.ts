@@ -6,6 +6,9 @@ import { arLine } from "../apps/dashboard/src/i18n/lines";
  * warnings) read in Arabic in the Arabic dashboard. One sample of each kind the server writes.
  */
 const SAMPLES = [
+  "These dishes were edited after the import, so it can't be undone without losing that work: Lamb Chops.",
+  "These sections were changed after the import, so it can't be undone without losing that work: Grills, Sides.",
+  "A later import changed this catalog. Undo that one first.",
   "Lamb Chops: added to the menu at 270",
   "Lamb Chops: removed from the menu",
   "Lamb Chops: master price 270 → 299.50",
