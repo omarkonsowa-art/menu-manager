@@ -153,7 +153,7 @@ export function RestaurantShell() {
           <span className="brand-mark">{t("Menu Manager")}</span>
           {brand && (
             <nav className="scopebar" aria-label={t("What you are editing")}>
-              <Popover label={<>{nm(brand)}<Glyph name="chevron" /></>} className="scope-btn" title={t("Brand: {name}. Change brand", { name: nm(brand) })}>
+              <Popover label={<><span className="scope-name">{nm(brand)}</span><Glyph name="chevron" /></>} className="scope-btn" title={t("Brand: {name}. Change brand", { name: nm(brand) })}>
                 {(close) => (
                   <div role="menu">
                     <p className="eyebrow menu-heading">{t("Brand")}</p>
@@ -166,7 +166,7 @@ export function RestaurantShell() {
                 )}
               </Popover>
               <span className="scope-sep" aria-hidden>/</span>
-              <Popover label={<>{scopeName}<Glyph name="chevron" /></>} className={`scope-btn scope-${scope}`} title={t("Editing: {name}. Change", { name: scopeName ?? "" })} panelClass="scope-panel">
+              <Popover label={<><span className="scope-name">{scopeName}</span><Glyph name="chevron" /></>} className={`scope-btn scope-${scope}`} title={t("Editing: {name}. Change", { name: scopeName ?? "" })} panelClass="scope-panel">
                 {(close) => <ScopePicker brandName={nm(brand)} branches={brandBranches} current={scope === "branch" ? branchId ?? null : scope === "master" ? null : undefined} onPick={(id) => { close(); switchScope(id); }} />}
               </Popover>
             </nav>
