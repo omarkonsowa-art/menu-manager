@@ -35,6 +35,9 @@ export function PublishAll() {
   /** What happened to each branch in the last publish, listed under the result. */
   const [outcome, setOutcome] = useState<{ branchId: string; text: string }[]>([]);
   const [confirming, setConfirming] = useState(false);
+  /** Staging only: the server offers a publish that fails on purpose, to check nothing stays half published. */
+  const failureTest = useLoad(() => api<{ available: boolean }>("GET", "/publish/failure-test").catch(() => ({ available: false })), []);
+  const [failOnPurpose, setFailOnPurpose] = useState(false);
   const { busy, error, setError, run } = useAction();
 
   const data = pending.data;
@@ -50,7 +53,7 @@ export function PublishAll() {
     setOutcome([]);
     setError(null);
     try {
-      const r = await api<PublishResults>("POST", `/brands/${brandId}/publish`, { branchIds: selected });
+      const r = await api<PublishResults>("POST", `/brands/${brandId}/publish`, { branchIds: selected, ...(failOnPurpose ? { failureTest: true } : {}) });
       const fresh = r.results.filter((x) => !x.unchanged);
       setOutcome(r.results.map((x) => ({ branchId: x.branchId, text: x.unchanged ? t("Nothing new: guests already see this menu") : t("Published") })));
       setResult(
@@ -66,7 +69,22 @@ export function PublishAll() {
       if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body.blocked)) {
         setBlocked(e.body.blocked as Blocked[]);
         setError(t("Nothing was published, so no branch was left half done. Sort out these branches or leave them out, then publish again."));
+      } else if (e instanceof ApiError && e.status === 500 && e.body.failed) {
+        // Publishing failed part way and the server put the branches back: said in the dashboard's language.
+        const body = e.body as { failed: { branchId: string }; revertedIds?: string[]; stuck?: string[] };
+        const branch = nameOf(body.failed.branchId);
+        setError(
+          body.stuck?.length
+            ? t("Publishing {branch} failed, and {stuck} couldn't be put back to what guests saw before. Open each branch's Publishing History to check what guests see, then publish again.", { branch, stuck: body.stuck.join(t(", ")) })
+            : body.revertedIds?.length
+              ? t("Publishing {branch} failed, so nothing was published: {reverted} went back to what guests saw before. Drafts are kept. Try again; if it fails again, publish {branch} on its own to see why.", { branch, reverted: body.revertedIds.map(nameOf).join(t(", ")) })
+              : t("Publishing {branch} failed, so nothing was published. Drafts are kept. Try again; if it fails again, publish {branch} on its own to see why.", { branch }),
+        );
       } else setError(e instanceof Error ? e.message : String(e));
+      // What guests see now, after the branches were put back.
+      if (e instanceof ApiError && e.status === 500) await pending.reload();
+    } finally {
+      setFailOnPurpose(false);
     }
   };
 
@@ -222,6 +240,12 @@ export function PublishAll() {
                   );
                 })}
               </ul>
+              {failureTest.data?.available && selected.length > 1 && (
+                <label className="check">
+                  <input type="checkbox" checked={failOnPurpose} disabled={busy} onChange={(e) => setFailOnPurpose(e.target.checked)} />
+                  {t("Staging test: make the last branch fail after it goes live, to check that every branch goes back to what guests saw before")}
+                </label>
+              )}
               <p className="muted small" role="status">
                 {busy
                   ? tn(selected.length, "Publishing {n} branch. Keep this page open; it can take up to a minute.", "Publishing {n} branches together. Keep this page open; it can take up to a minute.")

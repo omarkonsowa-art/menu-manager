@@ -34,6 +34,9 @@ MENUS_SERVED_DATASET = "menus_served_staging"
 # Crumb Dispatch test mode: made-up orders and drivers on the console. Staging only: never set it for
 # production (the API also refuses it on production addresses).
 DISPATCH_TEST_MODE = "on"
+# Multi-branch Publishing offers "make the last branch fail on purpose", to check on staging that a
+# failure part way leaves nothing published. Staging only (the API also refuses it on production).
+PUBLISH_FAILURE_TEST = "on"
 
 # Crumb Dispatch live updates (apps/dispatch-live): deploy it before this Worker.
 [[env.staging.services]]

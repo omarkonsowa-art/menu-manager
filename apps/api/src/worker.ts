@@ -11,7 +11,7 @@ import { mailerFromEnv } from "./email/mailer";
 import { aiImportFromEnv } from "./ai-import";
 import { usageSourcesFromEnv } from "./ops-usage";
 import { mapsFromEnv } from "./dispatch-maps";
-import { testModeOn } from "./dispatch-test-data";
+import { stagingFlagOn, testModeOn } from "./dispatch-test-data";
 import { liveUpdatesFrom } from "./live";
 import { runUptimeCheck, UPTIME_EVERY_MINUTES } from "./uptime";
 import type { MenuStore } from "./store";
@@ -40,6 +40,8 @@ export interface Env {
   INTERNAL_TOKEN?: string;
   /** "on" turns on Crumb Dispatch test mode (staging only; never on a production address). */
   DISPATCH_TEST_MODE?: string;
+  /** "on" lets a multi-branch publish fail on purpose, to test putting branches back (staging only). */
+  PUBLISH_FAILURE_TEST?: string;
   /** Crumb Dispatch live updates (apps/dispatch-live), a service binding. */
   DISPATCH_LIVE?: Fetcher;
   [key: string]: unknown;
@@ -82,6 +84,7 @@ export default {
         maps: mapsFromEnv(strings(env)),
         live: env.DISPATCH_LIVE ? liveUpdatesFrom(env.DISPATCH_LIVE) : undefined,
         dispatchTestMode: testModeOn(env),
+        publishFailureTest: stagingFlagOn(env.PUBLISH_FAILURE_TEST, env.APP_BASE_URL),
       });
       return Promise.resolve(api.fetch(request, env, ctx));
     });
