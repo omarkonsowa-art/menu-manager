@@ -252,6 +252,25 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { swee
       demand(p, "publish", t);
       plans.push({ t, plan: await planPublish(p, t) });
     }
+    // What the person confirmed: each branch's draft (and live version) as the confirmation showed it.
+    // A draft changed or published from another tab since then means the confirmation is out of date,
+    // so nothing goes out and the page shows the current changes to confirm again.
+    const { expect: seen } = await c.req.json<{ expect?: Record<string, { changeHash?: string; livePublicationId?: string | null }> }>().catch(() => ({}) as { expect?: undefined });
+    if (seen) {
+      const changed = plans.filter(({ t, plan }) => {
+        const was = seen[t.branchId];
+        return !was || was.changeHash !== plan.hash || (was.livePublicationId ?? null) !== (plan.live?.id ?? null);
+      });
+      if (changed.length) {
+        return c.json(
+          {
+            error: "Some drafts changed since you opened this. Nothing was published.",
+            changed: await Promise.all(changed.map(async ({ t }) => ({ branchId: t.branchId, name: await branchName(t.branchId) }))),
+          },
+          409,
+        );
+      }
+    }
     const blocked = plans.filter(({ plan }) => plan.mode === "blocked" || plan.mode === "problems");
     if (blocked.length) {
       return c.json(
