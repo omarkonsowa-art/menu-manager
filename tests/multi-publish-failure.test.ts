@@ -131,3 +131,59 @@ describe("publishing several branches when one fails part way", () => {
     expect(b1.db).toBe(b1.guest);
   });
 });
+
+describe("the staging failure switch", () => {
+  let testApi: ReturnType<typeof createApi>;
+  const rawTest = async (path: string, body: unknown, on = testApi) =>
+    on.request(`/api${path}`, { method: path.endsWith("failure-test") ? "GET" : "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, ...(path.endsWith("failure-test") ? {} : { body: JSON.stringify(body) }) });
+
+  beforeAll(() => {
+    testApi = createApi({ db: dbHandle.db, store, guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", publishFailureTest: true });
+  });
+
+  it("is only offered where it is switched on", async () => {
+    expect(await (await rawTest("/publish/failure-test", null)).json()).toEqual({ available: true });
+    expect(await (await rawTest("/publish/failure-test", null, api)).json()).toEqual({ available: false });
+  });
+
+  it("puts every branch back, the last one too, after it went live and then failed", async () => {
+    await editBoth(70);
+    const [a0, b0] = [await live(seed.branchA.id), await live(seed.branchB.id)];
+    const sent = mailer.sent.length;
+    const res = await rawTest(`/brands/${seed.brandId}/publish`, { branchIds: [seed.branchA.id, seed.branchB.id], failureTest: true });
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { error: string; failed: { branchId: string; message: string }; reverted: string[]; stuck: string[] };
+    expect(body.failed.branchId).toBe(seed.branchB.id);
+    expect(body.failed.message).toContain("on purpose");
+    expect(body.reverted).toEqual([expect.stringContaining("Test Branch A")]);
+    expect(body.stuck).toEqual([]);
+    expect((body as unknown as { revertedIds: string[] }).revertedIds).toEqual([seed.branchA.id]);
+    // Database, KV pointer and the guest menu all show what they did before, for both branches.
+    expect(await live(seed.branchA.id)).toEqual(a0);
+    expect(await live(seed.branchB.id)).toEqual(b0);
+    // Nobody was told a branch went live, and both drafts still wait.
+    expect(mailer.sent.length).toBe(sent);
+    for (const b of [seed.branchA, seed.branchB]) expect((await owner<{ changes: unknown[] }>("GET", `/branches/${b.id}/changes`)).changes.length).toBeGreaterThan(0);
+    // Each branch's activity log records the putting back.
+    const reverts = await dbHandle.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "publish.reverted"));
+    expect(new Set(reverts.filter((r) => (r.after as { failedBranchId?: string })?.failedBranchId === seed.branchB.id).map((r) => r.entityId))).toEqual(new Set([seed.branchA.id, seed.branchB.id]));
+  });
+
+  it("ignores the switch where it is off, and the retry publishes both", async () => {
+    const [a0, b0] = [await live(seed.branchA.id), await live(seed.branchB.id)];
+    const res = await raw(`/brands/${seed.brandId}/publish`, { branchIds: [seed.branchA.id, seed.branchB.id], failureTest: true });
+    expect(res.status).toBe(200);
+    const [a1, b1] = [await live(seed.branchA.id), await live(seed.branchB.id)];
+    expect(a1.guest).not.toBe(a0.guest);
+    expect(b1.guest).not.toBe(b0.guest);
+  });
+});
+
+describe("the staging failure switch's guard", () => {
+  it("stays off on production's address whatever the flag says", async () => {
+    const { stagingFlagOn } = await import("../apps/api/src/dispatch-test-data");
+    expect(stagingFlagOn("on", "https://admin-test.crumblabs.app")).toBe(true);
+    expect(stagingFlagOn("on", "https://admin.crumblabs.app")).toBe(false);
+    expect(stagingFlagOn(undefined, "https://admin-test.crumblabs.app")).toBe(false);
+  });
+});

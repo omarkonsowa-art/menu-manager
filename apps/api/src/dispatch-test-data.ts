@@ -23,10 +23,15 @@ const { coreOrders, coreCustomers, coreAddresses, coreStaff, dispatchDrivers, di
 const PRODUCTION_HOSTS = ["admin.crumblabs.app", "dispatch.crumblabs.app"];
 
 export function testModeOn(env: { DISPATCH_TEST_MODE?: unknown; APP_BASE_URL?: unknown }): boolean {
-  if (env.DISPATCH_TEST_MODE !== "on") return false;
-  if (typeof env.APP_BASE_URL !== "string") return false;
+  return stagingFlagOn(env.DISPATCH_TEST_MODE, env.APP_BASE_URL);
+}
+
+/** A test-only switch: on only when set to "on" and the dashboard address isn't production's. */
+export function stagingFlagOn(flag: unknown, appBaseUrl: unknown): boolean {
+  if (flag !== "on") return false;
+  if (typeof appBaseUrl !== "string") return false;
   try {
-    return !PRODUCTION_HOSTS.includes(new URL(env.APP_BASE_URL).hostname);
+    return !PRODUCTION_HOSTS.includes(new URL(appBaseUrl).hostname);
   } catch {
     return false;
   }

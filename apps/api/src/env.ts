@@ -40,6 +40,11 @@ export interface ApiDeps {
    * testModeOn in dispatch-test-data.ts. Off or missing: its routes don't exist.
    */
   dispatchTestMode?: boolean;
+  /**
+   * Lets a multi-branch publish be told to fail on purpose (body `failureTest: true`), to check on
+   * staging that nothing stays half published. Staging only (PUBLISH_FAILURE_TEST, see stagingFlagOn).
+   */
+  publishFailureTest?: boolean;
   /** Fetches POS photos (Foodics image links) for copying into dish photos. Default: global fetch. */
   photoFetch?: typeof fetch;
 }

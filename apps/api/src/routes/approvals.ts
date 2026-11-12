@@ -244,9 +244,18 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { swee
    * a master price change. Every branch is checked first: if any can't be published by this person,
    * nothing is published and the answer lists what each blocked branch needs.
    */
+  /** Whether the multi-branch publish can be made to fail on purpose here (staging only). */
+  app.get("/publish/failure-test", (c) => {
+    merchant(c);
+    return c.json({ available: !!deps.publishFailureTest });
+  });
+
   app.post("/brands/:brandId/publish", async (c) => {
     const p = merchant(c);
     const chosen = await brandBranches(p, c.req.param("brandId"), c);
+    // Staging test: the last branch goes live, then publishing "fails", so every branch has to be put back.
+    const { failureTest } = await c.req.json<{ failureTest?: boolean }>().catch(() => ({}) as { failureTest?: boolean });
+    const failOnPurpose = !!deps.publishFailureTest && failureTest === true;
     const plans = [];
     for (const t of chosen) {
       demand(p, "publish", t);
@@ -296,14 +305,20 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { swee
       before.set(t.branchId, live ? { id: live.id, snapshotKey: live.snapshotKey } : null);
     }
     const results: ({ branchId: string; approvalRequestId?: string } & PublishResult)[] = [];
+    let at = 0;
     try {
       // Nobody is told a branch went live until every branch has.
-      for (const { t, plan } of plans) results.push({ branchId: t.branchId, ...(await executePlan(db, store, p, t, plan)) });
+      for (; at < plans.length; at++) {
+        const { t, plan } = plans[at]!;
+        results.push({ branchId: t.branchId, ...(await executePlan(db, store, p, t, plan)) });
+        if (failOnPurpose && at === plans.length - 1) throw new Error("Test failure: publishing was stopped on purpose after this branch went live");
+      }
     } catch (e) {
-      const failed = plans[results.length]!.t;
+      const failed = plans[at]!.t;
       // The failed branch too: it may have got as far as pointing guests at its new menu.
-      const touched = [...results.filter((r) => !r.unchanged).map((r) => r.branchId), failed.branchId];
+      const touched = [...new Set([...results.filter((r) => !r.unchanged).map((r) => r.branchId), failed.branchId])];
       const reverted: string[] = [];
+      const revertedIds: string[] = [];
       // Branches whose putting back failed too (the same outage): named, so someone checks them.
       const stuck: string[] = [];
       for (const branchId of touched) {
@@ -315,7 +330,10 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { swee
           const r = results.find((x) => x.branchId === branchId);
           // Its approval can be used again for the retry.
           if (r?.approvalRequestId) await db.update(approvalRequests).set({ status: "approved" }).where(eq(approvalRequests.id, r.approvalRequestId));
-          if (branchId !== failed.branchId) reverted.push(await branchName(branchId));
+          if (branchId !== failed.branchId) {
+            reverted.push(await branchName(branchId));
+            revertedIds.push(branchId);
+          }
           await audit(db, { ...actorOf(p), action: "publish.reverted", entity: "branch", entityId: branchId, after: { restoredPublicationId: prev?.id ?? null, failedBranchId: failed.branchId } });
         } catch (again) {
           console.error(`Putting ${branchId} back after a failed batch publish failed: ${again instanceof Error ? again.message : String(again)}`);
@@ -332,6 +350,7 @@ export function registerApprovalRoutes(app: Hono<AppEnv>, deps: ApiDeps): { swee
             : `Publishing ${name} failed, so nothing was published${reverted.length ? `: ${reverted.join(", ")} went back to what guests saw before` : ""}. Drafts are kept. Try again; if it fails again, publish ${name} on its own to see why.`,
           failed: { branchId: failed.branchId, name, message },
           reverted,
+          revertedIds,
           stuck,
         },
         500,
