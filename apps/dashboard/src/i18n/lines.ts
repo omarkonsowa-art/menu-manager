@@ -138,6 +138,17 @@ const LINES: Rule[] = [
     /^"(.+)" and "(.+)" have the same priority, can run at the same time and change the same prices\. Give one a higher priority\.$/,
     (a, b) => `"${iso(a)}" و"${iso(b)}" لهما نفس الأولوية، ويمكن أن يعملا في نفس الوقت ويغيّرا نفس الأسعار. اجعل أولوية أحدهما أعلى.`,
   ],
+  // Undoing an import
+  [
+    /^These dishes were edited after the import, so it can't be undone without losing that work: (.+)\.$/,
+    (a) => `عُدّلت هذه الأصناف بعد الاستيراد، فلا يمكن التراجع عنه دون ضياع هذا التعديل: ${iso(a)}.`,
+  ],
+  [
+    /^These sections were changed after the import, so it can't be undone without losing that work: (.+)\.$/,
+    (a) => `تغيّرت هذه الأقسام بعد الاستيراد، فلا يمكن التراجع عنه دون ضياع هذا التعديل: ${iso(a)}.`,
+  ],
+  [/^A later import changed this catalog\. Undo that one first\.$/, () => "استيراد لاحق غيّر هذا المنيو. تراجع عنه أولًا."],
+  [/^This import was already undone$/, () => "تم التراجع عن هذا الاستيراد بالفعل"],
   [
     /^Section "(.+)" places a dish that no longer exists \((.+)\)\. Remove it from the section, or restore the dish, before publishing\.$/,
     (a, id) => `قسم "${iso(a)}" يحتوي على صنف لم يعد موجودًا (${iso(id)}). احذفه من القسم أو استعد الصنف قبل النشر.`,
