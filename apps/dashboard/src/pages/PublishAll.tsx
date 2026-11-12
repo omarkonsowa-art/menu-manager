@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, api, type ChangeCategory } from "../api";
 import { countFor } from "../UnpublishedChanges";
@@ -35,22 +35,43 @@ export function PublishAll() {
   /** What happened to each branch in the last publish, listed under the result. */
   const [outcome, setOutcome] = useState<{ branchId: string; text: string }[]>([]);
   const [confirming, setConfirming] = useState(false);
+  /** Branches whose drafts changed after the confirmation opened (another tab, another person). */
+  const [stale, setStale] = useState<string[]>([]);
   const { busy, error, setError, run } = useAction();
 
   const data = pending.data;
   const withChanges = brandBranches.filter((b) => data?.[b.id]?.changes.length);
-  const selected = chosen ?? withChanges.map((b) => b.id);
+  // A branch whose draft was cleared or published elsewhere drops out: there is nothing left to publish.
+  const selected = (chosen ?? withChanges.map((b) => b.id)).filter((id) => data?.[id]?.changes.length);
   const toggle = (id: string) => setChosen(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
   const nameOf = (id: string) => nm(brandBranches.find((b) => b.id === id)) || t("A branch");
-  const askable = selected.filter((id) => data?.[id]?.needsApproval.length && !data[id]!.approvalRequest && !data[id]!.problems?.length);
+  // Not branches this person approves just by publishing: asking someone else would only add a step.
+  const askable = selected.filter((id) => data?.[id]?.needsApproval.length && !data[id]!.selfApproves && !data[id]!.approvalRequest && !data[id]!.problems?.length);
 
-  const publish = async () => {
+  // Coming back to the tab with the confirmation open (after editing in another tab) shows the drafts as they are now.
+  useEffect(() => {
+    if (!confirming) return;
+    const back = () => document.hidden || void pending.reload();
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [confirming, pending.reload]);
+
+  const openConfirm = async () => {
+    setStale([]);
+    await pending.reload();
+    setConfirming(true);
+  };
+
+  /** Publishes; answers true when the confirmation should stay open (it was out of date and now shows the current drafts). */
+  const publish = async (): Promise<boolean> => {
     setResult(null);
     setBlocked([]);
     setOutcome([]);
     setError(null);
     try {
-      const r = await api<PublishResults>("POST", `/brands/${brandId}/publish`, { branchIds: selected });
+      // What the confirmation showed for each branch: the server publishes only if every draft is still exactly that.
+      const expect = Object.fromEntries(selected.map((id) => [id, { changeHash: data?.[id]?.changeHash, livePublicationId: data?.[id]?.livePublicationId ?? null }]));
+      const r = await api<PublishResults>("POST", `/brands/${brandId}/publish`, { branchIds: selected, expect });
       const fresh = r.results.filter((x) => !x.unchanged);
       setOutcome(r.results.map((x) => ({ branchId: x.branchId, text: x.unchanged ? t("Nothing new: guests already see this menu") : t("Published") })));
       setResult(
@@ -62,11 +83,18 @@ export function PublishAll() {
       );
       setChosen(null);
       await pending.reload();
+      return false;
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body.changed)) {
+        setStale((e.body.changed as { branchId: string }[]).map((x) => nameOf(x.branchId)));
+        await pending.reload();
+        return true;
+      }
       if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body.blocked)) {
         setBlocked(e.body.blocked as Blocked[]);
         setError(t("Nothing was published, so no branch was left half done. Sort out these branches or leave them out, then publish again."));
       } else setError(e instanceof Error ? e.message : String(e));
+      return false;
     }
   };
 
@@ -96,15 +124,19 @@ export function PublishAll() {
         </div>
       </div>
       <Notice kind="success">
-        {result}
-        {outcome.length > 1 && (
-          <ul className="problems">
-            {outcome.map((o) => (
-              <li key={o.branchId}>
-                <strong>{nameOf(o.branchId)}:</strong> {o.text}
-              </li>
-            ))}
-          </ul>
+        {result && (
+          <>
+            {result}
+            {outcome.length > 1 && (
+              <ul className="problems">
+                {outcome.map((o) => (
+                  <li key={o.branchId}>
+                    <strong>{nameOf(o.branchId)}:</strong> {o.text}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
       </Notice>
       <Notice kind="error">{error || pending.error}</Notice>
@@ -153,6 +185,8 @@ export function PublishAll() {
                         <span className="muted">{t("Not needed")}</span>
                       ) : req?.status === "approved" ? (
                         <span className="pill ok">{t("Approved")}</span>
+                      ) : p.selfApproves ? (
+                        <span className="pill ok">{t("Needs approval: yours counts")}</span>
                       ) : req?.status === "pending" ? (
                         <Link to={`/approvals/${req.id}`}>
                           <span className="pill warn">{t("Waiting")}</span>
@@ -190,7 +224,7 @@ export function PublishAll() {
           )}
           {can("publish") && (
             <div className="row-end">
-              <button className="primary" disabled={busy || !selected.length} onClick={() => setConfirming(true)}>
+              <button className="primary" disabled={busy || !selected.length} onClick={() => void openConfirm()}>
                 {tn(selected.length, "Publish {n} branch…", "Publish {n} branches…")}
               </button>
             </div>
@@ -203,10 +237,18 @@ export function PublishAll() {
               error={null}
               onClose={() => busy || setConfirming(false)}
               onSubmit={() => {
+                if (!selected.length) return setConfirming(false);
                 // The dialog stays open while the branches publish, so it's clear the work is going on.
-                void run(publish).finally(() => setConfirming(false));
+                void run(publish).then((again) => again || setConfirming(false));
               }}
             >
+              {stale.length > 0 && (
+                <Notice kind="warning">
+                  {selected.length
+                    ? t("{branches} changed since you opened this, so nothing was published. Check the changes below, then publish again.", { branches: stale.join(t(", ")) })
+                    : t("{branches} changed since you opened this, so nothing was published. Nothing is waiting to go live any more.", { branches: stale.join(t(", ")) })}
+                </Notice>
+              )}
               <ul className="confirm-list">
                 {selected.map((id) => {
                   const c = data?.[id];
