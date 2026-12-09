@@ -10,6 +10,7 @@ import { exceptionsFor, lateBy } from "./dispatchExceptions";
 import { CrumbMark, CrumbRecommends } from "./DispatchRecommend";
 import type { BatchProposal } from "./dispatchRecommend";
 import { dropOn } from "./dispatchSearch";
+import { TrackingLink } from "./DispatchTrackingLink";
 
 /** Mirrors PIN_MAX_ATTEMPTS in @crumb/dispatch: past it, only a dispatcher can finish the order. */
 const PIN_MAX_ATTEMPTS = 5;
@@ -365,6 +366,12 @@ function OrderPanel({ x, tasks, drivers, moves, pair, run, exceptions, stamp, pi
             )
           ))}
       </Block>
+
+      {act.mayAssign && (
+        <Block title={t("Customer tracking")}>
+          <TrackingLink key={x.task.id} taskId={x.task.id} orderRef={orderRef(x)} />
+        </Block>
+      )}
 
       {act.mayAssign && x.task.deliveryState === "planning" && taskIds.length > 1 && (
         <Block title={tn(taskIds.length, "Assign {n} order", "Assign {n} orders")}>
