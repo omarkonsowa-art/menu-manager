@@ -147,7 +147,7 @@ describe("Dispatch map routes", () => {
     await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
     const dispatcher = await invite("maps-dispatcher@local.test", "dispatcher");
 
-    expect(await dispatcher("GET", `${base}/map`)).toEqual({ provider: "estimate", browserKey: null });
+    expect(await dispatcher("GET", `${base}/map`)).toMatchObject({ provider: "estimate", browserKey: null });
     const { times } = await dispatcher<{ times: { source: string; seconds: number }[][] }>("POST", `${base}/travel-times`, { origins: [roushdy], destinations: [smouha, roushdy] });
     expect(times[0]![0]!.source).toBe("estimate");
     expect(times[0]![1]!.seconds).toBe(0);
@@ -163,6 +163,21 @@ describe("Dispatch map routes", () => {
     const waiter = await invite("maps-waiter@local.test", "branch_manager");
     const other = `/dispatch/branches/${seed.branchB.id}`;
     expect(await status(waiter("GET", `${other}/map`))).toBe(403);
+  });
+
+  it("let staff who take phone orders pin an address, and start the map at the branch", async () => {
+    const base = `/dispatch/branches/${seed.branchA.id}`;
+    await accounts.owner("PUT", `/branches/${seed.branchA.id}/location`, { address: "Roushdy", lat: roushdy.lat, lng: roushdy.lng });
+    const role = await accounts.owner<{ id: string }>("POST", "/team/roles", { name: "Phone orders", capabilities: ["orders.take"] });
+    await accounts.owner("POST", "/team/members", { email: "maps-taker@local.test", name: "taker", grants: [{ roleId: role.id, scopeType: "branch", scopeId: seed.branchA.id }] });
+    const taker = client(api, await acceptInvite(api, tokenFromEmail(mailer, "maps-taker@local.test", "invite"), LOCAL_PASSWORD));
+
+    expect(await taker("GET", `${base}/map`)).toEqual({ provider: "estimate", browserKey: null, branch: roushdy });
+    expect(await taker("POST", `${base}/geocode`, { address: "Roushdy" })).toEqual({ result: null });
+    // Travel times stay with dispatchers, and other branches stay closed.
+    expect(await status(taker("POST", `${base}/travel-times`, { origins: [roushdy], destinations: [smouha] }))).toBe(403);
+    expect(await status(taker("GET", `/dispatch/branches/${seed.branchB.id}/map`))).toBe(403);
+    expect(await status(taker("POST", `/dispatch/branches/${seed.branchB.id}/geocode`, { address: "Roushdy" }))).toBe(403);
   });
 });
 

@@ -1,7 +1,9 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { straightLineMaps, validLatLng, type LatLng, type Vehicle } from "@crumb/dispatch";
-import { branchTarget, demand } from "../auth/access";
+import { eq } from "drizzle-orm";
+import { schema } from "@menu/db";
+import { branchTarget, can, demand } from "../auth/access";
 import { branchMap } from "../dispatch-map";
 import { MAX_MATRIX_ELEMENTS } from "../dispatch-maps";
 import { merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
@@ -11,7 +13,8 @@ const VEHICLES: readonly Vehicle[] = ["motorbike", "car", "bicycle", "on_foot"];
 /**
  * The map and travel times for the Dispatcher Console. Registered after registerDispatchRoutes, so
  * its module gate applies. Calls the maps provider bills need dispatch.assign; the map setup needs only
- * dispatch.view. Without a maps key every answer is a straight-line estimate.
+ * dispatch.view. Staff who take phone orders (orders.take) also get the map setup and address search,
+ * to pin a customer's address. Without a maps key every answer is a straight-line estimate.
  */
 export function registerDispatchMapRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   const maps = deps.maps ?? { provider: straightLineMaps, browserKey: null };
@@ -27,6 +30,13 @@ export function registerDispatchMapRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return b;
   };
 
+  /** Either right on the route's branch: the dispatch one, or orders.take for staff pinning an order's address. */
+  const onBranchOrTaking = async (c: Ctx, cap: "dispatch.view" | "dispatch.assign") => {
+    const p = merchant(c);
+    const target = await branchTarget(deps.db, p, c.req.param("branchId")!);
+    if (!can(p, cap, target) && !can(p, "orders.take", target)) throw new HTTPException(403, { message: `You don't have permission for this (${cap} or orders.take)` });
+  };
+
   const points = (v: unknown, what: string): LatLng[] => {
     if (!Array.isArray(v) || !v.length || !v.every(validLatLng)) throw new HTTPException(400, { message: `${what} must be a list of { lat, lng }` });
     return v.map((p: LatLng) => ({ lat: p.lat, lng: p.lng }));
@@ -40,8 +50,14 @@ export function registerDispatchMapRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
 
   /** What the console needs to draw its map. */
   app.get("/dispatch/branches/:branchId/map", async (c) => {
-    await onBranch(c, "dispatch.view");
-    return c.json({ provider: maps.provider.name, browserKey: maps.browserKey });
+    await onBranchOrTaking(c, "dispatch.view");
+    const [home] = await deps.db
+      .select({ lat: schema.coreLocations.lat, lng: schema.coreLocations.lng })
+      .from(schema.coreBranchLocations)
+      .innerJoin(schema.coreLocations, eq(schema.coreLocations.id, schema.coreBranchLocations.locationId))
+      .where(eq(schema.coreBranchLocations.branchId, c.req.param("branchId")!));
+    const branch = home?.lat != null && home.lng != null ? { lat: home.lat, lng: home.lng } : null;
+    return c.json({ provider: maps.provider.name, browserKey: maps.browserKey, branch });
   });
 
   /** Branches, open orders' drop-off points and the runs carrying them, for the console's map. */
@@ -60,9 +76,9 @@ export function registerDispatchMapRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return c.json({ times: await maps.provider.travelMatrix(origins, destinations, vehicleOf(b.vehicle)) });
   });
 
-  /** An address typed by a dispatcher (customer location correction) to a point on the map. */
+  /** An address typed by a dispatcher (customer location correction, or a phone order's address) to a point on the map. */
   app.post("/dispatch/branches/:branchId/geocode", async (c) => {
-    await onBranch(c, "dispatch.assign");
+    await onBranchOrTaking(c, "dispatch.assign");
     const b = await body<{ address: string; region: string; language: string }>(c);
     const address = typeof b.address === "string" ? b.address.trim().slice(0, 300) : "";
     if (!address) throw new HTTPException(400, { message: "address is required" });
