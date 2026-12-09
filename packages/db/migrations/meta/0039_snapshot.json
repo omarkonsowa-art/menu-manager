@@ -1,5 +1,5 @@
 {
-  "id": "28bb8110-e630-48e9-8cbf-d2267d50a029",
+  "id": "535fce8d-bcd2-46f4-b470-a5ad703be86c",
   "prevId": "f1d9ba47-951b-4ca0-b8c9-bf0dcd2caf31",
   "version": "7",
   "dialect": "postgresql",
@@ -2205,8 +2205,8 @@
       "name": "order_counters",
       "schema": "core",
       "columns": {
-        "branch_id": {
-          "name": "branch_id",
+        "organization_id": {
+          "name": "organization_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -2226,13 +2226,13 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "order_counters_branch_id_branches_id_fk": {
-          "name": "order_counters_branch_id_branches_id_fk",
+        "order_counters_organization_id_organizations_id_fk": {
+          "name": "order_counters_organization_id_organizations_id_fk",
           "tableFrom": "order_counters",
-          "tableTo": "branches",
+          "tableTo": "organizations",
           "schemaTo": "core",
           "columnsFrom": [
-            "branch_id"
+            "organization_id"
           ],
           "columnsTo": [
             "id"
@@ -2242,10 +2242,10 @@
         }
       },
       "compositePrimaryKeys": {
-        "order_counters_branch_id_day_pk": {
-          "name": "order_counters_branch_id_day_pk",
+        "order_counters_organization_id_day_pk": {
+          "name": "order_counters_organization_id_day_pk",
           "columns": [
-            "branch_id",
+            "organization_id",
             "day"
           ]
         }

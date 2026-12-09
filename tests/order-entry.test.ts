@@ -48,10 +48,17 @@ beforeAll(async () => {
   api = createApi({ db: dbHandle.db, store, guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
   accounts = await seedAccounts(api, dbHandle.db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
-  const snap = store.liveSnapshot(seed.branchA.id)!;
+  dishes = dishesAt(seed.branchA.id);
+  expect(dishes.length).toBeGreaterThanOrEqual(2);
+});
+afterAll(() => dbHandle.close());
+
+/** Dishes a branch sells right now, with a valid pick and the price staff should be charged. */
+function dishesAt(branchId: string) {
+  const snap = store.liveSnapshot(branchId)!;
   const now = new Date();
   const offered = new Set(menuAt(snap, now).categories.flatMap((c) => c.productIds));
-  dishes = Object.values(snap.products)
+  return Object.values(snap.products)
     .filter((p) => offered.has(p.id) && p.availability === "available")
     .map((product) => {
       const picks = picksFor(product);
@@ -63,9 +70,7 @@ beforeAll(async () => {
       return { product, picks, unit };
     })
     .filter((d) => d.unit > 0);
-  expect(dishes.length).toBeGreaterThanOrEqual(2);
-});
-afterAll(() => dbHandle.close());
+}
 
 const invite = async (email: string, roleKey: string) => {
   const roles = await accounts.owner<{ id: string; starterKey: string | null }[]>("GET", "/team/roles");
@@ -132,6 +137,15 @@ describe("Order entry", () => {
     expect(taken.number).toMatch(/-3$/);
   });
 
+  it("never gives two branches the same number, so their orders stay apart", async () => {
+    const before = await accounts.owner<Order>("GET", `/orders/${first.id}`);
+    const b = dishesAt(seed.branchB.id)[0]!;
+    const elsewhere = await accounts.owner<Order>("POST", "/orders", phoneOrder({ branchId: seed.branchB.id, items: [{ itemId: b.product.id, quantity: 1, optionIds: b.picks }] }));
+    expect(elsewhere.number).not.toBe(first.number);
+    expect(elsewhere.number).toMatch(/-4$/);
+    expect(await accounts.owner<Order>("GET", `/orders/${first.id}`)).toEqual(before);
+  });
+
   it("puts delivery orders in the Dispatch queue and keeps the cash amount in step until pickup", async () => {
     const order = await accounts.owner<Order>("POST", "/orders", phoneOrder({ items: [{ itemId: dishes[0]!.product.id, quantity: 1, optionIds: dishes[0]!.picks }] }));
     expect(order.delivery?.deliveryState).toBe("planning");
@@ -143,6 +157,7 @@ describe("Order entry", () => {
     expect(changed.number).toBe(order.number);
     expect(changed.total).toBe(dishes[0]!.unit * 3 + 1500);
     expect((await task()).codAmount).toBe(changed.total);
+    expect(await status(accounts.owner("PUT", `/orders/${order.id}`, { ...rest, channel: "pickup" }))).toBe(409);
 
     const cancelled = await accounts.owner<Order>("POST", `/orders/${order.id}/cancel`, { reason: "Customer called back" });
     expect(cancelled.commercialState).toBe("cancelled");

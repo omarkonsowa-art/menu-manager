@@ -34,7 +34,7 @@ export interface TakenOrder {
 }
 
 export interface TakenResult extends IngestResult {
-  /** The number staff read out and type into the POS, e.g. P-261209-14. */
+  /** The number staff read out and type into the POS, e.g. P-261209-14 (one sequence per organization and day). */
   number: string;
   subtotal: number;
   deliveryFee: number;
@@ -124,12 +124,15 @@ function orderInput(input: TakenOrder, externalRef: string, p: Awaited<ReturnTyp
   };
 }
 
-/** The next order number for the branch's local day, taken atomically so two staff never share one. */
-async function nextNumber(db: Db, branchId: string, day: string): Promise<number> {
+/**
+ * The next order number for the day, taken atomically so two staff never share one. One sequence for
+ * the whole organization: the number is the order's reference, unique per organization and source.
+ */
+async function nextNumber(db: Db, organizationId: string, day: string): Promise<number> {
   const [row] = await db
     .insert(coreOrderCounters)
-    .values({ branchId, day, last: 1 })
-    .onConflictDoUpdate({ target: [coreOrderCounters.branchId, coreOrderCounters.day], set: { last: sql`${coreOrderCounters.last} + 1` } })
+    .values({ organizationId, day, last: 1 })
+    .onConflictDoUpdate({ target: [coreOrderCounters.organizationId, coreOrderCounters.day], set: { last: sql`${coreOrderCounters.last} + 1` } })
     .returning({ last: coreOrderCounters.last });
   return row!.last;
 }
@@ -138,7 +141,7 @@ async function nextNumber(db: Db, branchId: string, day: string): Promise<number
 export async function takeOrder(db: Db, store: MenuStore, organizationId: string, input: TakenOrder, actor: Actor, now = new Date()): Promise<TakenResult> {
   const p = await priced(store, input, now);
   const day = localParts(now, p.tz).date;
-  const n = await nextNumber(db, input.branchId, day);
+  const n = await nextNumber(db, organizationId, day);
   const number = `${PREFIX[input.source]}-${day.slice(2).replaceAll("-", "")}-${n}`;
   const result = await ingestOrder(db, organizationId, orderInput(input, number, p, now), actor);
   return { ...result, number, subtotal: p.subtotal, deliveryFee: p.fee, total: p.subtotal + p.fee };
@@ -156,10 +159,15 @@ async function assertChangeable(db: Db, orderId: string, what: string) {
   if (task && !["planning", "assigned", "at_pickup"].includes(task.deliveryState)) throw fail(409, `The driver already has this order, so it can't be ${what} here`);
 }
 
-/** Replaces a taken order's lines, customer, address and timing, re-priced from the live menu. Keeps its number and source. */
+/**
+ * Replaces a taken order's lines, customer, address and timing, re-priced from the live menu. Keeps
+ * its number, source, branch and channel: delivery to pickup (or back) is a new order, since the
+ * Dispatch task follows the channel it was made for.
+ */
 export async function changeOrder(db: Db, store: MenuStore, organizationId: string, orderId: string, input: Omit<TakenOrder, "source" | "branchId">, actor: Actor, now = new Date()): Promise<TakenResult> {
   const o = await takenOrder(db, organizationId, orderId);
   if (o.commercialState !== "accepted") throw fail(409, `The order is ${o.commercialState}`);
+  if (input.channel !== o.channel) throw fail(409, `This is a ${o.channel} order. To change it to ${input.channel === "pickup" ? "pickup" : "delivery"}, cancel it and take a new order.`);
   await assertChangeable(db, orderId, "changed");
   const full: TakenOrder = { ...input, source: o.source as TakenSource, branchId: o.branchId };
   const p = await priced(store, full, now);
