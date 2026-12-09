@@ -71,6 +71,13 @@
       "when": 1793704951673,
       "tag": "0009_dispatch_test_records",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796820279087,
+      "tag": "0010_dispatch_delivery_zones",
+      "breakpoints": true
     }
   ]
 }

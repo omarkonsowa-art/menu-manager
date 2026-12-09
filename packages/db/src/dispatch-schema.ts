@@ -491,3 +491,33 @@ export const dispatchTestRecords = dispatch.table(
   },
   (t) => [primaryKey({ columns: [t.kind, t.entityId] }), index("test_records_branch").on(t.branchId, t.kind)],
 );
+
+/**
+ * Where a branch delivers, the delivery fee there and the smallest order it takes (Mabroom plan,
+ * Milestone 2). A circle around the branch's pin (radius_m) or a polygon drawn on the map
+ * ([{lat,lng}...]). Rules for which zone applies are in @crumb/dispatch zones.ts. Money in minor units.
+ */
+export const dispatchDeliveryZones = dispatch.table(
+  "delivery_zones",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: text("branch_id").notNull().references(() => branches.id, { onDelete: "cascade" }),
+    nameEn: text("name_en").notNull(),
+    nameAr: text("name_ar").notNull(),
+    kind: text("kind", { enum: ["radius", "polygon"] }).notNull(),
+    radiusM: integer("radius_m"),
+    polygon: jsonb("polygon").$type<{ lat: number; lng: number }[]>(),
+    deliveryFee: integer("delivery_fee").notNull(),
+    minOrder: integer("min_order").notNull().default(0),
+    /** Subtotal from which delivery is free; null means never free. */
+    freeOver: integer("free_over"),
+    /** Lower is tried first when zones overlap. */
+    sort: integer("sort").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    version: integer("version").notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("delivery_zones_branch").on(t.branchId, t.sort)],
+);
