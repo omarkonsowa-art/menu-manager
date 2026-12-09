@@ -17,6 +17,8 @@ export const CAPABILITIES = {
   "notifications.manage": "Choose who is notified of what",
   "data.export": "Export all organization data",
   "org.delete": "Delete the organization",
+  // Customers (Crumb Core)
+  "customers.view": "Look up customers by phone, with their addresses and recent orders",
   // Catalog
   "catalog.view": "See the brand catalog",
   "catalog.edit": "Edit products, categories, modifiers, names, descriptions and images",

@@ -15,6 +15,8 @@ const CORE_CAPABILITIES = new Set([
   "notifications.manage",
   "data.export",
   "org.delete",
+  // Customers are Core records shared by every module (orders, delivery, care).
+  "customers.view",
   "audit.view",
   // Orders are Core records every module shares; taking them by phone or WhatsApp is a Core right.
   "orders.take",

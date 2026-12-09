@@ -62,6 +62,7 @@ export const SERVER: Dictionary = {
   "Download analytics": "تنزيل التحليلات",
   "See raw IP records": "عرض سجلات IP الخام",
   "See the audit log": "عرض سجل النشاط",
+  "Look up customers by phone, with their addresses and recent orders": "البحث عن العملاء برقم الهاتف مع عناوينهم وطلباتهم الأخيرة",
   "See live dispatch: orders, drivers and runs": "عرض التوصيل المباشر: الطلبات والسائقون والرحلات",
   "Assign orders to drivers and accept recommendations": "إسناد الطلبات للسائقين وقبول الاقتراحات",
   "Build and change batches and routes": "تكوين الدفعات والمسارات وتعديلها",
