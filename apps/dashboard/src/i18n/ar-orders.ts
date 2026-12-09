@@ -60,4 +60,17 @@ export const ORDERS: Dictionary = {
   "For {time}": "لموعد {time}",
   "Back to live": "العودة للمتابعة المباشرة",
   "Print slip": "طباعة الإيصال",
+  // Address pin
+  "Shared location": "الموقع المُرسل",
+  "Paste a maps link or coordinates": "الصق رابط الخريطة أو الإحداثيات",
+  "Map: click to place the customer's pin": "الخريطة: اضغط لتحديد موقع العميل",
+  "Pinned": "تم تحديد الموقع",
+  "Remove pin": "إزالة الموقع",
+  "No pin yet. The driver gets the address text only.": "لم يُحدَّد الموقع بعد. سيصل للسائق نص العنوان فقط.",
+  "Open the pin in Google Maps": "افتح الموقع في خرائط جوجل",
+  "Pinned from the shared location.": "تم تحديد الموقع من الموقع المُرسل.",
+  "No match for that address. Ask the customer to share their location on WhatsApp, or place the pin on the map.": "لم نجد هذا العنوان. اطلب من العميل إرسال موقعه على واتساب، أو حدّد الموقع على الخريطة.",
+  "Found {address}. Check the pin is on the customer's building and drag it if not.": "تم العثور على {address}. تأكد أن العلامة على مبنى العميل، واسحبها إن لم تكن كذلك.",
+  "That short link hides the location. Open it, then copy the coordinates or the full link from the address bar.": "هذا الرابط المختصر يخفي الموقع. افتحه ثم انسخ الإحداثيات أو الرابط الكامل من شريط العنوان.",
+  "No location in that. Paste a Google or Apple Maps link, or coordinates like 31.2156, 29.9553.": "لا يوجد موقع في هذا النص. الصق رابط خرائط جوجل أو أبل، أو إحداثيات مثل 31.2156, 29.9553.",
 };

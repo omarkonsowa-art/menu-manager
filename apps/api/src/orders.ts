@@ -100,7 +100,11 @@ export async function ingestOrder(db: Db, organizationId: string, input: OrderIn
       const text = input.address.text.trim();
       const [same] = await tx.select({ id: coreAddresses.id }).from(coreAddresses).where(and(eq(coreAddresses.customerId, customerId), eq(coreAddresses.text, text)));
       addressId = same?.id ?? newId("address");
-      if (!same) await tx.insert(coreAddresses).values({ id: addressId, customerId, text, area: input.address.area ?? null, lat: input.address.lat ?? null, lng: input.address.lng ?? null, notes: input.address.notes ?? null });
+      const { lat, lng } = input.address;
+      if (!same) await tx.insert(coreAddresses).values({ id: addressId, customerId, text, area: input.address.area ?? null, lat: lat ?? null, lng: lng ?? null, notes: input.address.notes ?? null });
+      // A pin sent with a saved address is the newest word on where its door is (staff just placed it,
+      // or the customer just shared it), so it moves the saved pin. An order without one leaves it.
+      else if (lat != null && lng != null) await tx.update(coreAddresses).set({ lat, lng }).where(eq(coreAddresses.id, same.id));
     }
 
     // Items: match each line to the brand's catalog by Crumb id, then POS reference, then SKU.

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { groupLimits, priceAt, priceLine, type Localized, type MenuSnapshot, type SnapshotProduct } from "@menu/core";
 import { api, get } from "../api";
@@ -7,15 +7,20 @@ import { useSession } from "../session";
 import { lang, nm, t, tn } from "../i18n";
 import { dateTime, Loading, money, Notice, toPounds, useAction, useLoad } from "../ui";
 import { minorOf } from "./dispatchCod";
+import type { MapSetup } from "./dispatchBasemap";
+import { PinMap, type LatLng } from "./PinMap";
 import {
   addLine,
   cardPrice,
   draftProblems,
   emptyDraft,
+  fromSaved,
+  mapsLink,
   menuSections,
   needsPicks,
   orderBody,
   orderTime,
+  parseLocation,
   priceCart,
   repeatOrder,
   setNotes,
@@ -42,7 +47,7 @@ interface TakenOrder {
   notes: string | null;
   branchName: string;
   customer: { name: string | null; phone: string | null } | null;
-  address: { text: string; area: string | null; notes: string | null } | null;
+  address: { text: string; area: string | null; lat: number | null; lng: number | null; notes: string | null } | null;
   items: { id: string; name: string; quantity: number; unitPrice: number; notes: string | null; options: { name: string }[] }[];
 }
 
@@ -112,13 +117,15 @@ function Picker({ menu, product, at, onAdd, onClose }: { menu: MenuSnapshot; pro
 }
 
 /** The customer: phone first, so a regular's name, saved addresses and last orders fill in. */
-function CustomerSection({ draft, set, lookup, onLookup, onRepeat, canLookup }: {
+function CustomerSection({ draft, set, lookup, onLookup, onRepeat, canLookup, branchId, maps }: {
   draft: OrderDraft;
   set: (d: Partial<OrderDraft>) => void;
   lookup: CustomerLookup | null;
   onLookup: () => void;
   onRepeat: (o: CustomerLookup["orders"][number]) => void;
   canLookup: boolean;
+  branchId: string;
+  maps: MapSetup & { branch: LatLng | null } | null;
 }) {
   return (
     <section className="card stack" aria-label={t("Customer")}>
@@ -145,7 +152,7 @@ function CustomerSection({ draft, set, lookup, onLookup, onRepeat, canLookup }: 
           {draft.channel === "delivery" && lookup.addresses.length > 0 && (
             <div className="order-options" role="group" aria-label={t("Saved addresses")}>
               {lookup.addresses.map((a) => (
-                <button key={a.id} type="button" className={`chip${draft.address === a.text ? " on" : ""}`} onClick={() => set({ address: a.text, area: a.area ?? "", addressNotes: a.notes ?? "" })}>
+                <button key={a.id} type="button" className={`chip${draft.address === a.text ? " on" : ""}`} onClick={() => set(fromSaved(a))}>
                   {a.text}
                 </button>
               ))}
@@ -179,9 +186,89 @@ function CustomerSection({ draft, set, lookup, onLookup, onRepeat, canLookup }: 
             {t("Directions for the driver")}
             <input value={draft.addressNotes} onChange={(e) => set({ addressNotes: e.target.value })} maxLength={500} placeholder={t("Floor, apartment, landmark")} />
           </label>
+          <AddressPin draft={draft} set={set} branchId={branchId} maps={maps} />
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Where the door is, for the driver, travel times and the delivery fee: search the typed address,
+ * paste the location the customer shared on WhatsApp, or place the pin on the map.
+ */
+function AddressPin({ draft, set, branchId, maps }: { draft: OrderDraft; set: (d: Partial<OrderDraft>) => void; branchId: string; maps: (MapSetup & { branch: LatLng | null }) | null }) {
+  const [shared, setShared] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const search = useAction();
+  // Bumped on every pin change, so a search that answers after the pin moved doesn't move it back.
+  const moves = useRef(0);
+  const pin = (p: LatLng | null) => {
+    moves.current++;
+    set({ pin: p });
+  };
+
+  // The address as typed now, so a search that answers after staff edited it doesn't pin the old text.
+  const typed = [draft.address.trim(), draft.area.trim()].filter(Boolean).join(", ");
+  const latestTyped = useRef(typed);
+  latestTyped.current = typed;
+
+  const find = async () => {
+    setNote(null);
+    const asked = moves.current;
+    const text = typed;
+    const r = await search.run(() => api<{ result: { lat: number; lng: number; address: string } | null }>("POST", `/dispatch/branches/${branchId}/geocode`, { address: text, region: "eg", language: lang() }));
+    if (!r || moves.current !== asked || latestTyped.current !== text) return;
+    if (!r.result) return setNote(t("No match for that address. Ask the customer to share their location on WhatsApp, or place the pin on the map."));
+    pin({ lat: r.result.lat, lng: r.result.lng });
+    setNote(t("Found {address}. Check the pin is on the customer's building and drag it if not.", { address: r.result.address }));
+  };
+
+  const paste = (v: string) => {
+    setShared(v);
+    if (!v.trim()) return setNote(null);
+    const p = parseLocation(v);
+    if (p) {
+      pin(p);
+      setShared("");
+      setNote(t("Pinned from the shared location."));
+    } else {
+      setNote(/goo\.gl|maps\.app/.test(v) ? t("That short link hides the location. Open it, then copy the coordinates or the full link from the address bar.") : t("No location in that. Paste a Google or Apple Maps link, or coordinates like 31.2156, 29.9553."));
+    }
+  };
+
+  return (
+    <div className="span-2 stack order-pin">
+      <div className="order-pin-row">
+        <label className="grow">
+          {t("Shared location")}
+          <input dir="ltr" value={shared} onChange={(e) => paste(e.target.value)} placeholder={t("Paste a maps link or coordinates")} />
+        </label>
+        {maps && (
+          <button type="button" className="ghost" disabled={search.busy || !draft.address.trim()} onClick={find}>
+            {t("Find on map")}
+          </button>
+        )}
+      </div>
+      <Notice kind="error">{search.error}</Notice>
+      {note && <p className="muted small">{note}</p>}
+      {maps?.browserKey && <PinMap token={maps.browserKey} pin={draft.pin} onPin={pin} start={maps.branch ?? undefined} label={t("Map: click to place the customer's pin")} height={240} />}
+      <p className="small">
+        {draft.pin ? (
+          <>
+            <span className="pill ok order-pill">{t("Pinned")}</span>{" "}
+            <a href={mapsLink(draft.pin)} target="_blank" rel="noreferrer" dir="ltr" className="num-inline">
+              {draft.pin.lat}, {draft.pin.lng}
+            </a>{" "}
+            <button type="button" className="link" onClick={() => (pin(null), setNote(null))}>
+              {t("Remove pin")}
+            </button>
+          </>
+        ) : (
+          <span className="muted">{t("No pin yet. The driver gets the address text only.")}</span>
+        )}
+      </p>
+    </div>
   );
 }
 
@@ -211,6 +298,11 @@ function Taken({ order, onNext, branchId }: { order: TakenOrder; onNext: () => v
             {order.address.text}
             {order.address.area ? ` · ${order.address.area}` : ""}
             {order.address.notes ? <span className="block muted small">{order.address.notes}</span> : null}
+            {order.address.lat != null && order.address.lng != null ? (
+              <a className="block small no-print" href={mapsLink({ lat: order.address.lat, lng: order.address.lng })} target="_blank" rel="noreferrer">
+                {t("Open the pin in Google Maps")}
+              </a>
+            ) : null}
           </p>
         )}
         <table className="table order-lines">
@@ -275,6 +367,8 @@ function NewOrder({ branchId }: { branchId: string }) {
   const { can } = useSession();
   const branch = branches.find((b) => b.id === branchId);
   const { data: menu, error } = useLoad(() => get<MenuSnapshot>(`/orders/menu/${branchId}`), [branchId]);
+  // The street map and address search come with Crumb Dispatch; without them staff can still paste a location.
+  const { data: maps } = useLoad(() => get<MapSetup & { branch: LatLng | null }>(`/dispatch/branches/${branchId}/map`).catch(() => null), [branchId]);
   const [draft, setDraft] = useState<OrderDraft>(emptyDraft);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [lookup, setLookup] = useState<CustomerLookup | null>(null);
@@ -320,7 +414,7 @@ function NewOrder({ branchId }: { branchId: string }) {
       setLookup(r);
       if (r.customer?.name && !draft.name.trim()) set({ name: r.customer.name });
       const last = r.addresses[0];
-      if (last && !draft.address.trim()) set({ address: last.text, area: last.area ?? "", addressNotes: last.notes ?? "" });
+      if (last && !draft.address.trim()) set(fromSaved(last));
     } catch {
       setLookup(null);
     }
@@ -368,6 +462,8 @@ function NewOrder({ branchId }: { branchId: string }) {
             set={set}
             lookup={lookup}
             canLookup={can("customers.view")}
+            branchId={branchId}
+            maps={maps ?? null}
             onLookup={() => void findCustomer()}
             onRepeat={(o) => {
               const r = repeatOrder(menu, o);

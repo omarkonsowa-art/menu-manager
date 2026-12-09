@@ -90,6 +90,8 @@ export interface OrderDraft {
   address: string;
   area: string;
   addressNotes: string;
+  /** The address's pin, when staff found it on the map or pasted a location; null otherwise. */
+  pin: { lat: number; lng: number } | null;
   deliveryFee: number;
   paymentType: "cash" | "card";
   notes: string;
@@ -97,7 +99,7 @@ export interface OrderDraft {
   scheduledFor: string;
 }
 
-export const emptyDraft = (): OrderDraft => ({ source: "phone", channel: "delivery", phone: "", name: "", address: "", area: "", addressNotes: "", deliveryFee: 0, paymentType: "cash", notes: "", scheduledFor: "" });
+export const emptyDraft = (): OrderDraft => ({ source: "phone", channel: "delivery", phone: "", name: "", address: "", area: "", addressNotes: "", pin: null, deliveryFee: 0, paymentType: "cash", notes: "", scheduledFor: "" });
 
 /** What's missing before the order can be sent, in the order staff fill the screen. */
 export function draftProblems(d: OrderDraft, cart: CartLine[]): string[] {
@@ -115,7 +117,7 @@ export function orderBody(branchId: string, d: OrderDraft, cart: CartLine[]) {
     branchId,
     channel: d.channel,
     customer: { name: d.name.trim() || null, phone: d.phone.trim() },
-    address: delivery ? { text: d.address.trim(), area: d.area.trim() || null, notes: d.addressNotes.trim() || null } : null,
+    address: delivery ? { text: d.address.trim(), area: d.area.trim() || null, lat: d.pin?.lat ?? null, lng: d.pin?.lng ?? null, notes: d.addressNotes.trim() || null } : null,
     items: cart.map((l) => ({ itemId: l.itemId, quantity: l.quantity, optionIds: l.optionIds, notes: l.notes.trim() || null })),
     deliveryFee: delivery ? d.deliveryFee : 0,
     paymentType: d.paymentType,
@@ -127,10 +129,62 @@ export function orderBody(branchId: string, d: OrderDraft, cart: CartLine[]) {
 /** The time the order is priced for: its scheduled time, or now. */
 export const orderTime = (d: OrderDraft, now = new Date()) => (d.scheduledFor && !Number.isNaN(new Date(d.scheduledFor).getTime()) ? new Date(d.scheduledFor) : now);
 
+/** One of a customer's saved addresses, as the lookup answers it. */
+export interface SavedAddress {
+  id: string;
+  text: string;
+  area: string | null;
+  lat: number | null;
+  lng: number | null;
+  notes: string | null;
+  lastUsedAt: string | null;
+}
+
+/** The draft fields a saved address fills in, its pin included. */
+export const fromSaved = (a: SavedAddress): Partial<OrderDraft> => ({ address: a.text, area: a.area ?? "", addressNotes: a.notes ?? "", pin: a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : null });
+
+const inRange = (lat: number, lng: number) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
+const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+
+/**
+ * A point from what a customer sends on WhatsApp or staff paste: a Google or Apple Maps link with
+ * coordinates in it, or plain "lat, lng". Short links (maps.app.goo.gl) hide the point, so they give
+ * null and staff search or place the pin instead.
+ */
+export function parseLocation(text: string): { lat: number; lng: number } | null {
+  let s = text.trim();
+  if (!s) return null;
+  try {
+    s = decodeURIComponent(s);
+  } catch {
+    // Keep the text as it came.
+  }
+  const num = String.raw`(-?\d{1,3}(?:\.\d+)?)`;
+  const tries = [
+    // The place itself in a Google Maps link (the @ part is only where the map was looking).
+    new RegExp(String.raw`!3d${num}!4d${num}`),
+    new RegExp(String.raw`[?&](?:q|query|ll|daddr|destination|sll)=(?:loc:)?${num}\s*,\s*${num}`),
+    new RegExp(String.raw`/place/${num}\s*,\s*${num}`),
+    new RegExp(String.raw`@${num},${num}`),
+    new RegExp(String.raw`^${num}\s*[, ]\s*${num}$`),
+  ];
+  for (const re of tries) {
+    const m = re.exec(s);
+    if (!m) continue;
+    const lat = Number(m[1]);
+    const lng = Number(m[2]);
+    if (inRange(lat, lng)) return { lat: round6(lat), lng: round6(lng) };
+  }
+  return null;
+}
+
+/** A link that opens the pin in Google Maps, for the slip and for checking. */
+export const mapsLink = (p: { lat: number; lng: number }) => `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
+
 /** A customer lookup result, as the API answers it. */
 export interface CustomerLookup {
   customer: { id: string; name: string | null; phone: string | null } | null;
-  addresses: { id: string; text: string; area: string | null; notes: string | null; lastUsedAt: string | null }[];
+  addresses: SavedAddress[];
   orders: { id: string; number: string; branchId: string; branchName: string; total: number; placedAt: string; state: string; items: { itemId: string | null; name: string; quantity: number; options: { optionId: string | null; name: string }[] }[] }[];
   orderCount: number;
 }
