@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { and, eq, sql } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
@@ -38,7 +40,7 @@ describe("Dispatch in Team & Roles", () => {
     await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
     expect(await capabilityKeys()).toEqual(expect.arrayContaining(DISPATCH));
     const all = await roles();
-    expect(all.find((r) => r.starterKey === "dispatcher")?.capabilities).toEqual(["dispatch.view", "dispatch.assign", "dispatch.batch", "orders.take"]);
+    expect(all.find((r) => r.starterKey === "dispatcher")?.capabilities).toEqual(["dispatch.view", "dispatch.assign", "dispatch.batch", "orders.take", "customers.view"]);
     expect(all.some((r) => r.starterKey === "dispatch_supervisor")).toBe(true);
     expect((await owner()).capabilities).toEqual(expect.arrayContaining(DISPATCH));
   });
@@ -50,6 +52,17 @@ describe("Dispatch in Team & Roles", () => {
     await dbHandle.db.delete(rolesTable).where(and(eq(rolesTable.organizationId, accounts.orgId), eq(rolesTable.starterKey, "dispatcher")));
     expect((await owner()).capabilities).toEqual(expect.arrayContaining(DISPATCH));
     expect((await roles()).some((r) => r.starterKey === "dispatcher")).toBe(true);
+  });
+
+  it("tops up Dispatcher roles made before order taking with its rights, once, keeping what they had", async () => {
+    const { roles: rolesTable } = schema;
+    const dispatcher = (await roles()).find((r) => r.starterKey === "dispatcher")!;
+    await dbHandle.db.update(rolesTable).set({ capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "dispatch.batch.break"] }).where(eq(rolesTable.id, dispatcher.id));
+    const file = readFileSync(fileURLToPath(new URL("../packages/db/migrations/0040_dispatcher_order_rights.sql", import.meta.url)), "utf8");
+    for (const statement of file.split("--> statement-breakpoint")) await dbHandle.db.execute(sql.raw(statement));
+    for (const statement of file.split("--> statement-breakpoint")) await dbHandle.db.execute(sql.raw(statement)); // twice changes nothing more
+    const after = (await roles()).find((r) => r.id === dispatcher.id)!;
+    expect(after.capabilities).toEqual(["dispatch.view", "dispatch.assign", "dispatch.batch", "dispatch.batch.break", "orders.take", "customers.view"]);
   });
 
   it("takes the dispatch permissions off the Owner role when switched off", async () => {
