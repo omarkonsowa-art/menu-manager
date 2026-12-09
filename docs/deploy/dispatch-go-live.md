@@ -44,7 +44,7 @@ The driver app and tracking are not part of the Deploy workflow's `all`: each is
 ## 4. Set up Mabroom on staging (Omar, in the app; threads can't sign in)
 - [ ] Platform console: switch **Dispatch** on for the Mabroom organization.
 - [ ] Dashboard → Team: give the dispatchers the **Dispatcher** role (supervisors **Dispatch
-      supervisor**) on the delivering branch. Both need to sign in again on `dispatch-test`.
+      supervisor**) on the delivering branch. They sign in on `dispatch-test` separately from the dashboard.
 - [ ] Console → the branch: work through the setup checklist. The branch **location** (pin and
       address) is what the driver app's "Navigate to the branch" and travel times use.
 - [ ] Console → Drivers: add each driver (name, phone, home branch, vehicle, orders per trip), then
@@ -58,11 +58,11 @@ The driver app and tracking are not part of the Deploy workflow's `all`: each is
       PIN, **Start shift**, allow location. The console shows them available with a position.
 - [ ] Dispatcher: enter a phone order with a cash payment (or make staging test data), assign it.
       The driver's phone buzzes and beeps (iPhone: sound only, after one tap in the app).
-- [ ] Driver: Navigate opens Google Maps to the branch; **Arrived** → tick the order → **Confirm pickup**.
+- [ ] Driver: Navigate opens Google Maps to the branch; **I'm at the branch** → tick the order → **Confirm pickup**.
 - [ ] Dispatcher: **Get tracking link** → **Send on WhatsApp** to a test phone; the page shows the
       driver coming.
 - [ ] Driver: Navigate to the customer, **Call** and **WhatsApp** work, **Arrived** → tick
-      "Collected EGP …" → **Delivered**. The cash shows as held on the driver's screen.
+      "I collected EGP …" → **Delivered**. The cash shows as held on the driver's screen.
 - [ ] Driver: **Report a problem** once (for example customer unreachable): it reaches the console.
 - [ ] Phone offline for a step (airplane mode, tap Arrived, back online): the step goes through.
 - [ ] Driver tries **End shift** with cash held: refused until the cashier takes the cash in
