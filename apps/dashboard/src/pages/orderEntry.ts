@@ -1,0 +1,153 @@
+import { DEFAULT_TIMEZONE, groupLimits, menuAt, priceAt, priceLine, type Localized, type MenuSnapshot, type SnapshotProduct } from "@menu/core";
+
+/**
+ * The order entry screen's model (Mabroom delivery, Milestone 1): a cart of Crumb dishes with their
+ * picks, priced the same way the server prices the order (priceLine on the live menu), so the total
+ * staff read out is the total the order gets.
+ */
+
+export interface CartLine {
+  /** Stable key: the dish and its picks, so the same dish with the same picks adds to one line. */
+  key: string;
+  itemId: string;
+  optionIds: string[];
+  quantity: number;
+  notes: string;
+}
+
+export interface PricedCartLine extends CartLine {
+  name: Localized;
+  optionNames: Localized[];
+  unitPrice: number | null;
+  lineTotal: number;
+  problems: string[];
+}
+
+export const lineKey = (itemId: string, optionIds: readonly string[]) => [itemId, ...[...optionIds].sort()].join("|");
+
+/** Adds one dish with its picks: a matching line (same dish, same picks, no notes) just counts up. */
+export function addLine(cart: CartLine[], itemId: string, optionIds: string[], quantity = 1): CartLine[] {
+  const key = lineKey(itemId, optionIds);
+  const same = cart.find((l) => lineKey(l.itemId, l.optionIds) === key && !l.notes);
+  if (same) return cart.map((l) => (l === same ? { ...l, quantity: Math.min(99, l.quantity + quantity) } : l));
+  return [...cart, { key: `${key}#${cart.length}-${Date.now().toString(36)}`, itemId, optionIds, quantity, notes: "" }];
+}
+
+export const setQuantity = (cart: CartLine[], key: string, quantity: number) =>
+  quantity < 1 ? cart.filter((l) => l.key !== key) : cart.map((l) => (l.key === key ? { ...l, quantity: Math.min(99, Math.floor(quantity)) } : l));
+
+export const setNotes = (cart: CartLine[], key: string, notes: string) => cart.map((l) => (l.key === key ? { ...l, notes } : l));
+
+const tzOf = (menu: MenuSnapshot) => menu.branch.timezone ?? DEFAULT_TIMEZONE;
+
+/** Each line priced from the live menu at the order's time; lines the menu can't sell carry their problems. */
+export function priceCart(menu: MenuSnapshot, cart: CartLine[], at: Date): { lines: PricedCartLine[]; subtotal: number; problems: string[] } {
+  const offered = new Set(menuAt(menu, at).categories.flatMap((c) => c.productIds));
+  const lines = cart.map((l): PricedCartLine => {
+    const p = menu.products[l.itemId];
+    if (!p) return { ...l, name: { en: "Removed dish", ar: "صنف محذوف" }, optionNames: [], unitPrice: null, lineTotal: 0, problems: ["This dish is no longer on the menu"] };
+    const { line, problems } = priceLine(p, l.optionIds, priceAt(p, at, tzOf(menu)));
+    const notNow = offered.has(p.id) ? [] : [`${p.name.en || p.name.ar} isn't offered at that time`];
+    const optionNames = p.optionGroups.flatMap((g) => g.options.filter((o) => l.optionIds.includes(o.id)).map((o) => o.name));
+    return { ...l, name: p.name, optionNames, unitPrice: line?.unitPrice ?? null, lineTotal: (line?.unitPrice ?? 0) * l.quantity, problems: [...notNow, ...problems] };
+  });
+  return { lines, subtotal: lines.reduce((n, l) => n + l.lineTotal, 0), problems: lines.flatMap((l) => l.problems) };
+}
+
+/** Dishes to pick from now: the sections on at that time, filtered by a search in either language. */
+export function menuSections(menu: MenuSnapshot, at: Date, search: string): { id: string; name: Localized; products: SnapshotProduct[] }[] {
+  const q = search.trim().toLowerCase();
+  const hit = (p: SnapshotProduct) => !q || p.name.en.toLowerCase().includes(q) || p.name.ar.includes(q);
+  return menuAt(menu, at)
+    .categories.map((c) => ({ id: c.id, name: c.name, products: c.productIds.map((id) => menu.products[id]!).filter((p) => p && hit(p)) }))
+    .filter((c) => c.products.length);
+}
+
+/** A dish's card price now (the cheapest full pick), for the menu list. */
+export const cardPrice = (menu: MenuSnapshot, p: SnapshotProduct, at: Date) => priceAt(p, at, tzOf(menu)).displayPrice;
+
+/** Whether a dish goes straight on the order with one tap: nothing to choose. */
+export const needsPicks = (p: SnapshotProduct) => p.optionGroups.some((g) => g.options.length > 0);
+
+/** Toggles one option inside its group, keeping to the group's limits (a single-choice group swaps). */
+export function togglePick(p: SnapshotProduct, picks: string[], optionId: string): string[] {
+  const g = p.optionGroups.find((x) => x.options.some((o) => o.id === optionId));
+  if (!g) return picks;
+  const inGroup = picks.filter((id) => g.options.some((o) => o.id === id));
+  if (picks.includes(optionId)) return picks.filter((id) => id !== optionId);
+  const { max } = groupLimits(g);
+  if (max === 1) return [...picks.filter((id) => !inGroup.includes(id)), optionId];
+  if (max !== null && inGroup.length >= max) return picks;
+  return [...picks, optionId];
+}
+
+/** The order as the API takes it. */
+export interface OrderDraft {
+  source: "phone" | "whatsapp";
+  channel: "delivery" | "pickup";
+  phone: string;
+  name: string;
+  address: string;
+  area: string;
+  addressNotes: string;
+  deliveryFee: number;
+  paymentType: "cash" | "card";
+  notes: string;
+  /** "" for as soon as possible, else a local datetime-local value (YYYY-MM-DDTHH:mm). */
+  scheduledFor: string;
+}
+
+export const emptyDraft = (): OrderDraft => ({ source: "phone", channel: "delivery", phone: "", name: "", address: "", area: "", addressNotes: "", deliveryFee: 0, paymentType: "cash", notes: "", scheduledFor: "" });
+
+/** What's missing before the order can be sent, in the order staff fill the screen. */
+export function draftProblems(d: OrderDraft, cart: CartLine[]): string[] {
+  const out: string[] = [];
+  if (d.phone.replace(/\D/g, "").length < 8) out.push("Add the customer's phone number");
+  if (d.channel === "delivery" && !d.address.trim()) out.push("Add the delivery address");
+  if (!cart.length) out.push("Add at least one item");
+  return out;
+}
+
+export function orderBody(branchId: string, d: OrderDraft, cart: CartLine[]) {
+  const delivery = d.channel === "delivery";
+  return {
+    source: d.source,
+    branchId,
+    channel: d.channel,
+    customer: { name: d.name.trim() || null, phone: d.phone.trim() },
+    address: delivery ? { text: d.address.trim(), area: d.area.trim() || null, notes: d.addressNotes.trim() || null } : null,
+    items: cart.map((l) => ({ itemId: l.itemId, quantity: l.quantity, optionIds: l.optionIds, notes: l.notes.trim() || null })),
+    deliveryFee: delivery ? d.deliveryFee : 0,
+    paymentType: d.paymentType,
+    notes: d.notes.trim() || null,
+    scheduledFor: d.scheduledFor ? new Date(d.scheduledFor).toISOString() : null,
+  };
+}
+
+/** The time the order is priced for: its scheduled time, or now. */
+export const orderTime = (d: OrderDraft, now = new Date()) => (d.scheduledFor && !Number.isNaN(new Date(d.scheduledFor).getTime()) ? new Date(d.scheduledFor) : now);
+
+/** A customer lookup result, as the API answers it. */
+export interface CustomerLookup {
+  customer: { id: string; name: string | null; phone: string | null } | null;
+  addresses: { id: string; text: string; area: string | null; notes: string | null; lastUsedAt: string | null }[];
+  orders: { id: string; number: string; branchId: string; branchName: string; total: number; placedAt: string; state: string; items: { itemId: string | null; name: string; quantity: number; options: { optionId: string | null; name: string }[] }[] }[];
+  orderCount: number;
+}
+
+/** A past order as cart lines, keeping only dishes and picks the live menu still has. Returns what was left out. */
+export function repeatOrder(menu: MenuSnapshot, past: CustomerLookup["orders"][number]): { cart: CartLine[]; skipped: string[] } {
+  let cart: CartLine[] = [];
+  const skipped: string[] = [];
+  for (const i of past.items) {
+    const p = i.itemId ? menu.products[i.itemId] : undefined;
+    if (!p) {
+      skipped.push(i.name);
+      continue;
+    }
+    const known = new Set(p.optionGroups.flatMap((g) => g.options.map((o) => o.id)));
+    const picks = i.options.map((o) => o.optionId).filter((id): id is string => !!id && known.has(id));
+    cart = addLine(cart, p.id, picks, i.quantity);
+  }
+  return { cart, skipped };
+}

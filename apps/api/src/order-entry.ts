@@ -44,7 +44,7 @@ export interface TakenResult extends IngestResult {
 const fail = (status: number, message: string) => Object.assign(new Error(message), { status });
 
 /** The branch's published menu, as guests see it. Orders are priced from it so staff and guests always agree. */
-async function liveMenu(store: MenuStore, branchId: string): Promise<MenuSnapshot> {
+export async function liveMenu(store: MenuStore, branchId: string): Promise<MenuSnapshot> {
   const key = await store.kv.get(keys.live(branchId));
   const obj = key ? await store.r2.get(key) : null;
   if (!obj) throw fail(422, "This branch has no published menu yet. Publish it before taking orders.");

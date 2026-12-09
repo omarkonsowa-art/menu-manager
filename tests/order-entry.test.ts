@@ -115,6 +115,12 @@ describe("Order entry", () => {
     expect(entry).toBeDefined();
   });
 
+  it("serves the live menu the screen prices from, to people who take orders there", async () => {
+    const menu = await accounts.owner<{ products: Record<string, unknown>; branch: { id: string } }>("GET", `/orders/menu/${seed.branchA.id}`);
+    expect(menu.branch.id).toBe(seed.branchA.id);
+    expect(Object.keys(menu.products)).toEqual(expect.arrayContaining(dishes.map((d) => d.product.id)));
+  });
+
   it("refuses orders it can't price or deliver", async () => {
     expect(await status(accounts.owner("POST", "/orders", phoneOrder({ address: null })))).toBe(400);
     expect(await status(accounts.owner("POST", "/orders", phoneOrder({ customer: { name: "No phone" } })))).toBe(400);
@@ -130,6 +136,7 @@ describe("Order entry", () => {
     const branchMgr = await invite("branch-manager@local.test", "branch_manager");
     expect(await status(branchMgr("POST", "/orders", phoneOrder()))).toBe(403);
     expect(await status(branchMgr("GET", `/orders/${first.id}`))).toBe(403);
+    expect(await status(branchMgr("GET", `/orders/menu/${seed.branchA.id}`))).toBe(403);
     await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
     const dispatcher: ApiCall = await invite("dispatcher@local.test", "dispatcher");
     expect(await status(dispatcher("POST", "/orders", phoneOrder({ branchId: seed.branchB.id })))).toBe(403);
