@@ -1831,6 +1831,8 @@ kbd { display: inline-block; min-inline-size: 1.4em; padding: 0 5px; font: 600 0
 .order-cart-lines > li { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .order-line-note { flex: 1; min-width: 0; }
 .order-history { margin: 0; padding-inline-start: 18px; }
+.order-pin-row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.order-pill { margin-inline-start: 0; }
 .order-totals { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; }
 .order-totals dd { margin: 0; text-align: end; }
 .order-totals .strong { font-weight: 700; }
