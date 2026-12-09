@@ -1,10 +1,11 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Actor } from "@crumb/core";
+import { listOrders } from "../order-entry";
 import { audit } from "../audit";
 import { branchTarget, can, demand } from "../auth/access";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
-import { cancelOrder, changeOrder, getOrder, listOrders, takeOrder, type TakenOrder } from "../order-entry";
+import { cancelOrder, changeOrder, getOrder, takeOrder, type TakenOrder } from "../order-entry";
 
 /**
  * Orders staff take by phone and WhatsApp (Crumb Core). Prices come from the branch's live menu;
