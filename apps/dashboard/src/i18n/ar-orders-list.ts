@@ -25,4 +25,14 @@ export const ORDERS_LIST: Dictionary = {
   "No orders on this day yet.": "لا توجد طلبات في هذا اليوم بعد.",
   "Number": "الرقم",
   "Time": "الوقت",
+  // Slip, change
+  "Slip": "الإيصال",
+  "Change|order-action": "تعديل",
+  "Back to orders": "العودة للطلبات",
+  "Change order": "تعديل الطلب",
+  "Change order {number}": "تعديل الطلب {number}",
+  "Order changed. Change it in Foodics too.": "تم تعديل الطلب. عدّله في فودكس أيضًا.",
+  "This order can't be changed any more: it was cancelled, finished, or the driver has it.": "لم يعد ممكنًا تعديل هذا الطلب: أُلغي أو انتهى أو استلمه السائق.",
+  "Prices are today's live menu prices. Delivery or pickup can't change: cancel the order and take a new one.": "الأسعار هي أسعار القائمة الحالية. لا يمكن التحويل بين التوصيل والاستلام: ألغِ الطلب وسجّل طلبًا جديدًا.",
+  "Save changes · {amount}": "حفظ التعديلات · {amount}",
 };

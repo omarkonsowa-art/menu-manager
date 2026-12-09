@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { groupLimits, priceAt, priceLine, type Localized, type MenuSnapshot, type SnapshotProduct } from "@menu/core";
 import { api, get } from "../api";
@@ -9,10 +9,13 @@ import { dateTime, Loading, money, Notice, toPounds, useAction, useLoad } from "
 import { minorOf } from "./dispatchCod";
 import type { MapSetup } from "./dispatchBasemap";
 import { PinMap, type LatLng } from "./PinMap";
+import { OrderSlip, type TakenOrder } from "./OrderSlip";
 import {
   addLine,
   cardPrice,
   draftProblems,
+  canChange,
+  editFromOrder,
   emptyDraft,
   fromSaved,
   mapsLink,
@@ -29,27 +32,11 @@ import {
   type CartLine,
   type CustomerLookup,
   type OrderDraft,
+  type OrderToEdit,
 } from "./orderEntry";
 
 const loc = (x: Localized) => (lang() === "ar" ? x.ar || x.en : x.en || x.ar);
 
-/** What the API answers for a taken order. */
-interface TakenOrder {
-  id: string;
-  number: string;
-  source: string;
-  channel: string;
-  subtotal: number;
-  deliveryFee: number;
-  total: number;
-  paymentType: string | null;
-  scheduledFor: string | null;
-  notes: string | null;
-  branchName: string;
-  customer: { name: string | null; phone: string | null } | null;
-  address: { text: string; area: string | null; lat: number | null; lng: number | null; notes: string | null } | null;
-  items: { id: string; name: string; quantity: number; unitPrice: number; notes: string | null; options: { name: string }[] }[];
-}
 
 /** Choosing a dish's size, choices and extras before it goes on the order. */
 function Picker({ menu, product, at, onAdd, onClose }: { menu: MenuSnapshot; product: SnapshotProduct; at: Date; onAdd: (picks: string[], quantity: number) => void; onClose: () => void }) {
@@ -273,72 +260,14 @@ function AddressPin({ draft, set, branchId, maps }: { draft: OrderDraft; set: (d
 }
 
 /** What staff see once the order is in: the number to type into Foodics, and a slip to print. */
-function Taken({ order, onNext, branchId }: { order: TakenOrder; onNext: () => void; branchId: string }) {
+function Taken({ order, onNext, branchId, edited }: { order: TakenOrder; onNext: () => void; branchId: string; edited: boolean }) {
   return (
     <div className="stack order-taken">
-      <Notice kind="success">{t("Order taken. Enter it in Foodics with this number.")}</Notice>
-      <section className="card stack print-area" aria-label={t("Order slip")}>
-        <p className="order-number num-inline" dir="ltr">
-          {order.number}
-        </p>
-        <p className="muted small">
-          {order.branchName} · {t(order.source === "whatsapp" ? "WhatsApp" : "Phone|order-source")} · {t(order.channel === "delivery" ? "Delivery" : "Pickup")}
-          {order.scheduledFor ? ` · ${t("For {time}", { time: dateTime(order.scheduledFor) })}` : ` · ${t("As soon as possible")}`}
-        </p>
-        {order.customer && (
-          <p>
-            <strong>{order.customer.name || t("Customer")}</strong>{" "}
-            <span dir="ltr" className="num-inline">
-              {order.customer.phone}
-            </span>
-          </p>
-        )}
-        {order.address && (
-          <p>
-            {order.address.text}
-            {order.address.area ? ` · ${order.address.area}` : ""}
-            {order.address.notes ? <span className="block muted small">{order.address.notes}</span> : null}
-            {order.address.lat != null && order.address.lng != null ? (
-              <a className="block small no-print" href={mapsLink({ lat: order.address.lat, lng: order.address.lng })} target="_blank" rel="noreferrer">
-                {t("Open the pin in Google Maps")}
-              </a>
-            ) : null}
-          </p>
-        )}
-        <table className="table order-lines">
-          <tbody>
-            {order.items.map((i) => (
-              <tr key={i.id}>
-                <td className="num-inline">{i.quantity}×</td>
-                <td>
-                  {i.name}
-                  {i.options.length > 0 && <span className="block muted small">{i.options.map((o) => o.name).join(lang() === "ar" ? "، " : ", ")}</span>}
-                  {i.notes && <span className="block small">{i.notes}</span>}
-                </td>
-                <td className="num">{money(i.unitPrice * i.quantity)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <dl className="order-totals num-inline">
-          <dt>{t("Subtotal")}</dt>
-          <dd>{money(order.subtotal)}</dd>
-          {order.channel === "delivery" && (
-            <>
-              <dt>{t("Delivery fee")}</dt>
-              <dd>{money(order.deliveryFee)}</dd>
-            </>
-          )}
-          <dt className="strong">{t("Total")}</dt>
-          <dd className="strong">{money(order.total)}</dd>
-          <dt>{t("Payment")}</dt>
-          <dd>{t(order.paymentType === "card" ? "Card on delivery" : "Cash on delivery")}</dd>
-        </dl>
-        {order.notes && <p className="small">{order.notes}</p>}
-      </section>
+      <Notice kind="success">{edited ? t("Order changed. Change it in Foodics too.") : t("Order taken. Enter it in Foodics with this number.")}</Notice>
+      <OrderSlip order={order} />
       <div className="row-end inline no-print">
-        <Link className="button ghost" to={`/branches/${branchId}`}>
-          {t("Back to live")}
+        <Link className="button ghost" to={`/branches/${branchId}/orders`}>
+          {t("Back to orders")}
         </Link>
         <button type="button" className="ghost" onClick={() => window.print()}>
           {t("Print slip")}
@@ -357,12 +286,12 @@ function Taken({ order, onNext, branchId }: { order: TakenOrder; onNext: () => v
  * live queue for a driver.
  */
 export function DispatchNewOrder() {
-  const { branchId = "" } = useParams();
-  // A fresh screen per branch: the cart, customer and menu of one branch never carry over to another.
-  return <NewOrder key={branchId} branchId={branchId} />;
+  const { branchId = "", orderId } = useParams();
+  // A fresh screen per branch and order: one's cart, customer and menu never carry over to another.
+  return <NewOrder key={`${branchId}/${orderId ?? ""}`} branchId={branchId} orderId={orderId} />;
 }
 
-function NewOrder({ branchId }: { branchId: string }) {
+function NewOrder({ branchId, orderId }: { branchId: string; orderId?: string }) {
   const { branches } = useOrg();
   const { can } = useSession();
   const branch = branches.find((b) => b.id === branchId);
@@ -381,6 +310,19 @@ function NewOrder({ branchId }: { branchId: string }) {
   const [taken, setTaken] = useState<TakenOrder | null>(null);
   const action = useAction();
   const set = (d: Partial<OrderDraft>) => setDraft((x) => ({ ...x, ...d }));
+  // Changing a taken order: load it, then fill the screen from it once, priced from today's menu.
+  const editing = !!orderId;
+  const { data: original, error: loadError } = useLoad(() => (orderId ? get<OrderToEdit & TakenOrder>(`/orders/${orderId}`) : Promise.resolve(null)), [orderId]);
+  const filled = useRef(false);
+  useEffect(() => {
+    if (!menu || !original || filled.current) return;
+    filled.current = true;
+    const r = editFromOrder(menu, original);
+    setDraft(r.draft);
+    setCart(r.cart);
+    setSkipped(r.skipped);
+    setFee(r.draft.deliveryFee ? toPounds(r.draft.deliveryFee) : "");
+  }, [menu, original]);
 
   const at = orderTime(draft);
   const minute = Math.floor(at.getTime() / 60_000);
@@ -390,8 +332,15 @@ function NewOrder({ branchId }: { branchId: string }) {
   const sections = search.trim() ? found : found.filter((s) => s.id === (section || allSections[0]?.id));
 
   if (!can("orders.take")) return <Notice>{t("Your account can't take orders yet. Ask a manager to give you the right to take phone and WhatsApp orders.")}</Notice>;
-  if (error) return <Notice kind="error">{error}</Notice>;
-  if (!menu) return <Loading />;
+  if (error || loadError) return <Notice kind="error">{error ?? loadError}</Notice>;
+  if (!menu || (editing && !original)) return <Loading />;
+  if (original && !taken && !canChange(original))
+    return (
+      <div className="stack">
+        <Notice kind="warning">{t("This order can't be changed any more: it was cancelled, finished, or the driver has it.")}</Notice>
+        <Link to={`/branches/${branchId}/orders`}>{t("Back to orders")}</Link>
+      </div>
+    );
 
   const reset = () => {
     setDraft(emptyDraft());
@@ -403,7 +352,7 @@ function NewOrder({ branchId }: { branchId: string }) {
     setTaken(null);
     action.setError(null);
   };
-  if (taken) return <Taken order={taken} branchId={branchId} onNext={reset} />;
+  if (taken) return <Taken order={taken} branchId={branchId} onNext={reset} edited={editing} />;
 
   const findCustomer = async () => {
     const phone = draft.phone.trim();
@@ -426,7 +375,7 @@ function NewOrder({ branchId }: { branchId: string }) {
   const blocked = priced.lines.some((l) => l.problems.length);
 
   const submit = async () => {
-    const order = await action.run(() => api<TakenOrder>("POST", "/orders", orderBody(branchId, draft, cart)));
+    const order = await action.run(() => (orderId ? api<TakenOrder>("PUT", `/orders/${orderId}`, orderBody(branchId, draft, cart)) : api<TakenOrder>("POST", "/orders", orderBody(branchId, draft, cart))));
     if (order) setTaken(order);
   };
 
@@ -434,20 +383,24 @@ function NewOrder({ branchId }: { branchId: string }) {
     <div className="stack order-entry">
       <div className="page-head">
         <div>
-          <h1>{t("New order")}</h1>
-          <p className="muted">{t("A phone or WhatsApp order at {branch}. Prices are the branch's live menu prices.", { branch: nm(branch) })}</p>
+          <h1>{original ? t("Change order {number}", { number: original.number }) : t("New order")}</h1>
+          <p className="muted">
+            {original
+              ? t("Prices are today's live menu prices. Delivery or pickup can't change: cancel the order and take a new one.")
+              : t("A phone or WhatsApp order at {branch}. Prices are the branch's live menu prices.", { branch: nm(branch) })}
+          </p>
         </div>
         <div className="inline">
           <span className="segmented" role="group" aria-label={t("Order from")}>
             {(["phone", "whatsapp"] as const).map((s) => (
-              <button key={s} type="button" className={draft.source === s ? "on" : ""} aria-pressed={draft.source === s} onClick={() => set({ source: s })}>
+              <button key={s} type="button" className={draft.source === s ? "on" : ""} aria-pressed={draft.source === s} disabled={editing && draft.source !== s} onClick={() => set({ source: s })}>
                 {t(s === "phone" ? "Phone|order-source" : "WhatsApp")}
               </button>
             ))}
           </span>
           <span className="segmented" role="group" aria-label={t("Delivery or pickup")}>
             {(["delivery", "pickup"] as const).map((c) => (
-              <button key={c} type="button" className={draft.channel === c ? "on" : ""} aria-pressed={draft.channel === c} onClick={() => set({ channel: c })}>
+              <button key={c} type="button" className={draft.channel === c ? "on" : ""} aria-pressed={draft.channel === c} disabled={editing && draft.channel !== c} onClick={() => set({ channel: c })}>
                 {t(c === "delivery" ? "Delivery" : "Pickup")}
               </button>
             ))}
@@ -613,7 +566,7 @@ function NewOrder({ branchId }: { branchId: string }) {
           {action.error && <Notice kind="error">{action.error}</Notice>}
           {missing.length > 0 && <p className="small muted">{missing.map((m) => t(m)).join(" · ")}</p>}
           <button type="button" className="primary" disabled={action.busy || missing.length > 0 || blocked} onClick={() => void submit()}>
-            {action.busy ? t("Sending…") : t("Take order · {amount}", { amount: money(priced.subtotal + deliveryFee) })}
+            {action.busy ? t("Sending…") : t(editing ? "Save changes · {amount}" : "Take order · {amount}", { amount: money(priced.subtotal + deliveryFee) })}
           </button>
         </aside>
       </div>

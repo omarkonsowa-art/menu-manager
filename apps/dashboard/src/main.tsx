@@ -41,6 +41,7 @@ import { DispatchCod } from "./pages/DispatchCod";
 import { DispatchDrivers } from "./pages/DispatchDrivers";
 import { DispatchNewOrder } from "./pages/DispatchNewOrder";
 import { DispatchOrders } from "./pages/DispatchOrders";
+import { DispatchOrderSlip } from "./pages/DispatchOrderSlip";
 import { DispatchHome, DispatchShell } from "./DispatchShell";
 import { dispatchUrl, isDispatchHost } from "./hosts";
 import { Loading } from "./ui";
@@ -93,6 +94,8 @@ function DispatchApp() {
           <Route path="/branches/:branchId/cod" element={<DispatchCod />} />
           <Route path="/branches/:branchId/orders" element={<DispatchOrders />} />
           <Route path="/branches/:branchId/orders/new" element={<DispatchNewOrder />} />
+          <Route path="/branches/:branchId/orders/:orderId" element={<DispatchOrderSlip />} />
+          <Route path="/branches/:branchId/orders/:orderId/edit" element={<DispatchNewOrder />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       ) : (
