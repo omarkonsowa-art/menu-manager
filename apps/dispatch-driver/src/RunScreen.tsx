@@ -29,6 +29,17 @@ function navUrl(lat: number | null | undefined, lng: number | null | undefined, 
   return to ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(to)}&travelmode=driving` : null;
 }
 
+/**
+ * A wa.me link for the customer's phone: digits with the country code, Egyptian local numbers
+ * (01…) getting 20. Same rule as phoneKey() in apps/api/src/orders.ts, kept here so the phone app
+ * doesn't bundle API code. Customers ordering on WhatsApp often answer there faster than a call.
+ */
+export function whatsAppUrl(phone: string | null | undefined): string | null {
+  const digits = (phone ?? "").replace(/\D/g, "").replace(/^00/, "");
+  if (digits.length < 8) return null;
+  return `https://wa.me/${digits.startsWith("0") ? `20${digits.slice(1)}` : digits}`;
+}
+
 /** Words a refused step: a wrong PIN, a screen that's out of date, or no signal. */
 function stepProblem(err: unknown): Phrase {
   if (!(err instanceof ApiError)) return "failed";
@@ -215,6 +226,11 @@ function DropoffStop({ t, lang, stop, onChanged }: { t: T; lang: Lang; stop: Sto
         {stop.customer?.phone && (
           <a className="button secondary" href={`tel:${stop.customer.phone.replace(/[^\d+]/g, "")}`}>
             {t("callCustomer")}
+          </a>
+        )}
+        {whatsAppUrl(stop.customer?.phone) && (
+          <a className="button secondary" href={whatsAppUrl(stop.customer?.phone)!} target="_blank" rel="noreferrer">
+            {t("whatsAppCustomer")}
           </a>
         )}
       </div>
