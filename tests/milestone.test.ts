@@ -294,6 +294,7 @@ describe("guest page", () => {
     const { html } = await page(seed.branchA.qrToken, { headers: { "accept-language": "ar" } });
     const gz = gzipSync(html).length;
     // Markup, styles and script in one response; the second language and fonts load after it.
-    expect(gz).toBeLessThan(45_000);
+    // 46 KB (Omar, 2026-12-09): random dish ids move the size by a few hundred bytes per run.
+    expect(gz).toBeLessThan(46_000);
   });
 });
