@@ -22,6 +22,7 @@ import { DISPATCH } from "./ar-dispatch";
 import { BRAND_KIT } from "./ar-brand-kit";
 import { IMPORT } from "./ar-import";
 import { ORDERS } from "./ar-orders";
+import { ORDERS_LIST } from "./ar-orders-list";
 
 /**
  * Arabic for the dashboard, keyed by the English on screen. Each area keeps its own file so screens
@@ -29,4 +30,4 @@ import { ORDERS } from "./ar-orders";
  * Terms follow the Arabic staff guide: منيو, المنيو الأساسي (Master Catalog), نشر, نفد, سعر خاص بالفرع.
  * Areas may repeat a phrase COMMON already has; the same English always gets the same Arabic.
  */
-export const AR: Dictionary = { ...SERVER, ...CATALOG, ...BRANCH, ...PUBLISH, ...TEAM, ...ANALYTICS, ...DESIGN, ...DESIGN_ASSETS, ...DESIGN_CONTACT, ...DESIGN_HISTORY, ...DESIGN_SCHEDULES, ...DESIGN_SURFACE, ...MEDIA, ...DESIGN_FEATURES, ...PLACES, ...SUGGESTIONS, ...POS, ...TRANSLATIONS, ...DISPATCH, ...BRAND_KIT, ...IMPORT, ...ORDERS, ...COMMON };
+export const AR: Dictionary = { ...SERVER, ...CATALOG, ...BRANCH, ...PUBLISH, ...TEAM, ...ANALYTICS, ...DESIGN, ...DESIGN_ASSETS, ...DESIGN_CONTACT, ...DESIGN_HISTORY, ...DESIGN_SCHEDULES, ...DESIGN_SURFACE, ...MEDIA, ...DESIGN_FEATURES, ...PLACES, ...SUGGESTIONS, ...POS, ...TRANSLATIONS, ...DISPATCH, ...BRAND_KIT, ...IMPORT, ...ORDERS, ...ORDERS_LIST, ...COMMON };
