@@ -15,7 +15,7 @@ import { alertLevel, fleetSummary, setupLeft, type BranchSetup, type DispatchDri
 import { bestPairs, type Batches } from "./dispatchRecommend";
 import { ConsoleSearch, DropPreview, isTyping, ShortcutHelp } from "./DispatchSearch";
 import { DispatchTestMode } from "./DispatchTestMode";
-import { NewOrderBanner, SoundSwitch, useNewOrders } from "./DispatchAlert";
+import { NewOrderBanner, SoundSwitch, useNewOrders } from "./DispatchNewOrders";
 
 export type { DispatchDriver, DispatchTask } from "./dispatchModel";
 
