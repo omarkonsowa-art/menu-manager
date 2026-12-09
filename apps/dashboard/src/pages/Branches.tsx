@@ -1,5 +1,5 @@
 import { Select } from "../Select";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { api, type Branch } from "../api";
 import { useOrg } from "../Shell";
@@ -28,6 +28,7 @@ export function Branches() {
   const [contactOf, setContactOf] = useState<Branch | null>(null);
   const [renaming, setRenaming] = useState<Branch | null>(null);
   const [locationOf, setLocationOf] = useState<Branch | null>(null);
+  const [orderingOf, setOrderingOf] = useState<Branch | null>(null);
   const [done, setDone] = useState<{ text: string; branchId?: string } | null>(null);
 
   return (
@@ -90,6 +91,11 @@ export function Branches() {
                     {t("Location")}
                   </button>
                 )}
+                {can("branch.manage") && (
+                  <button className="ghost" onClick={() => setOrderingOf(b)}>
+                    {t("Online ordering")}
+                  </button>
+                )}
                 {can("branch.assign") && brandBranches.length > 1 && (
                   <button className="ghost" onClick={() => setCopyTo(b)}>
                     {t("Copy setup from another branch")}
@@ -130,6 +136,16 @@ export function Branches() {
           onDone={() => {
             setDone({ text: t("{branch} is pinned on the map. Crumb Dispatch uses it for routes and travel times from now on.", { branch: nm(locationOf) }) });
             setLocationOf(null);
+          }}
+        />
+      )}
+      {orderingOf && (
+        <OnlineOrdering
+          branch={orderingOf}
+          onClose={() => setOrderingOf(null)}
+          onDone={(on) => {
+            setDone({ text: on ? t("Guests can now order delivery and pickup from {branch}'s menu link. New orders appear in the Dispatcher Console.", { branch: nm(orderingOf) }) : t("Online ordering is off for {branch}. Guests can still browse the menu.", { branch: nm(orderingOf) }) });
+            setOrderingOf(null);
           }}
         />
       )}
@@ -420,6 +436,40 @@ function RenameBranch({ branch, onClose, onDone }: { branch: Branch; onClose: ()
             {t("Cancel")}
           </button>
           <button className="primary" disabled={busy || !nameEn.trim() || !nameAr.trim()}>
+            {t("Save")}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** Guests order delivery or pickup from the branch's menu link (cash on delivery). Takes effect at once, no publish needed. */
+function OnlineOrdering({ branch, onClose, onDone }: { branch: Branch; onClose: () => void; onDone: (on: boolean) => void }) {
+  const [on, setOn] = useState<boolean | null>(null);
+  const { busy, error, run } = useAction();
+  useEffect(() => {
+    void run(async () => setOn((await api<{ on: boolean }>("GET", `/orders/online/${branch.id}`)).on));
+  }, [branch.id, run]);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (on !== null && (await run(() => api("PUT", `/orders/online/${branch.id}`, { on })))) onDone(on);
+  };
+  return (
+    <div className="dialog-backdrop" onClick={onClose}>
+      <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={t("Online ordering")}>
+        <h2>{t("Online ordering for {branch}", { branch: nm(branch) })}</h2>
+        <p className="muted small">{t("Guests order from the branch's menu link and pay cash on delivery. Prices come from the branch's published menu. Table QR codes stay for browsing only.")}</p>
+        <label className="check">
+          <input type="checkbox" checked={!!on} disabled={on === null} onChange={(e) => setOn(e.target.checked)} />
+          <span>{t("Take online orders")}</span>
+        </label>
+        <Notice kind="error">{error}</Notice>
+        <div className="row-end">
+          <button type="button" className="ghost" onClick={onClose}>
+            {t("Cancel")}
+          </button>
+          <button className="primary" disabled={busy || on === null}>
             {t("Save")}
           </button>
         </div>
