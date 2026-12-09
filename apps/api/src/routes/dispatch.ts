@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { SETTING_LEVELS, type Actor, type SettingLevel } from "@crumb/core";
-import { DELIVERY, EXCEPTION_ACTIONS, KITCHEN, SEVERITIES, SHIFT, isDispatchSetting, isExceptionCategory, straightLineMaps, type DeliveryAction, type ExceptionAction, type KitchenAction, type ShiftAction } from "@crumb/dispatch";
+import { DELIVERY, EXCEPTION_ACTIONS, KITCHEN, SEVERITIES, SHIFT, isDispatchSetting, isExceptionCategory, straightLineMaps, type DeliveryAction, type LatLng, type ExceptionAction, type KitchenAction, type ShiftAction } from "@crumb/dispatch";
 import { activeModules } from "../accounts";
 import { audit } from "../audit";
 import { brandTarget, branchTarget, can, demand, type Principal, type Target } from "../auth/access";
@@ -12,6 +12,7 @@ import { branchExceptions, exceptionAction, exceptionSubject, getException, open
 import { branchBatches, recommendForTask, runSequence } from "../dispatch-recommend";
 import { assertGroup, branchSettings, createPool, getPool, listPools, protectionWarning, putSetting, updatePool, type PoolInput } from "../dispatch-fleet";
 import { searchOrders } from "../dispatch-search";
+import { brandBranchIds, createZone, deleteZone, getZone, listZones, quoteDelivery, updateZone, type ZoneInput, type ZoneRow } from "../dispatch-zones";
 import { branchSetup } from "../dispatch-setup";
 import { driverDays } from "../dispatch-stats";
 import { snapshotTravel } from "../dispatch-travel";
@@ -726,6 +727,81 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const next = await service(() => updatePool(db, orgId, poolId, input, version(v)));
     await audit(db, { ...actorOf(p), action: "dispatch.pool.update", entity: "fleet_pool", entityId: poolId, branchId: input.branchIds[0] ?? null, before: { name: before.name, branchIds: before.branchIds, driverIds: before.driverIds, sharingEnabled: before.sharingEnabled }, after: input });
     return c.json({ version: next });
+  });
+
+  /* ----- delivery zones and fees (Mabroom plan, Milestone 2) ----- */
+
+  /** Staff who take orders read zones and quotes as well as dispatchers. */
+  const canSeeZones = async (p: Principal, branchId: string) => {
+    const t = await branchTarget(db, p, branchId);
+    return can(p, "dispatch.view", t) || can(p, "orders.take", t);
+  };
+  const demandSeeZones = async (p: Principal, branchId: string) => {
+    if (!(await canSeeZones(p, branchId))) throw new HTTPException(403, { message: "You don't have permission for this (dispatch.view or orders.take)" });
+  };
+  const zoneVersion = (z: ZoneRow) => ({ ...z, polygon: z.polygon ?? null });
+
+  app.get("/dispatch/branches/:branchId/zones", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    await demandSeeZones(p, branchId);
+    return c.json((await service(() => listZones(db, orgId, branchId))).map(zoneVersion));
+  });
+
+  /** Zones are fleet policy: dispatch.policy.edit on the branch. */
+  app.post("/dispatch/branches/:branchId/zones", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    await demandOn(p, "dispatch.policy.edit", [branchId]);
+    const input = await body<ZoneInput>(c);
+    const zone = await service(() => createZone(db, orgId, branchId, input));
+    await audit(db, { ...actorOf(p), action: "dispatch.zone.create", entity: "delivery_zone", entityId: zone.id, branchId, after: zone });
+    return c.json(zoneVersion(zone), 201);
+  });
+
+  app.put("/dispatch/zones/:zoneId", async (c) => {
+    const { p, orgId } = ctx(c);
+    const zoneId = c.req.param("zoneId");
+    const before = await service(() => getZone(db, orgId, zoneId));
+    await demandOn(p, "dispatch.policy.edit", [before.branchId]);
+    const b = await body<ZoneInput & { version: number }>(c);
+    const zone = await service(() => updateZone(db, orgId, zoneId, b, version(b.version)));
+    await audit(db, { ...actorOf(p), action: "dispatch.zone.update", entity: "delivery_zone", entityId: zoneId, branchId: before.branchId, before, after: zone });
+    return c.json(zoneVersion(zone));
+  });
+
+  app.delete("/dispatch/zones/:zoneId", async (c) => {
+    const { p, orgId } = ctx(c);
+    const zoneId = c.req.param("zoneId");
+    const before = await service(() => getZone(db, orgId, zoneId));
+    await demandOn(p, "dispatch.policy.edit", [before.branchId]);
+    await service(() => deleteZone(db, orgId, zoneId));
+    await audit(db, { ...actorOf(p), action: "dispatch.zone.delete", entity: "delivery_zone", entityId: zoneId, branchId: before.branchId, before });
+    return c.json({ ok: true });
+  });
+
+  /**
+   * The delivery fee and minimum for a pin: ?lat=&lng=&branchId=a[,b]&subtotal= (minor units).
+   * With several branches (or ?brandId= for all of a brand's branches the person may see) it also
+   * picks the delivering branch: the nearest one whose zone covers the pin.
+   */
+  app.get("/dispatch/delivery-quote", async (c) => {
+    const { p, orgId } = ctx(c);
+    const num = (v: string | undefined) => (v == null || v === "" ? undefined : Number(v));
+    const point = { lat: num(c.req.query("lat")), lng: num(c.req.query("lng")) } as LatLng;
+    const subtotal = num(c.req.query("subtotal"));
+    let branchIds = (c.req.query("branchId") ?? "").split(",").filter(Boolean).slice(0, 50);
+    const brandId = c.req.query("brandId");
+    if (brandId) {
+      await brandTarget(db, p, brandId);
+      const all = await brandBranchIds(db, orgId, brandId);
+      branchIds = [];
+      for (const id of all) if (await canSeeZones(p, id)) branchIds.push(id);
+    } else {
+      if (!branchIds.length) throw new HTTPException(400, { message: "Send branchId or brandId" });
+      for (const id of branchIds) await demandSeeZones(p, id);
+    }
+    return c.json(await service(() => quoteDelivery(db, orgId, { branchIds, point, subtotal })));
   });
 
   /* ----- recommendations (PRD sections 19-25, 67). Read-only: accepting one goes through the run routes. ----- */

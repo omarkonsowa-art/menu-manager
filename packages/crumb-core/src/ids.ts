@@ -41,6 +41,7 @@ export const ID_PREFIXES = {
   shift: "shf",
   vehicle: "veh",
   fleetPool: "flt",
+  deliveryZone: "dzn",
   assignment: "asg",
 } as const;
 

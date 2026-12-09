@@ -6,3 +6,4 @@ export * from "./cod";
 export * from "./exceptions";
 export * from "./optimizer";
 export * from "./tracking";
+export * from "./zones";
