@@ -1496,6 +1496,16 @@ button.media-tile:hover:not(:disabled) { background: var(--hover); border: 0; bo
 .ld-card.tone-danger { border-inline-start-color: var(--danger); background: var(--danger-soft); }
 .ld-card.selected { outline: 2px solid var(--text); outline-offset: -1px; box-shadow: var(--shadow-pop); }
 .ld-card.picked { border-color: var(--accent); background: var(--accent-soft); }
+/* New-order alert: a row that arrived and nobody has looked at yet, the banner over the queue, and the sound switch. */
+.ld-card.new { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); animation: ld-new-pulse 1.6s ease-in-out 3; }
+@keyframes ld-new-pulse { 50% { box-shadow: 0 0 0 5px var(--accent-soft); } }
+.ld-new-orders { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 10px; }
+.ld-new-orders ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; flex: 1; }
+.ld-new-order { background: transparent; border: 0; padding: 0; min-height: 0; font-weight: 600; color: var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ld-sound { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; padding: 3px 10px; min-height: 0; background: transparent; border: 1px solid var(--line); color: var(--text-2); }
+.ld-sound.muted { color: var(--muted); }
+.ld-sound.locked { color: var(--warn); border-color: var(--warn-line); }
+@media (prefers-reduced-motion: reduce) { .ld-card.new { animation: none; } }
 .ld-card-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 /* What a dispatcher reads first is big: the order number and the time left. The rest steps back. */
 .ld-card-top { flex-wrap: nowrap; }

@@ -15,6 +15,7 @@ import { alertLevel, fleetSummary, setupLeft, type BranchSetup, type DispatchDri
 import { bestPairs, type Batches } from "./dispatchRecommend";
 import { ConsoleSearch, DropPreview, isTyping, ShortcutHelp } from "./DispatchSearch";
 import { DispatchTestMode } from "./DispatchTestMode";
+import { NewOrderBanner, SoundSwitch, useNewOrders } from "./DispatchAlert";
 
 export type { DispatchDriver, DispatchTask } from "./dispatchModel";
 
@@ -211,6 +212,8 @@ export function Dispatch() {
   }, [reload]);
   const refresh = useCallback(() => refresher.current?.request(), []);
   const live = useLive(branchId, positions, refresh);
+  // New orders ring, show a banner and count in the tab title until someone acknowledges them.
+  const newOrders = useNewOrders(branchId, data?.tasks);
   const online = useOnline();
   // Without a socket the console polls; with one, a slow full reload is the safety net. Coming back to the tab catches up at once.
   useEffect(() => {
@@ -414,6 +417,7 @@ export function Dispatch() {
         </span>
         <ConsoleSearch branchId={branchId} tasks={data.tasks} drivers={data.drivers} onPick={select} />
         <span className="spacer" />
+        <SoundSwitch alert={newOrders} />
         {/* Staging only: the API has no test-mode routes anywhere else, so this shows nothing there. */}
         {can("dispatch.drivers.manage") && mayAssign && <DispatchTestMode branchId={branchId} onChange={() => void reload()} />}
         <button type="button" className="ghost icon-button ld-help" onClick={() => setHelp((o) => !o)} aria-expanded={help} title={t("Keyboard shortcuts (?)")} aria-label={t("Keyboard shortcuts")}>
@@ -428,6 +432,7 @@ export function Dispatch() {
         </span>
       </div>
 
+      <NewOrderBanner alert={newOrders} onOpen={(id) => select({ kind: "order", id })} />
       {action.error && !blocked && <Notice kind="error">{action.error}</Notice>}
       {/* A reload that failed keeps what was last loaded on screen; the connection chip shows its age. */}
       {error && <Notice kind="warning">{error}</Notice>}
@@ -465,7 +470,11 @@ export function Dispatch() {
           moved={new Set(data.moves.map((m) => m.deliveryTaskId))}
           pairs={data.pairs}
           canPick={(x) => mayAssign && x.task.deliveryState === "planning"}
-          onSelect={(id) => select({ kind: "order", id })}
+          fresh={newOrders.freshIds}
+          onSelect={(id) => {
+            newOrders.acknowledge(id);
+            select({ kind: "order", id });
+          }}
           onPick={togglePick}
           onDrag={setDragging}
         />

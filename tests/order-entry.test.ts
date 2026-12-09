@@ -149,6 +149,9 @@ describe("Order entry", () => {
   it("puts delivery orders in the Dispatch queue and keeps the cash amount in step until pickup", async () => {
     const order = await accounts.owner<Order>("POST", "/orders", phoneOrder({ items: [{ itemId: dishes[0]!.product.id, quantity: 1, optionIds: dishes[0]!.picks }] }));
     expect(order.delivery?.deliveryState).toBe("planning");
+    // The Dispatcher Console names where the order came from in its new-order alert.
+    const queue = await accounts.owner<{ order: { id: string; source: string; externalRef: string } }[]>("GET", `/dispatch/branches/${seed.branchA.id}/tasks`);
+    expect(queue.find((x) => x.order.id === order.id)?.order).toMatchObject({ source: "phone", externalRef: order.number });
     const task = async () => (await dbHandle.db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.orderId, order.id)))[0]!;
     expect((await task()).codAmount).toBe(order.total);
 

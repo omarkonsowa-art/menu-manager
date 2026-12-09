@@ -99,6 +99,8 @@ export function DispatchQueue(props: {
   picked: string[];
   /** Order ids a customer moved and a dispatcher still has to decide on. */
   moved: Set<string>;
+  /** Orders that arrived since the console last looked and nobody has acknowledged yet. */
+  fresh?: ReadonlySet<string>;
   /** Crumb's batch for each order that pairs well with another: the card's one recommendation. */
   pairs: Map<string, BatchProposal>;
   canPick: (x: DispatchTask) => boolean;
@@ -107,7 +109,7 @@ export function DispatchQueue(props: {
   /** A waiting order picked up to drop on a driver, and null when it's let go. */
   onDrag: (taskId: string | null) => void;
 }) {
-  const { tasks, now, selected, picked, moved, pairs, canPick, onSelect, onPick, onDrag } = props;
+  const { tasks, now, selected, picked, moved, pairs, fresh, canPick, onSelect, onPick, onDrag } = props;
   const refOf = (id: string) => {
     const x = tasks.find((y) => y.task.id === id);
     return x ? orderRef(x) : `#${id.slice(-6)}`;
@@ -190,7 +192,7 @@ export function DispatchQueue(props: {
                       return (
                         <article
                           key={x.task.id}
-                          className={`ld-card ${x.sla ? SLA_TONE[x.sla.state] : ""}${selected === x.task.id ? " selected" : ""}${isPicked ? " picked" : ""}${canPick(x) ? " draggable" : ""}`}
+                          className={`ld-card ${x.sla ? SLA_TONE[x.sla.state] : ""}${selected === x.task.id ? " selected" : ""}${isPicked ? " picked" : ""}${canPick(x) ? " draggable" : ""}${fresh?.has(x.task.id) ? " new" : ""}`}
                           onClick={() => onSelect(x.task.id)}
                           // A waiting order can be dragged onto a driver; Crumb shows the effect before anything is sent.
                           draggable={canPick(x)}

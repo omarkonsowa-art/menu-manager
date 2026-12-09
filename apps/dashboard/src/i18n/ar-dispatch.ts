@@ -524,4 +524,17 @@ export const DISPATCH: Dictionary = {
   "{orders} test orders and {drivers} test drivers now": "الآن {orders} طلب تجربة و{drivers} طيار تجربة",
   "Clear test data": "امسح بيانات التجربة",
   "Delete all test orders and test drivers at this branch? Real orders and drivers stay.": "حذف كل طلبات وطياري التجربة في هذا الفرع؟ الطلبات والطيارين الحقيقيين يبقون كما هم.",
+
+  // New-order alert
+  "New online order {ref}": "طلب أونلاين جديد {ref}",
+  "New phone order {ref}": "طلب تليفون جديد {ref}",
+  "New WhatsApp order {ref}": "طلب واتساب جديد {ref}",
+  "New order {ref}": "طلب جديد {ref}",
+  "New orders": "طلبات جديدة",
+  "Got it": "تمام",
+  "Sound on": "الصوت شغّال",
+  "Sound off": "الصوت مقفول",
+  "Enable sound": "شغّل الصوت",
+  "Turn on sound so new orders ring.": "شغّل الصوت علشان الطلبات الجديدة ترن.",
+  "Desktop alerts": "تنبيهات على الكمبيوتر",
 };
