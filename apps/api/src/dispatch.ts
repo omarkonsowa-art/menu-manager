@@ -476,7 +476,7 @@ export async function getRun(db: Db, organizationId: string, runId: string) {
 export async function openTasks(db: Db, organizationId: string, branchId: string, now = new Date()) {
   const settings = await settingValues(db, organizationId, branchId);
   const rows = await db
-    .select({ task: dispatchDeliveryTasks, order: { id: coreOrders.id, externalRef: coreOrders.externalRef, total: coreOrders.total, placedAt: coreOrders.placedAt, scheduledFor: coreOrders.scheduledFor, addressId: coreOrders.addressId } })
+    .select({ task: dispatchDeliveryTasks, order: { id: coreOrders.id, externalRef: coreOrders.externalRef, source: coreOrders.source, total: coreOrders.total, placedAt: coreOrders.placedAt, scheduledFor: coreOrders.scheduledFor, addressId: coreOrders.addressId } })
     .from(dispatchDeliveryTasks)
     .innerJoin(coreOrders, eq(coreOrders.id, dispatchDeliveryTasks.orderId))
     .where(and(eq(dispatchDeliveryTasks.organizationId, organizationId), eq(dispatchDeliveryTasks.branchId, branchId), inArray(dispatchDeliveryTasks.deliveryState, ["planning", "assigned", "at_pickup", "picked_up", "at_customer"])))

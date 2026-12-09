@@ -27,7 +27,8 @@ export interface DispatchTask {
     pin: { needed: boolean; waived: boolean; verified: boolean; attempts: number } | null;
   };
   /** `scheduledFor`: when the customer wants it, for an order placed ahead. */
-  order: { id: string; externalRef: string | null; total: number; placedAt: string; scheduledFor?: string | null };
+  /** `source`: where the order came from (crumb_online, phone, whatsapp, foodics…). */
+  order: { id: string; externalRef: string | null; source?: string; total: number; placedAt: string; scheduledFor?: string | null };
   sla: { state: SlaState; remainingMinutes: number } | null;
   predictedDeliveryAt: string;
   readyWaitMinutes: number | null;
