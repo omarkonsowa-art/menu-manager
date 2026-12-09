@@ -1,3 +1,4 @@
+import type { DeliveryQuoter } from "./online-orders";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Db } from "@menu/db";
@@ -35,6 +36,8 @@ export interface ApiDeps {
   trackBaseUrl?: string;
   /** Crumb Dispatch live updates (apps/dispatch-live). Missing: nothing is pushed and sockets answer 503. */
   live?: LiveUpdates;
+  /** Delivery fee and area for online orders. Missing: every address is deliverable for free (noZonesQuoter). */
+  deliveryQuoter?: DeliveryQuoter;
   /**
    * Crumb Dispatch test mode: made-up orders and drivers for trying the console. Staging only; see
    * testModeOn in dispatch-test-data.ts. Off or missing: its routes don't exist.

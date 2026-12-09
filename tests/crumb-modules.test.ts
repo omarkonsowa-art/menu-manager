@@ -41,7 +41,7 @@ describe("Crumb modules", () => {
     expect(await on.json()).toEqual({ modules: expect.arrayContaining(["menu", "dispatch"]) });
     expect(await capabilityKeys()).toContain("dispatch.assign");
     const all = await roles();
-    expect(all.find((r) => r.starterKey === "dispatcher")!.capabilities).toEqual(["dispatch.view", "dispatch.assign", "dispatch.batch", "orders.take"]);
+    expect(all.find((r) => r.starterKey === "dispatcher")!.capabilities).toEqual(["dispatch.view", "dispatch.assign", "dispatch.batch", "orders.take", "customers.view"]);
     expect(all.find((r) => r.starterKey === "owner")!.capabilities).toEqual(expect.arrayContaining(["catalog.edit", "dispatch.policy.edit"]));
     expect((await call(owner(), "POST", "/team/roles", { name: "Night dispatch", capabilities: ["dispatch.view"] })).status).toBe(201);
 

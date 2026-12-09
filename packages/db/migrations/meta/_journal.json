@@ -281,6 +281,13 @@
       "when": 1796818768123,
       "tag": "0039_order_counters",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796819774684,
+      "tag": "0040_dispatcher_order_rights",
+      "breakpoints": true
     }
   ]
 }

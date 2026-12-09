@@ -432,4 +432,10 @@ export const BRANCH: Dictionary = {
   "{branch} is pinned on the map. Crumb Dispatch uses it for routes and travel times from now on.": "تم تثبيت {branch} على الخريطة. يستخدمه Crumb Dispatch للمسارات وأوقات التوصيل من الآن.",
   "The guest menu shows this section with {n} items: some are also in other sections, and are listed here only once.": "منيو الضيوف يعرض هذا القسم بعدد {n} صنف: بعضها موجود في أقسام أخرى أيضًا، ويُعرض هنا مرة واحدة فقط.",
   "+{n} listed in earlier sections": { one: "+صنف واحد معروض في قسم سابق", two: "+صنفان معروضان في أقسام سابقة", few: "+{n} أصناف معروضة في أقسام سابقة", other: "+{n} صنف معروض في أقسام سابقة" },
+  "Online ordering": "الطلب أونلاين",
+  "Online ordering for {branch}": "الطلب أونلاين لفرع {branch}",
+  "Take online orders": "استقبال طلبات أونلاين",
+  "Guests order from the branch's menu link and pay cash on delivery. Prices come from the branch's published menu. Table QR codes stay for browsing only.": "يطلب الضيوف من رابط منيو الفرع ويدفعون كاش عند الاستلام. الأسعار من منيو الفرع المنشور. أكواد QR للطاولات تبقى للتصفح فقط.",
+  "Guests can now order delivery and pickup from {branch}'s menu link. New orders appear in the Dispatcher Console.": "يمكن للضيوف الآن طلب توصيل أو استلام من رابط منيو {branch}. تظهر الطلبات الجديدة في شاشة التوزيع.",
+  "Online ordering is off for {branch}. Guests can still browse the menu.": "الطلب أونلاين متوقف لفرع {branch}. يمكن للضيوف تصفح المنيو.",
 };

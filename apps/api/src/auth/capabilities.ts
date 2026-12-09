@@ -142,13 +142,13 @@ export const STARTER_ROLES: StarterRole[] = [
     module: "dispatch",
     name: "Dispatcher",
     description: "Runs live delivery: takes phone and WhatsApp orders, assigns them, builds batches and handles standard exceptions.",
-    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "orders.take"],
+    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "orders.take", "customers.view"],
   },
   {
     key: "dispatch_supervisor",
     module: "dispatch",
     name: "Dispatch supervisor",
     description: "Dispatcher rights plus breaking batches, overriding warnings, booking couriers and managing drivers.",
-    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "dispatch.batch.break", "dispatch.warning.override", "dispatch.courier.book", "dispatch.fleet.multi_branch", "dispatch.drivers.manage", "orders.take"],
+    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "dispatch.batch.break", "dispatch.warning.override", "dispatch.courier.book", "dispatch.fleet.multi_branch", "dispatch.drivers.manage", "orders.take", "customers.view"],
   },
 ];

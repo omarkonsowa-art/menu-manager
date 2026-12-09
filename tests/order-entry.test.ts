@@ -116,6 +116,12 @@ describe("Order entry", () => {
     expect(entry).toBeDefined();
   });
 
+  it("serves the live menu the screen prices from, to people who take orders there", async () => {
+    const menu = await accounts.owner<{ products: Record<string, unknown>; branch: { id: string } }>("GET", `/orders/menu/${seed.branchA.id}`);
+    expect(menu.branch.id).toBe(seed.branchA.id);
+    expect(Object.keys(menu.products)).toEqual(expect.arrayContaining(dishes.map((d) => d.product.id)));
+  });
+
   it("refuses orders it can't price or deliver", async () => {
     expect(await status(accounts.owner("POST", "/orders", phoneOrder({ address: null })))).toBe(400);
     expect(await status(accounts.owner("POST", "/orders", phoneOrder({ customer: { name: "No phone" } })))).toBe(400);
@@ -131,6 +137,7 @@ describe("Order entry", () => {
     const branchMgr = await invite("branch-manager@local.test", "branch_manager");
     expect(await status(branchMgr("POST", "/orders", phoneOrder()))).toBe(403);
     expect(await status(branchMgr("GET", `/orders/${first.id}`))).toBe(403);
+    expect(await status(branchMgr("GET", `/orders/menu/${seed.branchA.id}`))).toBe(403);
     await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
     const dispatcher: ApiCall = await invite("dispatcher@local.test", "dispatcher");
     expect(await status(dispatcher("POST", "/orders", phoneOrder({ branchId: seed.branchB.id })))).toBe(403);
@@ -150,6 +157,9 @@ describe("Order entry", () => {
   it("puts delivery orders in the Dispatch queue and keeps the cash amount in step until pickup", async () => {
     const order = await accounts.owner<Order>("POST", "/orders", phoneOrder({ items: [{ itemId: dishes[0]!.product.id, quantity: 1, optionIds: dishes[0]!.picks }] }));
     expect(order.delivery?.deliveryState).toBe("planning");
+    // The Dispatcher Console names where the order came from in its new-order alert.
+    const queue = await accounts.owner<{ order: { id: string; source: string; externalRef: string } }[]>("GET", `/dispatch/branches/${seed.branchA.id}/tasks`);
+    expect(queue.find((x) => x.order.id === order.id)?.order).toMatchObject({ source: "phone", externalRef: order.number });
     const task = async () => (await dbHandle.db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.orderId, order.id)))[0]!;
     expect((await task()).codAmount).toBe(order.total);
 
@@ -171,6 +181,24 @@ describe("Order entry", () => {
     const order = await accounts.owner<Order>("POST", "/orders", phoneOrder());
     await dbHandle.db.update(schema.dispatchDeliveryTasks).set({ deliveryState: "picked_up" }).where(eq(schema.dispatchDeliveryTasks.orderId, order.id));
     expect(await status(accounts.owner("POST", `/orders/${order.id}/cancel`, {}))).toBe(409);
+  });
+
+  it("lists a branch's orders in a window, any source, with delivery state and whether staff can still change them", async () => {
+    const since = new Date(Date.now() - 86_400_000).toISOString();
+    const until = new Date(Date.now() + 60_000).toISOString();
+    type Listed = { orders: { id: string; number: string; source: string; state: string; units: number; editable: boolean; delivery: { deliveryState: string } | null; customer: { name: string | null } | null }[]; truncated: boolean };
+    const list = await accounts.owner<Listed>("GET", `/orders?branchId=${seed.branchA.id}&since=${since}&until=${until}`);
+    expect(list.truncated).toBe(false);
+    const mine = list.orders.find((o) => o.id === first.id)!;
+    expect(mine).toMatchObject({ number: first.number, source: "phone", state: "accepted", units: 3, editable: true, customer: { name: "Mona" } });
+    expect(list.orders.some((o) => o.state === "cancelled" && !o.editable)).toBe(true);
+    expect(list.orders.some((o) => o.delivery?.deliveryState === "picked_up" && !o.editable)).toBe(true);
+    // Newest first.
+    expect(list.orders[0]!.number).not.toBe(first.number);
+    expect(await status(accounts.owner("GET", `/orders?branchId=${seed.branchA.id}&since=${until}&until=${since}`))).toBe(400);
+    expect(await status(accounts.owner("GET", `/orders?since=${since}&until=${until}`))).toBe(400);
+    const other = await invite("branch-manager-2@local.test", "branch_manager");
+    expect(await status(other("GET", `/orders?branchId=${seed.branchA.id}&since=${since}&until=${until}`))).toBe(403);
   });
 
   it("doesn't touch orders from other sources", async () => {
