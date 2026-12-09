@@ -46,7 +46,9 @@ function ZoneMap({ token, branch, zones, draft, test, onClick }: { token: string
         m.addSource("zones", { type: "geojson", data: EMPTY });
         m.addSource("draft", { type: "geojson", data: EMPTY });
         m.addLayer({ id: "zones-fill", type: "fill", source: "zones", filter: ["==", ["get", "active"], true], paint: { "fill-color": "#3b7dd8", "fill-opacity": 0.12 } });
-        m.addLayer({ id: "zones-line", type: "line", source: "zones", paint: { "line-color": "#3b7dd8", "line-width": 2, "line-dasharray": ["case", ["==", ["get", "active"], true], ["literal", [1, 0]], ["literal", [2, 2]]] } });
+        // line-dasharray can't vary per feature, so switched-off zones get their own dashed layer.
+        m.addLayer({ id: "zones-line", type: "line", source: "zones", filter: ["==", ["get", "active"], true], paint: { "line-color": "#3b7dd8", "line-width": 2 } });
+        m.addLayer({ id: "zones-line-off", type: "line", source: "zones", filter: ["!=", ["get", "active"], true], paint: { "line-color": "#3b7dd8", "line-width": 2, "line-dasharray": [2, 2] } });
         m.addLayer({ id: "draft-fill", type: "fill", source: "draft", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": "#e07a1f", "fill-opacity": 0.2 } });
         m.addLayer({ id: "draft-line", type: "line", source: "draft", filter: ["!=", ["geometry-type"], "Point"], paint: { "line-color": "#e07a1f", "line-width": 2.5 } });
         m.addLayer({ id: "draft-corners", type: "circle", source: "draft", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-radius": 5, "circle-color": "#e07a1f", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } });
