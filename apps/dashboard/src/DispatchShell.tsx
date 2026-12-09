@@ -74,7 +74,7 @@ export function DispatchShell() {
   }
   const current = branches.find((b) => b.id === branchId);
   // Switching branch keeps the page: Drivers at one branch goes to Drivers at the next.
-  const section = location.pathname.split("/")[3];
+  const section = location.pathname.split("/").slice(3).join("/");
   const go = (id: string) => navigate(`/branches/${id}${section ? `/${section}` : ""}`);
   // Branches of the brand on screen; before one is chosen, all of them.
   const inBrand = current ? branches.filter((b) => b.brandId === current.brandId) : branches;
@@ -120,6 +120,7 @@ export function DispatchShell() {
               </NavLink>
               <NavLink to={`/branches/${current.id}/drivers`}>{t("Drivers")}</NavLink>
               <NavLink to={`/branches/${current.id}/cod`}>{t("COD")}</NavLink>
+              {can("orders.take") && <NavLink to={`/branches/${current.id}/orders/new`}>{t("New order")}</NavLink>}
               <NavLink to={`/branches/${current.id}/zones`}>{t("Zones")}</NavLink>
             </nav>
           )}

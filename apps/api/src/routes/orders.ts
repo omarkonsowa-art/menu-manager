@@ -1,10 +1,11 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Actor } from "@crumb/core";
+import { listOrders } from "../order-entry";
 import { audit } from "../audit";
-import { branchTarget, demand } from "../auth/access";
+import { branchTarget, can, demand } from "../auth/access";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
-import { cancelOrder, changeOrder, getOrder, takeOrder, type TakenOrder } from "../order-entry";
+import { cancelOrder, changeOrder, getOrder, liveMenu, takeOrder, type TakenOrder } from "../order-entry";
 
 /**
  * Orders staff take by phone and WhatsApp (Crumb Core). Prices come from the branch's live menu;
@@ -43,6 +44,17 @@ export function registerOrderRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return { p, orgId, actor, order };
   };
 
+  /**
+   * The branch's live menu for the order entry screen: the published snapshot staff orders are priced
+   * from, so what the screen shows is what the order will cost.
+   */
+  app.get("/orders/menu/:branchId", async (c) => {
+    const { p } = ctx(c);
+    const branchId = c.req.param("branchId");
+    demand(p, "orders.take", await branchTarget(db, p, branchId));
+    return c.json(await service(() => liveMenu(store, branchId)));
+  });
+
   app.post("/orders", async (c) => {
     const { p, orgId, actor } = ctx(c);
     const b = await body(c);
@@ -51,6 +63,16 @@ export function registerOrderRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const r = await service(() => takeOrder(db, store, orgId, b, actor));
     await audit(db, { ...actorOf(p), action: "order.take", entity: "order", entityId: r.orderId, branchId: b.branchId, after: { number: r.number, source: b.source, channel: b.channel, total: r.total } });
     return c.json(await getOrder(db, orgId, r.orderId), 201);
+  });
+
+  /** A branch's orders in a window, any source: for people who take orders or run dispatch there. */
+  app.get("/orders", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.query("branchId");
+    if (!branchId) throw new HTTPException(400, { message: "Choose the branch" });
+    const target = await branchTarget(db, p, branchId);
+    if (!can(p, "orders.take", target) && !can(p, "dispatch.view", target)) throw new HTTPException(403, { message: "You don't have permission for this (orders.take or dispatch.view)" });
+    return c.json(await service(() => listOrders(db, orgId, branchId, new Date(c.req.query("since") ?? ""), new Date(c.req.query("until") ?? ""))));
   });
 
   app.get("/orders/:orderId", async (c) => c.json((await ownOrder(c)).order));

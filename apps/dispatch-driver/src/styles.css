@@ -252,6 +252,7 @@ button.link {
   flex: 1;
 }
 a.button {
+  text-align: center;
   display: flex;
   align-items: center;
   justify-content: center;

@@ -1,6 +1,7 @@
 import { StrictMode, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { api, ApiError, followLive, type Branch, type Home, type Run, type ShiftAction } from "./api";
+import { alertNewRun, newRunIds, prepareSound, useWakeLock } from "./alert";
 import { useGps, type GpsState } from "./gps";
 import { money, RunScreen } from "./RunScreen";
 import { flush, forgetAll, queued, savedHome, savedRuns, saveHome, saveRuns, withQueued } from "./queue";
@@ -221,6 +222,9 @@ function OnShift({ t, lang, home, onChange, onReload, tick, live }: { t: T; lang
   const gps = useGps(!onBreak || !!run, () => void onReload());
 
   const [held, setHeld] = useState(0);
+  // The screen stays on while working, so GPS keeps going and a new run is seen (alert.ts).
+  useWakeLock(!onBreak || !!run);
+  const known = useRef<Set<string> | null>(null);
 
   // A route change dispatch made is announced, not slipped in (PRD sections 44 and 45).
   const [updated, setUpdated] = useState(false);
@@ -241,6 +245,8 @@ function OnShift({ t, lang, home, onChange, onReload, tick, live }: { t: T; lang
       const now = next[0] ? `${next[0].id}:${next[0].stops.map((x) => x.id).join(",")}` : "";
       if (shape.current !== null && shape.current !== "" && now !== shape.current) setUpdated(true);
       shape.current = now;
+      if (newRunIds(known.current, fetched.map((r) => r.id)).length) alertNewRun();
+      known.current = new Set(fetched.map((r) => r.id));
       setRuns(next);
       setHeld((await api.cash()).held);
     } catch (err) {
@@ -336,6 +342,8 @@ function OnShift({ t, lang, home, onChange, onReload, tick, live }: { t: T; lang
     </section>
   );
 }
+
+prepareSound();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
