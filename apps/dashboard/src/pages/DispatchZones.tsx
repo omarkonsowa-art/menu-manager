@@ -216,8 +216,11 @@ export function DispatchZones() {
   const save = useAction();
   const action = useAction();
   const check = useAction();
+  // Bumped per map click, so only the latest click's quote is shown.
+  const checks = useRef(0);
 
   useEffect(() => {
+    checks.current++;
     setDraft(null);
     setTest(null);
     setQuote(null);
@@ -229,10 +232,12 @@ export function DispatchZones() {
   const token = data.setup?.browserKey ?? null;
 
   const checkAt = async (p: LatLng) => {
+    const mine = ++checks.current;
     setTest(p);
     setQuote(null);
     const q = await check.run(() => get<DeliveryQuote>(`/dispatch/delivery-quote?branchId=${encodeURIComponent(branchId)}&lat=${p.lat}&lng=${p.lng}`));
-    if (q) setQuote(q);
+    // A quote for an earlier click that answers late must not replace the latest one.
+    if (q && mine === checks.current) setQuote(q);
   };
 
   const onMap = (p: LatLng) => {
