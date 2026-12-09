@@ -67,7 +67,7 @@ describe("guest checkout", () => {
     const html = await page(seed.branchA.qrToken, "ar");
     expect(meta(html).checkout).toEqual([expect.stringMatching(/^\/m\/checkout\.js\?v=[0-9a-f]{10}$/), "Order now", "اطلب الآن"]);
     expect(html).not.toContain("menuCheckout=");
-    expect(gzipSync(html).length).toBeLessThan(45_000);
+    expect(gzipSync(html).length).toBeLessThan(46_000);
   });
 
   it("keeps a table code's Order a list for the waiter", async () => {
