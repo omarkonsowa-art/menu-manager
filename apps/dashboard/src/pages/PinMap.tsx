@@ -23,6 +23,9 @@ export function PinMap({ token, pin, onPin, start = START, label, height = 280 }
   const marker = useRef<Marker | null>(null);
   const place = useRef(onPin);
   place.current = onPin;
+  // The pin as it is now: the map loads asynchronously, and the pin can change (or go) meanwhile.
+  const latest = useRef(pin);
+  latest.current = pin;
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -31,6 +34,7 @@ export function PinMap({ token, pin, onPin, start = START, label, height = 280 }
       const [{ default: mapboxgl }] = await Promise.all([import("mapbox-gl"), import("mapbox-gl/dist/mapbox-gl.css")]);
       if (gone || !box.current) return;
       const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+      const pin = latest.current;
       const at = pin ?? start;
       const m = new mapboxgl.Map({ container: box.current, accessToken: token, style: dark ? "mapbox://styles/mapbox/dark-v11" : "mapbox://styles/mapbox/streets-v12", language: lang(), center: [at.lng, at.lat], zoom: pin ? 16 : start === START ? 11 : 13, dragRotate: false, pitchWithRotate: false });
       m.touchZoomRotate.disableRotation();

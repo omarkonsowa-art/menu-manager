@@ -197,6 +197,23 @@ describe("Order entry", () => {
     expect(await status(other("GET", `/orders?branchId=${seed.branchA.id}&since=${since}&until=${until}`))).toBe(403);
   });
 
+  it("moves a saved address's pin when staff pin it again, and keeps it when an order has none", async () => {
+    const customer = { name: "Hoda", phone: "0100 555 9876" };
+    const address = { text: "3 Fouad St", area: "Raml" };
+    const pinOf = async (id: string) => {
+      const [o] = await dbHandle.db.select({ lat: schema.coreAddresses.lat, lng: schema.coreAddresses.lng }).from(schema.coreOrders).innerJoin(schema.coreAddresses, eq(schema.coreAddresses.id, schema.coreOrders.addressId)).where(eq(schema.coreOrders.id, id));
+      return o;
+    };
+    const unpinned = await accounts.owner<Order>("POST", "/orders", phoneOrder({ customer, address }));
+    expect(await pinOf(unpinned.id)).toEqual({ lat: null, lng: null });
+    const pinned = await accounts.owner<Order>("POST", "/orders", phoneOrder({ customer, address: { ...address, lat: 31.2001, lng: 29.9002 } }));
+    expect(await pinOf(pinned.id)).toEqual({ lat: 31.2001, lng: 29.9002 });
+    const moved = await accounts.owner<Order>("POST", "/orders", phoneOrder({ customer, address: { ...address, lat: 31.2005, lng: 29.9007 } }));
+    expect(await pinOf(moved.id)).toEqual({ lat: 31.2005, lng: 29.9007 });
+    const without = await accounts.owner<Order>("POST", "/orders", phoneOrder({ customer, address }));
+    expect(await pinOf(without.id)).toEqual({ lat: 31.2005, lng: 29.9007 });
+  });
+
   it("doesn't touch orders from other sources", async () => {
     const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, { source: "foodics", externalRef: "F-1", branchId: seed.branchA.id, channel: "pickup", state: "accepted", placedAt: new Date().toISOString(), subtotal: 100, total: 100, items: [] }, { kind: "integration", id: "foodics" });
     expect(await status(accounts.owner("POST", `/orders/${orderId}/cancel`, {}))).toBe(404);

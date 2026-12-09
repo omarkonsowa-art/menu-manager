@@ -208,12 +208,17 @@ function AddressPin({ draft, set, branchId, maps }: { draft: OrderDraft; set: (d
     set({ pin: p });
   };
 
+  // The address as typed now, so a search that answers after staff edited it doesn't pin the old text.
+  const typed = [draft.address.trim(), draft.area.trim()].filter(Boolean).join(", ");
+  const latestTyped = useRef(typed);
+  latestTyped.current = typed;
+
   const find = async () => {
     setNote(null);
     const asked = moves.current;
-    const text = [draft.address.trim(), draft.area.trim()].filter(Boolean).join(", ");
+    const text = typed;
     const r = await search.run(() => api<{ result: { lat: number; lng: number; address: string } | null }>("POST", `/dispatch/branches/${branchId}/geocode`, { address: text, region: "eg", language: lang() }));
-    if (!r || moves.current !== asked) return;
+    if (!r || moves.current !== asked || latestTyped.current !== text) return;
     if (!r.result) return setNote(t("No match for that address. Ask the customer to share their location on WhatsApp, or place the pin on the map."));
     pin({ lat: r.result.lat, lng: r.result.lng });
     setNote(t("Found {address}. Check the pin is on the customer's building and drag it if not.", { address: r.result.address }));
