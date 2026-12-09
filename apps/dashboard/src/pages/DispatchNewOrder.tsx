@@ -266,6 +266,11 @@ function Taken({ order, onNext, branchId }: { order: TakenOrder; onNext: () => v
  */
 export function DispatchNewOrder() {
   const { branchId = "" } = useParams();
+  // A fresh screen per branch: the cart, customer and menu of one branch never carry over to another.
+  return <NewOrder key={branchId} branchId={branchId} />;
+}
+
+function NewOrder({ branchId }: { branchId: string }) {
   const { branches } = useOrg();
   const { can } = useSession();
   const branch = branches.find((b) => b.id === branchId);
