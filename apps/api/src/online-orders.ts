@@ -2,6 +2,7 @@ import { and, count, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Actor } from "@crumb/core";
 import { schema, type Db } from "@menu/db";
 import { phoneKey } from "./orders";
+import { branchHasZones, quoteDelivery } from "./dispatch-zones";
 import { priced, recordOrder, type TakenOrder, type TakenResult } from "./order-entry";
 import type { MenuStore } from "./store";
 
@@ -32,13 +33,25 @@ export interface DeliveryQuoter {
   quote(db: Db, organizationId: string, input: { branchIds: string[]; point: { lat: number; lng: number } | null; subtotal: number }): Promise<DeliveryQuote>;
 }
 
-/**
- * Until delivery zones land, every address is deliverable for free: staff call the guest if the fee
- * differs. Swap in the zones quoter through ApiDeps.deliveryQuoter.
- */
+/** No zones at all: every address is deliverable for free (staff call the guest if the fee differs). */
 export const noZonesQuoter: DeliveryQuoter = {
   async quote() {
     return { deliverable: true, deliveryFee: 0, minOrder: null, shortBy: 0, freeOver: null, zone: null };
+  },
+};
+
+/**
+ * Delivery zones (Crumb Dispatch): the zone's fee, minimum and free-delivery amount for the guest's pin.
+ * A branch with no active zone yet takes orders as before, free; once it has zones, the guest must pin
+ * a point inside one.
+ */
+export const zonesQuoter: DeliveryQuoter = {
+  async quote(db, organizationId, input) {
+    const hasZones = (await Promise.all(input.branchIds.map((b) => branchHasZones(db, organizationId, b)))).some(Boolean);
+    if (!hasZones) return noZonesQuoter.quote(db, organizationId, input);
+    if (!input.point) return { deliverable: false, deliveryFee: null, minOrder: null, shortBy: 0, freeOver: null, zone: null };
+    const q = await quoteDelivery(db, organizationId, { branchIds: input.branchIds, point: input.point, subtotal: input.subtotal });
+    return { deliverable: q.deliverable, deliveryFee: q.deliveryFee, minOrder: q.minOrder, shortBy: q.shortBy, freeOver: q.freeOver, zone: q.zone };
   },
 };
 

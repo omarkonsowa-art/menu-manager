@@ -36,7 +36,7 @@ export interface ApiDeps {
   trackBaseUrl?: string;
   /** Crumb Dispatch live updates (apps/dispatch-live). Missing: nothing is pushed and sockets answer 503. */
   live?: LiveUpdates;
-  /** Delivery fee and area for online orders. Missing: every address is deliverable for free (noZonesQuoter). */
+  /** Delivery fee and area for online orders. Missing: delivery zones decide (zonesQuoter); tests pass their own. */
   deliveryQuoter?: DeliveryQuoter;
   /**
    * Crumb Dispatch test mode: made-up orders and drivers for trying the console. Staging only; see

@@ -167,6 +167,22 @@ describe("Online ordering", () => {
     expect((await zoned<Quote>("POST", "/public/orders/quote", order({ channel: "pickup", address: null }))).deliveryFee).toBe(0);
   });
 
+  it("charges the branch's real delivery zones once it has them", async () => {
+    const roushdy = { lat: 31.2265, lng: 29.9497 };
+    await accounts.owner("PUT", `/branches/${seed.branchA.id}/location`, { address: null, ...roushdy });
+    await accounts.owner("POST", `/dispatch/branches/${seed.branchA.id}/zones`, { nameEn: "Roushdy 3 km", nameAr: "رشدي ٣ كم", kind: "radius", radiusM: 3000, deliveryFee: 1500, minOrder: 0, freeOver: null });
+    const subtotal = dishes[0]!.unit * 2 + dishes[1]!.unit;
+    const near = { text: "Near", lat: 31.2196, lng: 29.9425 };
+    expect(await guest<Quote>("POST", "/public/orders/quote", order({ address: near }))).toEqual({ subtotal, deliveryFee: 1500, total: subtotal + 1500, deliverable: true });
+    // With zones set up, a pin is needed, and it has to be inside one.
+    expect((await guest<Quote>("POST", "/public/orders/quote", order({ address: { text: "No pin" } }))).deliverable).toBe(false);
+    expect((await guest<Quote>("POST", "/public/orders/quote", order({ address: { text: "Cairo", lat: 30.04, lng: 31.24 } }))).message).toMatch(/don't deliver/);
+    const placed = await guest<Placed>("POST", "/public/orders", order({ customer: { name: "Zoned", phone: "0100 999 0003" }, address: near }));
+    expect(placed).toMatchObject({ deliveryFee: 1500, total: subtotal + 1500 });
+    // Pickup never pays for delivery.
+    expect((await guest<Quote>("POST", "/public/orders/quote", order({ channel: "pickup", address: null }))).deliveryFee).toBe(0);
+  });
+
   it("stops taking orders once switched off", async () => {
     await accounts.owner("PUT", `/orders/online/${seed.branchA.id}`, { on: false });
     expect(store.kvKeys()).not.toContain(`ordering:${seed.branchA.id}`);

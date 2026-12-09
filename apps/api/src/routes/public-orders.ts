@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { audit } from "../audit";
 import { branchTarget, demand } from "../auth/access";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
-import { guestArabic, noZonesQuoter, onlineOrdering, placeGuestOrder, quoteGuestOrder, setOnlineOrdering, type GuestOrder } from "../online-orders";
+import { guestArabic, zonesQuoter, onlineOrdering, placeGuestOrder, quoteGuestOrder, setOnlineOrdering, type GuestOrder } from "../online-orders";
 import { schema } from "@menu/db";
 import { and, eq } from "drizzle-orm";
 
@@ -16,7 +16,7 @@ const { branches, brands } = schema;
  */
 export function registerPublicOrderRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   const { db, store } = deps;
-  const quoter = deps.deliveryQuoter ?? noZonesQuoter;
+  const quoter = deps.deliveryQuoter ?? zonesQuoter;
 
   /** Guests read problems in their own language (the checkout sends lang; Arabic unless it says en). */
   const service = async <T>(lang: unknown, fn: () => Promise<T>): Promise<T> => {
