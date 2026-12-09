@@ -3,6 +3,7 @@ import { DEFAULT_TIMEZONE, keys, localParts, menuAt, priceAt, priceLine, type Me
 import type { Actor } from "@crumb/core";
 import { schema, type Db } from "@menu/db";
 import { ingestOrder, type IngestResult, type OrderInput } from "./orders";
+import { quoteDelivery } from "./dispatch-zones";
 import type { MenuStore } from "./store";
 
 const { coreOrders, coreOrderItems, coreCustomers, coreAddresses, coreOrderCounters, branches, dispatchDeliveryTasks } = schema;
@@ -25,7 +26,11 @@ export interface TakenOrder {
   /** Required for delivery. */
   address?: { text: string; area?: string | null; lat?: number | null; lng?: number | null; notes?: string | null } | null;
   items: { itemId: string; quantity: number; optionIds?: string[]; notes?: string | null }[];
-  /** Minor units, typed by staff until delivery zones set it (Milestone 2). */
+  /**
+   * Minor units, typed by staff. Ignored when the branch has delivery zones and the address has a pin:
+   * the zone's fee applies then (dispatch-zones.ts), and an address outside the zones or an order under
+   * the zone's minimum is refused.
+   */
   deliveryFee?: number;
   paymentType?: "cash" | "card";
   notes?: string | null;
@@ -102,6 +107,19 @@ async function priced(store: MenuStore, input: TakenOrder, now: Date) {
   return { items, subtotal, fee, tz };
 }
 
+const money = (n: number) => (n / 100).toFixed(2);
+
+/** The zone's fee for a pinned delivery address when the branch has zones; otherwise the typed fee stands. */
+async function zoned(db: Db, organizationId: string, input: TakenOrder, p: Awaited<ReturnType<typeof priced>>) {
+  const pin = input.channel === "delivery" ? input.address : null;
+  if (typeof pin?.lat !== "number" || typeof pin?.lng !== "number") return p;
+  const q = await quoteDelivery(db, organizationId, { branchIds: [input.branchId], point: { lat: pin.lat, lng: pin.lng }, subtotal: p.subtotal });
+  if (!q.hasZones) return p;
+  if (!q.deliverable) throw fail(422, "This address is outside the branch's delivery zones");
+  if (q.shortBy > 0) throw fail(422, `The minimum order in ${q.zone!.nameEn} is ${money(q.minOrder!)}. Add ${money(q.shortBy)} more`);
+  return { ...p, fee: q.deliveryFee! };
+}
+
 function orderInput(input: TakenOrder, externalRef: string, p: Awaited<ReturnType<typeof priced>>, placedAt: Date): OrderInput {
   const a = input.channel === "delivery" ? input.address! : null;
   const coord = (v: unknown, lim: number) => (typeof v === "number" && Math.abs(v) <= lim ? v : null);
@@ -139,7 +157,7 @@ async function nextNumber(db: Db, organizationId: string, day: string): Promise<
 
 /** Records a phone or WhatsApp order staff took. A delivery order lands in the Dispatch queue when Dispatch is on. */
 export async function takeOrder(db: Db, store: MenuStore, organizationId: string, input: TakenOrder, actor: Actor, now = new Date()): Promise<TakenResult> {
-  const p = await priced(store, input, now);
+  const p = await zoned(db, organizationId, input, await priced(store, input, now));
   const day = localParts(now, p.tz).date;
   const n = await nextNumber(db, organizationId, day);
   const number = `${PREFIX[input.source]}-${day.slice(2).replaceAll("-", "")}-${n}`;
@@ -170,7 +188,7 @@ export async function changeOrder(db: Db, store: MenuStore, organizationId: stri
   if (input.channel !== o.channel) throw fail(409, `This is a ${o.channel} order. To change it to ${input.channel === "pickup" ? "pickup" : "delivery"}, cancel it and take a new order.`);
   await assertChangeable(db, orderId, "changed");
   const full: TakenOrder = { ...input, source: o.source as TakenSource, branchId: o.branchId };
-  const p = await priced(store, full, now);
+  const p = await zoned(db, organizationId, full, await priced(store, full, now));
   const result = await ingestOrder(db, organizationId, orderInput(full, o.externalRef, p, o.placedAt), actor);
   return { ...result, number: o.externalRef, subtotal: p.subtotal, deliveryFee: p.fee, total: p.subtotal + p.fee };
 }
