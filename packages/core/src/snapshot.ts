@@ -181,4 +181,6 @@ export const keys = {
   picker: (token: string) => `picker:${token}`,
   /** A multi-brand QR's brand list (PlaceEntry), only while the code is switched on. */
   place: (token: string) => `place:${token}`,
+  /** Set ("1") while the branch takes online orders from its menu page (Crumb Delivery); absent means off. */
+  ordering: (branchId: string) => `ordering:${branchId}`,
 };

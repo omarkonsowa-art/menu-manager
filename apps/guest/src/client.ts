@@ -44,11 +44,13 @@ import {
 import { normalizeQuery } from "@menu/analytics/src/normalize";
 import "./favorites";
 import { menuExpiry, nextLocalMidnight } from "./freshness";
+import type {} from "./checkout-types";
 
 /*
  * Guest menu in the browser. The server already drew the menu; this adds the Order (طلبي),
  * search, the category bar and switching language in place. Ported from the approved mockup.
- * Nothing here talks to the network: the Order lives on the guest's phone only.
+ * The Order lives on the guest's phone. Only where the branch takes online orders does it get a
+ * checkout button, whose script (src/checkout.ts) loads when tapped and sends the order.
  */
 
 const $ = <T extends Element = HTMLElement>(s: string, root: ParentNode = document) => root.querySelector(s) as T;
@@ -56,7 +58,7 @@ const $$ = <T extends Element = HTMLElement>(s: string, root: ParentNode = docum
 const root = document.documentElement;
 root.classList.add("js");
 
-const meta: { branchId: string; publicationId: string; qrId: string; table?: string } = JSON.parse($("#menu-meta").textContent!);
+const meta: { branchId: string; publicationId: string; qrId: string; table?: string; checkout?: [src: string, en: string, ar: string] } = JSON.parse($("#menu-meta").textContent!);
 let unavailable: string[] = (JSON.parse($("#menu-unavailable").textContent!) as string[]).map(normalizeQuery);
 /**
  * Both languages of the menu, fetched right after the page shows so the first paint stays
@@ -711,14 +713,14 @@ function openOrder(confirming = false, again = false) {
     ? ""
     : confirming
       ? `<span class="notch-wrap"><div class="confirm notched"><span>${ui.clearQuestion}</span><span style="display:flex;gap:8px"><button type="button" class="ghost" data-no>${ui.keep}</button><button type="button" class="primary" data-yes>${ui.clearOrder}</button></span></div></span>`
-      : `<span class="notch-wrap"><button type="button" class="ghost notched" data-clear>${ui.clearOrder}</button></span>`;
+      : `${meta.checkout ? `<button type="button" class="primary cob" data-co>${meta.checkout[lang === "ar" ? 2 : 1]}</button>` : ""}<span class="notch-wrap"><button type="button" class="ghost notched" data-clear>${ui.clearOrder}</button></span>`;
   // Empty or not, the receipt keeps its head and estimate, so it never changes shape abruptly.
   const sheet = openSheet(
     `<div class="grab"></div>
 <div class="sheet-head"><h2>${PAD()}${ui.order}</h2><button type="button" class="x" data-close aria-label="${ui.close}">✕</button></div>
 <div class="check"><div class="check-head"><strong>${esc(pick(data.brand.name, lang))}</strong>${meta.table ? `<span>${esc(/^(table|طاولة)/i.test(meta.table) ? meta.table : ui.table(meta.table))}</span>` : ""}</div>${order.length ? rows : emptyHTML()}
 <div class="est"><span>${ui.estimate}</span><strong>${esc(money(orderTotal()))}</strong></div>
-<p class="hint" style="text-align:start;margin:4px 0 6px">${ui.estimateNote}</p></div>
+<p class="hint" style="text-align:start;margin:4px 0 6px">${meta.checkout ? "" : ui.estimateNote}</p></div>
 <div class="order-foot">${foot}</div>`,
     "order",
     again,
@@ -728,6 +730,7 @@ function openOrder(confirming = false, again = false) {
     if (!b) return;
     if (b.hasAttribute("data-close")) return closeSheet();
     if (orderBusy) return;
+    if (b.hasAttribute("data-co")) return press(b, 180, () => openCheckout(b));
     if (b.hasAttribute("data-clear")) return press(b, 180, () => morphFoot(() => openOrder(true, true)));
     if (b.hasAttribute("data-no")) return press(b, 180, () => morphFoot(() => openOrder(false, true)));
     if (b.hasAttribute("data-yes")) return press(b, 200, clearAll);
@@ -743,6 +746,36 @@ function openOrder(confirming = false, again = false) {
       openOrder(false, true);
     }
   });
+}
+/** The checkout script loads the first time a guest taps checkout, never with the page. */
+let checkoutScript: Promise<unknown> | null = null;
+function openCheckout(b: HTMLButtonElement) {
+  b.disabled = true;
+  checkoutScript ??= new Promise((ok, no) => {
+    const s = document.head.appendChild(document.createElement("script"));
+    s.onload = ok;
+    s.onerror = no;
+    s.src = meta.checkout![0];
+  });
+  checkoutScript.then(
+    () =>
+      window.menuCheckout!({
+        token: meta.qrId,
+        lang,
+        data,
+        lines: order,
+        sheet: (html) => openSheet(html, "order", true),
+        back: () => openOrder(false, true),
+        close: closeSheet,
+        placed: () => {
+          order = [];
+          saveOrder();
+          markSaved();
+        },
+      }),
+    // Offline: the guest can tap again.
+    () => (b.disabled = !!(checkoutScript = null)),
+  );
 }
 const emptyHTML = () => `<div class="empty"><strong>${t().emptyOrder}</strong>${t().emptyOrderHint}</div>`;
 const calm = () => reduced() || !Element.prototype.animate;

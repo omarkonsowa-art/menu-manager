@@ -1,4 +1,6 @@
-# Guest menu Worker: serves /m/:token from KV and R2. It never touches the database.
+# Guest menu Worker: serves /m/:token from KV and R2. It never touches the database. Guest online
+# orders (POST /m/:token/order, only for branches that take them) go on to the API Worker over the
+# API service binding, limited per guest IP by ORDER_LIMIT.
 # Deploy with `wrangler deploy -c apps/guest/wrangler.toml --env staging|production`
 # (the hand-run "Deploy" workflow does this). Every REPLACE_… id is filled in once the
 # Cloudflare account exists; docs/deploy/README.md says where each one comes from.
@@ -90,6 +92,16 @@ max_batch_timeout = 5
 binding = "INGEST"
 service = "menu-analytics-staging"
 
+# Guest online orders: the API Worker, and at most 5 orders per guest IP a minute.
+[[env.staging.services]]
+binding = "API"
+service = "menu-api-staging"
+
+[[env.staging.ratelimits]]
+name = "ORDER_LIMIT"
+namespace_id = "2001"
+simple = { limit = 5, period = 60 }
+
 [env.production]
 name = "menu-guest"
 routes = [{ pattern = "menu.crumblabs.app", custom_domain = true }]
@@ -110,3 +122,12 @@ jurisdiction = "eu"
 [[env.production.analytics_engine_datasets]]
 binding = "MENUS_SERVED"
 dataset = "menus_served"
+
+[[env.production.services]]
+binding = "API"
+service = "menu-api"
+
+[[env.production.ratelimits]]
+name = "ORDER_LIMIT"
+namespace_id = "2002"
+simple = { limit = 5, period = 60 }
