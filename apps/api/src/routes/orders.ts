@@ -4,7 +4,7 @@ import type { Actor } from "@crumb/core";
 import { audit } from "../audit";
 import { branchTarget, demand } from "../auth/access";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
-import { cancelOrder, changeOrder, getOrder, takeOrder, type TakenOrder } from "../order-entry";
+import { cancelOrder, changeOrder, getOrder, liveMenu, takeOrder, type TakenOrder } from "../order-entry";
 
 /**
  * Orders staff take by phone and WhatsApp (Crumb Core). Prices come from the branch's live menu;
@@ -42,6 +42,17 @@ export function registerOrderRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     demand(p, "orders.take", await branchTarget(db, p, order.branchId));
     return { p, orgId, actor, order };
   };
+
+  /**
+   * The branch's live menu for the order entry screen: the published snapshot staff orders are priced
+   * from, so what the screen shows is what the order will cost.
+   */
+  app.get("/orders/menu/:branchId", async (c) => {
+    const { p } = ctx(c);
+    const branchId = c.req.param("branchId");
+    demand(p, "orders.take", await branchTarget(db, p, branchId));
+    return c.json(await service(() => liveMenu(store, branchId)));
+  });
 
   app.post("/orders", async (c) => {
     const { p, orgId, actor } = ctx(c);
