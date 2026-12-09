@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { straightLineMaps, validLatLng, type LatLng, type Vehicle } from "@crumb/dispatch";
 import { branchTarget, demand } from "../auth/access";
 import { branchMap } from "../dispatch-map";
+import { branchPoints } from "../dispatch-recommend";
 import { MAX_MATRIX_ELEMENTS } from "../dispatch-maps";
 import { merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 
@@ -38,10 +39,12 @@ export function registerDispatchMapRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return v as Vehicle;
   };
 
-  /** What the console needs to draw its map. */
+  /** What the console needs to draw its map, with the branch's pin (null until it is pinned). */
   app.get("/dispatch/branches/:branchId/map", async (c) => {
     await onBranch(c, "dispatch.view");
-    return c.json({ provider: maps.provider.name, browserKey: maps.browserKey });
+    const branchId = c.req.param("branchId")!;
+    const pin = (await branchPoints(deps.db, [branchId])).get(branchId) ?? null;
+    return c.json({ provider: maps.provider.name, browserKey: maps.browserKey, branch: pin });
   });
 
   /** Branches, open orders' drop-off points and the runs carrying them, for the console's map. */

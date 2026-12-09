@@ -147,7 +147,7 @@ describe("Dispatch map routes", () => {
     await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
     const dispatcher = await invite("maps-dispatcher@local.test", "dispatcher");
 
-    expect(await dispatcher("GET", `${base}/map`)).toEqual({ provider: "estimate", browserKey: null });
+    expect(await dispatcher("GET", `${base}/map`)).toMatchObject({ provider: "estimate", browserKey: null });
     const { times } = await dispatcher<{ times: { source: string; seconds: number }[][] }>("POST", `${base}/travel-times`, { origins: [roushdy], destinations: [smouha, roushdy] });
     expect(times[0]![0]!.source).toBe("estimate");
     expect(times[0]![1]!.seconds).toBe(0);
