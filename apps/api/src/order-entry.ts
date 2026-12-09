@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { DEFAULT_TIMEZONE, keys, localParts, menuAt, priceAt, priceLine, type MenuSnapshot } from "@menu/core";
 import type { Actor } from "@crumb/core";
 import { schema, type Db } from "@menu/db";
@@ -223,5 +223,55 @@ export async function getOrder(db: Db, organizationId: string, orderId: string) 
     address: row.address ? { id: row.address.id, text: row.address.text, area: row.address.area, lat: row.address.lat, lng: row.address.lng, notes: row.address.notes } : null,
     items: items.map(({ id, itemId, externalItemRef, name, quantity, unitPrice, options, notes }) => ({ id, itemId, externalItemRef, name, quantity, unitPrice, options, notes })),
     delivery: task ?? null,
+  };
+}
+
+/** Most orders one list answers: a busy branch's day, with room to spare. */
+const LIST_LIMIT = 300;
+
+/**
+ * A branch's orders placed in a time window (any source), newest first, for the staff orders list:
+ * who, what, how much, and where the delivery is. `since` and `until` are instants (the screen sends
+ * the branch's local day).
+ */
+export async function listOrders(db: Db, organizationId: string, branchId: string, since: Date, until: Date) {
+  if (Number.isNaN(since.getTime()) || Number.isNaN(until.getTime()) || until <= since) throw fail(400, "Send since and until as dates, until after since");
+  if (until.getTime() - since.getTime() > 8 * 86_400_000) throw fail(400, "List at most a week of orders at a time");
+  const rows = await db
+    .select({ order: coreOrders, customer: { name: coreCustomers.name, phone: coreCustomers.phone }, address: { text: coreAddresses.text, area: coreAddresses.area } })
+    .from(coreOrders)
+    .leftJoin(coreCustomers, eq(coreCustomers.id, coreOrders.customerId))
+    .leftJoin(coreAddresses, eq(coreAddresses.id, coreOrders.addressId))
+    .where(and(eq(coreOrders.organizationId, organizationId), eq(coreOrders.branchId, branchId), gte(coreOrders.placedAt, since), lt(coreOrders.placedAt, until)))
+    .orderBy(desc(coreOrders.placedAt))
+    .limit(LIST_LIMIT + 1);
+  const ids = rows.slice(0, LIST_LIMIT).map((r) => r.order.id);
+  const [tasks, counts] = ids.length
+    ? await Promise.all([
+        db.select({ orderId: dispatchDeliveryTasks.orderId, deliveryState: dispatchDeliveryTasks.deliveryState, kitchenState: dispatchDeliveryTasks.kitchenState }).from(dispatchDeliveryTasks).where(inArray(dispatchDeliveryTasks.orderId, ids)),
+        db.select({ orderId: coreOrderItems.orderId, units: sql<number>`sum(${coreOrderItems.quantity})::int` }).from(coreOrderItems).where(inArray(coreOrderItems.orderId, ids)).groupBy(coreOrderItems.orderId),
+      ])
+    : [[], []];
+  const taskOf = new Map(tasks.map((t) => [t.orderId, t]));
+  const unitsOf = new Map(counts.map((c) => [c.orderId, c.units]));
+  return {
+    orders: rows.slice(0, LIST_LIMIT).map(({ order: o, customer, address }) => ({
+      id: o.id,
+      number: o.externalRef,
+      source: o.source,
+      channel: o.channel,
+      state: o.commercialState,
+      total: o.total,
+      paymentType: o.paymentType,
+      placedAt: o.placedAt,
+      scheduledFor: o.scheduledFor,
+      customer: customer?.name || customer?.phone ? customer : null,
+      address: address?.text ? address : null,
+      units: unitsOf.get(o.id) ?? 0,
+      delivery: taskOf.get(o.id) ? { deliveryState: taskOf.get(o.id)!.deliveryState, kitchenState: taskOf.get(o.id)!.kitchenState } : null,
+      /** Staff can change or cancel it here: taken in Crumb, still accepted, and the driver doesn't have it yet. */
+      editable: (TAKEN_SOURCES as readonly string[]).includes(o.source) && o.commercialState === "accepted" && (!taskOf.get(o.id) || ["planning", "assigned", "at_pickup"].includes(taskOf.get(o.id)!.deliveryState)),
+    })),
+    truncated: rows.length > LIST_LIMIT,
   };
 }
