@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertPhrase, alertTitle, newArrivals } from "../apps/dashboard/src/pages/dispatchAlert";
+import { alertPhrase, alertTitle, newArrivals, tasksToWatch } from "../apps/dashboard/src/pages/dispatchAlert";
 import type { DispatchTask } from "../apps/dashboard/src/pages/dispatchModel";
 import { AR } from "../apps/dashboard/src/i18n/ar";
 
@@ -36,6 +36,15 @@ describe("new arrivals", () => {
     const a = newArrivals(null, [task("1"), task("2")]);
     const b = newArrivals(a.seen, [task("2")]);
     expect(newArrivals(b.seen, [task("1"), task("2")]).fresh).toEqual([]);
+  });
+});
+
+describe("switching branch", () => {
+  it("watches nothing until the new branch's orders have loaded", () => {
+    const old = { branchId: "b1", tasks: ["t1", "t2"] };
+    expect(tasksToWatch("b2", old)).toBeUndefined();
+    expect(tasksToWatch("b2", null)).toBeUndefined();
+    expect(tasksToWatch("b2", { branchId: "b2", tasks: ["t3"] })).toEqual(["t3"]);
   });
 });
 
