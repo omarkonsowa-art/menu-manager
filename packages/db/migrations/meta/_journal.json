@@ -274,6 +274,13 @@
       "when": 1793128304361,
       "tag": "0038_brand_kit",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796817895259,
+      "tag": "0039_order_counters",
+      "breakpoints": true
     }
   ]
 }

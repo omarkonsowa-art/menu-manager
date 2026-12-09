@@ -18,7 +18,7 @@ export const SERVER: Dictionary = {
   Staff: "الموظفون",
   "Marks items sold out or back in stock during service.": "يعلّم الأصناف «نفد» أو «متاح» أثناء الخدمة.",
   Dispatcher: "منسق التوصيل",
-  "Runs live delivery: assigns orders, builds batches and handles standard exceptions.": "يدير التوصيل المباشر: يُسند الطلبات ويكوّن الدفعات ويتعامل مع الحالات المعتادة.",
+  "Runs live delivery: takes phone and WhatsApp orders, assigns them, builds batches and handles standard exceptions.": "يدير التوصيل المباشر: يستقبل طلبات الهاتف وواتساب ويُسندها ويكوّن الدفعات ويتعامل مع الحالات المعتادة.",
   "Dispatch supervisor": "مشرف التوصيل",
   "Dispatcher rights plus breaking batches, overriding warnings, booking couriers and managing drivers.": "صلاحيات منسق التوصيل مع فك الدفعات وتجاوز التحذيرات وحجز شركات التوصيل وإدارة الطيارين.",
   "All brands": "كل البراندات",
@@ -73,6 +73,7 @@ export const SERVER: Dictionary = {
   "Close cash-on-delivery discrepancies": "إغلاق فروق الدفع عند الاستلام",
   "Add drivers, set their branches and PINs, and take them off the fleet": "إضافة الطيارين وتحديد فروعهم ورموز PIN وإخراجهم من الأسطول",
   "See and use the fleet across branches": "عرض الأسطول واستخدامه عبر الفروع",
+  "Take phone and WhatsApp orders, and change or cancel them": "استقبال طلبات الهاتف وواتساب وتعديلها أو إلغاؤها",
 
   // Notification kinds
   "Approval requested": "طلب موافقة",

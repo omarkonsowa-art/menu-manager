@@ -43,7 +43,7 @@ describe("Crumb Core schema", () => {
 
     const tables = await db.execute<{ table_name: string }>(sql`select table_name from information_schema.tables where table_schema = 'core' order by table_name collate "C"`);
     expect((tables as unknown as { rows: { table_name: string }[] }).rows.map((r) => r.table_name)).toEqual(
-      ["addresses", "audit_log", "branch_locations", "branches", "brand_groups", "brands", "customers", "events", "grants", "groups", "locations", "module_activations", "order_items", "orders", "organizations", "roles", "sessions", "settings", "staff", "staff_branches", "users"].sort(),
+      ["addresses", "audit_log", "branch_locations", "branches", "brand_groups", "brands", "customers", "events", "grants", "groups", "locations", "module_activations", "order_counters", "order_items", "orders", "organizations", "roles", "sessions", "settings", "staff", "staff_branches", "users"].sort(),
     );
     // Step 6's views under the old names were dropped once every Worker read core (migration 0034).
     const views = await db.execute<{ table_name: string }>(sql`select table_name from information_schema.views where table_schema = 'public'`);

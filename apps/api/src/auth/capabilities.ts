@@ -68,6 +68,8 @@ export const CAPABILITIES = {
   "dispatch.cod.limit": "Change drivers' cash-on-delivery limits",
   "dispatch.cod.close": "Close cash-on-delivery discrepancies",
   "dispatch.fleet.multi_branch": "See and use the fleet across branches",
+  // Orders (Crumb Core)
+  "orders.take": "Take phone and WhatsApp orders, and change or cancel them",
 } as const;
 
 export type Capability = keyof typeof CAPABILITIES;
@@ -137,14 +139,14 @@ export const STARTER_ROLES: StarterRole[] = [
     key: "dispatcher",
     module: "dispatch",
     name: "Dispatcher",
-    description: "Runs live delivery: assigns orders, builds batches and handles standard exceptions.",
-    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch"],
+    description: "Runs live delivery: takes phone and WhatsApp orders, assigns them, builds batches and handles standard exceptions.",
+    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "orders.take"],
   },
   {
     key: "dispatch_supervisor",
     module: "dispatch",
     name: "Dispatch supervisor",
     description: "Dispatcher rights plus breaking batches, overriding warnings, booking couriers and managing drivers.",
-    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "dispatch.batch.break", "dispatch.warning.override", "dispatch.courier.book", "dispatch.fleet.multi_branch", "dispatch.drivers.manage"],
+    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "dispatch.batch.break", "dispatch.warning.override", "dispatch.courier.book", "dispatch.fleet.multi_branch", "dispatch.drivers.manage", "orders.take"],
   },
 ];

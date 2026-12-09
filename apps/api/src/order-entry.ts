@@ -1,0 +1,219 @@
+import { and, eq, sql } from "drizzle-orm";
+import { DEFAULT_TIMEZONE, keys, localParts, menuAt, priceAt, priceLine, type MenuSnapshot } from "@menu/core";
+import type { Actor } from "@crumb/core";
+import { schema, type Db } from "@menu/db";
+import { ingestOrder, type IngestResult, type OrderInput } from "./orders";
+import type { MenuStore } from "./store";
+
+const { coreOrders, coreOrderItems, coreCustomers, coreAddresses, coreOrderCounters, branches, dispatchDeliveryTasks } = schema;
+
+/** Sources staff take orders from in Crumb. Online orders (crumb_online) come later, through their own route. */
+export const TAKEN_SOURCES = ["phone", "whatsapp"] as const;
+export type TakenSource = (typeof TAKEN_SOURCES)[number];
+const PREFIX: Record<TakenSource, string> = { phone: "P", whatsapp: "W" };
+
+/** Most lines and units one order may carry: a typing slip, not a catering order, beyond that. */
+const MAX_LINES = 50;
+const MAX_QUANTITY = 99;
+
+/** An order as staff enter it: Crumb items and options by id. Prices come from the branch's live menu, never from the caller. */
+export interface TakenOrder {
+  source: TakenSource;
+  branchId: string;
+  channel: "delivery" | "pickup";
+  customer: { name?: string | null; phone: string };
+  /** Required for delivery. */
+  address?: { text: string; area?: string | null; lat?: number | null; lng?: number | null; notes?: string | null } | null;
+  items: { itemId: string; quantity: number; optionIds?: string[]; notes?: string | null }[];
+  /** Minor units, typed by staff until delivery zones set it (Milestone 2). */
+  deliveryFee?: number;
+  paymentType?: "cash" | "card";
+  notes?: string | null;
+  /** Leave out for as soon as possible. */
+  scheduledFor?: string | null;
+}
+
+export interface TakenResult extends IngestResult {
+  /** The number staff read out and type into the POS, e.g. P-261209-14. */
+  number: string;
+  subtotal: number;
+  deliveryFee: number;
+  total: number;
+}
+
+const fail = (status: number, message: string) => Object.assign(new Error(message), { status });
+
+/** The branch's published menu, as guests see it. Orders are priced from it so staff and guests always agree. */
+async function liveMenu(store: MenuStore, branchId: string): Promise<MenuSnapshot> {
+  const key = await store.kv.get(keys.live(branchId));
+  const obj = key ? await store.r2.get(key) : null;
+  if (!obj) throw fail(422, "This branch has no published menu yet. Publish it before taking orders.");
+  return JSON.parse(await obj.text()) as MenuSnapshot;
+}
+
+const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+
+/** Checks the shape and prices every line from the live menu at the time the order is for. */
+async function priced(store: MenuStore, input: TakenOrder, now: Date) {
+  if (!TAKEN_SOURCES.includes(input.source)) throw fail(400, `source must be one of ${TAKEN_SOURCES.join(", ")}`);
+  if (input.channel !== "delivery" && input.channel !== "pickup") throw fail(400, "channel must be delivery or pickup");
+  if (input.paymentType != null && input.paymentType !== "cash" && input.paymentType !== "card") throw fail(400, "paymentType must be cash or card");
+  if (!text(input.customer?.phone, 40)) throw fail(400, "Add the customer's phone number");
+  if (input.channel === "delivery" && !text(input.address?.text, 500)) throw fail(400, "Add the delivery address");
+  const fee = input.channel === "delivery" ? (input.deliveryFee ?? 0) : 0;
+  if (!Number.isInteger(fee) || fee < 0) throw fail(400, "The delivery fee must be whole minor units, 0 or more");
+  if (!Array.isArray(input.items) || !input.items.length) throw fail(400, "Add at least one item");
+  if (input.items.length > MAX_LINES) throw fail(400, `An order can have up to ${MAX_LINES} lines`);
+  const at = input.scheduledFor ? new Date(input.scheduledFor) : now;
+  if (Number.isNaN(at.getTime())) throw fail(400, "scheduledFor must be a date");
+  if (input.scheduledFor && at.getTime() < now.getTime() - 5 * 60_000) throw fail(400, "The scheduled time has passed");
+
+  const menu = await liveMenu(store, input.branchId);
+  const tz = menu.branch.timezone ?? DEFAULT_TIMEZONE;
+  const offered = new Set(menuAt(menu, at).categories.flatMap((c) => c.productIds));
+  const problems: string[] = [];
+  const items: OrderInput["items"] = [];
+  for (const i of input.items) {
+    const product = menu.products[i?.itemId];
+    if (!product) {
+      problems.push("One of the items isn't on this branch's menu");
+      continue;
+    }
+    const name = product.name.en || product.name.ar;
+    if (!Number.isInteger(i.quantity) || i.quantity < 1 || i.quantity > MAX_QUANTITY) {
+      problems.push(`${name}: the quantity must be 1 to ${MAX_QUANTITY}`);
+      continue;
+    }
+    if (!offered.has(product.id)) problems.push(`${name} isn't offered ${input.scheduledFor ? "at that time" : "right now"}`);
+    const { line, problems: p } = priceLine(product, Array.isArray(i.optionIds) ? i.optionIds : [], priceAt(product, at, tz));
+    problems.push(...p);
+    if (!line) continue;
+    items.push({
+      itemId: product.id,
+      name: product.name.en || product.name.ar,
+      quantity: i.quantity,
+      unitPrice: line.unitPrice,
+      notes: text(i.notes, 300),
+      options: line.options.map((o) => ({ optionId: o.id, name: o.name.en || o.name.ar, price: o.price })),
+    });
+  }
+  if (problems.length) throw fail(422, [...new Set(problems)].join(". "));
+  const subtotal = items.reduce((n, l) => n + l.unitPrice * l.quantity, 0);
+  return { items, subtotal, fee, tz };
+}
+
+function orderInput(input: TakenOrder, externalRef: string, p: Awaited<ReturnType<typeof priced>>, placedAt: Date): OrderInput {
+  const a = input.channel === "delivery" ? input.address! : null;
+  const coord = (v: unknown, lim: number) => (typeof v === "number" && Math.abs(v) <= lim ? v : null);
+  return {
+    source: input.source,
+    externalRef,
+    branchId: input.branchId,
+    channel: input.channel,
+    state: "accepted",
+    placedAt: placedAt.toISOString(),
+    scheduledFor: input.scheduledFor ? new Date(input.scheduledFor).toISOString() : null,
+    subtotal: p.subtotal,
+    deliveryFee: p.fee,
+    total: p.subtotal + p.fee,
+    paymentType: input.paymentType ?? "cash",
+    notes: text(input.notes, 1000),
+    customer: { name: text(input.customer.name, 200), phone: text(input.customer.phone, 40) },
+    address: a ? { text: text(a.text, 500)!, area: text(a.area, 200), lat: coord(a.lat, 90), lng: coord(a.lng, 180), notes: text(a.notes, 500) } : null,
+    items: p.items,
+  };
+}
+
+/** The next order number for the branch's local day, taken atomically so two staff never share one. */
+async function nextNumber(db: Db, branchId: string, day: string): Promise<number> {
+  const [row] = await db
+    .insert(coreOrderCounters)
+    .values({ branchId, day, last: 1 })
+    .onConflictDoUpdate({ target: [coreOrderCounters.branchId, coreOrderCounters.day], set: { last: sql`${coreOrderCounters.last} + 1` } })
+    .returning({ last: coreOrderCounters.last });
+  return row!.last;
+}
+
+/** Records a phone or WhatsApp order staff took. A delivery order lands in the Dispatch queue when Dispatch is on. */
+export async function takeOrder(db: Db, store: MenuStore, organizationId: string, input: TakenOrder, actor: Actor, now = new Date()): Promise<TakenResult> {
+  const p = await priced(store, input, now);
+  const day = localParts(now, p.tz).date;
+  const n = await nextNumber(db, input.branchId, day);
+  const number = `${PREFIX[input.source]}-${day.slice(2).replaceAll("-", "")}-${n}`;
+  const result = await ingestOrder(db, organizationId, orderInput(input, number, p, now), actor);
+  return { ...result, number, subtotal: p.subtotal, deliveryFee: p.fee, total: p.subtotal + p.fee };
+}
+
+async function takenOrder(db: Db, organizationId: string, orderId: string) {
+  const [o] = await db.select().from(coreOrders).where(and(eq(coreOrders.id, orderId), eq(coreOrders.organizationId, organizationId)));
+  if (!o || !(TAKEN_SOURCES as readonly string[]).includes(o.source)) throw fail(404, "Order not found");
+  return o;
+}
+
+/** Changes are refused once a driver has the food: the driver settles it at the door from then on. */
+async function assertChangeable(db: Db, orderId: string, what: string) {
+  const [task] = await db.select({ deliveryState: dispatchDeliveryTasks.deliveryState }).from(dispatchDeliveryTasks).where(eq(dispatchDeliveryTasks.orderId, orderId));
+  if (task && !["planning", "assigned", "at_pickup"].includes(task.deliveryState)) throw fail(409, `The driver already has this order, so it can't be ${what} here`);
+}
+
+/** Replaces a taken order's lines, customer, address and timing, re-priced from the live menu. Keeps its number and source. */
+export async function changeOrder(db: Db, store: MenuStore, organizationId: string, orderId: string, input: Omit<TakenOrder, "source" | "branchId">, actor: Actor, now = new Date()): Promise<TakenResult> {
+  const o = await takenOrder(db, organizationId, orderId);
+  if (o.commercialState !== "accepted") throw fail(409, `The order is ${o.commercialState}`);
+  await assertChangeable(db, orderId, "changed");
+  const full: TakenOrder = { ...input, source: o.source as TakenSource, branchId: o.branchId };
+  const p = await priced(store, full, now);
+  const result = await ingestOrder(db, organizationId, orderInput(full, o.externalRef, p, o.placedAt), actor);
+  return { ...result, number: o.externalRef, subtotal: p.subtotal, deliveryFee: p.fee, total: p.subtotal + p.fee };
+}
+
+/** Cancels a taken order; its Dispatch task is cancelled with it (syncDeliveryTask). */
+export async function cancelOrder(db: Db, organizationId: string, orderId: string, actor: Actor): Promise<void> {
+  const o = await takenOrder(db, organizationId, orderId);
+  if (o.commercialState === "cancelled") return;
+  if (o.commercialState !== "accepted") throw fail(409, `The order is ${o.commercialState}`);
+  await assertChangeable(db, orderId, "cancelled");
+  const view = await getOrder(db, organizationId, orderId);
+  await ingestOrder(db, organizationId, {
+    source: o.source as TakenSource,
+    externalRef: o.externalRef,
+    branchId: o.branchId,
+    channel: o.channel,
+    state: "cancelled",
+    placedAt: o.placedAt.toISOString(),
+    scheduledFor: o.scheduledFor?.toISOString() ?? null,
+    subtotal: o.subtotal,
+    discount: o.discount,
+    deliveryFee: o.deliveryFee,
+    total: o.total,
+    paymentType: o.paymentType,
+    notes: o.notes,
+    customer: view.customer ? { name: view.customer.name, phone: view.customer.phone } : null,
+    address: view.address ? { text: view.address.text, area: view.address.area, lat: view.address.lat, lng: view.address.lng, notes: view.address.notes } : null,
+    items: view.items.map((i) => ({ itemId: i.itemId, externalRef: i.externalItemRef, name: i.name, quantity: i.quantity, unitPrice: i.unitPrice, notes: i.notes, options: i.options.map((x) => ({ optionId: x.optionId, externalRef: x.externalRef, name: x.name, price: x.price })) })),
+  }, actor);
+}
+
+/** One order with its customer, address and lines (any source), for staff screens. */
+export async function getOrder(db: Db, organizationId: string, orderId: string) {
+  const [row] = await db
+    .select({ order: coreOrders, customer: coreCustomers, address: coreAddresses, branchName: branches.nameEn })
+    .from(coreOrders)
+    .innerJoin(branches, eq(branches.id, coreOrders.branchId))
+    .leftJoin(coreCustomers, eq(coreCustomers.id, coreOrders.customerId))
+    .leftJoin(coreAddresses, eq(coreAddresses.id, coreOrders.addressId))
+    .where(and(eq(coreOrders.id, orderId), eq(coreOrders.organizationId, organizationId)));
+  if (!row) throw fail(404, "Order not found");
+  const items = await db.select().from(coreOrderItems).where(eq(coreOrderItems.orderId, orderId)).orderBy(coreOrderItems.sort);
+  const [task] = await db.select({ id: dispatchDeliveryTasks.id, deliveryState: dispatchDeliveryTasks.deliveryState, kitchenState: dispatchDeliveryTasks.kitchenState }).from(dispatchDeliveryTasks).where(eq(dispatchDeliveryTasks.orderId, orderId));
+  const { order } = row;
+  return {
+    ...order,
+    number: order.externalRef,
+    branchName: row.branchName,
+    customer: row.customer ? { id: row.customer.id, name: row.customer.name, phone: row.customer.phone } : null,
+    address: row.address ? { id: row.address.id, text: row.address.text, area: row.address.area, lat: row.address.lat, lng: row.address.lng, notes: row.address.notes } : null,
+    items: items.map(({ id, itemId, externalItemRef, name, quantity, unitPrice, options, notes }) => ({ id, itemId, externalItemRef, name, quantity, unitPrice, options, notes })),
+    delivery: task ?? null,
+  };
+}

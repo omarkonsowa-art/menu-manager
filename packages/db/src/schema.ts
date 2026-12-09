@@ -1028,3 +1028,18 @@ export const coreOrderItems = core.table("order_items", {
   notes: text("notes"),
   sort: integer("sort").notNull().default(0),
 });
+
+/**
+ * Order numbers staff read out and type into the POS: one sequence per branch and local day, shared
+ * by phone and WhatsApp orders, taken atomically (insert, or add one, returning the new number).
+ */
+export const coreOrderCounters = core.table(
+  "order_counters",
+  {
+    branchId: text("branch_id").notNull().references(() => branches.id, { onDelete: "cascade" }),
+    /** The branch's local date, YYYY-MM-DD. */
+    day: text("day").notNull(),
+    last: integer("last").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.branchId, t.day] })],
+);
