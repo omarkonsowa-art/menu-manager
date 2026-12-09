@@ -211,6 +211,8 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
   if (!ok.length) err(s.empty);
 
   const body = () => ({
+    // The API answers problems in the guest's language.
+    lang,
     channel,
     customer: { name: field("name"), phone: field("phone") },
     ...(channel === "delivery" ? { address: { text: field("address"), area: field("area") || null, lat: pin?.lat ?? null, lng: pin?.lng ?? null } } : {}),
@@ -233,7 +235,7 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
     const n = ++asked;
     quote = null;
     showTotals();
-    const r = await post<Quote>(`/m/${ctx.token}/order/quote`, { channel, items: orderItems(ok), ...(channel === "delivery" && (field("address") || pin) ? { address: { text: field("address"), area: field("area") || null, lat: pin?.lat ?? null, lng: pin?.lng ?? null } } : {}) });
+    const r = await post<Quote>(`/m/${ctx.token}/order/quote`, { lang, channel, items: orderItems(ok), ...(channel === "delivery" && (field("address") || pin) ? { address: { text: field("address"), area: field("area") || null, lat: pin?.lat ?? null, lng: pin?.lng ?? null } } : {}) });
     if (n !== asked) return;
     if (r.ok) {
       quote = r.data;

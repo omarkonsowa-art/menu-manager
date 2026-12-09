@@ -264,17 +264,20 @@ const ORDER_PATHS = { order: "/api/public/orders", quote: "/api/public/orders/qu
 async function forwardOrder(c: { env: Env; req: { param(k: "token"): string; raw: Request; header(k: string): string | undefined } }, kind: keyof typeof ORDER_PATHS): Promise<Response> {
   const json = (body: unknown, status: number) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
   const token = c.req.param("token");
+  const body = (await c.req.raw.json().catch(() => null)) as Record<string, unknown> | null;
+  // Problems are told in the guest's language; the checkout sends it.
+  const ar = body?.lang !== "en";
+  const say = (en: string, arText: string) => (ar ? arText : en);
   const branchId = await c.env.MENU_KV.get(keys.qr(token));
   const [on, table, hidden] = branchId ? await Promise.all([c.env.MENU_KV.get(keys.ordering(branchId)), c.env.MENU_KV.get(keys.qrTable(token)), c.env.MENU_KV.get(keys.hidden(branchId))]) : [null, null, null];
-  if (on !== "1" || table || hidden !== null) return json({ error: "This menu doesn't take online orders." }, 404);
-  if (!c.env.API) return json({ error: "Online ordering isn't available right now. Please call the restaurant." }, 503);
+  if (on !== "1" || table || hidden !== null) return json({ error: say("This menu doesn't take online orders.", "هذا المنيو لا يستقبل طلبات أونلاين.") }, 404);
+  if (!c.env.API) return json({ error: say("Online ordering isn't available right now. Please call the restaurant.", "الطلب أونلاين غير متاح الآن. من فضلك اتصل بالمطعم.") }, 503);
   const ip = c.req.header("cf-connecting-ip") ?? "";
   if (kind === "order" && c.env.ORDER_LIMIT && ip) {
     const { success } = await c.env.ORDER_LIMIT.limit({ key: ip });
-    if (!success) return json({ error: "Too many orders from this connection. Please wait a minute and try again." }, 429);
+    if (!success) return json({ error: say("Too many orders from this connection. Please wait a minute and try again.", "طلبات كثيرة من هذا الاتصال. انتظر دقيقة وحاول مرة أخرى.") }, 429);
   }
-  const body = await c.req.raw.json().catch(() => null);
-  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Send the order as JSON" }, 400);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: say("Send the order as JSON", "تعذّر قراءة الطلب") }, 400);
   const res = await c.env.API.fetch(`https://api${ORDER_PATHS[kind]}`, {
     method: "POST",
     headers: { "content-type": "application/json", ...(ip ? { "x-guest-ip": ip } : {}) },
