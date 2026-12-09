@@ -1,4 +1,4 @@
-import { and, count, eq, gt, isNull } from "drizzle-orm";
+import { and, count, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Actor } from "@crumb/core";
 import { schema, type Db } from "@menu/db";
 import { phoneKey } from "./orders";
@@ -175,20 +175,22 @@ export async function placeGuestOrder(db: Db, store: MenuStore, quoter: Delivery
   if (!taken.customer.name) throw fail(400, "Enter your name");
   if (taken.channel === "delivery" && !taken.address?.text) throw fail(400, "Enter your delivery address");
 
-  const key = phoneKey(taken.customer.phone);
-  if (key) {
-    const [recent] = await db
+  const { p, quote } = await quoted(db, store, quoter, branch.organizationId, taken, now);
+  if (!quote.deliverable) throw fail(422, quote.message ?? "Sorry, we can't deliver this order");
+  const actor: Actor = { kind: "integration", id: "crumb_online" };
+  const key = phoneKey(taken.customer.phone) ?? taken.customer.phone;
+  // One phone's orders go one at a time (a lock held to the end of the transaction), so the count
+  // below can't be read by two orders at once and let both through.
+  const result = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`online:${branch.organizationId}:${key}`}))`);
+    const [recent] = await tx
       .select({ n: count() })
       .from(coreOrders)
       .innerJoin(coreCustomers, eq(coreCustomers.id, coreOrders.customerId))
       .where(and(eq(coreOrders.organizationId, branch.organizationId), eq(coreOrders.source, "crumb_online"), eq(coreCustomers.phoneKey, key), gt(coreOrders.placedAt, new Date(now.getTime() - RECENT_MINUTES * 60_000))));
     if ((recent?.n ?? 0) >= RECENT_LIMIT) throw fail(429, "You've just placed several orders. Please wait a few minutes, or call the restaurant.");
-  }
-
-  const { p, quote } = await quoted(db, store, quoter, branch.organizationId, taken, now);
-  if (!quote.deliverable) throw fail(422, quote.message ?? "Sorry, we can't deliver this order");
-  const actor: Actor = { kind: "integration", id: "crumb_online" };
-  const result = await recordOrder(db, branch.organizationId, taken, p, actor, now);
+    return recordOrder(tx as unknown as Db, branch.organizationId, taken, p, actor, now);
+  });
   return { ...result, placedAt: now.toISOString() };
 }
 

@@ -137,6 +137,11 @@ describe("Online ordering", () => {
     const spam = order({ customer: { name: "Bot", phone: "0111 000 0001" } });
     for (let i = 0; i < 3; i++) await guest("POST", "/public/orders", spam);
     expect(await status(guest("POST", "/public/orders", spam))).toBe(429);
+    // Sent at the same moment, still only three get through.
+    const burst = order({ customer: { name: "Burst", phone: "0111 000 0002" } });
+    const results = await Promise.all(Array.from({ length: 5 }, () => status(guest("POST", "/public/orders", burst))));
+    expect(results.filter((s) => s === 200)).toHaveLength(3);
+    expect(results.filter((s) => s === 429)).toHaveLength(2);
   });
 
   it("charges the zone's fee and refuses addresses outside the delivery area", async () => {
