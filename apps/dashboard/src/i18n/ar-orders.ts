@@ -73,4 +73,9 @@ export const ORDERS: Dictionary = {
   "Found {address}. Check the pin is on the customer's building and drag it if not.": "تم العثور على {address}. تأكد أن العلامة على مبنى العميل، واسحبها إن لم تكن كذلك.",
   "That short link hides the location. Open it, then copy the coordinates or the full link from the address bar.": "هذا الرابط المختصر يخفي الموقع. افتحه ثم انسخ الإحداثيات أو الرابط الكامل من شريط العنوان.",
   "No location in that. Paste a Google or Apple Maps link, or coordinates like 31.2156, 29.9553.": "لا يوجد موقع في هذا النص. الصق رابط خرائط جوجل أو أبل، أو إحداثيات مثل 31.2156, 29.9553.",
+  // Delivery zones
+  "Zone {zone}": "منطقة {zone}",
+  "Free from {amount}": "مجاني من {amount}",
+  "This address is outside the branch's delivery zones": "هذا العنوان خارج مناطق توصيل الفرع",
+  "The minimum order here is {min}. Add {short} more.": "الحد الأدنى للطلب هنا {min}. أضف {short}.",
 };

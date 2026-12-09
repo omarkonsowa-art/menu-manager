@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { groupLimits, priceAt, priceLine, type Localized, type MenuSnapshot, type SnapshotProduct } from "@menu/core";
 import { api, get } from "../api";
@@ -23,10 +23,12 @@ import {
   parseLocation,
   priceCart,
   repeatOrder,
+  zoneFee,
   setNotes,
   setQuantity,
   togglePick,
   type CartLine,
+  type DeliveryQuote,
   type CustomerLookup,
   type OrderDraft,
 } from "./orderEntry";
@@ -382,6 +384,25 @@ function NewOrder({ branchId }: { branchId: string }) {
   const action = useAction();
   const set = (d: Partial<OrderDraft>) => setDraft((x) => ({ ...x, ...d }));
 
+  // The zone's fee and minimum for the pinned address, asked again as the pin or basket changes.
+  const [quote, setQuote] = useState<DeliveryQuote | null>(null);
+  const subtotalNow = menu ? priceCart(menu, cart, orderTime(draft)).subtotal : 0;
+  const pinKey = draft.channel === "delivery" && draft.pin ? `${draft.pin.lat},${draft.pin.lng}` : "";
+  useEffect(() => {
+    if (!pinKey) return setQuote(null);
+    let gone = false;
+    const timer = setTimeout(() => {
+      const [lat, lng] = pinKey.split(",");
+      get<DeliveryQuote>(`/dispatch/delivery-quote?branchId=${encodeURIComponent(branchId)}&lat=${lat}&lng=${lng}&subtotal=${subtotalNow}`)
+        .then((q) => !gone && setQuote(q))
+        .catch(() => !gone && setQuote(null));
+    }, 300);
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  }, [branchId, pinKey, subtotalNow]);
+
   const at = orderTime(draft);
   const minute = Math.floor(at.getTime() / 60_000);
   const allSections = useMemo(() => (menu ? menuSections(menu, at, "") : []), [menu, minute]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -421,12 +442,13 @@ function NewOrder({ branchId }: { branchId: string }) {
   };
 
   const priced = priceCart(menu, cart, at);
-  const deliveryFee = draft.channel === "delivery" ? draft.deliveryFee : 0;
+  const zone = zoneFee(draft.channel === "delivery" ? quote : null, draft.deliveryFee);
+  const deliveryFee = draft.channel === "delivery" ? zone.fee : 0;
   const missing = draftProblems(draft, cart);
-  const blocked = priced.lines.some((l) => l.problems.length);
+  const blocked = priced.lines.some((l) => l.problems.length) || !!zone.problem;
 
   const submit = async () => {
-    const order = await action.run(() => api<TakenOrder>("POST", "/orders", orderBody(branchId, draft, cart)));
+    const order = await action.run(() => api<TakenOrder>("POST", "/orders", orderBody(branchId, { ...draft, deliveryFee: zone.fee }, cart)));
     if (order) setTaken(order);
   };
 
@@ -557,7 +579,17 @@ function NewOrder({ branchId }: { branchId: string }) {
           )}
 
           <div className="grid-2">
-            {draft.channel === "delivery" && (
+            {draft.channel === "delivery" && zone.fromZone && quote?.zone && (
+              <p className="small">
+                {t("Delivery fee (EGP)")}
+                <strong className="block num-inline">{money(zone.fee)}</strong>
+                <span className="muted">
+                  {t("Zone {zone}", { zone: lang() === "ar" ? quote.zone.nameAr || quote.zone.nameEn : quote.zone.nameEn })}
+                  {quote.freeOver != null && zone.fee > 0 ? ` · ${t("Free from {amount}", { amount: money(quote.freeOver) })}` : ""}
+                </span>
+              </p>
+            )}
+            {draft.channel === "delivery" && !zone.fromZone && (
               <label>
                 {t("Delivery fee (EGP)")}
                 <input
@@ -610,6 +642,11 @@ function NewOrder({ branchId }: { branchId: string }) {
             <dd className="strong">{money(priced.subtotal + deliveryFee)}</dd>
           </dl>
 
+          {zone.problem && (
+            <Notice kind="warning">
+              {t(zone.problem.text, Object.fromEntries(Object.entries(zone.problem.values ?? {}).map(([k, v]) => [k, typeof v === "number" ? money(v) : v])))}
+            </Notice>
+          )}
           {action.error && <Notice kind="error">{action.error}</Notice>}
           {missing.length > 0 && <p className="small muted">{missing.map((m) => t(m)).join(" · ")}</p>}
           <button type="button" className="primary" disabled={action.busy || missing.length > 0 || blocked} onClick={() => void submit()}>
