@@ -64,6 +64,7 @@ const S = {
   collectCash: { en: "Collect cash: {amount}", ar: "حصّل نقدًا: {amount}" },
   prepaid: { en: "Paid already. Collect nothing.", ar: "مدفوع مسبقًا. لا تحصّل شيئًا." },
   callCustomer: { en: "Call customer", ar: "اتصل بالعميل" },
+  whatsAppCustomer: { en: "WhatsApp", ar: "واتساب" },
   arrivedCustomer: { en: "I've arrived", ar: "وصلت" },
   collectedCash: { en: "I collected {amount}", ar: "حصّلت {amount}" },
   deliveryPin: { en: "Customer's delivery PIN", ar: "رمز التسليم من العميل" },
