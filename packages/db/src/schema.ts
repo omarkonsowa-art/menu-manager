@@ -1028,3 +1028,19 @@ export const coreOrderItems = core.table("order_items", {
   notes: text("notes"),
   sort: integer("sort").notNull().default(0),
 });
+
+/**
+ * Order numbers staff read out and type into the POS: one sequence per organization and local day,
+ * shared by every branch and by phone and WhatsApp orders, so a number is never reused within the
+ * organization. Taken atomically (insert, or add one, returning the new number).
+ */
+export const coreOrderCounters = core.table(
+  "order_counters",
+  {
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    /** The ordering branch's local date, YYYY-MM-DD. */
+    day: text("day").notNull(),
+    last: integer("last").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.day] })],
+);

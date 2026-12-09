@@ -16,6 +16,8 @@ const CORE_CAPABILITIES = new Set([
   "data.export",
   "org.delete",
   "audit.view",
+  // Orders are Core records every module shares; taking them by phone or WhatsApp is a Core right.
+  "orders.take",
 ]);
 
 const PREFIXED: CrumbModule[] = ["dispatch", "pack", "pos", "stock", "kitchen", "care", "service", "reputation", "control", "intelligence"];

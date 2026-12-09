@@ -1,0 +1,180 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { and, eq } from "drizzle-orm";
+import { groupLimits, menuAt, priceAt, type SnapshotProduct } from "@menu/core";
+import { schema } from "@menu/db";
+import { createLocalDb } from "@menu/db/local";
+import { createApi } from "../apps/api/src/app";
+import { MemoryMailer } from "../apps/api/src/email/mailer";
+import { ingestOrder } from "../apps/api/src/orders";
+import { acceptInvite, client, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail, type ApiCall } from "../scripts/seed";
+import { memoryStore } from "./helpers";
+
+/** Milestone 1 of Mabroom delivery: staff take phone and WhatsApp orders, priced from the branch's live menu. */
+const xlsx = fileURLToPath(new URL("./seekh-mashwy-test-prices.xlsx", import.meta.url));
+let dbHandle: Awaited<ReturnType<typeof createLocalDb>>;
+let api: ReturnType<typeof createApi>;
+let mailer: MemoryMailer;
+let store: ReturnType<typeof memoryStore>;
+let accounts: Awaited<ReturnType<typeof seedAccounts>>;
+let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+let dishes: { product: SnapshotProduct; picks: string[]; unit: number }[];
+
+type Order = {
+  id: string;
+  number: string;
+  source: string;
+  commercialState: string;
+  subtotal: number;
+  deliveryFee: number;
+  total: number;
+  paymentType: string;
+  customer: { name: string | null; phone: string | null } | null;
+  address: { text: string } | null;
+  items: { itemId: string | null; quantity: number; unitPrice: number; options: { optionId: string | null; price: number }[] }[];
+  delivery: { deliveryState: string } | null;
+};
+
+const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status: number }) => e.status);
+
+/** The cheapest valid pick: the first open option of every group that needs one. */
+const picksFor = (p: SnapshotProduct) =>
+  p.optionGroups.flatMap((g) => g.options.filter((o) => o.availability !== "sold_out").slice(0, groupLimits(g).min).map((o) => o.id));
+
+beforeAll(async () => {
+  dbHandle = await createLocalDb();
+  mailer = new MemoryMailer();
+  store = memoryStore();
+  api = createApi({ db: dbHandle.db, store, guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
+  accounts = await seedAccounts(api, dbHandle.db, mailer);
+  seed = await seedSeekhMashwy(accounts.owner, xlsx);
+  dishes = dishesAt(seed.branchA.id);
+  expect(dishes.length).toBeGreaterThanOrEqual(2);
+});
+afterAll(() => dbHandle.close());
+
+/** Dishes a branch sells right now, with a valid pick and the price staff should be charged. */
+function dishesAt(branchId: string) {
+  const snap = store.liveSnapshot(branchId)!;
+  const now = new Date();
+  const offered = new Set(menuAt(snap, now).categories.flatMap((c) => c.productIds));
+  return Object.values(snap.products)
+    .filter((p) => offered.has(p.id) && p.availability === "available")
+    .map((product) => {
+      const picks = picksFor(product);
+      const price = priceAt(product, now, snap.branch.timezone ?? "Africa/Cairo");
+      const size = product.optionGroups.find((g) => g.kind === "size" && g.options.length);
+      const sizePick = size?.options.find((o) => picks.includes(o.id));
+      const extras = product.optionGroups.filter((g) => g !== size).flatMap((g) => g.options.filter((o) => picks.includes(o.id))).reduce((n, o) => n + (price.optionPrices[o.id] ?? o.price), 0);
+      const unit = (sizePick ? (price.optionPrices[sizePick.id] ?? sizePick.price) : (price.base ?? 0)) + extras;
+      return { product, picks, unit };
+    })
+    .filter((d) => d.unit > 0);
+}
+
+const invite = async (email: string, roleKey: string) => {
+  const roles = await accounts.owner<{ id: string; starterKey: string | null }[]>("GET", "/team/roles");
+  await accounts.owner("POST", "/team/members", { email, name: email.split("@")[0], grants: [{ roleId: roles.find((r) => r.starterKey === roleKey)!.id, scopeType: "branch", scopeId: seed.branchA.id }] });
+  return client(api, await acceptInvite(api, tokenFromEmail(mailer, email, "invite"), LOCAL_PASSWORD));
+};
+
+const phoneOrder = (o: Record<string, unknown> = {}) => ({
+  source: "phone",
+  branchId: seed.branchA.id,
+  channel: "delivery",
+  customer: { name: "Mona", phone: "0100 555 1234" },
+  address: { text: "12 Syria St, Roushdy", area: "Roushdy" },
+  items: [
+    { itemId: dishes[0]!.product.id, quantity: 2, optionIds: dishes[0]!.picks, unitPrice: 1 },
+    { itemId: dishes[1]!.product.id, quantity: 1, optionIds: dishes[1]!.picks, notes: "No onions" },
+  ],
+  deliveryFee: 1500,
+  ...o,
+});
+
+describe("Order entry", () => {
+  let first: Order;
+
+  it("prices from the live menu, never from the caller, and numbers orders per branch and day", async () => {
+    first = await accounts.owner<Order>("POST", "/orders", phoneOrder());
+    const subtotal = dishes[0]!.unit * 2 + dishes[1]!.unit;
+    expect(first).toMatchObject({ source: "phone", commercialState: "accepted", subtotal, deliveryFee: 1500, total: subtotal + 1500, paymentType: "cash" });
+    expect(first.number).toMatch(/^P-\d{6}-1$/);
+    expect(first.items.map((i) => [i.itemId, i.quantity, i.unitPrice])).toEqual([[dishes[0]!.product.id, 2, dishes[0]!.unit], [dishes[1]!.product.id, 1, dishes[1]!.unit]]);
+    expect(first.items[0]!.options.map((o) => o.optionId)).toEqual(dishes[0]!.picks);
+    expect(first.customer).toMatchObject({ name: "Mona", phone: "0100 555 1234" });
+    expect(first.address?.text).toBe("12 Syria St, Roushdy");
+
+    const second = await accounts.owner<Order>("POST", "/orders", phoneOrder({ source: "whatsapp", channel: "pickup", address: null, deliveryFee: 900 }));
+    expect(second.number).toBe(first.number.replace(/^P-/, "W-").replace(/-1$/, "-2"));
+    expect(second.deliveryFee).toBe(0);
+    // Same phone, same customer.
+    const customers = await dbHandle.db.select().from(schema.coreCustomers).where(eq(schema.coreCustomers.organizationId, accounts.orgId));
+    expect(customers.filter((c) => c.phoneKey === "201005551234")).toHaveLength(1);
+    const [entry] = await dbHandle.db.select().from(schema.auditLog).where(and(eq(schema.auditLog.action, "order.take"), eq(schema.auditLog.entityId, first.id)));
+    expect(entry).toBeDefined();
+  });
+
+  it("refuses orders it can't price or deliver", async () => {
+    expect(await status(accounts.owner("POST", "/orders", phoneOrder({ address: null })))).toBe(400);
+    expect(await status(accounts.owner("POST", "/orders", phoneOrder({ customer: { name: "No phone" } })))).toBe(400);
+    expect(await status(accounts.owner("POST", "/orders", phoneOrder({ source: "foodics" })))).toBe(400);
+    expect(await status(accounts.owner("POST", "/orders", phoneOrder({ items: [] })))).toBe(400);
+    expect(await status(accounts.owner("POST", "/orders", phoneOrder({ items: [{ itemId: "prd_nothere", quantity: 1 }] })))).toBe(422);
+    expect(await status(accounts.owner("POST", "/orders", phoneOrder({ items: [{ itemId: dishes[0]!.product.id, quantity: 0 }] })))).toBe(422);
+    expect(await status(accounts.owner("POST", "/orders", phoneOrder({ items: [{ itemId: dishes[0]!.product.id, quantity: 1, optionIds: ["opt_nothere"] }] })))).toBe(422);
+    expect(await status(accounts.owner("POST", "/orders", phoneOrder({ deliveryFee: -5 })))).toBe(400);
+  });
+
+  it("needs orders.take on the order's branch", async () => {
+    const branchMgr = await invite("branch-manager@local.test", "branch_manager");
+    expect(await status(branchMgr("POST", "/orders", phoneOrder()))).toBe(403);
+    expect(await status(branchMgr("GET", `/orders/${first.id}`))).toBe(403);
+    await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
+    const dispatcher: ApiCall = await invite("dispatcher@local.test", "dispatcher");
+    expect(await status(dispatcher("POST", "/orders", phoneOrder({ branchId: seed.branchB.id })))).toBe(403);
+    const taken = await dispatcher<Order>("POST", "/orders", phoneOrder());
+    expect(taken.number).toMatch(/-3$/);
+  });
+
+  it("never gives two branches the same number, so their orders stay apart", async () => {
+    const before = await accounts.owner<Order>("GET", `/orders/${first.id}`);
+    const b = dishesAt(seed.branchB.id)[0]!;
+    const elsewhere = await accounts.owner<Order>("POST", "/orders", phoneOrder({ branchId: seed.branchB.id, items: [{ itemId: b.product.id, quantity: 1, optionIds: b.picks }] }));
+    expect(elsewhere.number).not.toBe(first.number);
+    expect(elsewhere.number).toMatch(/-4$/);
+    expect(await accounts.owner<Order>("GET", `/orders/${first.id}`)).toEqual(before);
+  });
+
+  it("puts delivery orders in the Dispatch queue and keeps the cash amount in step until pickup", async () => {
+    const order = await accounts.owner<Order>("POST", "/orders", phoneOrder({ items: [{ itemId: dishes[0]!.product.id, quantity: 1, optionIds: dishes[0]!.picks }] }));
+    expect(order.delivery?.deliveryState).toBe("planning");
+    const task = async () => (await dbHandle.db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.orderId, order.id)))[0]!;
+    expect((await task()).codAmount).toBe(order.total);
+
+    const { source: _s, branchId: _b, ...rest } = phoneOrder({ items: [{ itemId: dishes[0]!.product.id, quantity: 3, optionIds: dishes[0]!.picks }], notes: "Ring twice" });
+    const changed = await accounts.owner<Order>("PUT", `/orders/${order.id}`, rest);
+    expect(changed.number).toBe(order.number);
+    expect(changed.total).toBe(dishes[0]!.unit * 3 + 1500);
+    expect((await task()).codAmount).toBe(changed.total);
+    expect(await status(accounts.owner("PUT", `/orders/${order.id}`, { ...rest, channel: "pickup" }))).toBe(409);
+
+    const cancelled = await accounts.owner<Order>("POST", `/orders/${order.id}/cancel`, { reason: "Customer called back" });
+    expect(cancelled.commercialState).toBe("cancelled");
+    expect(cancelled.delivery?.deliveryState).toBe("cancelled");
+    expect((await accounts.owner<Order>("POST", `/orders/${order.id}/cancel`, {})).commercialState).toBe("cancelled");
+    expect(await status(accounts.owner("PUT", `/orders/${order.id}`, rest))).toBe(409);
+  });
+
+  it("refuses changes once the driver has the food", async () => {
+    const order = await accounts.owner<Order>("POST", "/orders", phoneOrder());
+    await dbHandle.db.update(schema.dispatchDeliveryTasks).set({ deliveryState: "picked_up" }).where(eq(schema.dispatchDeliveryTasks.orderId, order.id));
+    expect(await status(accounts.owner("POST", `/orders/${order.id}/cancel`, {}))).toBe(409);
+  });
+
+  it("doesn't touch orders from other sources", async () => {
+    const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, { source: "foodics", externalRef: "F-1", branchId: seed.branchA.id, channel: "pickup", state: "accepted", placedAt: new Date().toISOString(), subtotal: 100, total: 100, items: [] }, { kind: "integration", id: "foodics" });
+    expect(await status(accounts.owner("POST", `/orders/${orderId}/cancel`, {}))).toBe(404);
+    expect(await status(accounts.owner("GET", "/orders/ord_nothere"))).toBe(404);
+  });
+});

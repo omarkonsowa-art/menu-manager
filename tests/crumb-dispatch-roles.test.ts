@@ -38,7 +38,7 @@ describe("Dispatch in Team & Roles", () => {
     await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
     expect(await capabilityKeys()).toEqual(expect.arrayContaining(DISPATCH));
     const all = await roles();
-    expect(all.find((r) => r.starterKey === "dispatcher")?.capabilities).toEqual(["dispatch.view", "dispatch.assign", "dispatch.batch"]);
+    expect(all.find((r) => r.starterKey === "dispatcher")?.capabilities).toEqual(["dispatch.view", "dispatch.assign", "dispatch.batch", "orders.take"]);
     expect(all.some((r) => r.starterKey === "dispatch_supervisor")).toBe(true);
     expect((await owner()).capabilities).toEqual(expect.arrayContaining(DISPATCH));
   });

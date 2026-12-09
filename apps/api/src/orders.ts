@@ -29,13 +29,15 @@ export interface OrderInput {
   customer?: { name?: string | null; phone?: string | null; email?: string | null } | null;
   address?: { text: string; area?: string | null; lat?: number | null; lng?: number | null; notes?: string | null } | null;
   items: {
+    /** The Crumb item itself, for orders taken in Crumb (phone, WhatsApp, online). Must be the branch brand's. */
+    itemId?: string | null;
     externalRef?: string | null;
     sku?: string | null;
     name: string;
     quantity: number;
     unitPrice: number;
     notes?: string | null;
-    options?: { externalRef?: string | null; name: string; price: number }[];
+    options?: { optionId?: string | null; externalRef?: string | null; name: string; price: number }[];
   }[];
 }
 
@@ -101,18 +103,21 @@ export async function ingestOrder(db: Db, organizationId: string, input: OrderIn
       if (!same) await tx.insert(coreAddresses).values({ id: addressId, customerId, text, area: input.address.area ?? null, lat: input.address.lat ?? null, lng: input.address.lng ?? null, notes: input.address.notes ?? null });
     }
 
-    // Items: match each line to the brand's catalog by POS reference, then SKU.
-    const refs = [...new Set(input.items.flatMap((i) => [i.externalRef, i.sku]).filter((x): x is string => !!x))];
-    const catalog = refs.length
-      ? await tx.select({ id: products.id, posRef: products.posRef, sku: products.sku }).from(products).where(and(eq(products.brandId, branch.brandId), or(inArray(products.posRef, refs), inArray(products.sku, refs)), isNull(products.archivedAt)))
+    // Items: match each line to the brand's catalog by Crumb id, then POS reference, then SKU.
+    const uniq = (xs: (string | null | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))];
+    const refs = uniq(input.items.flatMap((i) => [i.externalRef, i.sku]));
+    const itemIds = uniq(input.items.map((i) => i.itemId));
+    const catalog = refs.length || itemIds.length
+      ? await tx.select({ id: products.id, posRef: products.posRef, sku: products.sku }).from(products).where(and(eq(products.brandId, branch.brandId), or(...(itemIds.length ? [inArray(products.id, itemIds)] : []), ...(refs.length ? [inArray(products.posRef, refs), inArray(products.sku, refs)] : [])), isNull(products.archivedAt)))
       : [];
-    const optRefs = [...new Set(input.items.flatMap((i) => (i.options ?? []).map((o) => o.externalRef)).filter((x): x is string => !!x))];
-    const optionRows = optRefs.length
-      ? await tx.select({ id: options.id, posRef: options.posRef }).from(options).innerJoin(optionGroups, eq(optionGroups.id, options.groupId)).innerJoin(products, eq(products.id, optionGroups.productId)).where(and(eq(products.brandId, branch.brandId), inArray(options.posRef, optRefs)))
+    const optRefs = uniq(input.items.flatMap((i) => (i.options ?? []).map((o) => o.externalRef)));
+    const optIds = uniq(input.items.flatMap((i) => (i.options ?? []).map((o) => o.optionId)));
+    const optionRows = optRefs.length || optIds.length
+      ? await tx.select({ id: options.id, posRef: options.posRef }).from(options).innerJoin(optionGroups, eq(optionGroups.id, options.groupId)).innerJoin(products, eq(products.id, optionGroups.productId)).where(and(eq(products.brandId, branch.brandId), or(...(optIds.length ? [inArray(options.id, optIds)] : []), ...(optRefs.length ? [inArray(options.posRef, optRefs)] : []))))
       : [];
     const unmatched: string[] = [];
     const lines = input.items.map((i, sort) => {
-      const item = catalog.find((p) => (i.externalRef && p.posRef === i.externalRef) || (i.sku && p.sku === i.sku));
+      const item = catalog.find((p) => (i.itemId && p.id === i.itemId) || (i.externalRef && p.posRef === i.externalRef) || (i.sku && p.sku === i.sku));
       if (!item) unmatched.push(i.name);
       return {
         itemId: item?.id ?? null,
@@ -122,7 +127,7 @@ export async function ingestOrder(db: Db, organizationId: string, input: OrderIn
         unitPrice: i.unitPrice,
         notes: i.notes ?? null,
         sort,
-        options: (i.options ?? []).map((o) => ({ optionId: optionRows.find((r) => o.externalRef && r.posRef === o.externalRef)?.id ?? null, externalRef: o.externalRef ?? null, name: o.name, price: o.price })),
+        options: (i.options ?? []).map((o) => ({ optionId: optionRows.find((r) => (o.optionId && r.id === o.optionId) || (o.externalRef && r.posRef === o.externalRef))?.id ?? null, externalRef: o.externalRef ?? null, name: o.name, price: o.price })),
       };
     });
 

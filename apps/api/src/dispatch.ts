@@ -214,7 +214,8 @@ export async function recordLocations(db: Db, organizationId: string, driverId: 
 
 /**
  * Keeps a delivery order's task in step with the order: creates it the first time (cash orders
- * collect the total at the door) and cancels it when the order is cancelled before pickup.
+ * collect the total at the door), cancels it when the order is cancelled before pickup and
+ * follows a changed cash total until pickup.
  * Called inside the order's own transaction when the organization has Crumb Dispatch on.
  */
 export async function syncDeliveryTask(tx: Tx, order: { id: string; organizationId: string; branchId: string; channel: string; commercialState: string; total: number; paymentType: string | null; placedAt: Date; scheduledFor: Date | null }): Promise<void> {
@@ -236,6 +237,11 @@ export async function syncDeliveryTask(tx: Tx, order: { id: string; organization
     await tx.update(dispatchDeliveryTasks).set({ deliveryState: "cancelled", kitchenState: isTerminal(KITCHEN, task.kitchenState) ? task.kitchenState : "cancelled", version: sql`${dispatchDeliveryTasks.version} + 1`, updatedAt: new Date() }).where(eq(dispatchDeliveryTasks.id, task.id));
     await tx.update(dispatchAssignments).set({ state: "cancelled", reason: "Order cancelled", updatedAt: new Date() }).where(and(eq(dispatchAssignments.deliveryTaskId, task.id), inArray(dispatchAssignments.state, ["proposed", "soft", "locked", "active"])));
     return;
+  }
+  // An order changed before pickup (staff edited the lines or payment) carries the new cash amount to the door.
+  const cod = order.paymentType === "cash" ? order.total : 0;
+  if (order.commercialState !== "cancelled" && cod !== task.codAmount && canTransition(DELIVERY, task.deliveryState, "CANCEL")) {
+    await tx.update(dispatchDeliveryTasks).set({ codAmount: cod, version: sql`${dispatchDeliveryTasks.version} + 1`, updatedAt: new Date() }).where(eq(dispatchDeliveryTasks.id, task.id));
   }
   // A scheduled order moved to another time takes its timing along, until the kitchen starts on it or a driver has it.
   if (order.scheduledFor && order.commercialState !== "cancelled" && task.deliveryState === "planning" && task.kitchenState === "queued") {
