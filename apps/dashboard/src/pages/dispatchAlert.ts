@@ -18,6 +18,12 @@ export function newArrivals(seen: ReadonlySet<string> | null, tasks: DispatchTas
   return { seen: new Set([...seen, ...ids]), fresh };
 }
 
+/**
+ * The tasks to watch for a branch: none while the screen still holds the last branch's load, so the
+ * old branch's orders never become the new branch's baseline (every order there would ring as new).
+ */
+export const tasksToWatch = <T>(branchId: string, data: { branchId: string; tasks: T[] } | null | undefined): T[] | undefined => (data && data.branchId === branchId ? data.tasks : undefined);
+
 /** The alert's words for one order, as an English phrase for t() and its order number. */
 export function alertPhrase(x: DispatchTask): { phrase: "New online order {ref}" | "New phone order {ref}" | "New WhatsApp order {ref}" | "New order {ref}"; ref: string } {
   const ref = x.order.externalRef ?? x.order.id.slice(-6);
