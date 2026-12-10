@@ -1,5 +1,5 @@
 {
-  "id": "935e8dc3-c818-48c8-8fbd-62606f72955c",
+  "id": "5fe98953-b8c9-4920-95db-150fe0f0db29",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -43,6 +43,24 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "streak_days": {
+          "name": "streak_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "multiplier_pct": {
+          "name": "multiplier_pct",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "expires_at": {
           "name": "expires_at",
@@ -88,6 +106,27 @@
             },
             {
               "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "entries_customer_day": {
+          "name": "entries_customer_day",
+          "columns": [
+            {
+              "expression": "customer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "day",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -188,33 +227,47 @@
           "notNull": true,
           "default": false
         },
-        "earn_per_unit": {
-          "name": "earn_per_unit",
+        "earn_rate_milli": {
+          "name": "earn_rate_milli",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 1
+          "default": 1000
+        },
+        "streak_step_pct": {
+          "name": "streak_step_pct",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 10
+        },
+        "streak_max_pct": {
+          "name": "streak_max_pct",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 150
         },
         "redeem_points": {
           "name": "redeem_points",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 100
+          "default": 1000
         },
         "redeem_value": {
           "name": "redeem_value",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 500
+          "default": 1000
         },
         "min_redeem": {
           "name": "min_redeem",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 100
+          "default": 1000
         },
         "expiry_months": {
           "name": "expiry_months",

@@ -7,7 +7,7 @@ import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
 import { ingestOrder, type OrderInput } from "../apps/api/src/orders";
-import { balanceOf, expiryOf, pointsFor } from "../apps/api/src/loyalty";
+import { balanceOf, expiryOf, localDay, multiplierPct, pointsFor } from "../apps/api/src/loyalty";
 import { seedAccounts, seedSeekhMashwy } from "../scripts/seed";
 import { memoryStore } from "./helpers";
 
@@ -68,10 +68,24 @@ const deliver = async (orderId: string) => {
 };
 
 describe("loyalty rules", () => {
-  it("earns per whole pound of food after discounts, never on the delivery fee", () => {
-    expect(pointsFor({ earnPerUnit: 1 }, { subtotal: 12550, discount: 1000 })).toBe(115);
-    expect(pointsFor({ earnPerUnit: 2 }, { subtotal: 12550, discount: 0 })).toBe(250);
-    expect(pointsFor({ earnPerUnit: 1 }, { subtotal: 500, discount: 900 })).toBe(0);
+  it("earns the rate per pound of food after discounts, never on the delivery fee, rounded down", () => {
+    // 115.50 EGP x 7.493 = 865.44
+    expect(pointsFor({ earnRateMilli: 7493 }, { subtotal: 12550, discount: 1000 })).toBe(865);
+    expect(pointsFor({ earnRateMilli: 1000 }, { subtotal: 12550, discount: 0 })).toBe(125);
+    expect(pointsFor({ earnRateMilli: 7493 }, { subtotal: 500, discount: 900 })).toBe(0);
+    // With a x1.2 streak: 865.44 x 1.2 = 1038.53
+    expect(pointsFor({ earnRateMilli: 7493 }, { subtotal: 12550, discount: 1000 }, 120)).toBe(1038);
+  });
+
+  it("adds a step per day in a row up to the cap, or nothing when streaks are off", () => {
+    const p = { streakStepPct: 10, streakMaxPct: 150 };
+    expect([1, 2, 3, 6, 30].map((d) => multiplierPct(p, d))).toEqual([100, 110, 120, 150, 150]);
+    expect(multiplierPct({ streakStepPct: 0, streakMaxPct: 150 }, 5)).toBe(100);
+  });
+
+  it("reads the day in the branch's timezone", () => {
+    expect(localDay(new Date("2026-12-10T22:30:00Z"), "Africa/Cairo")).toBe("2026-12-11");
+    expect(localDay(new Date("2026-12-10T21:30:00Z"), "Africa/Cairo")).toBe("2026-12-10");
   });
 
   it("lapses points after the program's months, or never", () => {
@@ -88,15 +102,15 @@ describe("earning on orders", () => {
   });
 
   it("credits a delivered order's points to the guest by phone, once", async () => {
-    await dbHandle.db.insert(schema.loyaltyPrograms).values({ organizationId: accounts.orgId, enabled: true });
+    await dbHandle.db.insert(schema.loyaltyPrograms).values({ organizationId: accounts.orgId, enabled: true, earnRateMilli: 7493 });
     const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, order(), pos);
     expect(await entries(orderId)).toHaveLength(0);
     await deliver(orderId);
     const rows = await entries(orderId);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ kind: "earn", points: 115, actorKind: "system" });
+    expect(rows[0]).toMatchObject({ kind: "earn", points: 865, day: "2026-12-10", streakDays: 1, multiplierPct: 100, actorKind: "system" });
     expect(rows[0]!.expiresAt).not.toBeNull();
-    expect(await balanceOf(dbHandle.db, await customerOf(orderId))).toBe(115);
+    expect(await balanceOf(dbHandle.db, await customerOf(orderId))).toBe(865);
   });
 
   it("earns when the order's source reports it completed, and not twice", async () => {
@@ -104,20 +118,35 @@ describe("earning on orders", () => {
     const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, input, pos);
     await ingestOrder(dbHandle.db, accounts.orgId, { ...input, state: "completed" }, pos);
     await ingestOrder(dbHandle.db, accounts.orgId, { ...input, state: "completed", notes: "again" }, pos);
-    expect((await entries(orderId)).map((e) => e.points)).toEqual([115]);
+    expect((await entries(orderId)).map((e) => e.points)).toEqual([865]);
   });
 
   it("gives the points back when a completed order is cancelled", async () => {
     const input = order({ channel: "pickup", address: null, customer: { name: "Karim", phone: "01229998877" } });
     const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, { ...input, state: "completed" }, pos);
     const customerId = await customerOf(orderId);
-    expect(await balanceOf(dbHandle.db, customerId)).toBe(115);
+    expect(await balanceOf(dbHandle.db, customerId)).toBe(865);
     await ingestOrder(dbHandle.db, accounts.orgId, { ...input, state: "cancelled" }, pos);
     expect((await entries(orderId)).map((e) => [e.kind, e.points]).sort()).toEqual([
-      ["earn", 115],
-      ["reverse", -115],
+      ["earn", 865],
+      ["reverse", -865],
     ]);
     expect(await balanceOf(dbHandle.db, customerId)).toBe(0);
+  });
+
+  it("multiplies points for days in a row and starts again after a missed day", async () => {
+    const phone = "01001112233";
+    const on = async (placedAt: string) => {
+      const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, order({ channel: "pickup", address: null, state: "completed", placedAt, customer: { name: "Sara", phone } }), pos);
+      const [e] = await entries(orderId);
+      return [e!.streakDays, e!.multiplierPct, e!.points];
+    };
+    expect(await on("2026-12-01T10:00:00Z")).toEqual([1, 100, 865]);
+    expect(await on("2026-12-01T18:00:00Z")).toEqual([1, 100, 865]); // same day, same streak
+    expect(await on("2026-12-02T10:00:00Z")).toEqual([2, 110, 951]);
+    // 23:30 Cairo on the 3rd is still the 3rd there.
+    expect(await on("2026-12-03T21:30:00Z")).toEqual([3, 120, 1038]);
+    expect(await on("2026-12-05T10:00:00Z")).toEqual([1, 100, 865]); // missed the 4th
   });
 
   it("skips orders without a phone number", async () => {

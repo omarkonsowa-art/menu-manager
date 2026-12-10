@@ -20,13 +20,23 @@ const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull(
 export const loyaltyPrograms = loyalty.table("programs", {
   organizationId: text("organization_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),
   enabled: boolean("enabled").notNull().default(false),
-  /** Points per 100 minor units (one pound) of food, after discounts and without the delivery fee. */
-  earnPerUnit: integer("earn_per_unit").notNull().default(1),
-  /** Spending this many points takes redeemValue off an order. */
-  redeemPoints: integer("redeem_points").notNull().default(100),
-  redeemValue: integer("redeem_value").notNull().default(500),
+  /**
+   * Points per pound of food (after discounts, without the delivery fee), in thousandths, so a
+   * rate like 7.493 points per pound is 7493. Whole points per order, rounded down.
+   */
+  earnRateMilli: integer("earn_rate_milli").notNull().default(1000),
+  /**
+   * Streak: ordering on consecutive local days (the branch's timezone) multiplies the points. Each
+   * day in a row adds streakStepPct percent, up to streakMaxPct (the whole multiplier, 150 = x1.5).
+   * A missed day starts again at x1. streakStepPct 0 turns streaks off.
+   */
+  streakStepPct: integer("streak_step_pct").notNull().default(10),
+  streakMaxPct: integer("streak_max_pct").notNull().default(150),
+  /** Spending this many points takes redeemValue (minor units) off an order. */
+  redeemPoints: integer("redeem_points").notNull().default(1000),
+  redeemValue: integer("redeem_value").notNull().default(1000),
   /** Fewest points a guest can spend at once. */
-  minRedeem: integer("min_redeem").notNull().default(100),
+  minRedeem: integer("min_redeem").notNull().default(1000),
   /** Earned points lapse this many months later; null means never. */
   expiryMonths: integer("expiry_months").default(12),
   createdAt: createdAt(),
@@ -47,6 +57,10 @@ export const loyaltyEntries = loyalty.table(
     orderId: text("order_id").references(() => coreOrders.id, { onDelete: "set null" }),
     kind: text("kind", { enum: ["earn", "redeem", "reverse", "adjust", "expire"] }).notNull(),
     points: integer("points").notNull(),
+    /** For earned points: the order's local day (YYYY-MM-DD), the streak it made and its multiplier (100 = x1). */
+    day: text("day"),
+    streakDays: integer("streak_days"),
+    multiplierPct: integer("multiplier_pct"),
     /** For earned points: when they lapse, from the program's expiry at the time. */
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     reason: text("reason"),
@@ -56,6 +70,7 @@ export const loyaltyEntries = loyalty.table(
   },
   (t) => [
     index("entries_customer_time").on(t.customerId, t.createdAt),
+    index("entries_customer_day").on(t.customerId, t.day),
     uniqueIndex("entries_order_once").on(t.orderId, t.kind).where(sql`${t.kind} in ('earn', 'reverse')`),
   ],
 );
