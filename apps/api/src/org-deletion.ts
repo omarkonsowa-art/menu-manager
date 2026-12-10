@@ -10,7 +10,7 @@ const {
   branchProducts, branchOptionPrices, qrCodes, placeCodes, publications, importJobs, aiExtractions, auditLog, users, roles, grants, sessions,
   emailTokens, approvalPolicies, approvalRequests, notifications, notificationPreferences, featureSuggestions, supportGrants, scheduledReleases, designVersions,
   designSchedules, brandMedia, posFiles, posPriceLists, channelPrices,
-  coreGroups, coreLocations, coreStaff, coreModuleActivations, coreSettings, coreEvents, coreOrders, coreOrderCounters, coreCustomers,
+  coreGroups, coreLocations, coreStaff, coreModuleActivations, coreSettings, coreEvents, coreOrders, coreOrderCounters, coreCustomers, coreCustomerCodes, coreCustomerSessions,
   dispatchDrivers, dispatchRuns, dispatchDeliveryTasks, dispatchFleetPools, dispatchExceptions,
 } = schema;
 
@@ -112,6 +112,9 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     // Orders first (their items go by cascade), then customers (their addresses go by cascade).
     await wipe("coreOrders", coreOrders, coreOrders.id, eq(coreOrders.organizationId, orgId));
     await wipe("coreOrderCounters", coreOrderCounters, coreOrderCounters.day, eq(coreOrderCounters.organizationId, orgId));
+    // Guest app sign-ins and codes, then customers (their addresses go by cascade).
+    await wipe("coreCustomerSessions", coreCustomerSessions, coreCustomerSessions.tokenHash, eq(coreCustomerSessions.organizationId, orgId));
+    await wipe("coreCustomerCodes", coreCustomerCodes, coreCustomerCodes.id, eq(coreCustomerCodes.organizationId, orgId));
     await wipe("coreCustomers", coreCustomers, coreCustomers.id, eq(coreCustomers.organizationId, orgId));
     await wipe("coreStaff", coreStaff, coreStaff.id, eq(coreStaff.organizationId, orgId));
     await wipe("coreLocations", coreLocations, coreLocations.id, eq(coreLocations.organizationId, orgId));

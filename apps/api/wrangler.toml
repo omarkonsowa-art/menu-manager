@@ -37,6 +37,9 @@ DISPATCH_TEST_MODE = "on"
 # Multi-branch Publishing offers "make the last branch fail on purpose", to check on staging that a
 # failure part way leaves nothing published. Staging only (the API also refuses it on production).
 PUBLISH_FAILURE_TEST = "on"
+# Guest app phone sign-in without a paid SMS provider: the code comes back in the answer and the app
+# shows it. Staging only (the API also refuses it on production).
+PHONE_SIGN_IN_TEST_MODE = "on"
 
 # Crumb Dispatch live updates (apps/dispatch-live): deploy it before this Worker.
 [[env.staging.services]]
