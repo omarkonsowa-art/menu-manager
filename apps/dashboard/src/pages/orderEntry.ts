@@ -205,3 +205,27 @@ export function repeatOrder(menu: MenuSnapshot, past: CustomerLookup["orders"][n
   }
   return { cart, skipped };
 }
+
+/** What GET /dispatch/delivery-quote answers for the order's pin and basket. */
+export interface DeliveryQuote {
+  hasZones: boolean;
+  deliverable: boolean;
+  zone: { id: string; nameEn: string; nameAr: string } | null;
+  deliveryFee: number | null;
+  minOrder: number | null;
+  shortBy: number;
+  freeOver: number | null;
+}
+
+/**
+ * The fee the order goes out with, as the server will charge it: the zone's when the branch has zones
+ * and the address is pinned, else what staff typed. `problem` stops the order (the server refuses it
+ * too): outside every zone, or under the zone's minimum.
+ */
+export function zoneFee(quote: DeliveryQuote | null, typed: number): { fee: number; fromZone: boolean; problem: { text: string; values?: Record<string, string | number> } | null } {
+  if (!quote?.hasZones) return { fee: typed, fromZone: false, problem: null };
+  if (!quote.deliverable) return { fee: typed, fromZone: false, problem: { text: "This address is outside the branch's delivery zones" } };
+  const fee = quote.deliveryFee ?? 0;
+  if (quote.shortBy > 0 && quote.minOrder != null) return { fee, fromZone: true, problem: { text: "The minimum order here is {min}. Add {short} more.", values: { min: quote.minOrder, short: quote.shortBy } } };
+  return { fee, fromZone: true, problem: null };
+}
