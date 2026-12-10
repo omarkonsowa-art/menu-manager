@@ -4,9 +4,10 @@ import { schema, type Db } from "@menu/db";
 import { phoneKey } from "./orders";
 import { branchHasZones, quoteDelivery } from "./dispatch-zones";
 import { priced, recordOrder, type TakenOrder, type TakenResult } from "./order-entry";
+import { issueTrackingLink } from "./dispatch-track";
 import type { MenuStore } from "./store";
 
-const { qrCodes, branches, brands, organizations, coreSettings, coreOrders, coreCustomers } = schema;
+const { qrCodes, branches, brands, organizations, coreSettings, coreOrders, coreCustomers, dispatchDeliveryTasks } = schema;
 
 /**
  * Online orders (source crumb_online): guests order from the branch menu, reached through the guest
@@ -180,7 +181,7 @@ export async function quoteGuestOrder(db: Db, store: MenuStore, quoter: Delivery
 }
 
 /** Places a guest's online order. Same pricing as the quote; refused if the address can't be served. */
-export async function placeGuestOrder(db: Db, store: MenuStore, quoter: DeliveryQuoter, b: GuestOrder, now = new Date()): Promise<TakenResult & { placedAt: string }> {
+export async function placeGuestOrder(db: Db, store: MenuStore, quoter: DeliveryQuoter, b: GuestOrder, now = new Date()): Promise<TakenResult & { placedAt: string; trackToken: string | null }> {
   const branch = await orderingBranch(db, b?.qr);
   const taken = toTaken(branch.branchId, b);
   const digits = (taken.customer.phone.match(/\d/g) ?? []).length;
@@ -204,7 +205,22 @@ export async function placeGuestOrder(db: Db, store: MenuStore, quoter: Delivery
     if ((recent?.n ?? 0) >= RECENT_LIMIT) throw fail(429, "You've just placed several orders. Please wait a few minutes, or call the restaurant.");
     return recordOrder(tx as unknown as Db, branch.organizationId, taken, p, actor, now);
   });
-  return { ...result, placedAt: now.toISOString() };
+  return { ...result, placedAt: now.toISOString(), trackToken: await guestTrackToken(db, branch.organizationId, result.orderId) };
+}
+
+/**
+ * A tracking link for the guest's own delivery order, so the app can follow it live (GET /track/:token).
+ * Only when Dispatch made a delivery task for it. The order is already placed, so a failure here
+ * only costs the guest live tracking: it is logged, never thrown.
+ */
+async function guestTrackToken(db: Db, organizationId: string, orderId: string): Promise<string | null> {
+  try {
+    const [task] = await db.select({ id: dispatchDeliveryTasks.id }).from(dispatchDeliveryTasks).where(and(eq(dispatchDeliveryTasks.orderId, orderId), eq(dispatchDeliveryTasks.organizationId, organizationId)));
+    return task ? (await issueTrackingLink(db, organizationId, task.id, "crumb_online")).token : null;
+  } catch (e) {
+    console.error(`Issuing a guest tracking link failed: ${(e as Error).message}`);
+    return null;
+  }
 }
 
 /** Arabic for what a guest can be told. Pricing problems name dishes in English, so they get one plain line. */

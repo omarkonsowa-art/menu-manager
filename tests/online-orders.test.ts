@@ -21,7 +21,7 @@ let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
 let guest: ApiCall;
 let dishes: { product: SnapshotProduct; picks: string[]; unit: number }[];
 
-type Placed = { number: string; subtotal: number; deliveryFee: number; total: number; placedAt: string };
+type Placed = { number: string; subtotal: number; deliveryFee: number; total: number; placedAt: string; trackToken: string | null; trackUrl: string | null };
 type Quote = { subtotal: number; deliveryFee: number; total: number; deliverable: boolean; message?: string };
 
 const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status: number }) => e.status);
@@ -32,7 +32,7 @@ beforeAll(async () => {
   dbHandle = await createLocalDb();
   mailer = new MemoryMailer();
   store = memoryStore();
-  api = createApi({ db: dbHandle.db, store, guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
+  api = createApi({ db: dbHandle.db, store, guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", trackBaseUrl: "http://track.local" });
   accounts = await seedAccounts(api, dbHandle.db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
   guest = client(api);
@@ -109,6 +109,12 @@ describe("Online ordering", () => {
     expect(staffView.address).toMatchObject({ text: "5 Fouad St, Downtown", lat: 31.2 });
     expect(staffView.delivery?.deliveryState).toBe("planning");
 
+    // The guest gets their own tracking link, so the app can follow the order live.
+    expect(placed.trackToken).toMatch(/^[A-Za-z0-9_-]{20,100}$/);
+    expect(placed.trackUrl).toBe(`http://track.local/t/${placed.trackToken}`);
+    const tracked = await guest<{ status: string; order: { number: string } }>("GET", `/track/${placed.trackToken}`);
+    expect(tracked).toMatchObject({ status: "confirmed", order: { number: placed.number } });
+
     // Staff can still cancel it when the guest calls.
     expect((await accounts.owner<{ commercialState: string }>("POST", `/orders/${row!.id}/cancel`, {})).commercialState).toBe("cancelled");
   });
@@ -116,6 +122,7 @@ describe("Online ordering", () => {
   it("takes pickup orders without an address", async () => {
     const placed = await guest<Placed>("POST", "/public/orders", order({ channel: "pickup", address: null, customer: { name: "Karim", phone: "+20 100 777 8899" } }));
     expect(placed.deliveryFee).toBe(0);
+    expect(placed).toMatchObject({ trackToken: null, trackUrl: null });
   });
 
   it("refuses orders it can't take", async () => {
