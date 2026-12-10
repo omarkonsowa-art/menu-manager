@@ -20,7 +20,8 @@ export type CodeChannel = "sms" | "whatsapp";
 /** Sends a code. A provider (SMS or WhatsApp) implements this once Omar picks one. */
 export interface CodeSender {
   channels: CodeChannel[];
-  send(to: { phone: string; phoneKey: string }, code: string, channel: CodeChannel, lang: "ar" | "en"): Promise<void>;
+  /** Sends by `channel` when it can; returns the channel it actually used (a fallback may differ). */
+  send(to: { phone: string; phoneKey: string }, code: string, channel: CodeChannel, lang: "ar" | "en"): Promise<CodeChannel | void>;
 }
 
 export interface SignInConfig {
@@ -78,7 +79,7 @@ export async function startSignIn(
   if (!sender && !config.testMode) throw fail(503, "Phone sign-in isn't switched on yet");
   const lang = input.lang === "en" ? "en" : "ar";
   const asked = input.channel === "whatsapp" || input.channel === "sms" ? input.channel : null;
-  const channel: CodeChannel | "test" = !sender ? "test" : asked && sender.channels.includes(asked) ? asked : sender.channels[0]!;
+  let channel: CodeChannel | "test" = !sender ? "test" : asked && sender.channels.includes(asked) ? asked : sender.channels[0]!;
 
   const hourAgo = new Date(now.getTime() - 3_600_000);
   const [last] = await db
@@ -117,7 +118,11 @@ export async function startSignIn(
   });
   if (sender && channel !== "test") {
     try {
-      await sender.send({ phone: `+${key}`, phoneKey: key }, code, channel, lang);
+      const used = await sender.send({ phone: `+${key}`, phoneKey: key }, code, channel, lang);
+      if (used && used !== channel) {
+        channel = used;
+        await db.update(coreCustomerCodes).set({ channel }).where(eq(coreCustomerCodes.id, id));
+      }
     } catch (err) {
       console.error("sign-in code not sent", err instanceof Error ? err.message : err);
       await db.update(coreCustomerCodes).set({ usedAt: now }).where(eq(coreCustomerCodes.id, id));

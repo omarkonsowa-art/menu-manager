@@ -140,6 +140,14 @@ describe("phone sign-in switched off or sent", () => {
     await expect(startSignIn(dbHandle.db, { sender }, orgId, { phone: "01006666666" }, null)).rejects.toMatchObject({ status: 502 });
   });
 
+  it("reports the channel a fallback used", async () => {
+    const sender: CodeSender = { channels: ["whatsapp", "sms"], send: async () => "sms" };
+    const a = await startSignIn(dbHandle.db, { sender }, orgId, { phone: "01005555555" }, null);
+    expect(a.channel).toBe("sms");
+    const [row] = await dbHandle.db.select().from(schema.coreCustomerCodes).where(and(eq(schema.coreCustomerCodes.organizationId, orgId), eq(schema.coreCustomerCodes.phoneKey, "201005555555")));
+    expect(row!.channel).toBe("sms");
+  });
+
   it("caps codes per connection", async () => {
     const sender: CodeSender = { channels: ["sms"], send: async () => undefined };
     let refused = 0;

@@ -13,6 +13,7 @@ import { usageSourcesFromEnv } from "./ops-usage";
 import { mapsFromEnv } from "./dispatch-maps";
 import { stagingFlagOn, testModeOn } from "./dispatch-test-data";
 import { liveUpdatesFrom } from "./live";
+import { codeSenderFromEnv } from "./code-senders";
 import { pushConfigFromEnv, pushSender } from "./customer-push";
 import { runUptimeCheck, UPTIME_EVERY_MINUTES } from "./uptime";
 import type { MenuStore } from "./store";
@@ -22,7 +23,7 @@ import type { MenuStore } from "./store";
  * Postgres is Neon in Frankfurt, reached through Hyperdrive, which keeps the connections warm,
  * so each request opens a cheap client and closes it when the response is done.
  * Secrets (RESEND_API_KEY, ANTHROPIC_API_KEY, OPS_TOKEN, INTERNAL_TOKEN, MAPBOX_TOKEN,
- * MAPBOX_PUBLIC_TOKEN, GOOGLE_MAPS_API_KEY, and the optional CF_ANALYTICS_TOKEN and NEON_API_KEY read by the cost page) are set with `wrangler secret put`, never in the file.
+ * MAPBOX_PUBLIC_TOKEN, GOOGLE_MAPS_API_KEY, the sign-in code senders WHATSAPP_* and SMSMISR_*, and the optional CF_ANALYTICS_TOKEN and NEON_API_KEY read by the cost page) are set with `wrangler secret put`, never in the file.
  * Guest app pushes (customer-push.ts): optional EXPO_ACCESS_TOKEN; for iOS Live Activities APNS_TEAM_ID,
  * APNS_KEY_ID and APNS_PRIVATE_KEY (the .p8 text), with APNS_BUNDLE_ID (default com.mabroom.guest) and
  * APNS_ENV=sandbox for development builds.
@@ -92,8 +93,9 @@ export default {
         push: pushSender(pushConfigFromEnv(strings(env))),
         dispatchTestMode: testModeOn(env),
         publishFailureTest: stagingFlagOn(env.PUBLISH_FAILURE_TEST, env.APP_BASE_URL),
-        // No SMS/WhatsApp provider yet (it costs money; Omar picks one first), so only staging test mode.
-        signIn: { sender: null, testMode: stagingFlagOn(env.PHONE_SIGN_IN_TEST_MODE, env.APP_BASE_URL) },
+        // WhatsApp first, SMS Misr as the fallback; each is on only once its secrets are set.
+        // Neither set: staging test mode, or 503 on production.
+        signIn: { sender: codeSenderFromEnv(strings(env)), testMode: stagingFlagOn(env.PHONE_SIGN_IN_TEST_MODE, env.APP_BASE_URL) },
       });
       return Promise.resolve(api.fetch(request, env, ctx));
     });
