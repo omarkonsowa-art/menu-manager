@@ -16,6 +16,7 @@ import { bestPairs, type Batches } from "./dispatchRecommend";
 import { ConsoleSearch, DropPreview, isTyping, ShortcutHelp } from "./DispatchSearch";
 import { DispatchTestMode } from "./DispatchTestMode";
 import { NewOrderBanner, SoundSwitch, useNewOrders } from "./DispatchNewOrders";
+import { tasksToWatch } from "./dispatchAlert";
 
 export type { DispatchDriver, DispatchTask } from "./dispatchModel";
 
@@ -182,7 +183,7 @@ export function Dispatch() {
       // Batch suggestions are a help, not the console: without them the cards just carry no plan.
       get<Batches>(`/dispatch/branches/${branchId}/batches`).catch(() => null),
     ]);
-    return { tasks, drivers, moves, feedback, exceptions, settings, points, pairs: bestPairs(batches?.proposals ?? []), at: new Date() };
+    return { tasks, drivers, moves, feedback, exceptions, settings, points, pairs: bestPairs(batches?.proposals ?? []), at: new Date(), branchId };
   }, [branchId]);
   // The street map's setup changes only with the deployment, so it loads once per branch, apart from the live data.
   const mapSetup = useLoad(() => get<MapSetup>(`/dispatch/branches/${branchId}/map`).catch(() => null), [branchId]);
@@ -213,7 +214,8 @@ export function Dispatch() {
   const refresh = useCallback(() => refresher.current?.request(), []);
   const live = useLive(branchId, positions, refresh);
   // New orders ring, show a banner and count in the tab title until someone acknowledges them.
-  const newOrders = useNewOrders(branchId, data?.tasks);
+  // The last branch's data stays on screen until the new branch loads: it must not become this branch's baseline.
+  const newOrders = useNewOrders(branchId, tasksToWatch(branchId, data));
   const online = useOnline();
   // Without a socket the console polls; with one, a slow full reload is the safety net. Coming back to the tab catches up at once.
   useEffect(() => {

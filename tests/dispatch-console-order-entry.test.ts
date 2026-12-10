@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MenuSnapshot, SnapshotProduct } from "@menu/core";
-import { addLine, canChange, editFromOrder, draftProblems, emptyDraft, fromSaved, mapsLink, menuSections, orderBody, parseLocation, priceCart, repeatOrder, setQuantity, togglePick } from "../apps/dashboard/src/pages/orderEntry";
+import { addLine, canChange, editFromOrder, draftProblems, emptyDraft, fromSaved, mapsLink, menuSections, orderBody, parseLocation, zoneFee, priceCart, repeatOrder, setQuantity, togglePick } from "../apps/dashboard/src/pages/orderEntry";
 
 /** The New order screen's model: cart lines, picks within limits, prices as the server works them out. */
 const kofta: SnapshotProduct = {
@@ -154,5 +154,21 @@ describe("changing a taken order", () => {
     expect(canChange({ ...taken, delivery: { deliveryState: "picked_up" } })).toBe(false);
     expect(canChange({ ...taken, commercialState: "cancelled" })).toBe(false);
     expect(canChange({ ...taken, source: "crumb_online" })).toBe(false);
+  });
+});
+
+describe("delivery zone fee", () => {
+  const quote = { hasZones: true, deliverable: true, zone: { id: "z", nameEn: "Roushdy", nameAr: "رشدي" }, deliveryFee: 2000, minOrder: 15000, shortBy: 0, freeOver: 50000 };
+  it("charges the zone's fee once the address is pinned in a zone, whatever was typed", () => {
+    expect(zoneFee(quote, 900)).toEqual({ fee: 2000, fromZone: true, problem: null });
+    expect(zoneFee({ ...quote, deliveryFee: 0 }, 900).fee).toBe(0);
+  });
+  it("keeps the typed fee without a pin or without zones", () => {
+    expect(zoneFee(null, 900)).toEqual({ fee: 900, fromZone: false, problem: null });
+    expect(zoneFee({ ...quote, hasZones: false, deliverable: false }, 900)).toEqual({ fee: 900, fromZone: false, problem: null });
+  });
+  it("stops orders outside every zone or under the zone's minimum", () => {
+    expect(zoneFee({ ...quote, deliverable: false, zone: null, deliveryFee: null }, 900).problem?.text).toMatch(/outside/);
+    expect(zoneFee({ ...quote, shortBy: 4000 }, 900)).toMatchObject({ fee: 2000, problem: { values: { min: 15000, short: 4000 } } });
   });
 });

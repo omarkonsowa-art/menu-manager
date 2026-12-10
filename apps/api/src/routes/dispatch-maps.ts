@@ -48,7 +48,7 @@ export function registerDispatchMapRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return v as Vehicle;
   };
 
-  /** What the console needs to draw its map. */
+  /** What the console needs to draw its map, with the branch's pin (null until it is pinned). */
   app.get("/dispatch/branches/:branchId/map", async (c) => {
     await onBranchOrTaking(c, "dispatch.view");
     const [home] = await deps.db

@@ -16,7 +16,14 @@ export interface GuestAnalyticsOptions {
   token: string;
 }
 
-export async function startGuest(opts: { persistDir?: string; port?: number; analytics?: GuestAnalyticsOptions } = {}) {
+export interface GuestOrderingOptions {
+  /** Stands in for the API Worker's service binding (guest online orders). */
+  api: (request: Request) => Response | Promise<Response>;
+  /** Orders per IP per minute, as the ORDER_LIMIT binding; leave out for no limit. */
+  limit?: number;
+}
+
+export async function startGuest(opts: { persistDir?: string; port?: number; analytics?: GuestAnalyticsOptions; ordering?: GuestOrderingOptions } = {}) {
   const a = opts.analytics;
   const mf = new Miniflare({
     modules: true,
@@ -31,6 +38,12 @@ export async function startGuest(opts: { persistDir?: string; port?: number; ana
           queueProducers: { ANALYTICS_QUEUE: { queueName: "analytics" } },
           queueConsumers: { analytics: { maxBatchSize: 100, maxBatchTimeout: 1 } },
           outboundService: (req: Request) => a.ingest(new Request(req.url, { method: req.method, headers: req.headers, body: req.body, duplex: "half" } as RequestInit)),
+        }
+      : {}),
+    ...(opts.ordering
+      ? {
+          serviceBindings: { API: opts.ordering.api },
+          ...(opts.ordering.limit ? { ratelimits: { ORDER_LIMIT: { namespace_id: "1001", simple: { limit: opts.ordering.limit, period: 60 as const } } } } : {}),
         }
       : {}),
     ...(opts.persistDir ? { kvPersist: `${opts.persistDir}/kv`, r2Persist: `${opts.persistDir}/r2` } : {}),

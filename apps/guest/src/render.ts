@@ -6,6 +6,9 @@ import { GLYPH_DEFS, PAD, SEARCH, UI, bannersHTML, chipsHTML, dietChipsHTML, esc
 /** The browser script, bundled from src/client.ts at build time (see apps/guest/build.ts). */
 declare const __CLIENT_JS__: string | undefined;
 const CLIENT_JS = typeof __CLIENT_JS__ === "string" ? __CLIENT_JS__ : "";
+/** Short hash of the checkout script (src/checkout.ts), so its address changes whenever it does. */
+declare const __CHECKOUT_V__: string | undefined;
+export const CHECKOUT_SRC = `/m/checkout.js?v=${typeof __CHECKOUT_V__ === "string" ? __CHECKOUT_V__ : "dev"}`;
 
 /** Browser chrome follows the menu's colors: the header band's color in each scheme the menu shows. */
 function themeMeta(design?: BrandDesign): string {
@@ -41,6 +44,12 @@ export interface RenderOptions {
    * dashboard's own toggle picks the language, so the page's toggle is shown but does nothing.
    */
   preview?: { guestBaseUrl: string };
+  /**
+   * The branch takes online orders: the Order gets a checkout button, whose script loads only when
+   * tapped. Its address and label (English, Arabic) ride in the page's meta, so menus without ordering
+   * carry none of it.
+   */
+  ordering?: boolean;
 }
 
 /**
@@ -118,7 +127,7 @@ ${linksHTML(data) ? `<section class="info" id="links">${linksHTML(data)}</sectio
 </div>
 <nav class="tabbar" id="tabbar" dir="ltr" hidden><div class="bar"><div class="side"></div>${HUMP}<div class="side"></div></div>${tabNote(data)}<div class="safe"></div><button type="button" class="orderbtn" id="orderbtn" aria-label="${ui.order}">${PAD()}</button></nav>
 <div class="scrim" id="scrim" hidden></div>
-<script type="application/json" id="menu-meta">${scriptJson({ publicationId: snap.publicationId, branchId: snap.branch.id, brandId: snap.brand.id, qrId: token, ...(opts.table ? { table: opts.table } : {}) })}</script>
+<script type="application/json" id="menu-meta">${scriptJson({ publicationId: snap.publicationId, branchId: snap.branch.id, brandId: snap.brand.id, qrId: token, ...(opts.table ? { table: opts.table } : {}), ...(opts.ordering && !opts.preview ? { checkout: [CHECKOUT_SRC, "Order now", "اطلب الآن"] } : {}) })}</script>
 <script type="application/json" id="menu-schedule">${scriptJson({ ...scheduleMeta(view), expires: menuExpiry(snap, at).toISOString() })}</script>
 <script type="application/json" id="menu-unavailable">${scriptJson(view.unavailable.map((u) => `${u.name.en} ${u.name.ar}`.toLowerCase()))}</script>
 <script>${CLIENT_JS}</script>

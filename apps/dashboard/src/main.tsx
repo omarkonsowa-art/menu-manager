@@ -38,6 +38,7 @@ import { Overrides } from "./pages/Overrides";
 import { Compare } from "./pages/Compare";
 import { Dispatch } from "./pages/Dispatch";
 import { DispatchCod } from "./pages/DispatchCod";
+import { DispatchZones } from "./pages/DispatchZones";
 import { DispatchDrivers } from "./pages/DispatchDrivers";
 import { DispatchNewOrder } from "./pages/DispatchNewOrder";
 import { DispatchOrders } from "./pages/DispatchOrders";
@@ -96,6 +97,7 @@ function DispatchApp() {
           <Route path="/branches/:branchId/orders/new" element={<DispatchNewOrder />} />
           <Route path="/branches/:branchId/orders/:orderId" element={<DispatchOrderSlip />} />
           <Route path="/branches/:branchId/orders/:orderId/edit" element={<DispatchNewOrder />} />
+          <Route path="/branches/:branchId/zones" element={<DispatchZones />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       ) : (

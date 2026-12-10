@@ -5,6 +5,10 @@ import { PRIVACY_PLACEHOLDERS, renderMenu, renderNotFound, renderPicker, renderP
 import { COLLECTOR_JS } from "./collector.generated";
 import { acceptEvents, forwardToIngest, type IngestMessage } from "./analytics";
 import { SERVICE_WORKER } from "./sw";
+
+/** The checkout script, bundled from src/checkout.ts at build time (see apps/guest/build.ts). */
+declare const __CHECKOUT_JS__: string | undefined;
+const CHECKOUT_JS = typeof __CHECKOUT_JS__ === "string" ? __CHECKOUT_JS__ : "";
 import { menuData } from "./view";
 import { menuExpiry } from "./freshness";
 
@@ -33,6 +37,13 @@ export interface Env {
   PRIVACY_EMAIL?: string;
   PRIVACY_PROVIDERS_EN?: string;
   PRIVACY_PROVIDERS_AR?: string;
+  /**
+   * The API Worker (service binding), for guest online orders only: POST /m/:token/order and its
+   * quote. The menu itself never calls it, so menus stay up when the API is down.
+   */
+  API?: Fetcher;
+  /** Orders per guest IP (Cloudflare rate limiting binding). Absent locally: no limit. */
+  ORDER_LIMIT?: RateLimit;
 }
 
 const analyticsOn = (env: Env) => env.ANALYTICS === "on";
@@ -48,7 +59,7 @@ const privacyDetails = (env: Env): PrivacyDetails => {
 
 /**
  * Guest menu worker. It reads only published data (KV pointers + R2 snapshots) and never
- * talks to the database or the management API, so menus stay up when the dashboard is down.
+ * talks to the database. Only an online order (a branch that takes them) goes on to the API.
  */
 const app = new Hono<{ Bindings: Env }>();
 
@@ -71,14 +82,20 @@ function chooseLang(c: { req: { query(k: string): string | undefined; header(k: 
   return { lang: fallback, fromQuery: false };
 }
 
-async function loadMenu(env: Env, token: string): Promise<{ snap: MenuSnapshot; hidden: boolean; table: string | null } | null> {
+async function loadMenu(env: Env, token: string): Promise<{ snap: MenuSnapshot; hidden: boolean; table: string | null; ordering: boolean } | null> {
   const branchId = await env.MENU_KV.get(keys.qr(token));
   if (!branchId) return null;
-  // The table is read alongside, so a table code costs no extra wait.
-  const [snapshotKey, hidden, table] = await Promise.all([env.MENU_KV.get(keys.live(branchId)), env.MENU_KV.get(keys.hidden(branchId)), env.MENU_KV.get(keys.qrTable(token))]);
+  // The table and the online-ordering switch are read alongside, so they cost no extra wait.
+  const [snapshotKey, hidden, table, ordering] = await Promise.all([
+    env.MENU_KV.get(keys.live(branchId)),
+    env.MENU_KV.get(keys.hidden(branchId)),
+    env.MENU_KV.get(keys.qrTable(token)),
+    env.MENU_KV.get(keys.ordering(branchId)),
+  ]);
   if (!snapshotKey) return null;
   const snap = await loadSnapshot(env, snapshotKey);
-  return snap ? { snap, hidden: hidden !== null, table } : null;
+  // A table code is for eating in: its Order stays a list for the waiter.
+  return snap ? { snap, hidden: hidden !== null, table, ordering: ordering === "1" && !table } : null;
 }
 
 async function loadSnapshot(env: Env, snapshotKey: string): Promise<MenuSnapshot | null> {
@@ -120,6 +137,14 @@ app.use("*", async (c, next) => {
 
 app.get("/healthz", (c) => c.text("ok"));
 
+// Registered before /m/:token so it isn't read as a QR token. The page asks for it with ?v=<hash>
+// (CHECKOUT_SRC), so a new version is a new address and each one can be kept for a year.
+app.get("/m/checkout.js", (c) => {
+  c.header("Content-Type", "text/javascript; charset=utf-8");
+  c.header("Cache-Control", c.req.query("v") ? "public, max-age=31536000, immutable" : "public, max-age=0, s-maxage=300");
+  return c.body(CHECKOUT_JS);
+});
+
 // Registered before /m/:token so it isn't read as a QR token.
 app.get("/m/sw.js", (c) => {
   c.header("Content-Type", "text/javascript; charset=utf-8");
@@ -154,7 +179,7 @@ app.get("/m/:token", async (c) => {
   } catch {
     // Counting must never break the menu.
   }
-  return c.html(renderMenu(snap, lang, token, now, { analytics: analyticsOn(c.env), table: found.table }));
+  return c.html(renderMenu(snap, lang, token, now, { analytics: analyticsOn(c.env), table: found.table, ordering: found.ordering }));
 });
 
 // The brand QR, when the restaurant switched its branch picker on. Branch QR links never come here.
@@ -230,6 +255,39 @@ app.post("/a/events", async (c) => {
   if (!analyticsOn(c.env)) return c.notFound();
   return acceptEvents(c.req.raw, c.env.ANALYTICS_QUEUE);
 });
+
+/**
+ * Guest online orders (Crumb Delivery). The worker only checks the branch takes them and limits
+ * orders per IP; the API prices every line from the live menu and records the order.
+ */
+const ORDER_PATHS = { order: "/api/public/orders", quote: "/api/public/orders/quote" } as const;
+async function forwardOrder(c: { env: Env; req: { param(k: "token"): string; raw: Request; header(k: string): string | undefined } }, kind: keyof typeof ORDER_PATHS): Promise<Response> {
+  const json = (body: unknown, status: number) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+  const token = c.req.param("token");
+  const body = (await c.req.raw.json().catch(() => null)) as Record<string, unknown> | null;
+  // Problems are told in the guest's language; the checkout sends it.
+  const ar = body?.lang !== "en";
+  const say = (en: string, arText: string) => (ar ? arText : en);
+  const branchId = await c.env.MENU_KV.get(keys.qr(token));
+  const [on, table, hidden] = branchId ? await Promise.all([c.env.MENU_KV.get(keys.ordering(branchId)), c.env.MENU_KV.get(keys.qrTable(token)), c.env.MENU_KV.get(keys.hidden(branchId))]) : [null, null, null];
+  if (on !== "1" || table || hidden !== null) return json({ error: say("This menu doesn't take online orders.", "هذا المنيو لا يستقبل طلبات أونلاين.") }, 404);
+  if (!c.env.API) return json({ error: say("Online ordering isn't available right now. Please call the restaurant.", "الطلب أونلاين غير متاح الآن. من فضلك اتصل بالمطعم.") }, 503);
+  const ip = c.req.header("cf-connecting-ip") ?? "";
+  if (kind === "order" && c.env.ORDER_LIMIT && ip) {
+    const { success } = await c.env.ORDER_LIMIT.limit({ key: ip });
+    if (!success) return json({ error: say("Too many orders from this connection. Please wait a minute and try again.", "طلبات كثيرة من هذا الاتصال. انتظر دقيقة وحاول مرة أخرى.") }, 429);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: say("Send the order as JSON", "تعذّر قراءة الطلب") }, 400);
+  const res = await c.env.API.fetch(`https://api${ORDER_PATHS[kind]}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(ip ? { "x-guest-ip": ip } : {}) },
+    body: JSON.stringify({ ...body, qr: token }),
+  });
+  return new Response(res.body, { status: res.status, headers: { "Content-Type": res.headers.get("content-type") ?? "application/json", "Cache-Control": "no-store" } });
+}
+
+app.post("/m/:token/order", (c) => forwardOrder(c, "order"));
+app.post("/m/:token/order/quote", (c) => forwardOrder(c, "quote"));
 
 // Polled by open menus every 30 seconds to notice a new publication. KV only, never cached.
 app.get("/m/:token/live", async (c) => {
