@@ -28,6 +28,7 @@ import { BranchHistory, CatalogHistory } from "./pages/History";
 import { Team } from "./pages/Team";
 import { Places } from "./pages/Places";
 import { Audit } from "./pages/Audit";
+import { Loyalty } from "./pages/Loyalty";
 import { Account } from "./pages/Account";
 import { Notifications } from "./pages/Notifications";
 import { Admins, OrganizationDetail, Organizations } from "./pages/Console";
@@ -191,6 +192,7 @@ function DashboardApp() {
         <Route path="/team" element={<Team />} />
         <Route path="/places" element={<Places />} />
         <Route path="/audit" element={<Audit />} />
+        <Route path="/loyalty" element={<Loyalty />} />
         <Route path="/analytics" element={<AnalyticsHome />} />
         <Route path="/analytics/brands/:brandId" element={<PlaceAnalytics base="/analytics" />} />
         <Route path="/analytics/branches/:branchId" element={<PlaceAnalytics base="/analytics" />} />

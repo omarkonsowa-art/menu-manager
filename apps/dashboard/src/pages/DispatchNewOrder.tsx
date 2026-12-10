@@ -105,6 +105,23 @@ function Picker({ menu, product, at, onAdd, onClose }: { menu: MenuSnapshot; pro
   );
 }
 
+/**
+ * A regular's points beside their name, when the organization runs Crumb Loyalty, so staff can tell
+ * them on the phone ("you have 2,614 points, and today's order is x1.4"). Says nothing otherwise.
+ */
+function CustomerPoints({ customerId }: { customerId: string }) {
+  const { data } = useLoad(() => get<{ enabled: boolean; balance: number; streak: { days: number; nextMultiplierPct: number } }>(`/customers/${customerId}/points`).catch(() => null), [customerId]);
+  if (!data?.enabled) return null;
+  const x = (data.streak.nextMultiplierPct / 100).toString();
+  return (
+    <span className="muted">
+      {" · "}
+      {t("{points} points", { points: data.balance.toLocaleString("en-US") })}
+      {data.streak.days > 0 && ` · ${t("{days}-day streak, this order x{x}", { days: data.streak.days, x })}`}
+    </span>
+  );
+}
+
 /** The customer: phone first, so a regular's name, saved addresses and last orders fill in. */
 function CustomerSection({ draft, set, lookup, onLookup, onRepeat, canLookup, branchId, maps }: {
   draft: OrderDraft;
@@ -134,6 +151,7 @@ function CustomerSection({ draft, set, lookup, onLookup, onRepeat, canLookup, br
           {lookup.customer ? (
             <p className="small">
               <strong>{lookup.customer.name || t("Returning customer")}</strong> <span className="muted">· {tn(lookup.orderCount, "{n} order before", "{n} orders before")}</span>
+              <CustomerPoints customerId={lookup.customer.id} />
             </p>
           ) : (
             <p className="small muted">{t("New customer")}</p>
