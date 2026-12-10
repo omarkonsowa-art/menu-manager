@@ -4,8 +4,12 @@ import type { MenuSnapshot } from "@menu/core";
 import { schema, type Db } from "@menu/db";
 import type { AuditActor } from "./audit";
 import { noteEvents } from "./live";
+import { onLoyaltyEvents } from "./loyalty";
 
-/** Writes Crumb events to the shared event log (core.events), where other Crumb modules pick them up. */
+/**
+ * Writes Crumb events to the shared event log (core.events), where other Crumb modules pick them up.
+ * Loyalty reacts here, in the caller's transaction, so points land with the delivery that earned them.
+ */
 export async function recordEvents(db: Db, events: CrumbEvent[]): Promise<void> {
   if (!events.length) return;
   noteEvents(events);
@@ -27,6 +31,7 @@ export async function recordEvents(db: Db, events: CrumbEvent[]): Promise<void> 
       occurredAt: new Date(e.occurredAt),
     })),
   );
+  await onLoyaltyEvents(db, events);
 }
 
 export const eventActor = (by: AuditActor): Actor => ({ kind: by.actorKind === "system" ? "system" : "user", id: by.actor });

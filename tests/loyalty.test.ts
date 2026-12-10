@@ -1,0 +1,127 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { eq } from "drizzle-orm";
+import { newId } from "@crumb/core";
+import { schema } from "@menu/db";
+import { createLocalDb } from "@menu/db/local";
+import { createApi } from "../apps/api/src/app";
+import { MemoryMailer } from "../apps/api/src/email/mailer";
+import { ingestOrder, type OrderInput } from "../apps/api/src/orders";
+import { balanceOf, expiryOf, pointsFor } from "../apps/api/src/loyalty";
+import { seedAccounts, seedSeekhMashwy } from "../scripts/seed";
+import { memoryStore } from "./helpers";
+
+/** Crumb Loyalty: points earned on delivered or completed orders, given back on cancellation. */
+const xlsx = fileURLToPath(new URL("./seekh-mashwy-test-prices.xlsx", import.meta.url));
+let dbHandle: Awaited<ReturnType<typeof createLocalDb>>;
+let api: ReturnType<typeof createApi>;
+let accounts: Awaited<ReturnType<typeof seedAccounts>>;
+let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+let driverId: string;
+const pos = { kind: "integration" as const, id: "foodics" };
+
+beforeAll(async () => {
+  dbHandle = await createLocalDb();
+  const mailer = new MemoryMailer();
+  api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
+  accounts = await seedAccounts(api, dbHandle.db, mailer);
+  seed = await seedSeekhMashwy(accounts.owner, xlsx);
+  await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
+  const staffId = newId("staff");
+  await dbHandle.db.insert(schema.coreStaff).values({ id: staffId, organizationId: accounts.orgId, name: "Ahmed" });
+  driverId = (await accounts.owner<{ id: string }>("POST", "/dispatch/drivers", { staffId, homeBranchId: seed.branchA.id })).id;
+  await accounts.owner("POST", `/dispatch/drivers/${driverId}/shifts`, { branchId: seed.branchA.id });
+});
+afterAll(() => dbHandle.close());
+
+let ref = 0;
+/** A card-paid order at branch A: 125.50 of food, 10 off, 15 delivery. */
+const order = (over: Partial<OrderInput> = {}): OrderInput => ({
+  source: "foodics",
+  externalRef: `LOY-${++ref}`,
+  branchId: seed.branchA.id,
+  channel: "delivery",
+  state: "accepted",
+  placedAt: "2026-12-10T19:00:00Z",
+  subtotal: 12550,
+  discount: 1000,
+  deliveryFee: 1500,
+  total: 13050,
+  paymentType: "card",
+  customer: { name: "Mona", phone: "0100 555 1234" },
+  address: { text: "Roushdy" },
+  items: [{ name: "Filetto", quantity: 1, unitPrice: 12550 }],
+  ...over,
+});
+
+const customerOf = async (orderId: string) => (await dbHandle.db.select().from(schema.coreOrders).where(eq(schema.coreOrders.id, orderId)))[0]!.customerId!;
+const entries = (orderId: string) => dbHandle.db.select().from(schema.loyaltyEntries).where(eq(schema.loyaltyEntries.orderId, orderId));
+const taskOf = async (orderId: string) => (await dbHandle.db.select().from(schema.dispatchDeliveryTasks).where(eq(schema.dispatchDeliveryTasks.orderId, orderId)))[0]!;
+
+/** Puts the order on a run with the driver, picks it up and delivers it. */
+const deliver = async (orderId: string) => {
+  const task = await taskOf(orderId);
+  const { id: runId } = await accounts.owner<{ id: string }>("POST", "/dispatch/runs", { driverId, taskIds: [task.id] });
+  await accounts.owner("POST", `/dispatch/runs/${runId}/actions`, { action: "LOCK", version: 1 });
+  const picked = await accounts.owner<{ version: number }>("POST", `/dispatch/tasks/${task.id}/actions`, { action: "PICK_UP", version: (await taskOf(orderId)).version });
+  await accounts.owner("POST", `/dispatch/tasks/${task.id}/actions`, { action: "COMPLETE_DELIVERY", version: picked.version });
+};
+
+describe("loyalty rules", () => {
+  it("earns per whole pound of food after discounts, never on the delivery fee", () => {
+    expect(pointsFor({ earnPerUnit: 1 }, { subtotal: 12550, discount: 1000 })).toBe(115);
+    expect(pointsFor({ earnPerUnit: 2 }, { subtotal: 12550, discount: 0 })).toBe(250);
+    expect(pointsFor({ earnPerUnit: 1 }, { subtotal: 500, discount: 900 })).toBe(0);
+  });
+
+  it("lapses points after the program's months, or never", () => {
+    expect(expiryOf({ expiryMonths: 12 }, new Date("2026-12-10T19:00:00Z"))?.toISOString()).toBe("2027-12-10T19:00:00.000Z");
+    expect(expiryOf({ expiryMonths: null }, new Date())).toBeNull();
+  });
+});
+
+describe("earning on orders", () => {
+  it("earns nothing until the organization turns its program on", async () => {
+    const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, order(), pos);
+    await deliver(orderId);
+    expect(await entries(orderId)).toHaveLength(0);
+  });
+
+  it("credits a delivered order's points to the guest by phone, once", async () => {
+    await dbHandle.db.insert(schema.loyaltyPrograms).values({ organizationId: accounts.orgId, enabled: true });
+    const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, order(), pos);
+    expect(await entries(orderId)).toHaveLength(0);
+    await deliver(orderId);
+    const rows = await entries(orderId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "earn", points: 115, actorKind: "system" });
+    expect(rows[0]!.expiresAt).not.toBeNull();
+    expect(await balanceOf(dbHandle.db, await customerOf(orderId))).toBe(115);
+  });
+
+  it("earns when the order's source reports it completed, and not twice", async () => {
+    const input = order({ channel: "pickup", address: null });
+    const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, input, pos);
+    await ingestOrder(dbHandle.db, accounts.orgId, { ...input, state: "completed" }, pos);
+    await ingestOrder(dbHandle.db, accounts.orgId, { ...input, state: "completed", notes: "again" }, pos);
+    expect((await entries(orderId)).map((e) => e.points)).toEqual([115]);
+  });
+
+  it("gives the points back when a completed order is cancelled", async () => {
+    const input = order({ channel: "pickup", address: null, customer: { name: "Karim", phone: "01229998877" } });
+    const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, { ...input, state: "completed" }, pos);
+    const customerId = await customerOf(orderId);
+    expect(await balanceOf(dbHandle.db, customerId)).toBe(115);
+    await ingestOrder(dbHandle.db, accounts.orgId, { ...input, state: "cancelled" }, pos);
+    expect((await entries(orderId)).map((e) => [e.kind, e.points]).sort()).toEqual([
+      ["earn", 115],
+      ["reverse", -115],
+    ]);
+    expect(await balanceOf(dbHandle.db, customerId)).toBe(0);
+  });
+
+  it("skips orders without a phone number", async () => {
+    const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, order({ channel: "pickup", address: null, customer: null, state: "completed" }), pos);
+    expect(await entries(orderId)).toHaveLength(0);
+  });
+});

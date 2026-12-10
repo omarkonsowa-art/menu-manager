@@ -12,4 +12,6 @@ export const migrationSets = [
   { name: "core", migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)), migrationsTable: "__drizzle_migrations" },
   // Crumb Dispatch (packages/db/src/dispatch-schema.ts, drizzle.dispatch.config.ts).
   { name: "dispatch", migrationsFolder: fileURLToPath(new URL("../migrations-dispatch", import.meta.url)), migrationsTable: "__drizzle_migrations_dispatch" },
+  // Crumb Loyalty (packages/db/src/loyalty-schema.ts, drizzle.loyalty.config.ts).
+  { name: "loyalty", migrationsFolder: fileURLToPath(new URL("../migrations-loyalty", import.meta.url)), migrationsTable: "__drizzle_migrations_loyalty" },
 ] as const;
