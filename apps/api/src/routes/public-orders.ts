@@ -47,7 +47,9 @@ export function registerPublicOrderRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     c.header("Cache-Control", "no-store");
     const b = await guestBody(c);
     const r = await service(b.lang, () => placeGuestOrder(db, store, quoter, b));
-    return c.json({ number: r.number, subtotal: r.subtotal, deliveryFee: r.deliveryFee, total: r.total, placedAt: r.placedAt }, 201);
+    // trackToken opens GET /track/:token (delivery orders once Dispatch is on); trackUrl is the same as a web page.
+    const trackUrl = r.trackToken && deps.trackBaseUrl ? `${deps.trackBaseUrl.replace(/\/$/, "")}/t/${r.trackToken}` : null;
+    return c.json({ number: r.number, subtotal: r.subtotal, deliveryFee: r.deliveryFee, total: r.total, placedAt: r.placedAt, trackToken: r.trackToken, trackUrl }, 201);
   });
 
   /* ----- staff side: the switch ----- */
