@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ScrollViewInstance } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { bannersAt, formatMoney, type BrandDesign } from "@menu/core";
 import { absolute, fetchMenu } from "../src/api";
 import { useI18n } from "../src/i18n";
-import { Grain, LiveDot, Pop, Rise } from "../src/motion";
+import { Grain, LiveDot, Pop, Rise, useReducedMotion } from "../src/motion";
 import { useTracking } from "../src/tracking";
 import { isActive, useStore, type PastOrder } from "../src/store";
 import { colors, radius } from "../src/theme";
@@ -41,8 +41,6 @@ export default function HomeScreen() {
               <PersonIcon />
             </Pressable>
           </View>
-          <Text style={[styles.tagline, { fontFamily: "IBMPlexSansArabic_700Bold", textAlign: rtl ? "right" : "left" }]}>تزعلك الدنيا يرضيك واحد مبروم</Text>
-          <Text style={[styles.hi, { fontFamily: font.heading, textAlign: rtl ? "right" : "left" }, lang === "en" && ui.upper]}>{t.hi}</Text>
         </View>
 
         <View style={styles.body}>
@@ -52,33 +50,8 @@ export default function HomeScreen() {
             </Rise>
           ))}
 
+
           <Rise delay={80}>
-            <Button label={t.startOrder} onPress={() => router.push("/start")} style={styles.start} />
-          </Rise>
-
-          {banners.length > 0 && (
-            <Rise delay={140} style={styles.section}>
-              <Heading style={styles.sectionTitle}>{t.deals}</Heading>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.deals} style={styles.bleed}>
-                {banners.map((b) => {
-                  const look = b.style === "highlight" ? { bg: colors.sunshine, fg: colors.ink } : b.style === "deep" ? { bg: colors.forest, fg: colors.cream } : { bg: colors.orange, fg: colors.ink };
-                  const img = absolute(b.imageUrl);
-                  return (
-                    <Pressable key={b.id} onPress={() => router.push("/start")} style={[styles.deal, { backgroundColor: look.bg }]}>
-                      <View style={styles.dealText}>
-                        {!!(b.kicker[lang] || b.kicker.en) && <Text style={[styles.dealTag, { fontFamily: font.bodyBold }]}>{b.kicker[lang] || b.kicker.en}</Text>}
-                        <Text numberOfLines={2} style={[styles.dealTitle, { fontFamily: font.heading, color: look.fg }, lang === "en" && ui.upper]}>{b.headline[lang] || b.headline.en}</Text>
-                        {!!(b.meta[lang] || b.meta.en) && <Text numberOfLines={2} style={[styles.dealSub, { fontFamily: font.body, color: look.fg }]}>{b.meta[lang] || b.meta.en}</Text>}
-                      </View>
-                      {img ? <Image source={{ uri: img }} style={styles.dealImg} /> : !!b.badge && <Text style={[styles.dealBadge, { fontFamily: font.heading, color: look.fg }]}>{b.badge}</Text>}
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            </Rise>
-          )}
-
-          <Rise delay={200}>
             <View style={[ui.card, styles.points]}>
               <View style={styles.rowBetween}>
                 <Heading style={styles.sectionTitle}>{t.points}</Heading>
@@ -90,6 +63,17 @@ export default function HomeScreen() {
               </View>
               <Body style={styles.muted}>{t.pointsSoon}</Body>
             </View>
+          </Rise>
+
+          {banners.length > 0 && (
+            <Rise delay={140} style={styles.section}>
+              <Heading style={styles.sectionTitle}>{t.deals}</Heading>
+              <Deals banners={banners} />
+            </Rise>
+          )}
+
+          <Rise delay={200}>
+            <Button label={t.startOrder} onPress={() => router.push("/start")} style={styles.start} />
           </Rise>
 
           {last && (
@@ -106,6 +90,75 @@ export default function HomeScreen() {
           )}
         </View>
       </ScrollView>
+    </View>
+  );
+}
+
+/**
+ * The deals carousel: one banner across the section at a time, swiped or moving on by itself every
+ * few seconds (not with Reduce Motion, and not while a finger is on it), with dots underneath.
+ */
+function Deals({ banners }: { banners: BrandDesign["banners"] }) {
+  const { lang, rtl, font } = useI18n();
+  const reduced = useReducedMotion();
+  const { width: screen } = useWindowDimensions();
+  const width = screen - 40;
+  const list = useRef<ScrollViewInstance>(null);
+  const [index, setIndex] = useState(0);
+  const touching = useRef(false);
+
+  useEffect(() => {
+    if (reduced || banners.length < 2) return;
+    const id = setInterval(() => {
+      if (touching.current) return;
+      setIndex((i) => {
+        const next = (i + 1) % banners.length;
+        list.current?.scrollTo({ x: next * width, animated: true });
+        return next;
+      });
+    }, 5000);
+    return () => clearInterval(id);
+  }, [reduced, banners.length, width]);
+
+  return (
+    <View style={styles.carousel}>
+      {/* Paging runs left to right in both languages (scroll offsets differ in right-to-left); the text inside follows the language. */}
+      <ScrollView
+        ref={list}
+        horizontal
+        pagingEnabled
+        decelerationRate="fast"
+        showsHorizontalScrollIndicator={false}
+        style={[styles.dealsList, { width, direction: "ltr" }]}
+        onTouchStart={() => (touching.current = true)}
+        onTouchEnd={() => (touching.current = false)}
+        onMomentumScrollEnd={(e) => setIndex(Math.round(Math.abs(e.nativeEvent.contentOffset.x) / width))}
+        onScroll={(e) => setIndex(Math.round(Math.abs(e.nativeEvent.contentOffset.x) / width))}
+        scrollEventThrottle={64}
+      >
+        {banners.map((b) => {
+          const look = b.style === "highlight" ? { bg: colors.sunshine, fg: colors.ink } : b.style === "deep" ? { bg: colors.forest, fg: colors.cream } : { bg: colors.orange, fg: colors.ink };
+          const img = absolute(b.imageUrl);
+          return (
+            <Pressable key={b.id} accessibilityRole="button" onPress={() => router.push("/start")} style={[styles.deal, { width, backgroundColor: look.bg, flexDirection: rtl ? "row-reverse" : "row" }]}>
+              {b.style === "deep" && <Grain opacity={0.25} />}
+              <View style={styles.dealText}>
+                {!!(b.kicker[lang] || b.kicker.en) && <Text style={[styles.dealTag, { fontFamily: font.bodyBold }, rtl && styles.selfEnd]}>{b.kicker[lang] || b.kicker.en}</Text>}
+                <Text numberOfLines={3} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.dealTitle, { fontFamily: font.heading, color: look.fg, textAlign: rtl ? "right" : "left" }, lang === "en" && ui.upper]}>{b.headline[lang] || b.headline.en}</Text>
+                {!!(b.meta[lang] || b.meta.en) && <Text numberOfLines={2} style={[styles.dealSub, { fontFamily: font.body, color: look.fg, textAlign: rtl ? "right" : "left" }]}>{b.meta[lang] || b.meta.en}</Text>}
+              </View>
+              {img ? <Image source={{ uri: img }} style={styles.dealImg} /> : !!b.badge && <Text style={[styles.dealBadge, { fontFamily: font.heading, color: look.fg }]}>{b.badge}</Text>}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      {banners.length > 1 && (
+        <View style={styles.dots}>
+          {banners.map((b, i) => (
+            <View key={b.id} style={[styles.dot, i === index && styles.dotOn]} />
+          ))}
+        </View>
+      )}
     </View>
   );
 }
@@ -171,12 +224,10 @@ function ActiveCard({ order: o }: { order: PastOrder }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
-  header: { backgroundColor: colors.forest, paddingHorizontal: 20, paddingBottom: 24, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: "hidden", gap: 8 },
-  headRow: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
-  logo: { width: 140, height: 90 },
+  header: { backgroundColor: colors.forest, paddingHorizontal: 20, paddingBottom: 12, borderBottomLeftRadius: 24, borderBottomRightRadius: 24, overflow: "hidden" },
+  headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  logo: { width: 96, height: 52 },
   iconButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: colors.cream, alignItems: "center", justifyContent: "center" },
-  tagline: { color: colors.sunshine, fontSize: 14, writingDirection: "rtl" },
-  hi: { color: colors.cream, fontSize: 32, lineHeight: 36 },
   body: { padding: 20, gap: 18 },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
   active: { gap: 6 },
@@ -187,15 +238,19 @@ const styles = StyleSheet.create({
   start: { minHeight: 64 },
   section: { gap: 10 },
   sectionTitle: { fontSize: 22 },
-  bleed: { marginHorizontal: -20 },
-  deals: { gap: 10, paddingHorizontal: 20 },
-  deal: { width: 270, minHeight: 120, borderRadius: radius.card, borderWidth: 2, borderColor: colors.ink, flexDirection: "row", overflow: "hidden" },
-  dealText: { flex: 1, padding: 14, gap: 4 },
+  carousel: { gap: 10 },
+  dealsList: { borderRadius: radius.card, borderWidth: 2, borderColor: colors.ink, overflow: "hidden" },
+  deal: { height: 170, overflow: "hidden" },
+  dealText: { flex: 1, padding: 18, gap: 6, justifyContent: "flex-end" },
+  selfEnd: { alignSelf: "flex-end" },
+  dots: { flexDirection: "row", justifyContent: "center", gap: 6 },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.line, borderWidth: 1.5, borderColor: colors.ink },
+  dotOn: { width: 22, backgroundColor: colors.ink },
   dealTag: { alignSelf: "flex-start", backgroundColor: colors.sunshine, color: colors.ink, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 2, overflow: "hidden", fontSize: 11 },
-  dealTitle: { fontSize: 20, lineHeight: 23 },
-  dealSub: { fontSize: 12 },
-  dealImg: { width: 100 },
-  dealBadge: { fontSize: 30, alignSelf: "center", paddingHorizontal: 14 },
+  dealTitle: { fontSize: 24, lineHeight: 28 },
+  dealSub: { fontSize: 14 },
+  dealImg: { width: "42%" },
+  dealBadge: { fontSize: 36, alignSelf: "center", paddingHorizontal: 16 },
   points: { gap: 10 },
   stamps: { flexDirection: "row", gap: 5 },
   stamp: { flex: 1, aspectRatio: 1, borderRadius: 99, borderWidth: 2, borderColor: colors.ink },
