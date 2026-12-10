@@ -165,3 +165,17 @@ export const checkCode = (phone: string, code: string, lang: "ar" | "en") =>
 export const fetchMe = (token: string, lang: "ar" | "en") => sendJson<{ customer: Customer }>("GET", accountUrl(`/me?lang=${lang}`), undefined, token);
 export const saveMe = (token: string, body: { name?: string; email?: string }, lang: "ar" | "en") => sendJson<{ customer: Customer }>("PUT", accountUrl("/me"), { ...body, lang }, token);
 export const endSession = (token: string) => sendJson<{ ok: true }>("POST", accountUrl("/sign-out"), undefined, token);
+
+/** A guest's Mabroom points (GET /public/brands/:slug/me/points). Money in minor units. */
+export interface Points {
+  enabled: boolean;
+  balance: number;
+  /** Money off the balance is worth now; 0 until it reaches the minimum. */
+  worth: number;
+  currency: string;
+  streak: { days: number; today: boolean; nextMultiplierPct: number };
+  rules: { earnRateMilli: number; streakStepPct: number; streakMaxPct: number; redeemPoints: number; redeemValue: number; minRedeem: number; expiryMonths: number | null };
+  entries: { id: string; kind: "earn" | "redeem" | "reverse" | "adjust" | "expire"; points: number; orderRef: string | null; day: string | null; streakDays: number | null; multiplierPct: number | null; expiresAt: string | null; reason: string | null; createdAt: string }[];
+}
+
+export const fetchPoints = (token: string, lang: "ar" | "en") => sendJson<Points>("GET", accountUrl(`/me/points?lang=${lang}`), undefined, token);

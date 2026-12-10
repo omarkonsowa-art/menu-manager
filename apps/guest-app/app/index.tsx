@@ -12,6 +12,8 @@ import { livePropsFrom } from "../src/live/props";
 import { isActive, useStore, type PastOrder } from "../src/store";
 import { colors, radius } from "../src/theme";
 import { Body, Button, Heading, Strong, ui } from "../src/ui";
+import { usePoints } from "../src/points";
+import { PointsCard } from "../src/PointsCard";
 
 const LOGO = require("../assets/logo-orange.png");
 
@@ -26,6 +28,7 @@ export default function HomeScreen() {
   const banners = useBanners();
   const active = store.orders.filter((o) => isActive(o));
   const last = store.orders[0];
+  const points = usePoints();
 
   const reorder = (o: PastOrder) => {
     store.queueReorder(o.lines);
@@ -54,17 +57,7 @@ export default function HomeScreen() {
 
 
           <Rise delay={80}>
-            <View style={[ui.card, styles.points]}>
-              <View style={styles.rowBetween}>
-                <Heading style={styles.sectionTitle}>{t.points}</Heading>
-              </View>
-              <View style={styles.stamps}>
-                {Array.from({ length: 10 }, (_, i) => (
-                  <View key={i} style={[styles.stamp, i === 9 && { backgroundColor: colors.sunshine }]} />
-                ))}
-              </View>
-              <Body style={styles.muted}>{t.pointsSoon}</Body>
-            </View>
+            <PointsCard points={points} />
           </Rise>
 
           {banners.length > 0 && (
@@ -256,9 +249,6 @@ const styles = StyleSheet.create({
   dealSub: { fontSize: 14 },
   dealImg: { width: "42%" },
   dealBadge: { fontSize: 36, alignSelf: "center", paddingHorizontal: 16 },
-  points: { gap: 10 },
-  stamps: { flexDirection: "row", gap: 5 },
-  stamp: { flex: 1, aspectRatio: 1, borderRadius: 99, borderWidth: 2, borderColor: colors.ink },
   again: { flexDirection: "row", alignItems: "center", gap: 12 },
   againButton: { minHeight: 44, paddingHorizontal: 14 },
 });

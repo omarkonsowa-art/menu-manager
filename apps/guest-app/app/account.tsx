@@ -8,6 +8,8 @@ import { useSession } from "../src/session";
 import { useStore, type PastOrder } from "../src/store";
 import { colors } from "../src/theme";
 import { Back, Body, Button, Heading, Strong, ui } from "../src/ui";
+import { usePoints } from "../src/points";
+import { PointsCard } from "../src/PointsCard";
 
 /**
  * Account, behind the icon on Home: past orders to repeat, saved addresses, and the rest as it comes
@@ -20,6 +22,7 @@ export default function AccountScreen() {
   const insets = useSafeAreaInsets();
   const session = useSession();
   const who = session.customer ?? { name: null, phone: null };
+  const points = usePoints();
 
   const reorder = (o: PastOrder) => {
     store.queueReorder(o.lines);
@@ -62,9 +65,8 @@ export default function AccountScreen() {
         ))}
         <Button kind="plain" label={t.newAddress} onPress={() => router.push("/address")} />
 
-        <View style={[ui.card, styles.points]}>
-          <Strong>{t.points}</Strong>
-          <Body style={styles.muted}>{t.pointsSoon}</Body>
+        <View style={styles.points}>
+          <PointsCard points={points} />
         </View>
         <Button kind="plain" label={t.signOut} onPress={() => void session.signOut()} style={{ marginTop: 10 }} />
         <Body style={[styles.muted, styles.center]}>{t.langNote}</Body>
@@ -81,5 +83,5 @@ const styles = StyleSheet.create({
   center: { textAlign: "center", marginTop: 8 },
   order: { flexDirection: "row", alignItems: "center", gap: 10 },
   small: { minHeight: 44, paddingHorizontal: 14 },
-  points: { gap: 4, marginTop: 10 },
+  points: { marginTop: 10 },
 });
