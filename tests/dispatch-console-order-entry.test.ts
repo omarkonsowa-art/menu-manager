@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MenuSnapshot, SnapshotProduct } from "@menu/core";
-import { addLine, draftProblems, emptyDraft, fromSaved, mapsLink, menuSections, orderBody, parseLocation, zoneFee, priceCart, repeatOrder, setQuantity, togglePick } from "../apps/dashboard/src/pages/orderEntry";
+import { addLine, canChange, editFromOrder, draftProblems, emptyDraft, fromSaved, mapsLink, menuSections, orderBody, parseLocation, zoneFee, priceCart, repeatOrder, setQuantity, togglePick } from "../apps/dashboard/src/pages/orderEntry";
 
 /** The New order screen's model: cart lines, picks within limits, prices as the server works them out. */
 const kofta: SnapshotProduct = {
@@ -116,6 +116,44 @@ describe("address pin", () => {
     expect(fromSaved(saved)).toEqual({ address: "14 Syria St", area: "Roushdy", addressNotes: "3rd floor", pin });
     expect(fromSaved({ ...saved, lat: null })).toMatchObject({ pin: null });
     expect(parseLocation(mapsLink(pin))).toEqual(pin);
+  });
+});
+
+describe("changing a taken order", () => {
+  const taken = {
+    source: "whatsapp",
+    channel: "delivery",
+    commercialState: "accepted",
+    deliveryFee: 1500,
+    paymentType: "card",
+    scheduledFor: null,
+    notes: "Ring twice",
+    customer: { name: "Mona", phone: "01001234567" },
+    address: { text: "12 Syria St", area: "Roushdy", lat: 31.2156, lng: 29.9553, notes: "3rd floor" },
+    delivery: { deliveryState: "assigned" },
+    items: [
+      { itemId: "kofta", name: "Kofta", quantity: 2, notes: "Well done", options: [{ optionId: "h" }, { optionId: "t" }] },
+      { itemId: "gone", name: "Old dish", quantity: 1, notes: null, options: [] },
+      { itemId: "rice", name: "Rice", quantity: 1, notes: null, options: [] },
+    ],
+  };
+
+  it("fills the screen from the order, keeping line notes and leaving out what's off the menu", () => {
+    const r = editFromOrder(menu, taken);
+    expect(r.draft).toMatchObject({ source: "whatsapp", channel: "delivery", phone: "01001234567", name: "Mona", address: "12 Syria St", area: "Roushdy", addressNotes: "3rd floor", pin: { lat: 31.2156, lng: 29.9553 }, deliveryFee: 1500, paymentType: "card", notes: "Ring twice", scheduledFor: "" });
+    expect(r.cart.map((l) => [l.itemId, l.optionIds, l.quantity, l.notes])).toEqual([["kofta", ["h", "t"], 2, "Well done"], ["rice", [], 1, ""]]);
+    expect(r.skipped).toEqual(["Old dish"]);
+    expect(new Set(r.cart.map((l) => l.key)).size).toBe(2);
+    const later = editFromOrder(menu, { ...taken, scheduledFor: new Date(2026, 11, 9, 19, 5).toISOString() });
+    expect(later.draft.scheduledFor).toBe("2026-12-09T19:05");
+  });
+
+  it("allows changes only to open phone and WhatsApp orders the driver doesn't have", () => {
+    expect(canChange(taken)).toBe(true);
+    expect(canChange({ ...taken, delivery: null })).toBe(true);
+    expect(canChange({ ...taken, delivery: { deliveryState: "picked_up" } })).toBe(false);
+    expect(canChange({ ...taken, commercialState: "cancelled" })).toBe(false);
+    expect(canChange({ ...taken, source: "crumb_online" })).toBe(false);
   });
 });
 

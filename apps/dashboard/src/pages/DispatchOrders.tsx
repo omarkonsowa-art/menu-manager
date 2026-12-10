@@ -148,7 +148,7 @@ export function DispatchOrders() {
             </thead>
             <tbody>
               {shown.map((o) => (
-                <OrderRow key={o.id} o={o} open={open === o.id} onToggle={() => setOpen(open === o.id ? null : o.id)} onCancel={can("orders.take") && o.editable ? () => void cancel(o) : undefined} busy={action.busy} />
+                <OrderRow key={o.id} o={o} branchId={branchId} open={open === o.id} onToggle={() => setOpen(open === o.id ? null : o.id)} onCancel={can("orders.take") && o.editable ? () => void cancel(o) : undefined} busy={action.busy} />
               ))}
             </tbody>
           </table>
@@ -158,7 +158,7 @@ export function DispatchOrders() {
   );
 }
 
-function OrderRow({ o, open, onToggle, onCancel, busy }: { o: ListedOrder; open: boolean; onToggle: () => void; onCancel?: () => void; busy: boolean }) {
+function OrderRow({ o, open, onToggle, onCancel, busy, branchId }: { o: ListedOrder; open: boolean; onToggle: () => void; onCancel?: () => void; busy: boolean; branchId: string }) {
   const cancelled = o.state === "cancelled";
   return (
     <>
@@ -190,9 +190,17 @@ function OrderRow({ o, open, onToggle, onCancel, busy }: { o: ListedOrder; open:
           <span className={`pill order-pill${tone(o) ? ` ${tone(o)}` : ""}`}>{t(progress(o))}</span>
         </td>
         <td className="row-end inline">
+          <Link className="button ghost" to={`/branches/${branchId}/orders/${o.id}`}>
+            {t("Slip")}
+          </Link>
+          {onCancel && (
+            <Link className="button ghost" to={`/branches/${branchId}/orders/${o.id}/edit`}>
+              {t("Change|order-action")}
+            </Link>
+          )}
           {onCancel && (
             <button type="button" className="ghost danger" disabled={busy} onClick={onCancel}>
-              {t("Cancel order")}
+              {t("Cancel")}
             </button>
           )}
         </td>

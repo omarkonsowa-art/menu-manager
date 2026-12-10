@@ -206,6 +206,67 @@ export function repeatOrder(menu: MenuSnapshot, past: CustomerLookup["orders"][n
   return { cart, skipped };
 }
 
+/** A taken order as GET /orders/:id answers it: what an edit starts from. */
+export interface OrderToEdit {
+  source: string;
+  channel: string;
+  commercialState: string;
+  deliveryFee: number;
+  paymentType: string | null;
+  scheduledFor: string | null;
+  notes: string | null;
+  customer: { name: string | null; phone: string | null } | null;
+  address: { text: string; area: string | null; lat: number | null; lng: number | null; notes: string | null } | null;
+  delivery: { deliveryState: string } | null;
+  items: { itemId?: string | null; name: string; quantity: number; notes: string | null; options: { optionId?: string | null }[] }[];
+}
+
+/** Whether staff can still change or cancel an order here: taken in Crumb, open, and the driver doesn't have it yet (as the API decides). */
+export const canChange = (o: Pick<OrderToEdit, "source" | "commercialState" | "delivery">) =>
+  (o.source === "phone" || o.source === "whatsapp") && o.commercialState === "accepted" && (!o.delivery || ["planning", "assigned", "at_pickup"].includes(o.delivery.deliveryState));
+
+/** A datetime-local value (YYYY-MM-DDTHH:mm, local time) for an instant. */
+const localInput = (iso: string) => {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+/**
+ * The screen's draft and cart for changing a taken order. Lines keep their notes; a dish or choice no
+ * longer on the live menu is left out and named in `skipped`, since the order is re-priced from it.
+ */
+export function editFromOrder(menu: MenuSnapshot, o: OrderToEdit): { draft: OrderDraft; cart: CartLine[]; skipped: string[] } {
+  const a = o.address;
+  const draft: OrderDraft = {
+    source: o.source === "whatsapp" ? "whatsapp" : "phone",
+    channel: o.channel === "pickup" ? "pickup" : "delivery",
+    phone: o.customer?.phone ?? "",
+    name: o.customer?.name ?? "",
+    address: a?.text ?? "",
+    area: a?.area ?? "",
+    addressNotes: a?.notes ?? "",
+    pin: a?.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : null,
+    deliveryFee: o.deliveryFee,
+    paymentType: o.paymentType === "card" ? "card" : "cash",
+    notes: o.notes ?? "",
+    scheduledFor: o.scheduledFor ? localInput(o.scheduledFor) : "",
+  };
+  const cart: CartLine[] = [];
+  const skipped: string[] = [];
+  for (const [n, i] of o.items.entries()) {
+    const p = i.itemId ? menu.products[i.itemId] : undefined;
+    if (!p) {
+      skipped.push(i.name);
+      continue;
+    }
+    const known = new Set(p.optionGroups.flatMap((g) => g.options.map((x) => x.id)));
+    const optionIds = i.options.map((x) => x.optionId).filter((id): id is string => !!id && known.has(id));
+    cart.push({ key: `${lineKey(p.id, optionIds)}#edit-${n}`, itemId: p.id, optionIds, quantity: i.quantity, notes: i.notes ?? "" });
+  }
+  return { draft, cart, skipped };
+}
+
 /** What GET /dispatch/delivery-quote answers for the order's pin and basket. */
 export interface DeliveryQuote {
   hasZones: boolean;
