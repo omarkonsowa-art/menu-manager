@@ -33,7 +33,8 @@ beforeAll(async () => {
   api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", signIn: { testMode: true } });
   const accounts = await seedAccounts(api, dbHandle.db, mailer);
   const brand = await accounts.owner<{ id: string }>("POST", "/brands", { slug, nameEn: "Sign In", nameAr: "دخول", currency: "EGP", defaultLocale: "ar" });
-  [{ organizationId: orgId }] = await dbHandle.db.select({ organizationId: schema.brands.organizationId }).from(schema.brands).where(eq(schema.brands.id, brand.id));
+  const [row] = await dbHandle.db.select({ organizationId: schema.brands.organizationId }).from(schema.brands).where(eq(schema.brands.id, brand.id));
+  orgId = row!.organizationId;
   guest = client(api);
 });
 afterAll(() => dbHandle.close());
