@@ -49,10 +49,10 @@ export default function LoginScreen() {
     }
   };
 
-  const send = (number: string) =>
+  const send = (number: string, channel?: "sms" | "whatsapp") =>
     run(async () => {
       if (number.replace(/\D/g, "").length < 10) throw new ApiError(400, t.needMobile);
-      const sent = await askCode(number, lang);
+      const sent = await askCode(number, lang, channel);
       setCode("");
       setStep({ at: "code", phone: number, sent, sentAt: Date.now() });
       setTimeout(() => codeInput.current?.focus(), 250);
@@ -87,7 +87,7 @@ export default function LoginScreen() {
           <Grain />
           <Image source={LOGO} style={styles.logo} resizeMode="contain" accessibilityLabel="Mabroom" />
           <Heading style={styles.hero}>{step.at === "name" ? t.nameTitle : step.at === "code" ? t.codeTitle : t.signInTitle}</Heading>
-          <Body style={styles.lead}>{step.at === "name" ? t.nameBody : step.at === "code" ? t.codeSentTo(step.phone) : t.signInBody}</Body>
+          <Body style={styles.lead}>{step.at === "name" ? t.nameBody : step.at === "code" ? t.codeSentTo(step.phone, step.sent.channel) : t.signInBody}</Body>
         </View>
 
         <View style={[styles.body, { paddingBottom: insets.bottom + 28 }]}>
@@ -141,8 +141,9 @@ export default function LoginScreen() {
                   {wait > 0 ? (
                     <Body style={styles.muted}>{t.resendIn(wait)}</Body>
                   ) : (
-                    <Pressable accessibilityRole="button" onPress={() => void send(step.phone)} disabled={busy} hitSlop={8}>
-                      <Strong style={styles.link}>{t.resend}</Strong>
+                    // A WhatsApp code that didn't come: the new one goes by SMS.
+                    <Pressable accessibilityRole="button" onPress={() => void send(step.phone, step.sent.channel === "whatsapp" ? "sms" : undefined)} disabled={busy} hitSlop={8}>
+                      <Strong style={styles.link}>{step.sent.channel === "whatsapp" ? t.resendSms : t.resend}</Strong>
                     </Pressable>
                   )}
                 </View>
