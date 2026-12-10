@@ -970,6 +970,44 @@ export const coreCustomers = core.table(
   (t) => [uniqueIndex("customers_org_phone").on(t.organizationId, t.phoneKey)],
 );
 
+/**
+ * A one-time sign-in code for the guest apps, sent by SMS or WhatsApp. Only a hash is stored. A newer
+ * code replaces older unused ones; a code dies after a few wrong tries or ten minutes.
+ */
+export const coreCustomerCodes = core.table(
+  "customer_codes",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    /** Same form as customers.phone_key: digits with the country code. */
+    phoneKey: text("phone_key").notNull(),
+    codeHash: text("code_hash").notNull(),
+    channel: text("channel", { enum: ["sms", "whatsapp", "test"] }).notNull(),
+    /** Who asked, to cap codes per address (SMS costs money). */
+    ip: text("ip"),
+    attempts: integer("attempts").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("customer_codes_phone").on(t.organizationId, t.phoneKey, t.createdAt), index("customer_codes_ip").on(t.ip, t.createdAt)],
+);
+
+/** A guest app sign-in. Only the token's SHA-256 is stored, like staff sessions. */
+export const coreCustomerSessions = core.table(
+  "customer_sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("customer_sessions_customer").on(t.customerId)],
+);
+
 export const coreAddresses = core.table("addresses", {
   id: id(),
   customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),

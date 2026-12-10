@@ -1,0 +1,128 @@
+import type { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { eq } from "drizzle-orm";
+import { schema } from "@menu/db";
+import { resolveCustomer, signOutCustomer, startSignIn, updateCustomer, verifySignIn } from "../customer-auth";
+import type { ApiDeps, AppEnv, Ctx } from "../env";
+
+const { brands, organizations } = schema;
+
+/** Guest app messages in Arabic (the apps send lang; Arabic unless it says en). */
+const AR: Record<string, string> = {
+  "Type a mobile number": "اكتب رقم موبايل صحيح",
+  "Phone sign-in isn't switched on yet": "الدخول برقم الموبايل لسه مش متاح",
+  "Wait a few seconds before asking for another code": "استنى ثواني قبل ما تطلب كود تاني",
+  "Too many codes for this number. Try again in an hour": "طلبت أكواد كتير للرقم ده. جرّب بعد ساعة",
+  "Too many codes from this connection. Try again later": "طلبات كتير من الاتصال ده. جرّب بعدين",
+  "The code couldn't be sent. Try again": "معرفناش نبعت الكود. جرّب تاني",
+  "Type the 6-digit code": "اكتب الكود اللي فيه ٦ أرقام",
+  "This code has expired. Ask for a new one": "الكود ده خلص. اطلب كود جديد",
+  "Too many wrong tries. Ask for a new code": "محاولات غلط كتير. اطلب كود جديد",
+  "That code isn't right": "الكود ده مش صح",
+  "Type your name": "اكتب اسمك",
+  "Type a valid email, or leave it empty": "اكتب إيميل صحيح أو سيبه فاضي",
+  "Sign in again": "سجّل دخول تاني",
+  "Brand not found": "البراند ده مش موجود",
+  "Send a JSON body": "حصلت مشكلة. جرّب تاني",
+};
+
+/**
+ * Guest app accounts, per brand (the brand's organization owns the customer):
+ *   POST /public/brands/:slug/sign-in        { phone, channel?, lang? }  → a code by SMS/WhatsApp (test mode: testCode)
+ *   POST /public/brands/:slug/sign-in/verify { phone, code }            → { token, customer, isNew }
+ *   GET  /public/brands/:slug/me                                         → { customer }
+ *   PUT  /public/brands/:slug/me             { name?, email? }           → { customer }
+ *   POST /public/brands/:slug/sign-out
+ * The app sends the token as Authorization: Bearer. Every answer is no-store.
+ */
+export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
+  const { db } = deps;
+  const config = deps.signIn ?? {};
+
+  const brandOrg = async (c: Ctx): Promise<string> => {
+    const slug = c.req.param("slug") ?? "";
+    if (!/^[a-z0-9-]{1,64}$/.test(slug)) throw Object.assign(new Error("Brand not found"), { status: 404 });
+    const [b] = await db
+      .select({ organizationId: brands.organizationId, status: organizations.status })
+      .from(brands)
+      .innerJoin(organizations, eq(organizations.id, brands.organizationId))
+      .where(eq(brands.slug, slug));
+    if (!b || b.status !== "active") throw Object.assign(new Error("Brand not found"), { status: 404 });
+    return b.organizationId;
+  };
+
+  const lang = (c: Ctx, body?: { lang?: unknown }) => (body?.lang === "en" || c.req.query("lang") === "en" ? "en" : "ar");
+
+  const service = async <T>(c: Ctx, body: { lang?: unknown } | undefined, fn: () => Promise<T>): Promise<T> => {
+    c.header("Cache-Control", "no-store");
+    try {
+      return await fn();
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      if (status && status >= 400 && status < 600 && status !== 500) {
+        const message = (err as Error).message;
+        throw new HTTPException(status as ContentfulStatusCode, { message: lang(c, body) === "en" ? message : (AR[message] ?? "حصلت مشكلة. جرّب تاني") });
+      }
+      throw err;
+    }
+  };
+
+  const json = async (c: Ctx): Promise<Record<string, unknown>> => {
+    const b = await c.req.json<Record<string, unknown>>().catch(() => null);
+    if (!b || typeof b !== "object") throw Object.assign(new Error("Send a JSON body"), { status: 400 });
+    return b;
+  };
+
+  const bearer = (c: Ctx) => c.req.header("authorization")?.match(/^Bearer (.+)$/i)?.[1] ?? null;
+
+  const signedIn = async (c: Ctx, orgId: string) => {
+    const who = await resolveCustomer(db, orgId, bearer(c));
+    if (!who) throw Object.assign(new Error("Sign in again"), { status: 401 });
+    return who;
+  };
+
+  app.post("/public/brands/:slug/sign-in", async (c) => {
+    const b = await c.req.json<Record<string, unknown>>().catch(() => undefined);
+    return service(c, b, async () => {
+      const body = b ?? (await json(c));
+      const orgId = await brandOrg(c);
+      const ip = c.req.header("cf-connecting-ip") ?? null;
+      return c.json(await startSignIn(db, config, orgId, body, ip));
+    });
+  });
+
+  app.post("/public/brands/:slug/sign-in/verify", async (c) => {
+    const b = await c.req.json<Record<string, unknown>>().catch(() => undefined);
+    return service(c, b, async () => {
+      const body = b ?? (await json(c));
+      const orgId = await brandOrg(c);
+      return c.json(await verifySignIn(db, orgId, body));
+    });
+  });
+
+  app.get("/public/brands/:slug/me", (c) =>
+    service(c, undefined, async () => {
+      const who = await signedIn(c, await brandOrg(c));
+      return c.json({ customer: who.customer });
+    }),
+  );
+
+  app.put("/public/brands/:slug/me", async (c) => {
+    const b = await c.req.json<Record<string, unknown>>().catch(() => undefined);
+    return service(c, b, async () => {
+      const body = b ?? (await json(c));
+      const who = await signedIn(c, await brandOrg(c));
+      return c.json({ customer: await updateCustomer(db, who.customer.id, body) });
+    });
+  });
+
+  app.post("/public/brands/:slug/sign-out", (c) =>
+    service(c, undefined, async () => {
+      const orgId = await brandOrg(c);
+      const who = await resolveCustomer(db, orgId, bearer(c));
+      if (who) await signOutCustomer(db, who.tokenHash);
+      return c.json({ ok: true });
+    }),
+  );
+}

@@ -288,6 +288,13 @@
       "when": 1796819774684,
       "tag": "0040_dispatcher_order_rights",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796929699692,
+      "tag": "0041_customer_sign_in",
+      "breakpoints": true
     }
   ]
 }
