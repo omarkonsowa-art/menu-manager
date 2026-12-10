@@ -32,6 +32,8 @@ export interface Basemap {
 export interface MapSetup {
   provider: string;
   browserKey: string | null;
+  /** The branch's pin, null until it is pinned on the Branches page. */
+  branch?: LatLng | null;
 }
 
 /** Light or dark streets, following the dashboard's colour scheme. */
