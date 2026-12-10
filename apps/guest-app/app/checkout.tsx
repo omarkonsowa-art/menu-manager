@@ -6,6 +6,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { formatMoney } from "@menu/core";
 import { placeOrder, quoteOrder, type GuestOrderBody, type Quote } from "../src/api";
 import { useI18n } from "../src/i18n";
+import { useSession } from "../src/session";
 import { useReady, type SavedAddress } from "../src/store";
 import { followOrder } from "../src/push";
 import { colors } from "../src/theme";
@@ -36,14 +37,21 @@ export default function CheckoutScreen() {
   const [sending, setSending] = useState(false);
   const asked = useRef(0);
 
+  const account = useSession().customer;
   useEffect(() => {
+    // The signed-in account first; the last contact used on this phone otherwise.
+    if (account) {
+      setName(account.name ?? "");
+      setPhone(account.phone);
+      return;
+    }
     void AsyncStorage.getItem(CONTACT_KEY).then((raw) => {
       if (!raw) return;
       const c = JSON.parse(raw) as { name?: string; phone?: string };
       setName(c.name ?? "");
       setPhone(c.phone ?? "");
     });
-  }, []);
+  }, [account]);
 
   const mode = store?.mode;
   const channel = mode?.channel ?? "pickup";

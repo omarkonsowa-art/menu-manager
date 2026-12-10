@@ -1,27 +1,25 @@
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useEffect, useState } from "react";
 import { formatMoney } from "@menu/core";
 import { useI18n } from "../src/i18n";
 import { Rise } from "../src/motion";
+import { useSession } from "../src/session";
 import { useStore, type PastOrder } from "../src/store";
 import { colors } from "../src/theme";
 import { Back, Body, Button, Heading, Strong, ui } from "../src/ui";
 
 /**
  * Account, behind the icon on Home: past orders to repeat, saved addresses, and the rest as it comes
- * (points, notifications). Everything here lives on this phone until sign-in arrives.
+ * (points, notifications). Name and number come from the signed-in account; orders and addresses
+ * still live on this phone.
  */
 export default function AccountScreen() {
   const store = useStore();
   const { t, lang, rtl } = useI18n();
   const insets = useSafeAreaInsets();
-  const [who, setWho] = useState<{ name?: string; phone?: string }>({});
-  useEffect(() => {
-    void AsyncStorage.getItem("contact").then((raw) => raw && setWho(JSON.parse(raw) as { name?: string; phone?: string }));
-  }, []);
+  const session = useSession();
+  const who = session.customer ?? { name: null, phone: null };
 
   const reorder = (o: PastOrder) => {
     store.queueReorder(o.lines);
@@ -68,6 +66,7 @@ export default function AccountScreen() {
           <Strong>{t.points}</Strong>
           <Body style={styles.muted}>{t.pointsSoon}</Body>
         </View>
+        <Button kind="plain" label={t.signOut} onPress={() => void session.signOut()} style={{ marginTop: 10 }} />
         <Body style={[styles.muted, styles.center]}>{t.langNote}</Body>
       </ScrollView>
     </View>
