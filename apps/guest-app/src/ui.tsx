@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
+import { router } from "expo-router";
+import { Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
 import { useI18n } from "./i18n";
 import { colors, radius } from "./theme";
 
@@ -63,6 +64,28 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
   );
 }
 
+/** Round back button; the arrow flips for right-to-left. */
+export function Back({ onPress, light }: { onPress?: () => void; light?: boolean }) {
+  const { rtl } = useI18n();
+  const c = light ? colors.cream : colors.ink;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={rtl ? "رجوع" : "Back"} onPress={onPress ?? (() => (router.canGoBack() ? router.back() : router.replace("/")))} hitSlop={8} style={[ui.back, { borderColor: c }]}>
+      <Text style={[ui.backArrow, { color: c }]}>{rtl ? "→" : "←"}</Text>
+    </Pressable>
+  );
+}
+
+/** A labelled text field. */
+export function Field({ label, style, ...rest }: TextInputProps & { label: string }) {
+  const { font, rtl } = useI18n();
+  return (
+    <View style={[ui.field, style]}>
+      <Body style={ui.fieldLabel}>{label}</Body>
+      <TextInput {...rest} placeholderTextColor={colors.muted} style={[ui.input, rest.multiline && ui.multi, { fontFamily: font.body, textAlign: rtl ? "right" : "left" }]} />
+    </View>
+  );
+}
+
 /** Label and amount on one line (totals). */
 export function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   const T = strong ? Strong : Body;
@@ -75,6 +98,12 @@ export function Row({ label, value, strong }: { label: string; value: string; st
 }
 
 export const ui = StyleSheet.create({
+  field: { gap: 4 },
+  fieldLabel: { fontSize: 13, color: colors.muted },
+  input: { minHeight: 50, borderWidth: 2, borderColor: colors.ink, borderRadius: 14, paddingHorizontal: 14, backgroundColor: colors.card, color: colors.ink, fontSize: 16 },
+  multi: { minHeight: 80, paddingTop: 12, textAlignVertical: "top" },
+  back: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  backArrow: { fontSize: 20, fontWeight: "700", marginTop: -2 },
   row: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
   rowLabel: { flexShrink: 1 },
   body: { color: colors.ink, fontSize: 15 },

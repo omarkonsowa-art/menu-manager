@@ -1,189 +1,182 @@
-import { useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Image, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { formatMoney, menuAt, photoSrc, priceAt, type MenuSnapshot, type SnapshotProduct } from "@menu/core";
-import { absolute, type PublicBranch } from "../src/api";
-import { useI18n } from "../src/i18n";
-import { useStore } from "../src/store";
-import { Body, Button, Heading } from "../src/ui";
+import { useEffect, useState } from "react";
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { bannersAt, formatMoney, type BrandDesign } from "@menu/core";
+import { absolute, fetchMenu } from "../src/api";
+import { useI18n } from "../src/i18n";
+import { Grain, Rise } from "../src/motion";
+import { isActive, useStore, type PastOrder } from "../src/store";
 import { colors, radius } from "../src/theme";
+import { Body, Button, Heading, Strong, ui } from "../src/ui";
 
-/** The menu: brand header, sticky section chips, and the dish list. Dish sheet, cart and checkout come next. */
-export default function MenuScreen() {
+const LOGO = require("../assets/logo-orange.png");
+
+/**
+ * Home: where the app opens. An order on its way jumps to the top, then Start an order, deals (the
+ * brand's menu banners), Mabroom points, and the last order to repeat. Account sits in the corner.
+ */
+export default function HomeScreen() {
   const store = useStore();
-  const menu = store.menu;
-  const { t, rtl, lang } = useI18n();
+  const { t, lang, rtl, font } = useI18n();
   const insets = useSafeAreaInsets();
+  const banners = useBanners();
+  const active = store.orders.filter((o) => isActive(o));
+  const last = store.orders[0];
 
-  return (
-    <View style={[styles.screen, { direction: rtl ? "rtl" : "ltr" }]}>
-      <Header />
-      {menu.state === "loading" && <Centered><ActivityIndicator color={colors.forest} size="large" /><Body style={styles.note}>{t.loading}</Body></Centered>}
-      {menu.state === "error" && (
-        <Centered>
-          <Body style={styles.note}>{t.offline}</Body>
-          <Button label={t.retry} onPress={() => void store.reload()} />
-        </Centered>
-      )}
-      {menu.state === "closed" && <Centered><Body style={styles.note}>{t.noBranches}</Body></Centered>}
-      {menu.state === "choose" && <BranchList branches={menu.branches} onPick={(b) => void store.openBranch(b)} />}
-      {menu.state === "ready" && <Dishes snap={menu.snap} />}
-      {menu.state === "ready" && store.count > 0 && (
-        <View style={[styles.cartBar, { paddingBottom: insets.bottom + 12 }]}>
-          <Button kind="dark" label={`${t.viewOrder} · ${store.count}`} trailing={formatMoney(store.subtotal, menu.snap.brand.currency, lang)} onPress={() => router.push("/cart")} />
-        </View>
-      )}
-    </View>
-  );
-}
-
-function Header() {
-  const { t, lang, font, setLang, rtl } = useI18n();
-  const align = { textAlign: rtl ? "right" : "left" } as const;
-  const insets = useSafeAreaInsets();
-  return (
-    <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
-      <View style={styles.headerRow}>
-        <Text style={[styles.wordmark, { fontFamily: font.heading }]}>{lang === "ar" ? "مبروم" : "MABROOM"}</Text>
-        <Pressable accessibilityRole="button" onPress={() => setLang(lang === "ar" ? "en" : "ar")} style={styles.langPill} hitSlop={8}>
-          <Text style={[styles.langText, { fontFamily: font.bodyBold }]}>{t.language}</Text>
-        </Pressable>
-      </View>
-      <Text style={[styles.headline, align, { fontFamily: font.heading }, lang === "en" && styles.upper]}>{t.orderIn}</Text>
-      <Text style={[styles.tagline, align, { fontFamily: font.body }]}>{t.tagline}</Text>
-    </View>
-  );
-}
-
-function BranchList({ branches, onPick }: { branches: PublicBranch[]; onPick: (b: PublicBranch) => void }) {
-  const { t, lang } = useI18n();
-  return (
-    <ScrollView contentContainerStyle={styles.list}>
-      <Heading style={styles.heading}>{t.chooseBranch}</Heading>
-      {branches.map((b) => (
-        <Pressable key={b.id} accessibilityRole="button" onPress={() => onPick(b)} style={styles.card}>
-          <Body style={styles.dishName}>{b.name[lang] || b.name.en}</Body>
-        </Pressable>
-      ))}
-    </ScrollView>
-  );
-}
-
-function Dishes({ snap }: { snap: MenuSnapshot }) {
-  const { lang } = useI18n();
-  const [active, setActive] = useState(0);
-  const list = useRef<SectionList<SnapshotProduct>>(null);
-  const now = useMemo(() => new Date(), [snap]);
-  const tz = snap.branch.timezone ?? "Africa/Cairo";
-  const sections = useMemo(
-    () =>
-      menuAt(snap, now)
-        .categories.map((c) => ({ key: c.id, title: c.name[lang] || c.name.en, data: c.productIds.map((id) => snap.products[id]).filter((p): p is SnapshotProduct => !!p) }))
-        .filter((s) => s.data.length),
-    [snap, now, lang],
-  );
-
-  const jump = (i: number) => {
-    setActive(i);
-    list.current?.scrollToLocation({ sectionIndex: i, itemIndex: 0, viewOffset: 56 });
+  const reorder = (o: PastOrder) => {
+    store.queueReorder(o.lines);
+    router.push("/start");
   };
 
   return (
-    <SectionList
-      ref={list}
-      sections={sections}
-      keyExtractor={(p) => p.id}
-      stickySectionHeadersEnabled={false}
-      contentContainerStyle={styles.list}
-      ListHeaderComponent={<Chips titles={sections.map((s) => s.title)} active={active} onPick={jump} />}
-      renderSectionHeader={({ section }) => <Heading style={styles.heading}>{section.title}</Heading>}
-      renderItem={({ item }) => <DishCard p={item} currency={snap.brand.currency} now={now} tz={tz} />}
-      onScrollToIndexFailed={() => {}}
-      initialNumToRender={8}
-    />
-  );
-}
-
-function Chips({ titles, active, onPick }: { titles: string[]; active: number; onPick: (i: number) => void }) {
-  const { font } = useI18n();
-  return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-      {titles.map((title, i) => (
-        <Pressable key={title + i} accessibilityRole="tab" accessibilityState={{ selected: i === active }} onPress={() => onPick(i)} style={[styles.chip, i === active && styles.chipOn]}>
-          <Text style={[styles.chipText, { fontFamily: font.bodyBold }, i === active && styles.chipTextOn]}>{title}</Text>
-        </Pressable>
-      ))}
-    </ScrollView>
-  );
-}
-
-function DishCard({ p, currency, now, tz }: { p: SnapshotProduct; currency: string; now: Date; tz: string }) {
-  const { t, lang } = useI18n();
-  const price = priceAt(p, now, tz);
-  const soldOut = p.availability === "sold_out";
-  const photo = absolute(p.photo ? photoSrc(p.photo) : p.imageUrl);
-  const description = p.description[lang] || p.description.en;
-  return (
-    <Pressable accessibilityRole="button" disabled={soldOut} onPress={() => router.push({ pathname: "/dish/[id]", params: { id: p.id } })} style={({ pressed }) => [styles.card, styles.dish, soldOut && styles.dim, pressed && styles.pressed]}>
-      <View style={styles.dishText}>
-        <Body style={styles.dishName} numberOfLines={2}>{p.name[lang] || p.name.en}</Body>
-        {!!description && <Body style={styles.dishDesc} numberOfLines={2}>{description}</Body>}
-        <View style={styles.priceRow}>
-          {price.displayPrice != null && (
-            <Body style={styles.price}>
-              {price.priceIsFrom ? `${t.from} ` : ""}
-              {formatMoney(price.displayPrice, currency, lang)}
-            </Body>
-          )}
-          {price.wasPrice != null && <Body style={styles.was}>{formatMoney(price.wasPrice, currency, lang)}</Body>}
-          {soldOut && <Text style={styles.soldOut}>{t.soldOut}</Text>}
+    <View style={[styles.screen, { direction: rtl ? "rtl" : "ltr" }]}>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
+        <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
+          <Grain />
+          <View style={styles.headRow}>
+            <Image source={LOGO} style={styles.logo} resizeMode="contain" accessibilityLabel="Mabroom" />
+            <Pressable accessibilityRole="button" accessibilityLabel={t.account} onPress={() => router.push("/account")} style={styles.iconButton} hitSlop={8}>
+              <PersonIcon />
+            </Pressable>
+          </View>
+          <Text style={[styles.tagline, { fontFamily: "IBMPlexSansArabic_700Bold", textAlign: rtl ? "right" : "left" }]}>تزعلك الدنيا يرضيك واحد مبروم</Text>
+          <Text style={[styles.hi, { fontFamily: font.heading, textAlign: rtl ? "right" : "left" }, lang === "en" && ui.upper]}>{t.hi}</Text>
         </View>
-      </View>
-      {photo && <Image source={{ uri: photo }} style={styles.photo} accessibilityIgnoresInvertColors />}
-    </Pressable>
+
+        <View style={styles.body}>
+          {active.map((o, i) => (
+            <Rise key={o.number} delay={60 * i}>
+              <View style={[ui.card, styles.active]}>
+                <View style={styles.rowBetween}>
+                  <Text style={[styles.tag, { fontFamily: font.bodyBold }]}>{t.activeTag}</Text>
+                  <Body style={styles.muted}>{new Date(o.placedAt).toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-GB", { hour: "numeric", minute: "2-digit" })}</Body>
+                </View>
+                <Heading style={styles.activeTitle}>{t.activeLine(o.number)}</Heading>
+                <Body style={styles.muted}>{t.activeSub}</Body>
+              </View>
+            </Rise>
+          ))}
+
+          <Rise delay={80}>
+            <Button label={t.startOrder} onPress={() => router.push("/start")} style={styles.start} />
+          </Rise>
+
+          {banners.length > 0 && (
+            <Rise delay={140} style={styles.section}>
+              <Heading style={styles.sectionTitle}>{t.deals}</Heading>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.deals} style={styles.bleed}>
+                {banners.map((b) => {
+                  const look = b.style === "highlight" ? { bg: colors.sunshine, fg: colors.ink } : b.style === "deep" ? { bg: colors.forest, fg: colors.cream } : { bg: colors.orange, fg: colors.ink };
+                  const img = absolute(b.imageUrl);
+                  return (
+                    <Pressable key={b.id} onPress={() => router.push("/start")} style={[styles.deal, { backgroundColor: look.bg }]}>
+                      <View style={styles.dealText}>
+                        {!!(b.kicker[lang] || b.kicker.en) && <Text style={[styles.dealTag, { fontFamily: font.bodyBold }]}>{b.kicker[lang] || b.kicker.en}</Text>}
+                        <Text numberOfLines={2} style={[styles.dealTitle, { fontFamily: font.heading, color: look.fg }, lang === "en" && ui.upper]}>{b.headline[lang] || b.headline.en}</Text>
+                        {!!(b.meta[lang] || b.meta.en) && <Text numberOfLines={2} style={[styles.dealSub, { fontFamily: font.body, color: look.fg }]}>{b.meta[lang] || b.meta.en}</Text>}
+                      </View>
+                      {img ? <Image source={{ uri: img }} style={styles.dealImg} /> : !!b.badge && <Text style={[styles.dealBadge, { fontFamily: font.heading, color: look.fg }]}>{b.badge}</Text>}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </Rise>
+          )}
+
+          <Rise delay={200}>
+            <View style={[ui.card, styles.points]}>
+              <View style={styles.rowBetween}>
+                <Heading style={styles.sectionTitle}>{t.points}</Heading>
+              </View>
+              <View style={styles.stamps}>
+                {Array.from({ length: 10 }, (_, i) => (
+                  <View key={i} style={[styles.stamp, i === 9 && { backgroundColor: colors.sunshine }]} />
+                ))}
+              </View>
+              <Body style={styles.muted}>{t.pointsSoon}</Body>
+            </View>
+          </Rise>
+
+          {last && (
+            <Rise delay={260} style={styles.section}>
+              <Heading style={styles.sectionTitle}>{t.again}</Heading>
+              <View style={[ui.card, styles.again]}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Strong numberOfLines={2}>{last.names.map((n) => n[lang] || n.en).join(" · ")}</Strong>
+                  <Body style={styles.muted}>{formatMoney(last.total, last.currency, lang)}</Body>
+                </View>
+                <Button kind="dark" label={t.reorder} onPress={() => reorder(last)} style={styles.againButton} />
+              </View>
+            </Rise>
+          )}
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
-/* ----- small pieces ----- */
-
-function Centered({ children }: { children: React.ReactNode }) {
-  return <View style={styles.centered}>{children}</View>;
+/** The brand's banners from the last branch's live menu (or the first branch), for the deals strip. */
+function useBanners(): BrandDesign["banners"] {
+  const store = useStore();
+  const [banners, setBanners] = useState<BrandDesign["banners"]>([]);
+  const branches = store.brand?.branches ?? [];
+  const preferred = store.mode ? branches.find((b) => b.id === store.mode!.branchId) : undefined;
+  const branch = preferred ?? branches[0];
+  useEffect(() => {
+    if (!branch) return;
+    let live = true;
+    void fetchMenu(branch.token)
+      .then((snap) => {
+        if (!live || !snap.brand.design) return;
+        setBanners(bannersAt(snap.brand.design, new Date(), snap.branch.timezone ?? "Africa/Cairo"));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [branch?.token]);
+  return banners;
 }
 
-
-
+function PersonIcon() {
+  return (
+    <View style={{ width: 20, height: 20, alignItems: "center" }}>
+      <View style={{ width: 9, height: 9, borderRadius: 5, borderWidth: 2, borderColor: colors.cream }} />
+      <View style={{ width: 16, height: 8, marginTop: 2, borderTopLeftRadius: 8, borderTopRightRadius: 8, borderWidth: 2, borderBottomWidth: 0, borderColor: colors.cream }} />
+    </View>
+  );
+}
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
-  header: { backgroundColor: colors.forest, paddingHorizontal: 20, paddingBottom: 20, borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
-  headerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  wordmark: { color: colors.cream, fontSize: 22, letterSpacing: 1 },
-  langPill: { borderWidth: 2, borderColor: colors.cream, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 6 },
-  langText: { color: colors.cream, fontSize: 14 },
-  headline: { color: colors.sunshine, fontSize: 40, marginTop: 18 },
-  upper: { textTransform: "uppercase" },
-  tagline: { color: colors.cream, fontSize: 15, marginTop: 4 },
-  list: { padding: 16, paddingBottom: 120, gap: 12 },
-  pressed: { transform: [{ scale: 0.99 }] },
-  cartBar: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12 },
-  chips: { gap: 8, paddingBottom: 4 },
-  chip: { borderWidth: 2, borderColor: colors.ink, borderRadius: radius.pill, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.card },
-  chipOn: { backgroundColor: colors.forest, borderColor: colors.forest },
-  chipText: { color: colors.ink, fontSize: 14 },
-  chipTextOn: { color: colors.cream },
-  heading: { marginTop: 16 },
-  note: { textAlign: "center", color: colors.muted, marginTop: 12 },
-  card: { backgroundColor: colors.card, borderRadius: radius.card, borderWidth: 2, borderColor: colors.ink, padding: 14 },
-  dish: { flexDirection: "row", gap: 12, minHeight: 112 },
-  dim: { opacity: 0.6 },
-  dishText: { flex: 1, gap: 4 },
-  dishName: { fontSize: 17, fontWeight: "700" },
-  dishDesc: { color: colors.muted, fontSize: 14 },
-  priceRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: "auto" },
-  price: { fontSize: 16, fontWeight: "700" },
-  was: { color: colors.muted, textDecorationLine: "line-through", fontSize: 14 },
-  soldOut: { color: colors.cream, backgroundColor: colors.tomato, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 2, overflow: "hidden", fontSize: 12, fontWeight: "700" },
-  photo: { width: 96, height: 96, borderRadius: 14, backgroundColor: colors.line },
-  centered: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 16 },
+  header: { backgroundColor: colors.forest, paddingHorizontal: 20, paddingBottom: 24, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: "hidden", gap: 8 },
+  headRow: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
+  logo: { width: 140, height: 90 },
+  iconButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: colors.cream, alignItems: "center", justifyContent: "center" },
+  tagline: { color: colors.sunshine, fontSize: 14, writingDirection: "rtl" },
+  hi: { color: colors.cream, fontSize: 32, lineHeight: 36 },
+  body: { padding: 20, gap: 18 },
+  rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  active: { gap: 6 },
+  activeTitle: { fontSize: 22 },
+  tag: { backgroundColor: colors.sunshine, color: colors.ink, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3, overflow: "hidden", fontSize: 12 },
+  muted: { color: colors.muted, fontSize: 13 },
+  start: { minHeight: 64 },
+  section: { gap: 10 },
+  sectionTitle: { fontSize: 22 },
+  bleed: { marginHorizontal: -20 },
+  deals: { gap: 10, paddingHorizontal: 20 },
+  deal: { width: 270, minHeight: 120, borderRadius: radius.card, borderWidth: 2, borderColor: colors.ink, flexDirection: "row", overflow: "hidden" },
+  dealText: { flex: 1, padding: 14, gap: 4 },
+  dealTag: { alignSelf: "flex-start", backgroundColor: colors.sunshine, color: colors.ink, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 2, overflow: "hidden", fontSize: 11 },
+  dealTitle: { fontSize: 20, lineHeight: 23 },
+  dealSub: { fontSize: 12 },
+  dealImg: { width: 100 },
+  dealBadge: { fontSize: 30, alignSelf: "center", paddingHorizontal: 14 },
+  points: { gap: 10 },
+  stamps: { flexDirection: "row", gap: 5 },
+  stamp: { flex: 1, aspectRatio: 1, borderRadius: 99, borderWidth: 2, borderColor: colors.ink },
+  again: { flexDirection: "row", alignItems: "center", gap: 12 },
+  againButton: { minHeight: 44, paddingHorizontal: 14 },
 });
