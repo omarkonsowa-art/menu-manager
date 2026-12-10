@@ -36,6 +36,20 @@ async function getJson<T>(url: string): Promise<T> {
 
 export const fetchBranches = () => getJson<BrandBranches>(`${config.apiBaseUrl}/public/brands/${encodeURIComponent(config.brandSlug)}/branches`);
 
+/** Which branch delivers to a pin, and for how much (delivery zones; free everywhere until a branch has zones). */
+export interface DeliveryMatch {
+  deliverable: boolean;
+  branchId: string | null;
+  zone: { id: string; nameEn: string; nameAr: string } | null;
+  deliveryFee: number | null;
+  minOrder: number | null;
+  freeOver: number | null;
+  distanceM: number | null;
+}
+
+export const fetchDelivery = async (point: { lat: number; lng: number }) =>
+  (await getJson<BrandBranches & { delivery: DeliveryMatch }>(`${config.apiBaseUrl}/public/brands/${encodeURIComponent(config.brandSlug)}/branches?lat=${point.lat}&lng=${point.lng}`)).delivery;
+
 export const fetchMenu = (token: string) => getJson<MenuSnapshot>(`${config.guestBaseUrl}/m/${encodeURIComponent(token)}/menu.json`);
 
 /** Dish photos are served by the guest worker under /media; the snapshot keeps them relative. */

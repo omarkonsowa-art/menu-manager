@@ -1,47 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View, type TextInputProps } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Location from "expo-location";
 import { formatMoney } from "@menu/core";
 import { placeOrder, quoteOrder, type GuestOrderBody, type Quote } from "../src/api";
 import { useI18n } from "../src/i18n";
-import { useReady } from "../src/store";
-import { colors, radius } from "../src/theme";
-import { Body, Button, Heading, Row, Segmented, Strong, ui } from "../src/ui";
+import { useReady, type SavedAddress } from "../src/store";
+import { colors } from "../src/theme";
+import { Back, Body, Button, Field, Heading, Row, Strong, ui } from "../src/ui";
 
-type Channel = "delivery" | "pickup";
-interface Contact {
-  name: string;
-  phone: string;
-  street: string;
-  building: string;
-  floor: string;
-  flat: string;
-  landmark: string;
-}
-const EMPTY: Contact = { name: "", phone: "", street: "", building: "", floor: "", flat: "", landmark: "" };
 const CONTACT_KEY = "contact";
-type Pin = { lat: number; lng: number };
 
 /** Building, floor and flat go into the one address line the API takes, labelled in the guest's language. */
-function addressText(c: Contact, labels: { building: string; floor: string; flat: string }): string {
-  return [c.street.trim(), c.building.trim() && `${labels.building} ${c.building.trim()}`, c.floor.trim() && `${labels.floor} ${c.floor.trim()}`, c.flat.trim() && `${labels.flat} ${c.flat.trim()}`].filter(Boolean).join("، ");
+function addressText(a: SavedAddress, labels: { building: string; floor: string; flat: string }): string {
+  return [a.street, a.building && `${labels.building} ${a.building}`, a.floor && `${labels.floor} ${a.floor}`, a.flat && `${labels.flat} ${a.flat}`].filter(Boolean).join("، ");
 }
 
 /**
- * Checkout: delivery or pickup, where to, who, cash. The server quotes the fee (delivery zones) and
- * prices every line again; the app never sends prices. Details are kept on the phone for next time.
+ * Checkout, the last step: delivery or pickup and the place were chosen at the start, so this is
+ * who, notes, cash and the total. The server quotes the fee and prices every line again; the app
+ * never sends prices. Name and phone are kept on the phone for next time.
  */
 export default function CheckoutScreen() {
   const store = useReady();
   const { t, lang, rtl } = useI18n();
   const insets = useSafeAreaInsets();
-  const [channel, setChannel] = useState<Channel>("delivery");
-  const [c, setC] = useState<Contact>(EMPTY);
-  const [pin, setPin] = useState<Pin | null>(null);
-  const [locating, setLocating] = useState<"idle" | "busy" | "done" | "off">("idle");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoting, setQuoting] = useState(false);
@@ -50,27 +36,33 @@ export default function CheckoutScreen() {
   const asked = useRef(0);
 
   useEffect(() => {
-    void AsyncStorage.getItem(CONTACT_KEY).then((raw) => raw && setC({ ...EMPTY, ...(JSON.parse(raw) as Partial<Contact>) }));
+    void AsyncStorage.getItem(CONTACT_KEY).then((raw) => {
+      if (!raw) return;
+      const c = JSON.parse(raw) as { name?: string; phone?: string };
+      setName(c.name ?? "");
+      setPhone(c.phone ?? "");
+    });
   }, []);
 
+  const mode = store?.mode;
+  const channel = mode?.channel ?? "pickup";
+  const address = mode?.channel === "delivery" ? (store?.addresses.find((a) => a.id === mode.addressId) ?? null) : null;
   const token = store?.ready.branch.token;
   const lines = store?.lines ?? [];
-  const labels = { building: t.building, floor: t.floor, flat: t.flat };
 
   const body = useCallback(
     (forOrder: boolean): GuestOrderBody => ({
       lang,
       channel,
       items: lines.map((l) => ({ itemId: l.pid, quantity: l.qty, optionIds: Object.values(l.sel).flat() })),
-      ...(forOrder ? { customer: { name: c.name.trim(), phone: c.phone.trim() }, notes: notes.trim() || null } : {}),
-      ...(channel === "delivery" && (forOrder || pin || c.street.trim())
-        ? { address: { text: addressText(c, labels), area: null, lat: pin?.lat ?? null, lng: pin?.lng ?? null, notes: c.landmark.trim() || null } }
+      ...(forOrder ? { customer: { name: name.trim(), phone: phone.trim() }, notes: notes.trim() || null } : {}),
+      ...(channel === "delivery" && address
+        ? { address: { text: addressText(address, { building: t.building, floor: t.floor, flat: t.flat }), area: null, lat: address.lat, lng: address.lng, notes: address.landmark || null } }
         : {}),
     }),
-    [lang, channel, lines, c, pin, notes],
+    [lang, channel, lines, name, phone, notes, address, t],
   );
 
-  // Ask for the fee whenever what decides it changes: delivery or pickup, the pin, the order.
   const ask = useCallback(async () => {
     if (!token || !lines.length) return;
     const n = ++asked.current;
@@ -85,38 +77,36 @@ export default function CheckoutScreen() {
       setQuote(null);
       setProblem(r.error ?? t.failed);
     }
-  }, [token, lines, channel, pin]);
+  }, [token, lines, channel, address?.id]);
 
   useEffect(() => {
     void ask();
   }, [ask]);
 
   if (!store) return null;
-  const money = (v: number) => formatMoney(v, store.ready.snap.brand.currency, lang);
-  const set = (k: keyof Contact) => (v: string) => setC((cur) => ({ ...cur, [k]: v }));
-
-  const locate = async () => {
-    setLocating("busy");
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== "granted") return setLocating("off");
-      const at = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-      setPin({ lat: at.coords.latitude, lng: at.coords.longitude });
-      setLocating("done");
-    } catch {
-      setLocating("off");
-    }
-  };
+  const { snap, branch } = store.ready;
+  const money = (v: number) => formatMoney(v, snap.brand.currency, lang);
 
   const place = async () => {
-    const missing = !c.name.trim() ? t.needName : c.phone.replace(/\D/g, "").length < 7 ? t.needPhone : channel === "delivery" && (!c.street.trim() || !c.building.trim()) ? t.needAddress : null;
+    const missing = !name.trim() ? t.needName : phone.replace(/\D/g, "").length < 7 ? t.needPhone : channel === "delivery" && !address ? t.needAddress : null;
     if (missing) return setProblem(missing);
     setSending(true);
     setProblem(null);
-    const r = await placeOrder(store.ready.branch.token, body(true));
+    const r = await placeOrder(branch.token, body(true));
     setSending(false);
     if (!r.ok) return setProblem(r.error ?? t.failed);
-    await AsyncStorage.setItem(CONTACT_KEY, JSON.stringify(c));
+    await AsyncStorage.setItem(CONTACT_KEY, JSON.stringify({ name: name.trim(), phone: phone.trim() }));
+    store.recordOrder({
+      number: r.data.number,
+      total: r.data.total,
+      channel,
+      placedAt: r.data.placedAt,
+      branchId: branch.id,
+      branchName: branch.name,
+      currency: snap.brand.currency,
+      lines,
+      names: lines.map((l) => snap.products[l.pid]?.name ?? { en: "", ar: "" }),
+    });
     store.clear();
     router.dismissAll();
     router.replace({ pathname: "/done", params: { number: r.data.number, total: String(r.data.total), channel } });
@@ -128,34 +118,29 @@ export default function CheckoutScreen() {
 
   return (
     <KeyboardAvoidingView style={[styles.screen, { direction: rtl ? "rtl" : "ltr" }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[styles.list, { paddingTop: insets.top + 12 }]} keyboardShouldPersistTaps="handled">
+        <View style={styles.topRow}>
+          <Back />
+          <Body style={styles.muted}>{t.step(3, 3)}</Body>
+        </View>
         <Heading>{t.checkout}</Heading>
 
-        <Strong style={styles.section}>{t.howGet}</Strong>
-        <Segmented<Channel> value={channel} onChange={setChannel} options={[{ value: "delivery", label: t.delivery }, { value: "pickup", label: t.pickup }]} />
-
-        {channel === "delivery" && (
-          <View style={styles.block}>
-            <Strong style={styles.section}>{t.address}</Strong>
-            <Button kind={locating === "done" ? "dark" : "plain"} label={locating === "busy" ? t.locating : locating === "done" ? t.located : t.useLocation} onPress={() => void locate()} disabled={locating === "busy"} />
-            {locating === "off" && <Body style={styles.warn}>{t.locationOff}</Body>}
-            <Field label={t.street} value={c.street} onChangeText={set("street")} onEndEditing={() => void ask()} autoComplete="street-address" />
-            <View style={styles.three}>
-              <Field label={t.building} value={c.building} onChangeText={set("building")} style={styles.third} />
-              <Field label={t.floor} value={c.floor} onChangeText={set("floor")} style={styles.third} keyboardType="number-pad" />
-              <Field label={t.flat} value={c.flat} onChangeText={set("flat")} style={styles.third} />
-            </View>
-            <Field label={t.landmark} value={c.landmark} onChangeText={set("landmark")} />
+        <Pressable accessibilityRole="button" onPress={() => router.push("/start")} style={[ui.card, styles.where]}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Body style={styles.muted}>{channel === "delivery" ? t.deliveringTo : t.pickupFrom}</Body>
+            <Strong>{channel === "delivery" && address ? address.label : branch.name[lang] || branch.name.en}</Strong>
+            {channel === "delivery" && address && <Body style={styles.muted} numberOfLines={2}>{addressText(address, { building: t.building, floor: t.floor, flat: t.flat })}</Body>}
           </View>
-        )}
+          <Strong style={styles.change}>{t.change}</Strong>
+        </Pressable>
 
         <Strong style={styles.section}>{t.you}</Strong>
-        <Field label={t.name} value={c.name} onChangeText={set("name")} autoComplete="name" textContentType="name" />
-        <Field label={t.phone} value={c.phone} onChangeText={set("phone")} autoComplete="tel" textContentType="telephoneNumber" keyboardType="phone-pad" />
+        <Field label={t.name} value={name} onChangeText={setName} autoComplete="name" textContentType="name" />
+        <Field label={t.phone} value={phone} onChangeText={setPhone} autoComplete="tel" textContentType="telephoneNumber" keyboardType="phone-pad" />
         <Field label={t.notes} value={notes} onChangeText={setNotes} multiline />
 
         <Strong style={styles.section}>{t.payment}</Strong>
-        <View style={[ui.card, styles.cash]}>
+        <View style={ui.card}>
           <Body>{channel === "pickup" ? t.cashPickup : t.cash}</Body>
         </View>
 
@@ -167,34 +152,20 @@ export default function CheckoutScreen() {
         {problem && <Body style={styles.warn}>{problem}</Body>}
       </ScrollView>
       <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
-        {sending ? <ActivityIndicator color={colors.forest} /> : <Button label={t.place} trailing={money(total)} onPress={() => void place()} disabled={blocked} />}
+        {sending ? <ActivityIndicator color={colors.forest} style={{ minHeight: 54 }} /> : <Button label={t.place} trailing={money(total)} onPress={() => void place()} disabled={blocked} />}
       </View>
     </KeyboardAvoidingView>
   );
 }
 
-function Field({ label, style, ...rest }: TextInputProps & { label: string }) {
-  const { font, rtl } = useI18n();
-  return (
-    <View style={[styles.field, style]}>
-      <Body style={styles.label}>{label}</Body>
-      <TextInput {...rest} placeholderTextColor={colors.muted} style={[styles.input, rest.multiline && styles.multi, { fontFamily: font.body, textAlign: rtl ? "right" : "left" }]} />
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
-  list: { padding: 16, paddingTop: 24, paddingBottom: 140, gap: 10 },
+  list: { padding: 16, paddingBottom: 140, gap: 10 },
+  topRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  muted: { color: colors.muted, fontSize: 13 },
+  where: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 6 },
+  change: { color: colors.forest },
   section: { fontSize: 17, marginTop: 14 },
-  block: { gap: 10 },
-  three: { flexDirection: "row", gap: 8 },
-  third: { flex: 1 },
-  field: { gap: 4 },
-  label: { fontSize: 13, color: colors.muted },
-  input: { minHeight: 50, borderWidth: 2, borderColor: colors.ink, borderRadius: 14, paddingHorizontal: 14, backgroundColor: colors.card, color: colors.ink, fontSize: 16 },
-  multi: { minHeight: 80, paddingTop: 12, textAlignVertical: "top" },
-  cash: { borderRadius: radius.card },
   totals: { gap: 6, marginTop: 8 },
   warn: { color: colors.tomato, fontSize: 14 },
   bar: { position: "absolute", left: 0, right: 0, bottom: 0, padding: 16, backgroundColor: colors.cream, borderTopWidth: 2, borderTopColor: colors.ink },

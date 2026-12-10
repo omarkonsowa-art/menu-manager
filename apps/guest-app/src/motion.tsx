@@ -1,0 +1,184 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AccessibilityInfo, Animated, Easing, Image, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { useI18n } from "./i18n";
+import { colors } from "./theme";
+
+/*
+ * Motion, after the mood board: loud but quick. Every piece here stands still when the phone asks
+ * for less motion (Reduce Motion / Remove animations).
+ */
+
+export function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    void AccessibilityInfo.isReduceMotionEnabled().then(setReduced);
+    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduced);
+    return () => sub.remove();
+  }, []);
+  return reduced;
+}
+
+const LOGO = require("../assets/logo-orange.png");
+const GRAIN = require("../assets/grain.png");
+
+/** Film grain over a dark surface, drifting a step at a time like old stock. */
+export function Grain({ live = false, opacity = 0.35 }: { live?: boolean; opacity?: number }) {
+  const reduced = useReducedMotion();
+  const shift = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!live || reduced) return;
+    const loop = Animated.loop(Animated.timing(shift, { toValue: 1, duration: 900, easing: Easing.step0, useNativeDriver: true }));
+    loop.start();
+    return () => loop.stop();
+  }, [live, reduced, shift]);
+  const t = shift.interpolate({ inputRange: [0, 1], outputRange: [0, -37] });
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: "hidden", opacity }]}>
+      <Animated.View style={{ position: "absolute", top: -80, left: -80, right: -80, bottom: -80, transform: [{ translateX: t }, { translateY: t }] }}>
+        <Image source={GRAIN} resizeMode="repeat" style={{ width: "100%", height: "100%" }} />
+      </Animated.View>
+    </View>
+  );
+}
+
+/** The opening screen: grain drifting on forest, grill steam rising, the brush logo stamped in, then the tagline. */
+export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean }) {
+  const { t, font } = useI18n();
+  const reduced = useReducedMotion();
+  const stamp = useRef(new Animated.Value(0)).current;
+  const words = useRef(new Animated.Value(0)).current;
+  const out = useRef(new Animated.Value(1)).current;
+  const steam = [useRef(new Animated.Value(0)).current, useRef(new Animated.Value(0)).current, useRef(new Animated.Value(0)).current];
+  const [shown, setShown] = useState(false);
+
+  useEffect(() => {
+    if (reduced) {
+      stamp.setValue(1);
+      words.setValue(1);
+      setShown(true);
+      return;
+    }
+    Animated.sequence([
+      Animated.spring(stamp, { toValue: 1, friction: 5, tension: 120, useNativeDriver: true }),
+      Animated.timing(words, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+    ]).start(() => setShown(true));
+    const loops = steam.map((v, i) =>
+      Animated.loop(Animated.sequence([Animated.delay(i * 220), Animated.timing(v, { toValue: 1, duration: 1300, easing: Easing.inOut(Easing.quad), useNativeDriver: true }), Animated.timing(v, { toValue: 0, duration: 0, useNativeDriver: true })])),
+    );
+    loops.forEach((l) => l.start());
+    return () => loops.forEach((l) => l.stop());
+  }, [reduced]);
+
+  // Leave once the logo has landed and the app has what it needs.
+  useEffect(() => {
+    if (!shown || !ready) return;
+    Animated.timing(out, { toValue: 0, duration: reduced ? 0 : 260, useNativeDriver: true }).start(onDone);
+  }, [shown, ready, reduced, out, onDone]);
+
+  const scale = stamp.interpolate({ inputRange: [0, 1], outputRange: [1.35, 1] });
+  const rotate = stamp.interpolate({ inputRange: [0, 1], outputRange: ["-6deg", "0deg"] });
+  const rise = words.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
+
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, styles.opening, { opacity: out }]} accessibilityLabel="Mabroom">
+      <Grain live opacity={0.45} />
+      <View style={styles.steam}>
+        {steam.map((v, i) => (
+          <Animated.View key={i} style={[styles.puff, { opacity: v.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 0.9, 0] }), transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [6, -18] }) }] }]} />
+        ))}
+      </View>
+      <Animated.Image source={LOGO} style={[styles.logo, { opacity: stamp, transform: [{ scale }, { rotate }] }]} resizeMode="contain" />
+      <Animated.View style={{ opacity: words, transform: [{ translateY: rise }], alignItems: "center", gap: 6 }}>
+        <Text style={[styles.tagline, { fontFamily: "IBMPlexSansArabic_700Bold" }]}>تزعلك الدنيا يرضيك واحد مبروم</Text>
+        <Text style={[styles.firing, { fontFamily: font.heading }]}>{t.firingUp}</Text>
+      </Animated.View>
+      <View style={styles.checker}>
+        {[0, 1].map((row) => (
+          <View key={row} style={styles.checkerRow}>
+            {Array.from({ length: 64 }, (_, i) => (
+              <View key={i} style={[styles.square, { backgroundColor: (i + row) % 2 ? colors.orange : colors.forest }]} />
+            ))}
+          </View>
+        ))}
+      </View>
+    </Animated.View>
+  );
+}
+
+/** Content that rises into place when it first shows (cards on Home). */
+export function Rise({ children, delay = 0, style }: { children: ReactNode; delay?: number; style?: StyleProp<ViewStyle> }) {
+  const reduced = useReducedMotion();
+  const v = useRef(new Animated.Value(reduced ? 1 : 0)).current;
+  useEffect(() => {
+    if (reduced) return v.setValue(1);
+    Animated.timing(v, { toValue: 1, duration: 380, delay, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [reduced, delay, v]);
+  return <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] }]}>{children}</Animated.View>;
+}
+
+/** A soft cream shimmer standing in for content that is on its way. Never a spinner on the menu. */
+export function Shimmer({ style }: { style?: StyleProp<ViewStyle> }) {
+  const reduced = useReducedMotion();
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduced) return;
+    const loop = Animated.loop(Animated.timing(v, { toValue: 1, duration: 1200, easing: Easing.linear, useNativeDriver: true }));
+    loop.start();
+    return () => loop.stop();
+  }, [reduced, v]);
+  return (
+    <View style={[{ backgroundColor: "#EADDB9", overflow: "hidden" }, style]}>
+      <Animated.View style={{ position: "absolute", top: 0, bottom: 0, width: 140, backgroundColor: "#F6EED8", opacity: 0.8, transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [-160, 420] }) }, { skewX: "-12deg" }] }} />
+    </View>
+  );
+}
+
+/** The menu while it loads: chips, a heading and dish cards in shimmer. */
+export function MenuSkeleton() {
+  return (
+    <View style={{ padding: 16, gap: 12 }}>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Shimmer style={{ width: 110, height: 42, borderRadius: 21 }} />
+        <Shimmer style={{ width: 90, height: 42, borderRadius: 21 }} />
+        <Shimmer style={{ width: 100, height: 42, borderRadius: 21 }} />
+      </View>
+      <Shimmer style={{ width: 160, height: 28, borderRadius: 8, marginTop: 8 }} />
+      {[0, 1, 2, 3].map((i) => (
+        <View key={i} style={{ flexDirection: "row", gap: 12 }}>
+          <View style={{ flex: 1, gap: 8, paddingTop: 6 }}>
+            <Shimmer style={{ height: 18, width: "70%", borderRadius: 6 }} />
+            <Shimmer style={{ height: 12, width: "95%", borderRadius: 6 }} />
+            <Shimmer style={{ height: 12, width: "55%", borderRadius: 6 }} />
+          </View>
+          <Shimmer style={{ width: 96, height: 96, borderRadius: 14 }} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Scales up for a beat whenever `value` changes (the order count after Add). */
+export function Pop({ value, children }: { value: unknown; children: ReactNode }) {
+  const reduced = useReducedMotion();
+  const v = useRef(new Animated.Value(1)).current;
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) return void (first.current = false);
+    if (reduced) return;
+    v.setValue(1.18);
+    Animated.spring(v, { toValue: 1, friction: 4, tension: 160, useNativeDriver: true }).start();
+  }, [value, reduced, v]);
+  return <Animated.View style={{ transform: [{ scale: v }] }}>{children}</Animated.View>;
+}
+
+const styles = StyleSheet.create({
+  opening: { backgroundColor: colors.forest, alignItems: "center", justifyContent: "center", gap: 18, zIndex: 100 },
+  steam: { flexDirection: "row", gap: 10, height: 26, alignItems: "flex-end" },
+  puff: { width: 6, height: 22, borderRadius: 3, backgroundColor: colors.sunshine },
+  logo: { width: 220, height: 140 },
+  tagline: { color: colors.sunshine, fontSize: 16, writingDirection: "rtl" },
+  firing: { color: colors.cream, fontSize: 18 },
+  checker: { position: "absolute", left: 0, right: 0, bottom: 0, height: 14, overflow: "hidden" },
+  checkerRow: { flexDirection: "row", height: 7 },
+  square: { width: 7, height: 7 },
+});

@@ -14,7 +14,6 @@ const en = {
   chooseBranch: "Choose your branch",
   soldOut: "Sold out",
   from: "from",
-  language: "عربي",
   // dish
   size: "Size",
   choose: "Choose",
@@ -68,7 +67,51 @@ const en = {
   willCall: "The branch will call you if anything's off.",
   paidCash: (t: string) => `Pay ${t} cash when it arrives.`,
   paidPickup: (t: string) => `Pay ${t} cash when you pick it up.`,
-  newOrder: "Back to the menu",
+  newOrder: "Back home",
+  // home
+  hi: "Hungry? We're ready",
+  startOrder: "Start an order",
+  activeTag: "Your order",
+  activeLine: (n: string) => `Order ${n} is with the branch`,
+  activeSub: "They'll call you if anything's off. Live tracking is coming.",
+  deals: "Deals",
+  points: "Mabroom points",
+  pointsSoon: "Points are coming soon: every Mabroom will count.",
+  again: "Order again",
+  reorder: "Reorder",
+  account: "Account",
+  // start
+  step: (n: number, of: number) => `Step ${n} of ${of}`,
+  howGetIt: "How do you want it?",
+  deliverySub: "To your door",
+  pickupSub: "Ready at the branch",
+  deliverWhere: "Deliver where?",
+  whichBranch: "Which branch?",
+  nearestAddress: "Your closest saved address",
+  nearestBranch: "Nearest to where you are",
+  closest: "Closest",
+  newAddress: "+ New address",
+  noAddresses: "Add the address we should bring it to.",
+  seeMenu: "See the menu",
+  checking: "Checking who delivers there…",
+  notDeliverable: "We don't deliver there yet. Try another address, or pick it up.",
+  deliveringTo: "Delivering to",
+  pickupFrom: "Pickup from",
+  change: "Change",
+  kmAway: (km: string) => `${km} km`,
+  // address
+  addressTitle: "New address",
+  label: "Name it (Home, Work…)",
+  labelHome: "Home",
+  pinFirst: "Pin your location so we know who delivers to you.",
+  saveAddress: "Save address",
+  // account
+  pastOrders: "Past orders",
+  noOrders: "Your orders will show up here.",
+  savedAddresses: "Saved addresses",
+  langNote: "The app follows your phone's language.",
+  // loading
+  firingUp: "Firing up the grill…",
 };
 
 const ar: typeof en = {
@@ -81,7 +124,6 @@ const ar: typeof en = {
   chooseBranch: "اختار الفرع",
   soldOut: "خلص",
   from: "من",
-  language: "English",
   size: "الحجم",
   choose: "اختار",
   extras: "إضافات",
@@ -131,7 +173,46 @@ const ar: typeof en = {
   willCall: "الفرع هيكلمك لو في أي حاجة.",
   paidCash: (t) => `ادفع ${t} كاش لما يوصلك.`,
   paidPickup: (t) => `ادفع ${t} كاش وانت بتستلم.`,
-  newOrder: "ارجع للمنيو",
+  newOrder: "ارجع للرئيسية",
+  hi: "جعان؟ إحنا جاهزين",
+  startOrder: "ابدأ طلبك",
+  activeTag: "طلبك",
+  activeLine: (n) => `طلب ${n} وصل للفرع`,
+  activeSub: "هيكلموك لو في أي حاجة. التتبع المباشر جاي قريب.",
+  deals: "عروض",
+  points: "نقاط مبروم",
+  pointsSoon: "النقاط جاية قريب: كل مبروم هيتحسب.",
+  again: "اطلب تاني",
+  reorder: "نفس الطلب",
+  account: "حسابك",
+  step: (n, of) => `الخطوة ${n} من ${of}`,
+  howGetIt: "عايزه إزاي؟",
+  deliverySub: "لحد باب البيت",
+  pickupSub: "جاهز في الفرع",
+  deliverWhere: "نوصّل فين؟",
+  whichBranch: "من أنهي فرع؟",
+  nearestAddress: "أقرب عنوان محفوظ ليك",
+  nearestBranch: "الأقرب لمكانك الحالي",
+  closest: "الأقرب",
+  newAddress: "+ عنوان جديد",
+  noAddresses: "ضيف العنوان اللي نوصله عليه.",
+  seeMenu: "شوف المنيو",
+  checking: "بنشوف مين يوصلك…",
+  notDeliverable: "لسه مش بنوصّل هنا. جرّب عنوان تاني أو استلم من الفرع.",
+  deliveringTo: "توصيل لـ",
+  pickupFrom: "استلام من",
+  change: "تغيير",
+  kmAway: (km) => `${km} كم`,
+  addressTitle: "عنوان جديد",
+  label: "سمّيه (البيت، الشغل…)",
+  labelHome: "البيت",
+  pinFirst: "حدد مكانك عشان نعرف مين يوصلك.",
+  saveAddress: "احفظ العنوان",
+  pastOrders: "طلباتك اللي فاتت",
+  noOrders: "طلباتك هتظهر هنا.",
+  savedAddresses: "العناوين المحفوظة",
+  langNote: "لغة التطبيق بتمشي مع لغة موبايلك.",
+  firingUp: "بنسخّن الفحم…",
 };
 
 const strings = { ar, en };
@@ -143,15 +224,14 @@ interface I18n {
   t: Strings;
   rtl: boolean;
   font: (typeof fonts)[Lang];
-  setLang: (l: Lang) => void;
-}
+  }
 
 const Ctx = createContext<I18n | null>(null);
 
-/** Arabic unless the phone is set to English. Layout direction is set per screen (style direction), so switching needs no reload. */
+/** Follows the phone: English when the phone is in English, Arabic otherwise (no switch in the app, by design). Layout direction is set per screen (style direction), so switching needs no reload. */
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLang] = useState<Lang>(() => (getLocales()[0]?.languageCode === "en" ? "en" : "ar"));
-  const value = useMemo<I18n>(() => ({ lang, t: strings[lang], rtl: lang === "ar", font: fonts[lang], setLang }), [lang]);
+  const [lang] = useState<Lang>(() => (getLocales()[0]?.languageCode === "en" ? "en" : "ar"));
+  const value = useMemo<I18n>(() => ({ lang, t: strings[lang], rtl: lang === "ar", font: fonts[lang] }), [lang]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

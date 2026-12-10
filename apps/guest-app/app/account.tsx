@@ -1,0 +1,85 @@
+import { ScrollView, StyleSheet, View } from "react-native";
+import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useEffect, useState } from "react";
+import { formatMoney } from "@menu/core";
+import { useI18n } from "../src/i18n";
+import { Rise } from "../src/motion";
+import { useStore, type PastOrder } from "../src/store";
+import { colors } from "../src/theme";
+import { Back, Body, Button, Heading, Strong, ui } from "../src/ui";
+
+/**
+ * Account, behind the icon on Home: past orders to repeat, saved addresses, and the rest as it comes
+ * (points, notifications). Everything here lives on this phone until sign-in arrives.
+ */
+export default function AccountScreen() {
+  const store = useStore();
+  const { t, lang, rtl } = useI18n();
+  const insets = useSafeAreaInsets();
+  const [who, setWho] = useState<{ name?: string; phone?: string }>({});
+  useEffect(() => {
+    void AsyncStorage.getItem("contact").then((raw) => raw && setWho(JSON.parse(raw) as { name?: string; phone?: string }));
+  }, []);
+
+  const reorder = (o: PastOrder) => {
+    store.queueReorder(o.lines);
+    router.push("/start");
+  };
+  const when = (iso: string) => new Date(iso).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short" });
+
+  return (
+    <View style={[styles.screen, { direction: rtl ? "rtl" : "ltr" }]}>
+      <ScrollView contentContainerStyle={[styles.body, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 32 }]}>
+        <Back />
+        {!!who.name && (
+          <View>
+            <Heading>{who.name}</Heading>
+            {!!who.phone && <Body style={styles.muted}>{who.phone}</Body>}
+          </View>
+        )}
+
+        <Heading style={styles.title}>{t.pastOrders}</Heading>
+        {!store.orders.length && <Body style={styles.muted}>{t.noOrders}</Body>}
+        {store.orders.map((o, i) => (
+          <Rise key={o.number} delay={40 * Math.min(i, 6)}>
+            <View style={[ui.card, styles.order]}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Strong numberOfLines={2}>{o.names.map((n) => n[lang] || n.en).join(" · ")}</Strong>
+                <Body style={styles.muted}>{[when(o.placedAt), o.channel === "delivery" ? t.delivery : t.pickup, formatMoney(o.total, o.currency, lang)].join(" · ")}</Body>
+              </View>
+              <Button kind="plain" label={t.reorder} onPress={() => reorder(o)} style={styles.small} />
+            </View>
+          </Rise>
+        ))}
+
+        <Heading style={styles.title}>{t.savedAddresses}</Heading>
+        {store.addresses.map((a) => (
+          <View key={a.id} style={[ui.card, { gap: 2 }]}>
+            <Strong>{a.label}</Strong>
+            <Body style={styles.muted}>{[a.street, a.building].filter(Boolean).join("، ")}</Body>
+          </View>
+        ))}
+        <Button kind="plain" label={t.newAddress} onPress={() => router.push("/address")} />
+
+        <View style={[ui.card, styles.points]}>
+          <Strong>{t.points}</Strong>
+          <Body style={styles.muted}>{t.pointsSoon}</Body>
+        </View>
+        <Body style={[styles.muted, styles.center]}>{t.langNote}</Body>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.cream },
+  body: { paddingHorizontal: 20, gap: 12 },
+  title: { fontSize: 22, marginTop: 10 },
+  muted: { color: colors.muted, fontSize: 13 },
+  center: { textAlign: "center", marginTop: 8 },
+  order: { flexDirection: "row", alignItems: "center", gap: 10 },
+  small: { minHeight: 44, paddingHorizontal: 14 },
+  points: { gap: 4, marginTop: 10 },
+});
