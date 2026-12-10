@@ -42,6 +42,8 @@ export interface Env {
   DISPATCH_TEST_MODE?: string;
   /** "on" lets a multi-branch publish fail on purpose, to test putting branches back (staging only). */
   PUBLISH_FAILURE_TEST?: string;
+  /** "on" turns on guest app phone sign-in test mode: codes come back in the answer, nothing is sent (staging only). */
+  PHONE_SIGN_IN_TEST_MODE?: string;
   /** Crumb Dispatch live updates (apps/dispatch-live), a service binding. */
   DISPATCH_LIVE?: Fetcher;
   [key: string]: unknown;
@@ -85,6 +87,8 @@ export default {
         live: env.DISPATCH_LIVE ? liveUpdatesFrom(env.DISPATCH_LIVE) : undefined,
         dispatchTestMode: testModeOn(env),
         publishFailureTest: stagingFlagOn(env.PUBLISH_FAILURE_TEST, env.APP_BASE_URL),
+        // No SMS/WhatsApp provider yet (it costs money; Omar picks one first), so only staging test mode.
+        signIn: { sender: null, testMode: stagingFlagOn(env.PHONE_SIGN_IN_TEST_MODE, env.APP_BASE_URL) },
       });
       return Promise.resolve(api.fetch(request, env, ctx));
     });

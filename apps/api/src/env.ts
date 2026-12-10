@@ -10,6 +10,7 @@ import type { MenuStore } from "./store";
 import type { UsageSources } from "./ops-usage";
 import type { DispatchMaps } from "./dispatch-maps";
 import type { LiveUpdates } from "./live";
+import type { SignInConfig } from "./customer-auth";
 
 export interface ApiDeps {
   db: Db;
@@ -48,6 +49,8 @@ export interface ApiDeps {
    * staging that nothing stays half published. Staging only (PUBLISH_FAILURE_TEST, see stagingFlagOn).
    */
   publishFailureTest?: boolean;
+  /** Guest app phone sign-in: the SMS/WhatsApp sender, or staging test mode. Missing: sign-in answers 503. */
+  signIn?: SignInConfig;
   /** Fetches POS photos (Foodics image links) for copying into dish photos. Default: global fetch. */
   photoFetch?: typeof fetch;
 }
