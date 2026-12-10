@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { newId, type Actor, type CrumbEvent } from "@crumb/core";
-import { configProblems, EMPTY_GUEST, businessDay, pendingValue, processOrder, VALUE_SCALE, type GuestState, type LoyaltyConfig } from "@crumb/loyalty";
+import { businessDay, carriedSpend, configProblems, EMPTY_GUEST, levelFor, pendingValue, processOrder, streakOn, VALUE_SCALE, valueToMinor, wholeXp, type GuestState, type LoyaltyConfig } from "@crumb/loyalty";
 import { schema, type Db } from "@menu/db";
 
 const { loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, coreOrders } = schema;
@@ -38,7 +38,12 @@ export async function activeConfig(db: Db, organizationId: string): Promise<Conf
 
 /** Saves a new configuration version after checking it. Earlier versions stay, for orders that used them. */
 export async function saveConfig(db: Db, organizationId: string, input: { enabled: boolean; config: LoyaltyConfig; note?: string | null }, actor: Actor): Promise<ConfigVersion> {
-  const problems = configProblems(input.config);
+  let problems: string[];
+  try {
+    problems = configProblems(input.config);
+  } catch {
+    problems = ["The loyalty settings aren't in the right shape"];
+  }
   if (problems.length) throw fail(400, problems.join(". "));
   const current = await activeConfig(db, organizationId);
   const version = (current?.version ?? 0) + 1;
@@ -47,6 +52,12 @@ export async function saveConfig(db: Db, organizationId: string, input: { enable
     .values({ organizationId, version, enabled: input.enabled, config: input.config, note: input.note ?? null, actorKind: actor.kind, actorId: actor.id })
     .returning();
   return { version: row!.version, enabled: row!.enabled, config: row!.config, note: row!.note, createdAt: row!.createdAt };
+}
+
+/** Every saved version, newest first, with who saved it (spec 13: versioned and audited). */
+export async function configHistory(db: Db, organizationId: string, limit = 50) {
+  const rows = await db.select().from(loyaltyConfigVersions).where(eq(loyaltyConfigVersions.organizationId, organizationId)).orderBy(desc(loyaltyConfigVersions.version)).limit(limit);
+  return rows.map((r) => ({ version: r.version, enabled: r.enabled, note: r.note, actorKind: r.actorKind, actorId: r.actorId, createdAt: r.createdAt, config: r.config }));
 }
 
 /* ---------------------------------------------------------------- members and replay */
@@ -269,4 +280,73 @@ export async function reconcileMember(db: Db, customerId: string): Promise<Recon
   };
   const ok = r.ledgerXpMilli === r.memberXpMilli && r.ledgerPendingValue === r.memberPendingValue && r.ledgerTokens === r.memberTokens && (r.memberTokens < 0 || r.lotTokens === r.memberTokens);
   return { ...r, ok };
+}
+
+/* ---------------------------------------------------------------- a guest's summary */
+
+const RECENT = 30;
+
+/**
+ * Everything the guest's loyalty screen and the staff profile show (spec 11.1), from the member row,
+ * lots and ledgers. Level and token progress are separate on purpose (spec 11.2). Null fields mean
+ * the program isn't set up.
+ */
+export async function loyaltySummary(db: Db, organizationId: string, customerId: string, now = new Date()) {
+  const active = await activeConfig(db, organizationId);
+  if (!active) return { enabled: false as const };
+  const config = active.config;
+  const [m] = await db.select().from(loyaltyMembers).where(eq(loyaltyMembers.customerId, customerId));
+  const state: GuestState = m ? { xpMilli: m.xpMilli, accrual: m.accrual, streak: m.streak } : EMPTY_GUEST();
+  const xp = wholeXp(state.xpMilli);
+  const level = levelFor(config, xp);
+  const today = businessDay(now, config.timezone, config.dayCutoffMinutes);
+  const streak = streakOn(config.streak, state.streak, today);
+  const pending = pendingValue(state.accrual);
+  const carried = carriedSpend(state.accrual);
+  const milestone = config.issuance.mode === "milestone" ? config.issuance.milestoneMinor : null;
+  const [expiring] = await db
+    .select({ at: loyaltyTokenLots.expiresAt, tokens: sql<number>`sum(${loyaltyTokenLots.remaining})::int` })
+    .from(loyaltyTokenLots)
+    .where(and(eq(loyaltyTokenLots.customerId, customerId), gt(loyaltyTokenLots.remaining, 0), isNotNull(loyaltyTokenLots.expiresAt), gt(loyaltyTokenLots.expiresAt, now)))
+    .groupBy(loyaltyTokenLots.expiresAt)
+    .orderBy(asc(loyaltyTokenLots.expiresAt))
+    .limit(1);
+  const history = await db
+    .select({ order: loyaltyOrders, ref: coreOrders.externalRef })
+    .from(loyaltyOrders)
+    .innerJoin(coreOrders, eq(coreOrders.id, loyaltyOrders.orderId))
+    .where(eq(loyaltyOrders.customerId, customerId))
+    .orderBy(desc(loyaltyOrders.placedAt))
+    .limit(RECENT);
+  return {
+    enabled: active.enabled,
+    level: { level: level.level, maxLevel: level.maxLevel, xp, levelXp: level.levelXp, nextXp: level.nextXp, remaining: level.remaining },
+    rank: { key: level.rank.key, name: level.rank.name, color: level.rank.color, next: level.nextRank ? { key: level.nextRank.key, name: level.nextRank.name, fromLevel: level.nextRank.fromLevel } : null },
+    ranks: config.ranks.map((r) => ({ key: r.key, name: r.name, fromLevel: r.fromLevel, color: r.color })),
+    tokens: {
+      available: m?.tokens ?? 0,
+      tokenValueMinor: config.tokenValueMinor,
+      /** Accrued value not yet released as tokens (minor units, rounded down). */
+      pendingMinor: valueToMinor(pending),
+      milestoneMinor: milestone,
+      /** Spending toward the next milestone, and the tokens it will release at today's rate. */
+      progressMinor: milestone ? carried % milestone : null,
+      nextDropTokens: milestone ? Math.floor((milestone * config.rewardRateBp) / VALUE_SCALE / config.tokenValueMinor) : null,
+      expiring: expiring?.at ? { at: expiring.at, tokens: expiring.tokens } : null,
+    },
+    streak: { days: streak.days, today: streak.today, activePct: streak.activePct, nextPct: streak.nextPct, topPct: config.streak.ladderPct[config.streak.ladderPct.length - 1]!, longest: streak.longest, freezesLeft: streak.freezesLeft, qualifyingMinor: config.streak.qualifyingMinor },
+    rewardRateBp: config.rewardRateBp,
+    history: history.map(({ order: o, ref }) => ({
+      orderId: o.orderId,
+      orderRef: ref,
+      day: o.day,
+      eligibleMinor: o.eligibleMinor,
+      multiplierPct: o.multiplierPct,
+      baseXp: wholeXp(o.baseXpMilli),
+      xp: wholeXp(o.xpMilli),
+      tokens: o.tokensIssued,
+      rewardMinor: valueToMinor(o.accruedValue),
+      reversed: !!o.reversedAt,
+    })),
+  };
 }

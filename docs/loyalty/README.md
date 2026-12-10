@@ -63,3 +63,22 @@ Decisions the spec left open (configurable later if needed):
 
 Tests A to G of the spec, plus the milestone examples, are in `tests/crumb-loyalty-engine.test.ts`.
 A, C, G and H, plus reconciliation (J), cancellations and late orders, run against the database in `tests/loyalty.test.ts`. I (redemption) comes with the marketplace.
+
+## API
+
+Crumb Loyalty is a module: a platform admin switches it on per organization
+(`PUT /platform/organizations/:id/modules/loyalty`), which gives Owners the `loyalty.manage`
+capability. Until then the routes below answer 403 or 404.
+
+| Route | Who | What |
+| --- | --- | --- |
+| `GET /api/loyalty/config` | `loyalty.manage` | `{ current, defaults, history }`; `current` is null before the first save |
+| `PUT /api/loyalty/config` | `loyalty.manage` | `{ enabled, config?, note? }` saves a new numbered version (config defaults to the current one, then to `defaults`); audited as `loyalty_config` |
+| `GET /api/customers/:id/loyalty` | `customers.view` | the guest's summary, for staff |
+| `GET /api/public/brands/:slug/me/loyalty` | signed-in guest (Bearer) | the same summary plus the brand's `currency`, for the app |
+
+The summary has `level` (level, xp, levelXp, nextXp, remaining), `rank` (and the next one), all
+`ranks`, `tokens` (available, pendingMinor, milestoneMinor, progressMinor toward the next drop,
+nextDropTokens, the soonest `expiring` lot), `streak` (days, today, activePct, nextPct, topPct,
+longest, freezesLeft, qualifyingMinor) and the last 30 orders in `history`. XP is shown whole
+(rounded down); money is in minor units.

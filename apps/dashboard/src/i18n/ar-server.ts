@@ -75,6 +75,7 @@ export const SERVER: Dictionary = {
   "Add drivers, set their branches and PINs, and take them off the fleet": "إضافة الطيارين وتحديد فروعهم ورموز PIN وإخراجهم من الأسطول",
   "See and use the fleet across branches": "عرض الأسطول واستخدامه عبر الفروع",
   "Take phone and WhatsApp orders, and change or cancel them": "استقبال طلبات الهاتف وواتساب وتعديلها أو إلغاؤها",
+  "Set up the loyalty program: rewards, XP, streaks, levels and ranks": "إعداد برنامج الولاء: المكافآت والخبرة والأيام المتتالية والمستويات والرتب",
 
   // Notification kinds
   "Approval requested": "طلب موافقة",
