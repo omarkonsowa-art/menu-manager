@@ -4,6 +4,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { eq } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { resolveCustomer, signOutCustomer, startSignIn, updateCustomer, verifySignIn } from "../customer-auth";
+import { pointsSummary } from "../loyalty";
 import type { ApiDeps, AppEnv, Ctx } from "../env";
 
 const { brands, organizations } = schema;
@@ -34,6 +35,7 @@ const AR: Record<string, string> = {
  *   GET  /public/brands/:slug/me                                         → { customer }
  *   PUT  /public/brands/:slug/me             { name?, email? }           → { customer }
  *   POST /public/brands/:slug/sign-out
+ *   GET  /public/brands/:slug/me/points                                  → balance, streak, rules, latest entries
  * The app sends the token as Authorization: Bearer. Every answer is no-store.
  */
 export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
@@ -116,6 +118,14 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       return c.json({ customer: await updateCustomer(db, who.customer.id, body) });
     });
   });
+
+  app.get("/public/brands/:slug/me/points", (c) =>
+    service(c, undefined, async () => {
+      const orgId = await brandOrg(c);
+      const who = await signedIn(c, orgId);
+      return c.json(await pointsSummary(db, orgId, who.customer.id));
+    }),
+  );
 
   app.post("/public/brands/:slug/sign-out", (c) =>
     service(c, undefined, async () => {

@@ -39,8 +39,9 @@ describe("events", () => {
 });
 
 describe("modules", () => {
-  it("files every capability under core, menu or dispatch", () => {
-    for (const c of Object.keys(CAPABILITIES)) expect(["core", "menu", "dispatch"]).toContain(moduleOfCapability(c));
+  it("files every capability under core, menu, dispatch or loyalty", () => {
+    for (const c of Object.keys(CAPABILITIES)) expect(["core", "menu", "dispatch", "loyalty"]).toContain(moduleOfCapability(c));
+    expect(moduleOfCapability("loyalty.manage")).toBe("loyalty");
     expect(moduleOfCapability("access.grant")).toBe("core");
     expect(moduleOfCapability("menu.edit")).toBe("menu");
     expect(moduleOfCapability("dispatch.assign")).toBe("dispatch");
