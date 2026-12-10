@@ -1,123 +1,272 @@
-import { and, desc, eq, isNotNull, lte, sql } from "drizzle-orm";
-import { newId, type CrumbEvent } from "@crumb/core";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { newId, type Actor, type CrumbEvent } from "@crumb/core";
+import { configProblems, EMPTY_GUEST, businessDay, pendingValue, processOrder, VALUE_SCALE, type GuestState, type LoyaltyConfig } from "@crumb/loyalty";
 import { schema, type Db } from "@menu/db";
 
-const { loyaltyPrograms, loyaltyEntries, coreOrders, branches } = schema;
+const { loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, coreOrders } = schema;
 
 /*
- * Crumb Loyalty: guests earn points on their orders, matched by phone through Core customers, so
- * phone and WhatsApp orders count as much as app orders. Ordering on consecutive days builds a
- * streak that multiplies the points. Points land when an order is delivered (or
- * its source reports it completed) and come back off when it's cancelled. Every change is a row in
- * loyalty.entries; a guest's balance is their sum. Loyalty only reads Core: it reacts to Core and
- * Dispatch events as they're recorded (recordEvents), in the same transaction.
+ * Crumb Loyalty's database side. The rules live in @crumb/loyalty; this file keeps the ledgers.
+ *
+ * An order earns when it's delivered, or when its source reports it completed, and the guest is
+ * known by phone through Core customers (so phone and WhatsApp orders count too). Each order is
+ * recorded once in loyalty.orders (the idempotency key). The guest's state is then rebuilt by
+ * replaying all their live orders in time order, each with the config version it was first
+ * processed under. That makes late orders, cancellations and refunds deterministic (spec 6.8, 20).
+ * Whatever the replay changes is written to the append-only ledgers as rows, and nothing is edited
+ * in place. Loyalty reacts to Core and Dispatch events in recordEvents, in the caller's transaction.
  */
 
-export type LoyaltyProgram = typeof loyaltyPrograms.$inferSelect;
+const SYSTEM: Actor = { kind: "system", id: "loyalty" };
+const fail = (status: number, message: string) => Object.assign(new Error(message), { status });
 
-/** The streak multiplier (percent, 100 = x1) for an order that makes `streakDays` days in a row. */
-export function multiplierPct(program: Pick<LoyaltyProgram, "streakStepPct" | "streakMaxPct">, streakDays: number): number {
-  if (program.streakStepPct <= 0) return 100;
-  return Math.max(100, Math.min(program.streakMaxPct, 100 + program.streakStepPct * (Math.max(1, streakDays) - 1)));
+/* ---------------------------------------------------------------- configuration */
+
+export interface ConfigVersion {
+  version: number;
+  enabled: boolean;
+  config: LoyaltyConfig;
+  note: string | null;
+  createdAt: Date;
+}
+
+/** The configuration in force (the newest version), or null when the organization never set one. */
+export async function activeConfig(db: Db, organizationId: string): Promise<ConfigVersion | null> {
+  const [row] = await db.select().from(loyaltyConfigVersions).where(eq(loyaltyConfigVersions.organizationId, organizationId)).orderBy(desc(loyaltyConfigVersions.version)).limit(1);
+  return row ? { version: row.version, enabled: row.enabled, config: row.config, note: row.note, createdAt: row.createdAt } : null;
+}
+
+/** Saves a new configuration version after checking it. Earlier versions stay, for orders that used them. */
+export async function saveConfig(db: Db, organizationId: string, input: { enabled: boolean; config: LoyaltyConfig; note?: string | null }, actor: Actor): Promise<ConfigVersion> {
+  const problems = configProblems(input.config);
+  if (problems.length) throw fail(400, problems.join(". "));
+  const current = await activeConfig(db, organizationId);
+  const version = (current?.version ?? 0) + 1;
+  const [row] = await db
+    .insert(loyaltyConfigVersions)
+    .values({ organizationId, version, enabled: input.enabled, config: input.config, note: input.note ?? null, actorKind: actor.kind, actorId: actor.id })
+    .returning();
+  return { version: row!.version, enabled: row!.enabled, config: row!.config, note: row!.note, createdAt: row!.createdAt };
+}
+
+/* ---------------------------------------------------------------- members and replay */
+
+/** Locks the guest's member row for this transaction, making it on first use. */
+async function lockMember(db: Db, organizationId: string, customerId: string) {
+  const empty = EMPTY_GUEST();
+  await db.insert(loyaltyMembers).values({ customerId, organizationId, accrual: empty.accrual, streak: empty.streak }).onConflictDoNothing();
+  const [m] = await db.select().from(loyaltyMembers).where(eq(loyaltyMembers.customerId, customerId)).for("update");
+  return m!;
+}
+
+type Recorded = typeof loyaltyOrders.$inferSelect;
+type LedgerBase = { organizationId: string; customerId: string; actorKind: Actor["kind"]; actorId: string };
+
+/** processedAt of an order recorded in this transaction and not replayed yet. */
+const NEW_MARK = 0;
+
+/**
+ * Replays the guest's live orders from scratch and writes the differences: an order's first
+ * processing becomes "order"/"accrue"/"issue" rows, a reversed order gets "reverse" rows for what it
+ * had, and any other order whose outcome moved (a streak changed underneath it) gets "recalc" rows.
+ */
+async function rebuild(db: Db, organizationId: string, customerId: string, now: Date, reversed: Recorded | null, actor: Actor) {
+  const member = await lockMember(db, organizationId, customerId);
+  const rows = await db
+    .select({ rec: loyaltyOrders, subtotal: coreOrders.subtotal, discount: coreOrders.discount, deliveryFee: coreOrders.deliveryFee })
+    .from(loyaltyOrders)
+    .innerJoin(coreOrders, eq(coreOrders.id, loyaltyOrders.orderId))
+    .where(and(eq(loyaltyOrders.customerId, customerId), isNull(loyaltyOrders.reversedAt)))
+    .orderBy(asc(loyaltyOrders.placedAt), asc(loyaltyOrders.orderId));
+  const versions = [...new Set([...rows.map((r) => r.rec.configVersion), ...(reversed ? [reversed.configVersion] : [])])];
+  const configs = new Map(
+    (versions.length ? await db.select().from(loyaltyConfigVersions).where(and(eq(loyaltyConfigVersions.organizationId, organizationId), inArray(loyaltyConfigVersions.version, versions))) : []).map((v) => [v.version, v.config]),
+  );
+  const configOf = (version: number) => {
+    const c = configs.get(version);
+    if (!c) throw new Error(`Loyalty config version ${version} is missing`);
+    return c;
+  };
+
+  let state: GuestState = EMPTY_GUEST();
+  let tokenDelta = 0;
+  const xpRows: (typeof loyaltyXpLedger.$inferInsert)[] = [];
+  const tokenRows: (typeof loyaltyTokenLedger.$inferInsert)[] = [];
+  const lots: (typeof loyaltyTokenLots.$inferInsert)[] = [];
+  const takeBack: { orderId: string; tokens: number }[] = [];
+  const base: LedgerBase = { organizationId, customerId, actorKind: actor.kind, actorId: actor.id };
+  const entry = () => newId("loyaltyEntry");
+
+  if (reversed) {
+    const tv = configOf(reversed.configVersion).tokenValueMinor * VALUE_SCALE;
+    xpRows.push({ ...base, id: entry(), orderId: reversed.orderId, kind: "reverse", xpMilli: -reversed.xpMilli, configVersion: reversed.configVersion, reason: "Order cancelled" });
+    tokenRows.push({ ...base, id: entry(), orderId: reversed.orderId, kind: "reverse", value: -(reversed.accruedValue - reversed.tokensIssued * tv), tokens: -reversed.tokensIssued, configVersion: reversed.configVersion, reason: "Order cancelled" });
+    tokenDelta -= reversed.tokensIssued;
+    if (reversed.tokensIssued) takeBack.push({ orderId: reversed.orderId, tokens: reversed.tokensIssued });
+  }
+
+  for (const { rec, subtotal, discount, deliveryFee } of rows) {
+    const config = configOf(rec.configVersion);
+    const tv = config.tokenValueMinor * VALUE_SCALE;
+    const out = processOrder(config, state, { placedAt: rec.placedAt, subtotal, discount, deliveryFee });
+    state = out.state;
+    const fresh = rec.processedAt.getTime() === NEW_MARK;
+    const dXp = out.xpMilli - (fresh ? 0 : rec.xpMilli);
+    const dValue = out.accruedValue - (fresh ? 0 : rec.accruedValue);
+    const dTokens = out.tokensIssued - (fresh ? 0 : rec.tokensIssued);
+    if (fresh) {
+      xpRows.push({ ...base, id: entry(), orderId: rec.orderId, kind: "order", xpMilli: out.xpMilli, multiplierPct: out.multiplierPct, configVersion: rec.configVersion });
+      tokenRows.push({ ...base, id: entry(), orderId: rec.orderId, kind: "accrue", value: out.accruedValue, configVersion: rec.configVersion });
+    } else {
+      if (dXp) xpRows.push({ ...base, id: entry(), orderId: rec.orderId, kind: "recalc", xpMilli: dXp, multiplierPct: out.multiplierPct, configVersion: rec.configVersion, reason: "Streak history changed" });
+      if (dValue) tokenRows.push({ ...base, id: entry(), orderId: rec.orderId, kind: "recalc", value: dValue, configVersion: rec.configVersion, reason: "History changed" });
+    }
+    if (dTokens > 0) {
+      const lotId = entry();
+      lots.push({ id: lotId, organizationId, customerId, orderId: rec.orderId, tokens: dTokens, remaining: dTokens, issuedAt: now, expiresAt: config.tokenValidityMonths == null ? null : addMonths(now, config.tokenValidityMonths) });
+      tokenRows.push({ ...base, id: entry(), orderId: rec.orderId, kind: fresh ? "issue" : "recalc", value: -dTokens * tv, tokens: dTokens, lotId, configVersion: rec.configVersion });
+    } else if (dTokens < 0) {
+      tokenRows.push({ ...base, id: entry(), orderId: rec.orderId, kind: "recalc", value: -dTokens * tv, tokens: dTokens, configVersion: rec.configVersion, reason: "History changed" });
+      takeBack.push({ orderId: rec.orderId, tokens: -dTokens });
+    }
+    tokenDelta += dTokens;
+    if (fresh || dXp || dValue || dTokens || out.multiplierPct !== rec.multiplierPct || out.day !== rec.day) {
+      await db
+        .update(loyaltyOrders)
+        .set({ day: out.day, eligibleMinor: out.eligibleMinor, multiplierPct: out.multiplierPct, baseXpMilli: out.baseXpMilli, xpMilli: out.xpMilli, accruedValue: out.accruedValue, tokensIssued: out.tokensIssued, ...(fresh ? { processedAt: now } : {}) })
+        .where(eq(loyaltyOrders.orderId, rec.orderId));
+    }
+  }
+
+  if (xpRows.length) await db.insert(loyaltyXpLedger).values(xpRows.map((r) => ({ ...r, createdAt: now })));
+  if (lots.length) await db.insert(loyaltyTokenLots).values(lots);
+  if (tokenRows.length) await db.insert(loyaltyTokenLedger).values(tokenRows.map((r) => ({ ...r, createdAt: now })));
+  for (const t of takeBack) await takeFromLots(db, customerId, t.orderId, t.tokens);
+  await db.update(loyaltyMembers).set({ xpMilli: state.xpMilli, accrual: state.accrual, streak: state.streak, tokens: member.tokens + tokenDelta, updatedAt: now }).where(eq(loyaltyMembers.customerId, customerId));
 }
 
 /**
- * Points an order earns: food after discounts (never the delivery fee) in pounds, times the rate,
- * times the streak multiplier, rounded down to whole points. Integer maths, so 7.493 stays exact.
+ * Takes tokens back out of the wallet's lots: the order's own lot first, then the newest ones. What
+ * the guest already spent stays spent; the member balance goes below zero instead (spec 20).
  */
-export function pointsFor(program: Pick<LoyaltyProgram, "earnRateMilli">, order: { subtotal: number; discount: number }, multiplier = 100): number {
-  const food = Math.max(0, order.subtotal - order.discount);
-  return Math.floor((food * Math.max(0, program.earnRateMilli) * multiplier) / 10_000_000);
+async function takeFromLots(db: Db, customerId: string, orderId: string, tokens: number) {
+  let left = tokens;
+  const all = await db.select().from(loyaltyTokenLots).where(eq(loyaltyTokenLots.customerId, customerId)).orderBy(desc(loyaltyTokenLots.issuedAt), desc(loyaltyTokenLots.id));
+  for (const lot of [...all.filter((l) => l.orderId === orderId), ...all.filter((l) => l.orderId !== orderId)]) {
+    if (left <= 0) break;
+    const take = Math.min(lot.remaining, left);
+    if (take <= 0) continue;
+    await db.update(loyaltyTokenLots).set({ remaining: lot.remaining - take }).where(eq(loyaltyTokenLots.id, lot.id));
+    lot.remaining -= take;
+    left -= take;
+  }
 }
 
-/** The calendar day (YYYY-MM-DD) an instant falls on in a timezone. */
-export function localDay(at: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
-}
-
-const dayBefore = (day: string) => new Date(Date.parse(`${day}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-
-/**
- * How many days in a row the guest has ordered, counting `day`: another earning order the same day
- * shares its streak, one the day before extends it, anything older starts again at 1.
- */
-async function streakOn(db: Db, customerId: string, day: string): Promise<number> {
-  const [last] = await db
-    .select({ day: loyaltyEntries.day, streakDays: loyaltyEntries.streakDays })
-    .from(loyaltyEntries)
-    .where(and(eq(loyaltyEntries.customerId, customerId), eq(loyaltyEntries.kind, "earn"), lte(loyaltyEntries.day, day), isNotNull(loyaltyEntries.streakDays)))
-    .orderBy(desc(loyaltyEntries.day))
-    .limit(1);
-  if (!last?.day || last.streakDays == null) return 1;
-  if (last.day === day) return last.streakDays;
-  return last.day === dayBefore(day) ? last.streakDays + 1 : 1;
-}
-
-/** When points earned at `from` lapse, or null when the program's points never do. */
-export function expiryOf(program: Pick<LoyaltyProgram, "expiryMonths">, from: Date): Date | null {
-  if (program.expiryMonths == null) return null;
+function addMonths(from: Date, months: number): Date {
   const at = new Date(from);
-  at.setUTCMonth(at.getUTCMonth() + program.expiryMonths);
+  at.setUTCMonth(at.getUTCMonth() + months);
   return at;
 }
 
-export async function programOf(db: Db, organizationId: string): Promise<LoyaltyProgram | null> {
-  const [row] = await db.select().from(loyaltyPrograms).where(eq(loyaltyPrograms.organizationId, organizationId));
-  return row ?? null;
-}
+/* ---------------------------------------------------------------- orders */
 
 /**
- * Credits an order's points to its customer, once. Nothing happens when the organization has no
- * running program, the order has no customer or was cancelled, or it already earned.
+ * Earns an order's XP and tokens, once (spec test H). Nothing happens when the organization's
+ * program is off, the order has no customer, it was cancelled, or it was already processed.
+ * Returns whether this call processed it.
  */
-export async function earnForOrder(db: Db, orderId: string, now = new Date()): Promise<number> {
+export async function processLoyaltyOrder(db: Db, orderId: string, now = new Date(), actor: Actor = SYSTEM): Promise<boolean> {
   const [order] = await db.select().from(coreOrders).where(eq(coreOrders.id, orderId));
-  if (!order?.customerId || order.commercialState === "cancelled") return 0;
-  const program = await programOf(db, order.organizationId);
-  if (!program?.enabled) return 0;
-  const [branch] = await db.select({ timezone: branches.timezone }).from(branches).where(eq(branches.id, order.branchId));
-  // The day the guest ordered, where they ordered, not when the driver got there.
-  const day = localDay(order.placedAt, branch?.timezone ?? "Africa/Cairo");
-  const streakDays = await streakOn(db, order.customerId, day);
-  const multiplier = multiplierPct(program, streakDays);
-  const points = pointsFor(program, order, multiplier);
-  if (points <= 0) return 0;
+  if (!order?.customerId || order.commercialState === "cancelled") return false;
+  const active = await activeConfig(db, order.organizationId);
+  if (!active?.enabled) return false;
+  await lockMember(db, order.organizationId, order.customerId);
   const inserted = await db
-    .insert(loyaltyEntries)
-    .values({ id: newId("loyaltyEntry"), organizationId: order.organizationId, customerId: order.customerId, orderId, kind: "earn", points, day, streakDays, multiplierPct: multiplier, expiresAt: expiryOf(program, now), actorKind: "system", actorId: "loyalty", createdAt: now })
+    .insert(loyaltyOrders)
+    .values({
+      orderId,
+      organizationId: order.organizationId,
+      customerId: order.customerId,
+      configVersion: active.version,
+      placedAt: order.placedAt,
+      day: businessDay(order.placedAt, active.config.timezone, active.config.dayCutoffMinutes),
+      eligibleMinor: 0,
+      multiplierPct: 100,
+      baseXpMilli: 0,
+      xpMilli: 0,
+      accruedValue: 0,
+      tokensIssued: 0,
+      processedAt: new Date(NEW_MARK),
+    })
     .onConflictDoNothing()
-    .returning({ id: loyaltyEntries.id });
-  return inserted.length ? points : 0;
+    .returning({ orderId: loyaltyOrders.orderId });
+  if (!inserted.length) return false;
+  await rebuild(db, order.organizationId, order.customerId, now, null, actor);
+  return true;
 }
 
-/** Takes an order's earned points back off when it's cancelled, once. The balance may dip below zero if they were spent. */
-export async function reverseForOrder(db: Db, orderId: string, reason: string | null, now = new Date()): Promise<number> {
-  const [earned] = await db.select().from(loyaltyEntries).where(and(eq(loyaltyEntries.orderId, orderId), eq(loyaltyEntries.kind, "earn")));
-  if (!earned) return 0;
-  const inserted = await db
-    .insert(loyaltyEntries)
-    .values({ id: newId("loyaltyEntry"), organizationId: earned.organizationId, customerId: earned.customerId, orderId, kind: "reverse", points: -earned.points, reason, actorKind: "system", actorId: "loyalty", createdAt: now })
-    .onConflictDoNothing()
-    .returning({ id: loyaltyEntries.id });
-  return inserted.length ? earned.points : 0;
-}
-
-/** A customer's points right now. */
-export async function balanceOf(db: Db, customerId: string): Promise<number> {
-  const [row] = await db.select({ points: sql<number>`coalesce(sum(${loyaltyEntries.points}), 0)::int` }).from(loyaltyEntries).where(eq(loyaltyEntries.customerId, customerId));
-  return row?.points ?? 0;
+/** Takes back what a processed order earned when it's cancelled or refunded in full, and replays the rest. */
+export async function reverseLoyaltyOrder(db: Db, orderId: string, now = new Date(), actor: Actor = SYSTEM): Promise<boolean> {
+  const [rec] = await db.select().from(loyaltyOrders).where(eq(loyaltyOrders.orderId, orderId));
+  if (!rec || rec.reversedAt) return false;
+  await lockMember(db, rec.organizationId, rec.customerId);
+  const [marked] = await db.update(loyaltyOrders).set({ reversedAt: now }).where(and(eq(loyaltyOrders.orderId, orderId), isNull(loyaltyOrders.reversedAt))).returning();
+  if (!marked) return false;
+  await rebuild(db, rec.organizationId, rec.customerId, now, rec, actor);
+  return true;
 }
 
 /**
- * Loyalty's reaction to recorded events: a delivered order or one its source reports completed
- * earns; a cancelled one gives its points back. Other events are ignored without touching the database.
+ * Loyalty's reaction to recorded events: a delivered order, or one its source reports completed,
+ * earns; a cancelled one gives back what it earned. Other events don't touch the database.
  */
 export async function onLoyaltyEvents(db: Db, events: CrumbEvent[]): Promise<void> {
   for (const e of events) {
     const after = (e.after ?? {}) as { outcome?: string; state?: string };
     const at = new Date(e.occurredAt);
-    if (e.type === "DELIVERY_COMPLETED" && after.outcome === "delivered") await earnForOrder(db, e.entityId, at);
-    else if ((e.type === "ORDER_CREATED" || e.type === "ORDER_UPDATED") && after.state === "completed") await earnForOrder(db, e.entityId, at);
-    else if (e.type === "ORDER_CANCELLED") await reverseForOrder(db, e.entityId, e.reason ?? "Order cancelled", at);
+    if (e.type === "DELIVERY_COMPLETED" && after.outcome === "delivered") await processLoyaltyOrder(db, e.entityId, at);
+    else if ((e.type === "ORDER_CREATED" || e.type === "ORDER_UPDATED") && after.state === "completed") await processLoyaltyOrder(db, e.entityId, at);
+    else if (e.type === "ORDER_CANCELLED") await reverseLoyaltyOrder(db, e.entityId, at);
   }
+}
+
+/* ---------------------------------------------------------------- reconciliation */
+
+export interface Reconciliation {
+  customerId: string;
+  ok: boolean;
+  ledgerXpMilli: number;
+  memberXpMilli: number;
+  ledgerPendingValue: number;
+  memberPendingValue: number;
+  ledgerTokens: number;
+  memberTokens: number;
+  lotTokens: number;
+}
+
+/**
+ * Checks a guest's derived state against the ledgers (spec test J): XP equals the XP ledger, pending
+ * reward value equals what was accrued less what was released, and the token balance equals both
+ * the token ledger and the tokens left in lots.
+ */
+export async function reconcileMember(db: Db, customerId: string): Promise<Reconciliation> {
+  const [m] = await db.select().from(loyaltyMembers).where(eq(loyaltyMembers.customerId, customerId));
+  const [xp] = await db.select({ n: sql<string>`coalesce(sum(${loyaltyXpLedger.xpMilli}), 0)` }).from(loyaltyXpLedger).where(eq(loyaltyXpLedger.customerId, customerId));
+  const [tk] = await db
+    .select({ value: sql<string>`coalesce(sum(${loyaltyTokenLedger.value}), 0)`, tokens: sql<string>`coalesce(sum(${loyaltyTokenLedger.tokens}), 0)` })
+    .from(loyaltyTokenLedger)
+    .where(eq(loyaltyTokenLedger.customerId, customerId));
+  const [lots] = await db.select({ n: sql<string>`coalesce(sum(${loyaltyTokenLots.remaining}), 0)` }).from(loyaltyTokenLots).where(eq(loyaltyTokenLots.customerId, customerId));
+  const r = {
+    customerId,
+    ledgerXpMilli: Number(xp!.n),
+    memberXpMilli: m?.xpMilli ?? 0,
+    ledgerPendingValue: Number(tk!.value),
+    memberPendingValue: m ? pendingValue(m.accrual) : 0,
+    ledgerTokens: Number(tk!.tokens),
+    memberTokens: m?.tokens ?? 0,
+    lotTokens: Number(lots!.n),
+  };
+  const ok = r.ledgerXpMilli === r.memberXpMilli && r.ledgerPendingValue === r.memberPendingValue && r.ledgerTokens === r.memberTokens && (r.memberTokens < 0 || r.lotTokens === r.memberTokens);
+  return { ...r, ok };
 }
