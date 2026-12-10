@@ -12,7 +12,7 @@ const {
   designSchedules, brandMedia, posFiles, posPriceLists, channelPrices,
   coreGroups, coreLocations, coreStaff, coreModuleActivations, coreSettings, coreEvents, coreOrders, coreOrderCounters, coreCustomers, coreCustomerCodes, coreCustomerSessions,
   dispatchDrivers, dispatchRuns, dispatchDeliveryTasks, dispatchFleetPools, dispatchExceptions,
-  loyaltyEntries, loyaltyPrograms,
+  loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots,
 } = schema;
 
 /** How long a scheduled deletion waits before the purge, so it can still be cancelled. */
@@ -102,9 +102,13 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     await wipe("designSchedules", designSchedules, designSchedules.id, any(designSchedules.brandId, brandIds));
     await wipe("brandMedia", brandMedia, brandMedia.id, any(brandMedia.brandId, brandIds));
     await wipe("importJobs", importJobs, importJobs.id, any(importJobs.brandId, brandIds));
-    // Crumb Loyalty: the points ledger and program point at Core customers and orders.
-    await wipe("loyaltyEntries", loyaltyEntries, loyaltyEntries.id, eq(loyaltyEntries.organizationId, orgId));
-    await wipe("loyaltyPrograms", loyaltyPrograms, loyaltyPrograms.organizationId, eq(loyaltyPrograms.organizationId, orgId));
+    // Crumb Loyalty: ledgers, lots, guest state and config point at Core customers and orders.
+    await wipe("loyaltyXpLedger", loyaltyXpLedger, loyaltyXpLedger.id, eq(loyaltyXpLedger.organizationId, orgId));
+    await wipe("loyaltyTokenLedger", loyaltyTokenLedger, loyaltyTokenLedger.id, eq(loyaltyTokenLedger.organizationId, orgId));
+    await wipe("loyaltyTokenLots", loyaltyTokenLots, loyaltyTokenLots.id, eq(loyaltyTokenLots.organizationId, orgId));
+    await wipe("loyaltyOrders", loyaltyOrders, loyaltyOrders.orderId, eq(loyaltyOrders.organizationId, orgId));
+    await wipe("loyaltyMembers", loyaltyMembers, loyaltyMembers.customerId, eq(loyaltyMembers.organizationId, orgId));
+    await wipe("loyaltyConfigVersions", loyaltyConfigVersions, loyaltyConfigVersions.version, eq(loyaltyConfigVersions.organizationId, orgId));
     // Crumb Dispatch first, since it points at Core orders and staff. Stops and assignments go with
     // their runs, shifts, GPS points, cash ledger and counts and branch links with their drivers, pool members with their pools, all by cascade.
     await wipe("dispatchExceptions", dispatchExceptions, dispatchExceptions.id, eq(dispatchExceptions.organizationId, orgId));
