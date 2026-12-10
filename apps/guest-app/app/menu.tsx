@@ -12,7 +12,7 @@ import { colors, radius } from "../src/theme";
 
 const LOGO = require("../assets/logo-orange.png");
 
-/** Step 2: the menu for the chosen branch, with what was chosen at the start in the header. */
+/** Step 2: the menu for the chosen branch. */
 export default function MenuScreen() {
   const store = useStore();
   const menu = store.menu;
@@ -42,15 +42,9 @@ export default function MenuScreen() {
   );
 }
 
-/** Forest band: back, the logo, and where the order goes (tap to change it). */
+/** Slim forest band: back and the logo. Where the order goes is confirmed in the cart. */
 function Header() {
-  const store = useStore();
-  const { t, lang, font } = useI18n();
   const insets = useSafeAreaInsets();
-  const mode = store.mode;
-  const branch = store.brand?.branches.find((b) => b.id === mode?.branchId);
-  const address = mode?.channel === "delivery" ? store.addresses.find((a) => a.id === mode.addressId) : undefined;
-  const branchName = branch ? branch.name[lang] || branch.name.en : "";
   return (
     <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
       <Grain />
@@ -58,15 +52,6 @@ function Header() {
         <Back light onPress={() => router.replace("/")} />
         <Image source={LOGO} style={styles.logo} resizeMode="contain" accessibilityLabel="Mabroom" />
       </View>
-      {mode && (
-        <Pressable accessibilityRole="button" onPress={() => router.push("/start")} style={styles.modeChip}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.modeLabel, { fontFamily: font.bodyBold }]}>{mode.channel === "delivery" ? t.deliveringTo : t.pickupFrom}</Text>
-            <Text numberOfLines={1} style={[styles.modePlace, { fontFamily: font.bodyBold }]}>{mode.channel === "delivery" ? [address?.label, branchName].filter(Boolean).join(" · ") : branchName}</Text>
-          </View>
-          <Text style={[styles.modeChange, { fontFamily: font.bodyBold }]}>{t.change}</Text>
-        </Pressable>
-      )}
     </View>
   );
 }
@@ -157,12 +142,8 @@ function Centered({ children }: { children: React.ReactNode }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
-  header: { backgroundColor: colors.forest, paddingHorizontal: 16, paddingBottom: 16, borderBottomLeftRadius: 24, borderBottomRightRadius: 24, overflow: "hidden", gap: 12 },
-  logo: { width: 110, height: 60 },
-  modeChip: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 56, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, backgroundColor: colors.cream },
-  modeLabel: { fontSize: 12, color: colors.muted },
-  modePlace: { fontSize: 15, color: colors.ink },
-  modeChange: { fontSize: 13, color: colors.forest },
+  header: { backgroundColor: colors.forest, paddingHorizontal: 16, paddingBottom: 8, borderBottomLeftRadius: 20, borderBottomRightRadius: 20, overflow: "hidden" },
+  logo: { width: 84, height: 44 },
   headerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   upper: { textTransform: "uppercase" },
   list: { padding: 16, paddingBottom: 120, gap: 12 },
