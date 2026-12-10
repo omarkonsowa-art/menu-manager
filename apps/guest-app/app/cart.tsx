@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatMoney } from "@menu/core";
 import { useI18n } from "../src/i18n";
 import { priceLines, useReady } from "../src/store";
+import { WhereCard } from "../src/where";
 import { colors } from "../src/theme";
 import { Body, Button, Heading, Row, Stepper, Strong, ui } from "../src/ui";
 
@@ -16,6 +17,8 @@ export default function CartScreen() {
   const { snap } = store.ready;
   const money = (v: number) => formatMoney(v, snap.brand.currency, lang);
   const amounts = priceLines(snap, store.lines);
+  const mode = store.mode;
+  const address = mode?.channel === "delivery" ? store.addresses.find((a) => a.id === mode.addressId) : null;
 
   return (
     <View style={[styles.screen, { direction: rtl ? "rtl" : "ltr" }]}>
@@ -43,29 +46,28 @@ export default function CartScreen() {
           );
         })}
         {!!store.lines.length && (
-          <View style={[ui.card, styles.totals]}>
-            <Row label={t.subtotal} value={money(store.subtotal)} strong />
-            <Body style={styles.muted}>{t.feeAtCheckout}</Body>
-          </View>
+          <>
+            <WhereCard mode={store.mode} address={address} branch={store.ready.branch} />
+            <View style={[ui.card, styles.totals]}>
+              <Row label={t.subtotal} value={money(store.subtotal)} strong />
+              <Body style={styles.muted}>{t.feeAtCheckout}</Body>
+            </View>
+            {/* At the end of the review, not pinned: the guest scrolls past the whole order first. */}
+            <Button label={t.checkout} trailing={money(store.subtotal)} onPress={() => router.push("/checkout")} style={{ marginTop: 8, marginBottom: insets.bottom + 12 }} />
+          </>
         )}
       </ScrollView>
-      {!!store.lines.length && (
-        <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
-          <Button label={t.checkout} trailing={money(store.subtotal)} onPress={() => router.push("/checkout")} />
-        </View>
-      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
-  list: { padding: 16, paddingBottom: 140, gap: 12 },
+  list: { padding: 16, gap: 12 },
   empty: { alignItems: "center", gap: 16, paddingVertical: 48 },
   muted: { color: colors.muted, fontSize: 14 },
   line: { flexDirection: "row", alignItems: "center", gap: 12 },
   lineText: { flex: 1, gap: 2 },
   amount: { marginTop: 4 },
   totals: { gap: 6 },
-  bar: { position: "absolute", left: 0, right: 0, bottom: 0, padding: 16, paddingBottom: 12, backgroundColor: colors.cream, borderTopWidth: 2, borderTopColor: colors.ink },
 });

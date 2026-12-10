@@ -1,21 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { formatMoney } from "@menu/core";
 import { placeOrder, quoteOrder, type GuestOrderBody, type Quote } from "../src/api";
 import { useI18n } from "../src/i18n";
-import { useReady, type SavedAddress } from "../src/store";
+import { useReady } from "../src/store";
+import { addressText, WhereCard } from "../src/where";
 import { colors } from "../src/theme";
 import { Back, Body, Button, Field, Heading, Row, Strong, ui } from "../src/ui";
 
 const CONTACT_KEY = "contact";
-
-/** Building, floor and flat go into the one address line the API takes, labelled in the guest's language. */
-function addressText(a: SavedAddress, labels: { building: string; floor: string; flat: string }): string {
-  return [a.street, a.building && `${labels.building} ${a.building}`, a.floor && `${labels.floor} ${a.floor}`, a.flat && `${labels.flat} ${a.flat}`].filter(Boolean).join("، ");
-}
 
 /**
  * Checkout, the last step: delivery or pickup and the place were chosen at the start, so this is
@@ -126,14 +122,9 @@ export default function CheckoutScreen() {
         </View>
         <Heading>{t.checkout}</Heading>
 
-        <Pressable accessibilityRole="button" onPress={() => router.push("/start")} style={[ui.card, styles.where]}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Body style={styles.muted}>{channel === "delivery" ? t.deliveringTo : t.pickupFrom}</Body>
-            <Strong>{channel === "delivery" && address ? address.label : branch.name[lang] || branch.name.en}</Strong>
-            {channel === "delivery" && address && <Body style={styles.muted} numberOfLines={2}>{addressText(address, { building: t.building, floor: t.floor, flat: t.flat })}</Body>}
-          </View>
-          <Strong style={styles.change}>{t.change}</Strong>
-        </Pressable>
+        <View style={styles.where}>
+          <WhereCard mode={mode} address={address} branch={branch} />
+        </View>
 
         <Strong style={styles.section}>{t.you}</Strong>
         <Field label={t.name} value={name} onChangeText={setName} autoComplete="name" textContentType="name" />
@@ -151,23 +142,23 @@ export default function CheckoutScreen() {
           <Row label={t.total} value={money(total)} strong />
         </View>
         {problem && <Body style={styles.warn}>{problem}</Body>}
+        {/* At the end, so the guest scrolls past everything above before placing the order. */}
+        <View style={[styles.end, { paddingBottom: insets.bottom + 12 }]}>
+          {sending ? <ActivityIndicator color={colors.forest} style={{ minHeight: 54 }} /> : <Button label={t.place} trailing={money(total)} onPress={() => void place()} disabled={blocked} />}
+        </View>
       </ScrollView>
-      <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
-        {sending ? <ActivityIndicator color={colors.forest} style={{ minHeight: 54 }} /> : <Button label={t.place} trailing={money(total)} onPress={() => void place()} disabled={blocked} />}
-      </View>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
-  list: { padding: 16, paddingBottom: 140, gap: 10 },
+  list: { padding: 16, gap: 10 },
   topRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   muted: { color: colors.muted, fontSize: 13 },
-  where: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 6 },
-  change: { color: colors.forest },
+  where: { marginTop: 6 },
   section: { fontSize: 17, marginTop: 14 },
   totals: { gap: 6, marginTop: 8 },
   warn: { color: colors.tomato, fontSize: 14 },
-  bar: { position: "absolute", left: 0, right: 0, bottom: 0, padding: 16, backgroundColor: colors.cream, borderTopWidth: 2, borderTopColor: colors.ink },
+  end: { marginTop: 18 },
 });
