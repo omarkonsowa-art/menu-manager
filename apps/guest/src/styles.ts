@@ -232,6 +232,7 @@ body:has(.closed) .nav,.no-search .search,.no-order :is(.qadd,.qrm,.saved-mark,.
 .hint{font-size:12px;color:var(--muted);margin-top:10px;text-align:center}
 /* solid down to the bar, so the check never shows below it */
 .order-foot{position:sticky;bottom:0;z-index:1;background:var(--surface);padding-top:10px;margin-top:4px;padding-bottom:calc(30px + env(safe-area-inset-bottom,0px))}
+.cob{width:100%;margin-bottom:8px}
 .order-foot button{transition:transform .15s ease,filter .15s ease}
 .order-foot button:active{transform:scale(.96);filter:brightness(.94)}
 .scrim.under .sheet>.empty{padding-bottom:calc(70px + env(safe-area-inset-bottom,0px))}
