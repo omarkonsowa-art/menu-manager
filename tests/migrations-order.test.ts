@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import { migrationSets } from "../packages/db/src/migration-sets";
 import * as coreSchema from "../packages/db/src/schema";
 import * as dispatchSchema from "../packages/db/src/dispatch-schema";
+import * as loyaltySchema from "../packages/db/src/loyalty-schema";
 import { createLocalDb } from "../packages/db/src/local";
 
 /*
@@ -55,6 +56,11 @@ describe("module schema files", () => {
   it("keeps Dispatch tables in dispatch-schema.ts and only there, so each sequence generates its own", () => {
     for (const [name, schema] of tableSchemas(coreSchema)) expect(schema, `${name} belongs in dispatch-schema.ts`).not.toBe("dispatch");
     for (const [name, schema] of tableSchemas(dispatchSchema)) expect(schema, `${name} belongs in schema.ts`).toBe("dispatch");
+  });
+
+  it("keeps Loyalty tables in loyalty-schema.ts and only there", () => {
+    for (const [name, schema] of [...tableSchemas(coreSchema), ...tableSchemas(dispatchSchema)]) expect(schema, `${name} belongs in loyalty-schema.ts`).not.toBe("loyalty");
+    for (const [name, schema] of tableSchemas(loyaltySchema)) expect(schema, `${name} doesn't belong in loyalty-schema.ts`).toBe("loyalty");
   });
 
   it("records each sequence in its own table when a database is set up", async () => {

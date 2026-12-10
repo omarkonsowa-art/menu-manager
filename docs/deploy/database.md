@@ -7,6 +7,7 @@ bookkeeping table (list: `packages/db/src/migration-sets.ts`):
 | --- | --- | --- | --- | --- |
 | Menu and Core | `packages/db/src/schema.ts` | `packages/db/migrations` | `npm run db:generate` | `drizzle.__drizzle_migrations` |
 | Dispatch | `packages/db/src/dispatch-schema.ts` | `packages/db/migrations-dispatch` | `npm run db:generate:dispatch` | `drizzle.__drizzle_migrations_dispatch` |
+| Loyalty | `packages/db/src/loyalty-schema.ts` | `packages/db/migrations-loyalty` | `npm run db:generate:loyalty` | `drizzle.__drizzle_migrations_loyalty` |
 
 `npm run db:migrate` applies every sequence in that order, Menu/Core first, and skips what is
 already applied. The same migrations run on the local database (PGlite) and in every test.

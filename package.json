@@ -13,6 +13,7 @@
     "build:guest": "npm run build -w @menu/guest",
     "db:generate": "drizzle-kit generate",
     "db:generate:dispatch": "drizzle-kit generate --config drizzle.dispatch.config.ts",
+    "db:generate:loyalty": "drizzle-kit generate --config drizzle.loyalty.config.ts",
     "seed": "tsx scripts/seed.ts",
     "dev": "tsx scripts/dev.ts",
     "guest": "tsx scripts/guest-only.ts",

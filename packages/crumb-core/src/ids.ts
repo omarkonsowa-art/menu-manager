@@ -43,6 +43,8 @@ export const ID_PREFIXES = {
   fleetPool: "flt",
   deliveryZone: "dzn",
   assignment: "asg",
+  // Crumb Loyalty
+  loyaltyEntry: "lpe",
 } as const;
 
 export type EntityKind = keyof typeof ID_PREFIXES;
