@@ -1,0 +1,9 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "مبروم",
+    "NSLocationWhenInUseUsageDescription": "مبروم بيستخدم مكانك عشان يعرف أنهي فرع يوصلك ويوصّل الطيار لحد عندك."
+  },
+  "android": {
+    "app_name": "مبروم"
+  }
+}
