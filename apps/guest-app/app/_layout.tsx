@@ -13,6 +13,8 @@ import { I18nProvider } from "../src/i18n";
 import { Opening } from "../src/motion";
 import { StoreProvider, useStore } from "../src/store";
 import { colors } from "../src/theme";
+// Loads the push helpers early: Android's background task must be defined when the app starts.
+import { openFromNotifications } from "../src/push";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -24,7 +26,11 @@ function Shell() {
   useEffect(() => {
     void SplashScreen.hideAsync().catch(() => {});
     const id = setTimeout(() => setTimedOut(true), 4000);
-    return () => clearTimeout(id);
+    const stop = openFromNotifications();
+    return () => {
+      clearTimeout(id);
+      stop();
+    };
   }, []);
   const done = useCallback(() => setOpening(false), []);
   return (

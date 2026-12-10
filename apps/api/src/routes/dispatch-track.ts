@@ -7,6 +7,7 @@ import { branchFeedback, customerFeedback } from "../dispatch-feedback";
 import { pinAction } from "../dispatch-pin";
 import { customerComing, customerInstructions, customerLocation, decideLocationUpdate, getLocationUpdate, issueTrackingLink, noteOpened, pendingLocationUpdates, revokeTrackingLinks, taskForToken, trackingView } from "../dispatch-track";
 import { liveChanges, noteBranches, noteTasks } from "../live";
+import { customerPushAfter, registerCustomerPush } from "../customer-push";
 import { validLatLng } from "@crumb/dispatch";
 import { activeModules } from "../accounts";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
@@ -25,7 +26,7 @@ export function registerTrackRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       return await fn();
     } catch (err) {
       const status = (err as { status?: number }).status;
-      if (status === 400 || status === 404 || status === 409 || status === 410) throw new HTTPException(status, { message: (err as Error).message });
+      if (status === 400 || status === 404 || status === 409 || status === 410 || status === 429) throw new HTTPException(status, { message: (err as Error).message });
       throw err;
     }
   };
@@ -118,7 +119,7 @@ export function registerTrackRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   /* ----- customer side ----- */
 
   /** A customer's change reaches the dispatcher's console and their own page live. */
-  app.use("/track/*", liveChanges(deps.live));
+  app.use("/track/*", liveChanges(deps.live, undefined, customerPushAfter(db, deps.push)));
 
   const noStore = (c: Ctx) => {
     c.header("cache-control", "no-store");
@@ -146,6 +147,18 @@ export function registerTrackRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     noteBranches([task.branchId]);
     noteTasks([task.id]);
     return c.json({ outcome, view: await trackingView(db, (await taskForToken(db, c.req.param("token"))).task) });
+  });
+
+  /**
+   * The guest app asks to hear about this order: its push address (Expo) and, on iOS, its Live
+   * Activity's push token. The tracking token is the key, as for everything here.
+   */
+  app.post("/track/:token/push", async (c) => {
+    noStore(c);
+    const { task } = await service(() => taskForToken(db, c.req.param("token")));
+    const b = await c.req.json<Record<string, unknown>>().catch(() => null);
+    if (!b || typeof b !== "object") throw new HTTPException(400, { message: "Send a JSON body" });
+    return c.json(await service(() => registerCustomerPush(db, task, b)), 201);
   });
 
   app.put("/track/:token/instructions", async (c) => {
