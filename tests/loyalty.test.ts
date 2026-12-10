@@ -199,7 +199,7 @@ describe("loyalty API", () => {
     const start = await guest<{ testCode: string }>("POST", `${base}/sign-in`, { phone: "01117776655" });
     const { token } = await guest<{ token: string }>("POST", `${base}/sign-in/verify`, { phone: "01117776655", code: start.testCode });
     const mine = await client(api, token)<{ enabled: boolean; balance: number; streak: { days: number }; rules: { earnRateMilli: number }; entries: unknown[] }>("GET", `${base}/me/points`);
-    expect(mine).toMatchObject({ enabled: true, balance: 865, rules: { earnRateMilli: 7493 } });
+    expect(mine).toMatchObject({ enabled: true, balance: 865, rules: { earnRateMilli: 7493 }, currency: "EGP" });
     expect(mine.entries).toHaveLength(1);
   });
 });
