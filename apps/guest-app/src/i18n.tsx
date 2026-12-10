@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { getLocales } from "expo-localization";
 import { fonts } from "./theme";
+import type { TrackNotice, TrackStatus } from "./api";
 
 export type Lang = "ar" | "en";
 
@@ -73,7 +74,7 @@ const en = {
   startOrder: "Start an order",
   activeTag: "Your order",
   activeLine: (n: string) => `Order ${n} is with the branch`,
-  activeSub: "They'll call you if anything's off. Live tracking is coming.",
+  activeSub: "They'll call you if anything's off.",
   deals: "Deals",
   points: "Mabroom points",
   pointsSoon: "Points are coming soon: every Mabroom will count.",
@@ -112,6 +113,46 @@ const en = {
   langNote: "The app follows your phone's language.",
   // loading
   firingUp: "Firing up the grill…",
+  // tracking
+  trackMyOrder: "Track my order",
+  live: "Live",
+  status: {
+    confirmed: "Order received",
+    preparing: "In the kitchen",
+    ready: "Ready, driver on the way to pick it up",
+    driver_assigned: "Driver assigned",
+    on_the_way: "On the way to you",
+    arriving: "Almost there",
+    arrived: "The driver is at your door",
+    delivered: "Delivered. Enjoy!",
+    failed: "We couldn't deliver it",
+    cancelled: "Order cancelled",
+  } as Record<TrackStatus, string>,
+  notice: {
+    delayed: "Running a bit late. Sorry!",
+    driver_trying_to_reach_you: "The driver is trying to call you.",
+    driver_cant_find_you: "The driver can't find you. Give them a call?",
+    unexpected_delay: "There's an unexpected delay.",
+    other_delivery_first: "The driver drops one order on the way first.",
+    location_unavailable: "The driver's location isn't showing right now.",
+    confirming_location: "We're checking your new location.",
+    share_location: "Open the tracking page to share your location with the driver.",
+    coming: "The driver knows you're coming down.",
+  } as Record<TrackNotice, string>,
+  eta: (a: string, b: string) => `Arriving ${a} to ${b}`,
+  driverIs: (name: string) => `${name} is bringing your order`,
+  driverAnon: "Your driver is on it",
+  callDriver: "Call driver",
+  callBranch: "Call the branch",
+  pinTitle: "Delivery PIN",
+  pinSub: "Tell the driver this number when your order arrives.",
+  whatYouOrdered: "What you ordered",
+  trackEnded: "Tracking for this order has ended.",
+  trackOffline: "Can't reach us right now. Trying again…",
+  trackError: "We couldn't load your order. Check your connection.",
+  noLive: "Live tracking isn't on for this order yet. The branch will call you if anything's off.",
+  pickupReady: (b: string) => `Pick it up from ${b}. Show your order number at the counter.`,
+  tapToTrack: "Tap to follow it live.",
 };
 
 const ar: typeof en = {
@@ -178,7 +219,7 @@ const ar: typeof en = {
   startOrder: "ابدأ طلبك",
   activeTag: "طلبك",
   activeLine: (n) => `طلب ${n} وصل للفرع`,
-  activeSub: "هيكلموك لو في أي حاجة. التتبع المباشر جاي قريب.",
+  activeSub: "هيكلموك لو في أي حاجة.",
   deals: "عروض",
   points: "نقاط مبروم",
   pointsSoon: "النقاط جاية قريب: كل مبروم هيتحسب.",
@@ -213,6 +254,46 @@ const ar: typeof en = {
   savedAddresses: "العناوين المحفوظة",
   langNote: "لغة التطبيق بتمشي مع لغة موبايلك.",
   firingUp: "بنسخّن الفحم…",
+  // tracking
+  trackMyOrder: "تابع طلبك",
+  live: "مباشر",
+  status: {
+    confirmed: "الطلب وصل",
+    preparing: "في المطبخ",
+    ready: "جاهز، والطيار جاي ياخده",
+    driver_assigned: "الطيار اتحدد",
+    on_the_way: "في الطريق ليك",
+    arriving: "قرّب يوصل",
+    arrived: "الطيار على الباب",
+    delivered: "وصل. بالهنا والشفا!",
+    failed: "معرفناش نوصّله",
+    cancelled: "الطلب اتلغى",
+  },
+  notice: {
+    delayed: "متأخرين شوية، معلش!",
+    driver_trying_to_reach_you: "الطيار بيحاول يكلمك.",
+    driver_cant_find_you: "الطيار مش لاقيك. تكلمه؟",
+    unexpected_delay: "في تأخير مش متوقع.",
+    other_delivery_first: "الطيار هيوصّل طلب تاني في السكة الأول.",
+    location_unavailable: "مكان الطيار مش ظاهر دلوقتي.",
+    confirming_location: "بنتأكد من مكانك الجديد.",
+    share_location: "افتح صفحة التتبع وابعت مكانك للطيار.",
+    coming: "الطيار عارف إنك نازل.",
+  },
+  eta: (a, b) => `هيوصل بين ${a} و${b}`,
+  driverIs: (name) => `${name} جايبلك الطلب`,
+  driverAnon: "الطيار شغال على طلبك",
+  callDriver: "كلّم الطيار",
+  callBranch: "كلّم الفرع",
+  pinTitle: "رقم التسليم",
+  pinSub: "قول الرقم ده للطيار لما الطلب يوصل.",
+  whatYouOrdered: "طلبت إيه",
+  trackEnded: "تتبع الطلب ده خلص.",
+  trackOffline: "مش قادرين نوصل دلوقتي. بنحاول تاني…",
+  trackError: "معرفناش نحمّل طلبك. اتأكد من النت.",
+  noLive: "التتبع المباشر مش شغال للطلب ده لسه. الفرع هيكلمك لو في أي حاجة.",
+  pickupReady: (b) => `استلمه من ${b}. ورّي رقم الطلب عند الكاشير.`,
+  tapToTrack: "دوس عشان تتابعه مباشر.",
 };
 
 const strings = { ar, en };

@@ -171,6 +171,51 @@ export function Pop({ value, children }: { value: unknown; children: ReactNode }
   return <Animated.View style={{ transform: [{ scale: v }] }}>{children}</Animated.View>;
 }
 
+/** A "live" dot that breathes while the order can still change. */
+export function LiveDot({ color = colors.kiwi }: { color?: string }) {
+  const reduced = useReducedMotion();
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduced) return;
+    const loop = Animated.loop(Animated.timing(v, { toValue: 1, duration: 1400, easing: Easing.out(Easing.quad), useNativeDriver: true }));
+    loop.start();
+    return () => loop.stop();
+  }, [reduced, v]);
+  return (
+    <View style={styles.dotWrap}>
+      {!reduced && <Animated.View style={[styles.dot, styles.ring, { backgroundColor: color, opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.6, 0] }), transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [1, 2.6] }) }] }]} />}
+      <View style={[styles.dot, { backgroundColor: color }]} />
+    </View>
+  );
+}
+
+/**
+ * How far along the order is: a track that fills to `step` of `of`, with a stamp riding its edge.
+ * Fills smoothly when the order moves; jumps when the phone asks for less motion.
+ */
+export function Progress({ step, of, failed }: { step: number; of: number; failed?: boolean }) {
+  const reduced = useReducedMotion();
+  const { rtl } = useI18n();
+  const target = of > 1 ? Math.max(0, Math.min(1, step / (of - 1))) : 1;
+  const v = useRef(new Animated.Value(reduced ? target : 0)).current;
+  useEffect(() => {
+    if (reduced) return v.setValue(target);
+    Animated.spring(v, { toValue: target, friction: 9, tension: 40, useNativeDriver: false }).start();
+  }, [target, reduced, v]);
+  const width = v.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] });
+  return (
+    <View style={styles.track}>
+      {/* Anchored by side, not by flex direction, so it fills from the start in both languages. */}
+      <Animated.View style={[styles.fill, { [rtl ? "right" : "left"]: 0, width, backgroundColor: failed ? colors.tomato : colors.sunshine }]} />
+      <View style={styles.ticks}>
+        {Array.from({ length: of }, (_, i) => (
+          <View key={i} style={[styles.tick, { [rtl ? "right" : "left"]: `${of > 1 ? (i / (of - 1)) * 100 : 0}%` }, i <= step && styles.tickOn]} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   opening: { backgroundColor: colors.forest, alignItems: "center", justifyContent: "center", gap: 18, zIndex: 100 },
   steam: { flexDirection: "row", gap: 10, height: 26, alignItems: "flex-end" },
@@ -181,4 +226,12 @@ const styles = StyleSheet.create({
   checker: { position: "absolute", left: 0, right: 0, bottom: 0, height: 14, overflow: "hidden" },
   checkerRow: { flexDirection: "row", height: 7 },
   square: { width: 7, height: 7 },
+  dotWrap: { width: 10, height: 10, alignItems: "center", justifyContent: "center" },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  ring: { position: "absolute" },
+  track: { height: 14, borderRadius: 7, borderWidth: 2, borderColor: colors.ink, backgroundColor: colors.cream, overflow: "visible", position: "relative" },
+  fill: { position: "absolute", top: 0, bottom: 0, borderRadius: 5 },
+  ticks: { position: "absolute", top: 0, bottom: 0, left: 5, right: 5 },
+  tick: { position: "absolute", top: 1, width: 8, height: 8, marginLeft: -4, marginRight: -4, borderRadius: 4, backgroundColor: colors.line, borderWidth: 1.5, borderColor: colors.ink },
+  tickOn: { backgroundColor: colors.forest },
 });

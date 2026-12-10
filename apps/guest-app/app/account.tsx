@@ -1,4 +1,4 @@
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -45,10 +45,11 @@ export default function AccountScreen() {
         {store.orders.map((o, i) => (
           <Rise key={o.number} delay={40 * Math.min(i, 6)}>
             <View style={[ui.card, styles.order]}>
-              <View style={{ flex: 1, gap: 2 }}>
+              <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/order/[number]", params: { number: o.number } })} style={{ flex: 1, gap: 2 }}>
                 <Strong numberOfLines={2}>{o.names.map((n) => n[lang] || n.en).join(" · ")}</Strong>
                 <Body style={styles.muted}>{[when(o.placedAt), o.channel === "delivery" ? t.delivery : t.pickup, formatMoney(o.total, o.currency, lang)].join(" · ")}</Body>
-              </View>
+                {o.status && <Body style={styles.muted}>{t.status[o.status]}</Body>}
+              </Pressable>
               <Button kind="plain" label={t.reorder} onPress={() => reorder(o)} style={styles.small} />
             </View>
           </Rise>

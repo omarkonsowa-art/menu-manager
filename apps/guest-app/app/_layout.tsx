@@ -40,6 +40,7 @@ function Shell() {
         <Stack.Screen name="checkout" />
         <Stack.Screen name="done" options={{ gestureEnabled: false, animation: "fade" }} />
         <Stack.Screen name="account" />
+        <Stack.Screen name="order/[number]" />
       </Stack>
       {opening && <Opening ready={!!store.brand || store.brandError || timedOut} onDone={done} />}
     </View>
