@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
-import { Stack } from "expo-router";
+import { Stack, router, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { useFonts } from "expo-font";
@@ -11,14 +11,26 @@ import { IBMPlexSansArabic_400Regular, IBMPlexSansArabic_700Bold } from "@expo-g
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { I18nProvider } from "../src/i18n";
 import { Opening } from "../src/motion";
+import { SessionProvider, useSession } from "../src/session";
 import { StoreProvider, useStore } from "../src/store";
 import { colors } from "../src/theme";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-/** The opening animation stays until the brand's branches are in (or have failed, or 4 s have passed). */
+/**
+ * The opening animation stays until the brand's branches and the saved sign-in are in (or have
+ * failed, or 4 s have passed). Nobody gets past the sign-in screen without an account with a name;
+ * a guest who is signed in never sees it on start.
+ */
 function Shell() {
   const store = useStore();
+  const session = useSession();
+  const segments = useSegments();
+  const onLogin = segments[0] === "login";
+  useEffect(() => {
+    if (!session.ready) return;
+    if (!session.complete && !onLogin) router.replace("/login");
+  }, [session.ready, session.complete, onLogin]);
   const [opening, setOpening] = useState(true);
   const [timedOut, setTimedOut] = useState(false);
   useEffect(() => {
@@ -32,6 +44,7 @@ function Shell() {
       <StatusBar style="light" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.cream }, animation: "slide_from_right" }}>
         <Stack.Screen name="index" />
+        <Stack.Screen name="login" options={{ gestureEnabled: false, animation: "fade" }} />
         <Stack.Screen name="start" />
         <Stack.Screen name="address" options={{ presentation: "modal" }} />
         <Stack.Screen name="menu" />
@@ -42,7 +55,7 @@ function Shell() {
         <Stack.Screen name="account" />
         <Stack.Screen name="order/[number]" />
       </Stack>
-      {opening && <Opening ready={!!store.brand || store.brandError || timedOut} onDone={done} />}
+      {opening && <Opening ready={(session.ready && (!!store.brand || store.brandError)) || timedOut} onDone={done} />}
     </View>
   );
 }
@@ -54,9 +67,11 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <I18nProvider>
-        <StoreProvider>
-          <Shell />
-        </StoreProvider>
+        <SessionProvider>
+          <StoreProvider>
+            <Shell />
+          </StoreProvider>
+        </SessionProvider>
       </I18nProvider>
     </SafeAreaProvider>
   );

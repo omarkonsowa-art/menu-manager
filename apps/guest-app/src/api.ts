@@ -129,3 +129,39 @@ export const fetchTracking = (token: string, reload: boolean) => getJson<Trackin
 
 /** The WebSocket that says { type: "changed" } whenever the order moves. */
 export const trackingSocketUrl = (token: string) => `${config.apiBaseUrl.replace(/^http/, "ws")}/track/${encodeURIComponent(token)}/live`;
+
+/* ----- phone sign-in (POST /public/brands/:slug/sign-in, …/verify, …/me) ----- */
+
+export interface Customer {
+  id: string;
+  name: string | null;
+  /** +20…, as the server stores it. */
+  phone: string;
+  email: string | null;
+}
+
+export interface CodeSent {
+  channel: "sms" | "whatsapp" | "test";
+  expiresIn: number;
+  resendIn: number;
+  /** Staging test mode only: no SMS is sent, the app shows the code. */
+  testCode?: string;
+}
+
+const accountUrl = (path: string) => `${config.apiBaseUrl}/public/brands/${encodeURIComponent(config.brandSlug)}${path}`;
+
+async function sendJson<T>(method: string, url: string, body: unknown, token?: string | null): Promise<T> {
+  const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json" };
+  if (token) headers.authorization = `Bearer ${token}`;
+  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const json = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!res.ok) throw new ApiError(res.status, json?.error ?? `HTTP ${res.status}`);
+  return json as T;
+}
+
+export const askCode = (phone: string, lang: "ar" | "en", channel?: "sms" | "whatsapp") => sendJson<CodeSent>("POST", accountUrl("/sign-in"), { phone, lang, channel });
+export const checkCode = (phone: string, code: string, lang: "ar" | "en") =>
+  sendJson<{ token: string; customer: Customer; isNew: boolean }>("POST", accountUrl("/sign-in/verify"), { phone, code, lang });
+export const fetchMe = (token: string, lang: "ar" | "en") => sendJson<{ customer: Customer }>("GET", accountUrl(`/me?lang=${lang}`), undefined, token);
+export const saveMe = (token: string, body: { name?: string; email?: string }, lang: "ar" | "en") => sendJson<{ customer: Customer }>("PUT", accountUrl("/me"), { ...body, lang }, token);
+export const endSession = (token: string) => sendJson<{ ok: true }>("POST", accountUrl("/sign-out"), undefined, token);
