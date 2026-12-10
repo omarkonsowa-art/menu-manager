@@ -7,6 +7,7 @@ import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
 import { ingestOrder } from "../apps/api/src/orders";
+import { createZone } from "../apps/api/src/dispatch-zones";
 import { acceptInvite, client, LOCAL_PASSWORD, seedAccounts, seedSeekhMashwy, tokenFromEmail, type ApiCall } from "../scripts/seed";
 import { memoryStore } from "./helpers";
 
@@ -221,5 +222,27 @@ describe("Order entry", () => {
     const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, { source: "foodics", externalRef: "F-1", branchId: seed.branchA.id, channel: "pickup", state: "accepted", placedAt: new Date().toISOString(), subtotal: 100, total: 100, items: [] }, { kind: "integration", id: "foodics" });
     expect(await status(accounts.owner("POST", `/orders/${orderId}/cancel`, {}))).toBe(404);
     expect(await status(accounts.owner("GET", "/orders/ord_nothere"))).toBe(404);
+  });
+  it("charges the delivery zone's fee for a pinned address and refuses one outside the zones or under the minimum", async () => {
+    const roushdy = { lat: 31.2265, lng: 29.9497 };
+    const pinned = (o: Record<string, unknown> = {}) => phoneOrder({ address: { text: "12 Syria St", ...roushdy }, deliveryFee: 5, ...o });
+    // No zones yet: the typed fee stands.
+    expect((await accounts.owner<Order>("POST", "/orders", pinned())).deliveryFee).toBe(5);
+
+    const subtotal = dishes[0]!.unit * 2 + dishes[1]!.unit;
+    const square = [{ lat: 31.2, lng: 29.9 }, { lat: 31.2, lng: 30.0 }, { lat: 31.25, lng: 30.0 }, { lat: 31.25, lng: 29.9 }];
+    await createZone(dbHandle.db, accounts.orgId, seed.branchA.id, { nameEn: "Central", nameAr: "وسط", kind: "polygon", radiusM: null, polygon: square, deliveryFee: 2000, minOrder: subtotal, freeOver: null });
+    const zoned = await accounts.owner<Order>("POST", "/orders", pinned());
+    expect(zoned).toMatchObject({ deliveryFee: 2000, total: subtotal + 2000 });
+    // Without a pin staff still type the fee.
+    expect((await accounts.owner<Order>("POST", "/orders", phoneOrder({ deliveryFee: 700 }))).deliveryFee).toBe(700);
+    // Outside every zone, or under the minimum: refused with a reason staff can read out.
+    const far = await accounts.owner("POST", "/orders", pinned({ address: { text: "Montaza", lat: 31.2885, lng: 30.0156 } })).catch((e: Error & { status: number }) => e);
+    expect((far as { status: number }).status).toBe(422);
+    expect((far as Error).message).toMatch(/outside the branch's delivery zones/);
+    const small = await accounts.owner("POST", "/orders", pinned({ items: [{ itemId: dishes[1]!.product.id, quantity: 1, optionIds: dishes[1]!.picks }] })).catch((e: Error & { status: number }) => e);
+    expect((small as Error).message).toMatch(/minimum order in Central/);
+    // Pickup never pays delivery.
+    expect((await accounts.owner<Order>("POST", "/orders", pinned({ channel: "pickup", address: null }))).deliveryFee).toBe(0);
   });
 });
