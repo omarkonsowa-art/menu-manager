@@ -3,7 +3,9 @@ import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { eq } from "drizzle-orm";
 import { schema } from "@menu/db";
+import { activeModules } from "../accounts";
 import { resolveCustomer, signOutCustomer, startSignIn, updateCustomer, verifySignIn } from "../customer-auth";
+import { loyaltySummary } from "../loyalty";
 import type { ApiDeps, AppEnv, Ctx } from "../env";
 
 const { brands, organizations } = schema;
@@ -25,6 +27,7 @@ const AR: Record<string, string> = {
   "Sign in again": "سجّل دخول تاني",
   "Brand not found": "البراند ده مش موجود",
   "Send a JSON body": "حصلت مشكلة. جرّب تاني",
+  "Rewards aren't available here yet": "المكافآت لسه مش متاحة هنا",
 };
 
 /**
@@ -34,6 +37,7 @@ const AR: Record<string, string> = {
  *   GET  /public/brands/:slug/me                                         → { customer }
  *   PUT  /public/brands/:slug/me             { name?, email? }           → { customer }
  *   POST /public/brands/:slug/sign-out
+ *   GET  /public/brands/:slug/me/loyalty                                 → the guest's XP, level, rank, tokens, streak
  * The app sends the token as Authorization: Bearer. Every answer is no-store.
  */
 export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
@@ -116,6 +120,17 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       return c.json({ customer: await updateCustomer(db, who.customer.id, body) });
     });
   });
+
+  app.get("/public/brands/:slug/me/loyalty", (c) =>
+    service(c, undefined, async () => {
+      const orgId = await brandOrg(c);
+      const who = await signedIn(c, orgId);
+      if (!(await activeModules(db, orgId)).includes("loyalty")) throw Object.assign(new Error("Rewards aren't available here yet"), { status: 404 });
+      const [brand] = await db.select({ currency: brands.currency }).from(brands).where(eq(brands.slug, c.req.param("slug")));
+      const summary = await loyaltySummary(db, orgId, who.customer.id);
+      return c.json({ currency: brand?.currency ?? "EGP", ...summary });
+    }),
+  );
 
   app.post("/public/brands/:slug/sign-out", (c) =>
     service(c, undefined, async () => {

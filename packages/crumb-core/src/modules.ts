@@ -22,7 +22,7 @@ const CORE_CAPABILITIES = new Set([
   "orders.take",
 ]);
 
-const PREFIXED: CrumbModule[] = ["dispatch", "pack", "pos", "stock", "kitchen", "care", "service", "reputation", "control", "intelligence"];
+const PREFIXED: CrumbModule[] = ["dispatch", "pack", "pos", "stock", "kitchen", "care", "service", "reputation", "control", "intelligence", "loyalty"];
 
 export function moduleOfCapability(capability: string): CrumbModule {
   if (CORE_CAPABILITIES.has(capability)) return "core";
