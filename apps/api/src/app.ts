@@ -49,6 +49,7 @@ import { registerCustomerRoutes } from "./routes/customers";
 import { registerDispatchRoutes } from "./routes/dispatch";
 import { registerOrderRoutes } from "./routes/orders";
 import { registerPublicOrderRoutes } from "./routes/public-orders";
+import { registerPublicBrandRoutes } from "./routes/public-brands";
 import { registerDispatchMapRoutes } from "./routes/dispatch-maps";
 import { registerDriverRoutes } from "./routes/dispatch-driver";
 import { registerTrackRoutes } from "./routes/dispatch-track";
@@ -161,6 +162,7 @@ export function createApi(deps: ApiDeps) {
   registerDispatchRoutes(app, deps);
   registerOrderRoutes(app, deps);
   registerPublicOrderRoutes(app, deps);
+  registerPublicBrandRoutes(app, deps);
   registerDispatchMapRoutes(app, deps);
   registerDriverRoutes(app, deps);
   registerTrackRoutes(app, deps);
