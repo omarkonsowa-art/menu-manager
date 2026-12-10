@@ -35,7 +35,7 @@ const AR: Record<string, string> = {
  *   GET  /public/brands/:slug/me                                         → { customer }
  *   PUT  /public/brands/:slug/me             { name?, email? }           → { customer }
  *   POST /public/brands/:slug/sign-out
- *   GET  /public/brands/:slug/me/points                                  → balance, streak, rules, latest entries
+ *   GET  /public/brands/:slug/me/points                                  → balance, streak, rules, latest entries, currency
  * The app sends the token as Authorization: Bearer. Every answer is no-store.
  */
 export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
@@ -123,7 +123,8 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     service(c, undefined, async () => {
       const orgId = await brandOrg(c);
       const who = await signedIn(c, orgId);
-      return c.json(await pointsSummary(db, orgId, who.customer.id));
+      const [brand] = await db.select({ currency: brands.currency }).from(brands).where(eq(brands.slug, c.req.param("slug")));
+      return c.json({ ...(await pointsSummary(db, orgId, who.customer.id)), currency: brand?.currency ?? "EGP" });
     }),
   );
 
