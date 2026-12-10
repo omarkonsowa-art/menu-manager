@@ -34,6 +34,13 @@ The driver app and tracking are not part of the Deploy workflow's `all`: each is
       Alexandria addresses badly.
 - [ ] Already in `apps/api/wrangler.toml`, nothing to set: `TRACK_BASE_URL` (tracking links) and the
       `DISPATCH_LIVE` binding. `DISPATCH_TEST_MODE = "on"` is staging only.
+- [ ] Guest app pushes (Mabroom app, customer-push.ts). Plain push notifications need nothing (Expo's
+      push service), unless the Expo project turns on enhanced push security: then `EXPO_ACCESS_TOKEN`.
+      Android pushes also need the FCM key uploaded to the Expo project (EAS credentials).
+- [ ] iOS Live Activities, once the Apple Developer account works: an APNs key (.p8) from Certificates,
+      Identifiers & Profiles → Keys, then `APNS_TEAM_ID`, `APNS_KEY_ID` and `APNS_PRIVATE_KEY` (the .p8
+      text) on the API. `APNS_ENV = "sandbox"` while testing development builds; leave it unset for
+      TestFlight and the App Store. Without them Live Activities only move while the app is open.
 
 ## 3. Deploy to staging (the deploy thread, through Actions → Deploy)
 - [ ] `api-and-dashboard`: runs every migration set (Core first, then Dispatch), deploys
