@@ -10,24 +10,45 @@
     "backgroundColor": "#F3E8CC",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.mabroom.guest"
+      "bundleIdentifier": "com.mabroom.guest",
+      "infoPlist": {
+        "CFBundleAllowMixedLocalizations": true
+      }
     },
     "android": {
       "package": "com.mabroom.guest",
       "edgeToEdgeEnabled": true
     },
-    "web": { "output": "single" },
+    "web": {
+      "output": "single"
+    },
     "plugins": [
       "expo-router",
       "expo-font",
       "expo-localization",
-      ["expo-splash-screen", { "backgroundColor": "#18542A" }]
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#18542A"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Mabroom uses your location to find the branch that delivers to you and to guide the rider."
+        }
+      ]
     ],
-    "experiments": { "typedRoutes": true },
+    "experiments": {
+      "typedRoutes": true
+    },
     "extra": {
       "brandSlug": "mabroom",
       "guestBaseUrl": "https://menu-test.crumblabs.app",
       "apiBaseUrl": "https://admin-test.crumblabs.app/api"
+    },
+    "locales": {
+      "ar": "./locales/ar.json"
     }
   }
 }

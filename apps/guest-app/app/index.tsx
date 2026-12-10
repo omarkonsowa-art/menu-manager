@@ -1,16 +1,20 @@
 import { useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Image, Pressable, ScrollView, SectionList, StyleSheet, Text, View, type TextStyle } from "react-native";
+import { ActivityIndicator, Image, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatMoney, menuAt, photoSrc, priceAt, type MenuSnapshot, type SnapshotProduct } from "@menu/core";
 import { absolute, type PublicBranch } from "../src/api";
 import { useI18n } from "../src/i18n";
-import { useMenu } from "../src/useMenu";
+import { useStore } from "../src/store";
+import { Body, Button, Heading } from "../src/ui";
+import { router } from "expo-router";
 import { colors, radius } from "../src/theme";
 
 /** The menu: brand header, sticky section chips, and the dish list. Dish sheet, cart and checkout come next. */
 export default function MenuScreen() {
-  const menu = useMenu();
-  const { t, rtl } = useI18n();
+  const store = useStore();
+  const menu = store.menu;
+  const { t, rtl, lang } = useI18n();
+  const insets = useSafeAreaInsets();
 
   return (
     <View style={[styles.screen, { direction: rtl ? "rtl" : "ltr" }]}>
@@ -19,12 +23,17 @@ export default function MenuScreen() {
       {menu.state === "error" && (
         <Centered>
           <Body style={styles.note}>{t.offline}</Body>
-          <Button label={t.retry} onPress={() => void menu.reload()} />
+          <Button label={t.retry} onPress={() => void store.reload()} />
         </Centered>
       )}
       {menu.state === "closed" && <Centered><Body style={styles.note}>{t.noBranches}</Body></Centered>}
-      {menu.state === "choose" && <BranchList branches={menu.branches} onPick={(b) => void menu.open(b, menu.branches)} />}
+      {menu.state === "choose" && <BranchList branches={menu.branches} onPick={(b) => void store.openBranch(b)} />}
       {menu.state === "ready" && <Dishes snap={menu.snap} />}
+      {menu.state === "ready" && store.count > 0 && (
+        <View style={[styles.cartBar, { paddingBottom: insets.bottom + 12 }]}>
+          <Button kind="dark" label={`${t.viewOrder} · ${store.count}`} trailing={formatMoney(store.subtotal, menu.snap.brand.currency, lang)} onPress={() => router.push("/cart")} />
+        </View>
+      )}
     </View>
   );
 }
@@ -51,7 +60,7 @@ function BranchList({ branches, onPick }: { branches: PublicBranch[]; onPick: (b
   const { t, lang } = useI18n();
   return (
     <ScrollView contentContainerStyle={styles.list}>
-      <Heading>{t.chooseBranch}</Heading>
+      <Heading style={styles.heading}>{t.chooseBranch}</Heading>
       {branches.map((b) => (
         <Pressable key={b.id} accessibilityRole="button" onPress={() => onPick(b)} style={styles.card}>
           <Body style={styles.dishName}>{b.name[lang] || b.name.en}</Body>
@@ -88,7 +97,7 @@ function Dishes({ snap }: { snap: MenuSnapshot }) {
       stickySectionHeadersEnabled={false}
       contentContainerStyle={styles.list}
       ListHeaderComponent={<Chips titles={sections.map((s) => s.title)} active={active} onPick={jump} />}
-      renderSectionHeader={({ section }) => <Heading>{section.title}</Heading>}
+      renderSectionHeader={({ section }) => <Heading style={styles.heading}>{section.title}</Heading>}
       renderItem={({ item }) => <DishCard p={item} currency={snap.brand.currency} now={now} tz={tz} />}
       onScrollToIndexFailed={() => {}}
       initialNumToRender={8}
@@ -116,7 +125,7 @@ function DishCard({ p, currency, now, tz }: { p: SnapshotProduct; currency: stri
   const photo = absolute(p.photo ? photoSrc(p.photo) : p.imageUrl);
   const description = p.description[lang] || p.description.en;
   return (
-    <View style={[styles.card, styles.dish, soldOut && styles.dim]}>
+    <Pressable accessibilityRole="button" disabled={soldOut} onPress={() => router.push({ pathname: "/dish/[id]", params: { id: p.id } })} style={({ pressed }) => [styles.card, styles.dish, soldOut && styles.dim, pressed && styles.pressed]}>
       <View style={styles.dishText}>
         <Body style={styles.dishName} numberOfLines={2}>{p.name[lang] || p.name.en}</Body>
         {!!description && <Body style={styles.dishDesc} numberOfLines={2}>{description}</Body>}
@@ -132,7 +141,7 @@ function DishCard({ p, currency, now, tz }: { p: SnapshotProduct; currency: stri
         </View>
       </View>
       {photo && <Image source={{ uri: photo }} style={styles.photo} accessibilityIgnoresInvertColors />}
-    </View>
+    </Pressable>
   );
 }
 
@@ -142,24 +151,8 @@ function Centered({ children }: { children: React.ReactNode }) {
   return <View style={styles.centered}>{children}</View>;
 }
 
-function Heading({ children }: { children: React.ReactNode }) {
-  const { font, lang, rtl } = useI18n();
-  return <Text style={[styles.heading, { fontFamily: font.heading, textAlign: rtl ? "right" : "left" }, lang === "en" && styles.upper]}>{children}</Text>;
-}
 
-function Body({ style, children, numberOfLines }: { style?: TextStyle | TextStyle[]; children: React.ReactNode; numberOfLines?: number }) {
-  const { font, rtl } = useI18n();
-  return <Text numberOfLines={numberOfLines} style={[styles.body, { fontFamily: font.body, textAlign: rtl ? "right" : "left", writingDirection: rtl ? "rtl" : "ltr" }, style]}>{children}</Text>;
-}
 
-function Button({ label, onPress }: { label: string; onPress: () => void }) {
-  const { font } = useI18n();
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={styles.button}>
-      <Text style={[styles.buttonText, { fontFamily: font.bodyBold }]}>{label}</Text>
-    </Pressable>
-  );
-}
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
@@ -171,14 +164,15 @@ const styles = StyleSheet.create({
   headline: { color: colors.sunshine, fontSize: 40, marginTop: 18 },
   upper: { textTransform: "uppercase" },
   tagline: { color: colors.cream, fontSize: 15, marginTop: 4 },
-  list: { padding: 16, paddingBottom: 48, gap: 12 },
+  list: { padding: 16, paddingBottom: 120, gap: 12 },
+  pressed: { transform: [{ scale: 0.99 }] },
+  cartBar: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12 },
   chips: { gap: 8, paddingBottom: 4 },
   chip: { borderWidth: 2, borderColor: colors.ink, borderRadius: radius.pill, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.card },
   chipOn: { backgroundColor: colors.forest, borderColor: colors.forest },
   chipText: { color: colors.ink, fontSize: 14 },
   chipTextOn: { color: colors.cream },
-  heading: { color: colors.ink, fontSize: 26, marginTop: 16 },
-  body: { color: colors.ink, fontSize: 15 },
+  heading: { marginTop: 16 },
   note: { textAlign: "center", color: colors.muted, marginTop: 12 },
   card: { backgroundColor: colors.card, borderRadius: radius.card, borderWidth: 2, borderColor: colors.ink, padding: 14 },
   dish: { flexDirection: "row", gap: 12, minHeight: 112 },
@@ -192,6 +186,4 @@ const styles = StyleSheet.create({
   soldOut: { color: colors.cream, backgroundColor: colors.tomato, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 2, overflow: "hidden", fontSize: 12, fontWeight: "700" },
   photo: { width: 96, height: 96, borderRadius: 14, backgroundColor: colors.line },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 16 },
-  button: { backgroundColor: colors.orange, borderRadius: radius.pill, borderWidth: 2, borderColor: colors.ink, paddingHorizontal: 28, paddingVertical: 14, minHeight: 48 },
-  buttonText: { color: colors.ink, fontSize: 16 },
 });
