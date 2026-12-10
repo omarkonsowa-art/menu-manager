@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { MiddlewareHandler } from "hono";
 import type { CrumbEvent } from "@crumb/core";
-import type { AppEnv } from "./env";
+import type { AppEnv, Ctx } from "./env";
 
 /**
  * Crumb Dispatch live updates (milestone step 5). The apps/dispatch-live Worker keeps one Durable
@@ -127,14 +127,24 @@ export type DriversOf = (taskIds: string[], since: Date) => Promise<string[]>;
  * error (so its transaction committed) publishes to each branch's topic. Publishing never fails
  * the change: a listener that missed it catches up with `?since=` or reloads on "reset".
  */
-export function liveChanges(live: LiveUpdates | undefined, driversOf?: DriversOf): MiddlewareHandler<AppEnv> {
+export function liveChanges(live: LiveUpdates | undefined, driversOf?: DriversOf, afterChange?: AfterChange): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
-    if (!live || c.req.method === "GET") return next();
+    if ((!live && !afterChange) || c.req.method === "GET") return next();
     const s: Scope = { branches: new Set(), tasks: new Map(), events: [], locations: new Map(), drivers: new Set() };
     const started = new Date();
     await scope.run(s, next);
     if (c.res.status >= 400) return;
     const changed = changedTasks(s);
+    // Customer pushes read the database now (the connection closes with the response); their sends run on.
+    let pushes: Promise<void> | null = null;
+    if (afterChange && changed.length) {
+      try {
+        pushes = (await afterChange(changed)).sends;
+      } catch (e) {
+        console.error(`Working out customer pushes failed: ${(e as Error).message}`);
+      }
+    }
+    if (!live) return pushes ? keepRunning(c, pushes) : undefined;
     if (driversOf && changed.length) {
       try {
         for (const id of await driversOf(changed, started)) s.drivers.add(id);
@@ -142,16 +152,25 @@ export function liveChanges(live: LiveUpdates | undefined, driversOf?: DriversOf
         console.error(`Finding drivers to tell failed: ${(e as Error).message}`);
       }
     }
-    const work = Promise.all(
-      [...messagesFor(s)].map(([topic, messages]) => live.publish(topic, messages).catch((e) => console.error(`Live update to ${topic} failed: ${(e as Error).message}`))),
-    );
-    let ctx: { waitUntil(p: Promise<unknown>): void } | undefined;
-    try {
-      ctx = c.executionCtx;
-    } catch {
-      // Not on Workers (local dev, tests): wait for it instead.
-    }
-    if (ctx) ctx.waitUntil(work);
-    else await work;
+    const work = Promise.all([
+      ...[...messagesFor(s)].map(([topic, messages]) => live.publish(topic, messages).catch((e) => console.error(`Live update to ${topic} failed: ${(e as Error).message}`))),
+      ...(pushes ? [pushes] : []),
+    ]);
+    await keepRunning(c, work);
   };
+}
+
+/** Called with the orders a committed change touched; returns the sends still running. */
+export type AfterChange = (taskIds: string[]) => Promise<{ sends: Promise<void> }>;
+
+/** On Workers the work goes on after the response (waitUntil); elsewhere (local dev, tests) it's awaited. */
+async function keepRunning(c: Ctx, work: Promise<unknown>) {
+  let ctx: { waitUntil(p: Promise<unknown>): void } | undefined;
+  try {
+    ctx = c.executionCtx;
+  } catch {
+    // Not on Workers.
+  }
+  if (ctx) ctx.waitUntil(work);
+  else await work;
 }

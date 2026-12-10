@@ -7,6 +7,7 @@ import { formatMoney } from "@menu/core";
 import { placeOrder, quoteOrder, type GuestOrderBody, type Quote } from "../src/api";
 import { useI18n } from "../src/i18n";
 import { useReady, type SavedAddress } from "../src/store";
+import { followOrder } from "../src/push";
 import { colors } from "../src/theme";
 import { Back, Body, Button, Field, Heading, Row, Strong, ui } from "../src/ui";
 
@@ -109,6 +110,9 @@ export default function CheckoutScreen() {
       trackToken: r.data.trackToken ?? null,
     });
     store.clear();
+    // Ask for notifications now (the guest just ordered, so the reason is plain) and start the live banner.
+    if (r.data.trackToken)
+      void followOrder(r.data.trackToken, { number: r.data.number, status: "confirmed", title: t.status.confirmed, body: `${t.number} ${r.data.number}`, step: 0, steps: 5, etaEarliest: null, etaLatest: null, driver: null, pin: null, rtl: lang === "ar" }, lang);
     router.dismissAll();
     router.replace({ pathname: "/done", params: { number: r.data.number, total: String(r.data.total), channel } });
   };

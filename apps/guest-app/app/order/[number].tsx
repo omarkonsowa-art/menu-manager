@@ -8,6 +8,8 @@ import { Grain, LiveDot, Pop, Progress, Rise, Shimmer } from "../../src/motion";
 import { useStore, type PastOrder } from "../../src/store";
 import { colors, radius } from "../../src/theme";
 import { useTracking } from "../../src/tracking";
+import { updateLive } from "../../src/push";
+import { livePropsFrom } from "../../src/live/props";
 import { Back, Body, Button, Heading, Strong, ui } from "../../src/ui";
 
 /** Notices the guest should act on, shown louder than the rest. */
@@ -24,7 +26,11 @@ export default function OrderScreen() {
   const { number } = useLocalSearchParams<{ number: string }>();
   const store = useStore();
   const order = store.orders.find((o) => o.number === number);
-  const live = useTracking(order?.trackToken, (t) => store.noteStatus(t.order.number, t.status));
+  const { t: words, lang: language } = useI18n();
+  const live = useTracking(order?.trackToken, (v) => {
+    store.noteStatus(v.order.number, v.status);
+    void updateLive(livePropsFrom(v, words, language));
+  });
   const { t, lang, rtl, font } = useI18n();
   const insets = useSafeAreaInsets();
 

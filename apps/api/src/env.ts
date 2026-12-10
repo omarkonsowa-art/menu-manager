@@ -11,6 +11,7 @@ import type { UsageSources } from "./ops-usage";
 import type { DispatchMaps } from "./dispatch-maps";
 import type { LiveUpdates } from "./live";
 import type { SignInConfig } from "./customer-auth";
+import type { PushSender } from "./customer-push";
 
 export interface ApiDeps {
   db: Db;
@@ -37,6 +38,8 @@ export interface ApiDeps {
   trackBaseUrl?: string;
   /** Crumb Dispatch live updates (apps/dispatch-live). Missing: nothing is pushed and sockets answer 503. */
   live?: LiveUpdates;
+  /** Push notifications and Live Activities for guests following an order (customer-push.ts). Missing: none are sent. */
+  push?: PushSender;
   /** Delivery fee and area for online orders. Missing: delivery zones decide (zonesQuoter); tests pass their own. */
   deliveryQuoter?: DeliveryQuoter;
   /**

@@ -407,6 +407,31 @@ export const dispatchTrackingLinks = dispatch.table(
 );
 
 /**
+ * Where to tell a customer their order moved: the guest app's push address (Expo) and, on iOS, the
+ * order's Live Activity (APNs). Registered with the tracking token, so no account is needed. Only
+ * a change of the customer-facing status is sent; last_status keeps the one sent last.
+ */
+export const dispatchCustomerPush = dispatch.table(
+  "customer_push",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    deliveryTaskId: text("delivery_task_id").notNull().references(() => dispatchDeliveryTasks.id, { onDelete: "cascade" }),
+    /** expo: an ExponentPushToken; live_activity: an APNs Live Activity push token (hex). */
+    kind: text("kind").$type<"expo" | "live_activity">().notNull(),
+    platform: text("platform").$type<"ios" | "android">().notNull(),
+    token: text("token").notNull(),
+    lang: text("lang").$type<"ar" | "en">().notNull().default("ar"),
+    lastStatus: text("last_status"),
+    /** Set once the push service says the address is gone; nothing more is sent to it. */
+    disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("customer_push_task_token").on(t.deliveryTaskId, t.kind, t.token)],
+);
+
+/**
  * Every drop-off point a customer sent from the tracking page (Customer PRD sections 24 to 26). A
  * small move applies at once; a bigger one waits for a dispatcher, who approves or rejects it. A
  * newer pending one replaces the older. Kept as the history of the change.

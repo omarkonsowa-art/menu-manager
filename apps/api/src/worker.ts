@@ -13,6 +13,7 @@ import { usageSourcesFromEnv } from "./ops-usage";
 import { mapsFromEnv } from "./dispatch-maps";
 import { stagingFlagOn, testModeOn } from "./dispatch-test-data";
 import { liveUpdatesFrom } from "./live";
+import { pushConfigFromEnv, pushSender } from "./customer-push";
 import { runUptimeCheck, UPTIME_EVERY_MINUTES } from "./uptime";
 import type { MenuStore } from "./store";
 
@@ -22,6 +23,9 @@ import type { MenuStore } from "./store";
  * so each request opens a cheap client and closes it when the response is done.
  * Secrets (RESEND_API_KEY, ANTHROPIC_API_KEY, OPS_TOKEN, INTERNAL_TOKEN, MAPBOX_TOKEN,
  * MAPBOX_PUBLIC_TOKEN, GOOGLE_MAPS_API_KEY, and the optional CF_ANALYTICS_TOKEN and NEON_API_KEY read by the cost page) are set with `wrangler secret put`, never in the file.
+ * Guest app pushes (customer-push.ts): optional EXPO_ACCESS_TOKEN; for iOS Live Activities APNS_TEAM_ID,
+ * APNS_KEY_ID and APNS_PRIVATE_KEY (the .p8 text), with APNS_BUNDLE_ID (default com.mabroom.guest) and
+ * APNS_ENV=sandbox for development builds.
  */
 export interface Env {
   HYPERDRIVE: Hyperdrive;
@@ -85,6 +89,7 @@ export default {
         usage: usageSourcesFromEnv(strings(env)),
         maps: mapsFromEnv(strings(env)),
         live: env.DISPATCH_LIVE ? liveUpdatesFrom(env.DISPATCH_LIVE) : undefined,
+        push: pushSender(pushConfigFromEnv(strings(env))),
         dispatchTestMode: testModeOn(env),
         publishFailureTest: stagingFlagOn(env.PUBLISH_FAILURE_TEST, env.APP_BASE_URL),
         // No SMS/WhatsApp provider yet (it costs money; Omar picks one first), so only staging test mode.

@@ -19,6 +19,7 @@ import { snapshotTravel } from "../dispatch-travel";
 import { assertPhoneFree, chosenPin, issueDriverPin, normalizePhone } from "../dispatch-driver";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { liveChanges, noteBranches, noteDrivers, noteLocation, noteTasks } from "../live";
+import { customerPushAfter } from "../customer-push";
 import { driversOfTasks } from "../dispatch-driver-run";
 import { driverTasksOnTheWay } from "../dispatch-track";
 
@@ -42,7 +43,7 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
 
   /** After each change, tell the branches it touched (live updates). */
   // Drivers whose committed orders a change touched hear about it on their own topic.
-  app.use("/dispatch/*", liveChanges(deps.live, (taskIds, since) => driversOfTasks(db, taskIds, since)));
+  app.use("/dispatch/*", liveChanges(deps.live, (taskIds, since) => driversOfTasks(db, taskIds, since), customerPushAfter(db, deps.push)));
 
   /** Service errors carry an HTTP status (400, 404, 409, 422); anything else is a bug and stays a 500. */
   const service = async <T>(fn: () => Promise<T>): Promise<T> => {

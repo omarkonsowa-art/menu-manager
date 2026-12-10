@@ -13,6 +13,7 @@ import { driverTasksOnTheWay } from "../dispatch-track";
 import { DRIVER_COOKIE, driverHome, driverSignIn, endDriverSession, issueDriverPin, resolveDriverSession, revokeDriverSessions, type DriverRow } from "../dispatch-driver";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { liveChanges, noteBranches, noteLocation, noteTasks } from "../live";
+import { customerPushAfter } from "../customer-push";
 
 const { dispatchShifts } = schema;
 
@@ -80,7 +81,7 @@ export function registerDriverRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   /* ----- driver side ----- */
 
   // What a driver does reaches the dispatcher console live, like a dispatcher's own changes.
-  app.use("/driver/*", liveChanges(deps.live));
+  app.use("/driver/*", liveChanges(deps.live, undefined, customerPushAfter(deps.db, deps.push)));
 
   app.post("/driver/auth/login", async (c) => {
     const b = await body<{ phone: string; pin: string }>(c);
