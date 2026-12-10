@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { priceAt, reconcileLine, sameLine, unitPrice, type MenuSnapshot, type OrderLine } from "@menu/core";
-import { fetchBranches, fetchMenu, type BrandBranches, type PublicBranch } from "./api";
+import { FINAL, fetchBranches, fetchMenu, type BrandBranches, type PublicBranch, type TrackStatus } from "./api";
 
 /** A delivery address saved on this phone. The pin decides the branch and the fee (delivery zones). */
 export interface SavedAddress {
@@ -28,6 +28,10 @@ export interface PastOrder {
   lines: OrderLine[];
   /** Dish names at the time, so history reads well even after the menu changes. */
   names: { en: string; ar: string }[];
+  /** Live tracking key (delivery orders, when the branch runs Dispatch). */
+  trackToken?: string | null;
+  /** The last status seen while tracking, so Home drops an order once it's delivered. */
+  status?: TrackStatus;
 }
 
 /** What "Start an order" settled: delivery to a saved address, or pickup from a branch. */
@@ -48,6 +52,7 @@ interface Store {
   saveAddress: (a: SavedAddress) => void;
   orders: PastOrder[];
   recordOrder: (o: PastOrder) => void;
+  noteStatus: (number: string, status: TrackStatus) => void;
   lines: OrderLine[];
   add: (line: OrderLine) => void;
   setQty: (index: number, qty: number) => void;
@@ -80,7 +85,11 @@ export const priceLines = (snap: MenuSnapshot, lines: OrderLine[], at = new Date
 };
 
 /** An order still worth showing on Home: placed in the last 90 minutes (until tracking tells us it's delivered). */
-export const isActive = (o: PastOrder, now = Date.now()) => now - Date.parse(o.placedAt) < 90 * 60_000;
+/** On Home while it can still change: until a tracked order ends (6 h at most), else 90 minutes. */
+export const isActive = (o: PastOrder, now = Date.now()) => {
+  if (o.status && FINAL.includes(o.status)) return false;
+  return now - Date.parse(o.placedAt) < (o.trackToken ? 6 * 60 : 90) * 60_000;
+};
 
 /**
  * Everything the app keeps: the brand's branches, the order mode, saved addresses, orders placed
@@ -157,6 +166,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const noteStatus = useCallback((number: string, status: TrackStatus) => {
+    setOrders((cur) => {
+      if (!cur.some((o) => o.number === number && o.status !== status)) return cur;
+      const next = cur.map((o) => (o.number === number ? { ...o, status } : o));
+      void AsyncStorage.setItem(KEYS.orders, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
   const add = useCallback((line: OrderLine) => {
     setLinesState((cur) => {
       const i = cur.findIndex((l) => sameLine(l, line));
@@ -183,6 +201,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       saveAddress,
       orders,
       recordOrder,
+      noteStatus,
       lines,
       add,
       setQty,
@@ -191,7 +210,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       count: lines.reduce((n, l) => n + l.qty, 0),
       subtotal,
     };
-  }, [brand, brandError, reloadBrand, menu, openMenu, mode, setMode, addresses, saveAddress, orders, recordOrder, lines, add, setQty]);
+  }, [brand, brandError, reloadBrand, menu, openMenu, mode, setMode, addresses, saveAddress, orders, recordOrder, noteStatus, lines, add, setQty]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

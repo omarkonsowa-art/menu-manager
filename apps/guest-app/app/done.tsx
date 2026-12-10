@@ -7,7 +7,7 @@ import { useReady } from "../src/store";
 import { colors, radius } from "../src/theme";
 import { Body, Button } from "../src/ui";
 
-/** After ordering: the number to quote on the phone, and how to pay. Tracking arrives with the next PR. */
+/** After ordering: the number to quote on the phone, how to pay, and the way to follow it live. */
 export default function DoneScreen() {
   const { number, total, channel } = useLocalSearchParams<{ number: string; total: string; channel: string }>();
   const store = useReady();
@@ -26,7 +26,10 @@ export default function DoneScreen() {
         <Body style={styles.center}>{channel === "pickup" ? t.paidPickup(amount) : t.paidCash(amount)}</Body>
         <Body style={[styles.center, styles.muted]}>{t.willCall}</Body>
       </View>
-      <Button label={t.newOrder} onPress={() => router.replace("/")} style={styles.button} />
+      <View style={styles.button}>
+        <Button label={t.trackMyOrder} onPress={() => router.replace({ pathname: "/order/[number]", params: { number } })} />
+        <Button label={t.newOrder} onPress={() => router.replace("/")} kind="plain" />
+      </View>
     </View>
   );
 }
@@ -41,5 +44,5 @@ const styles = StyleSheet.create({
   info: { backgroundColor: colors.cream, borderRadius: radius.card, padding: 18, gap: 8 },
   center: { textAlign: "center" },
   muted: { color: colors.muted },
-  button: { marginTop: "auto" },
+  button: { marginTop: "auto", gap: 10 },
 });

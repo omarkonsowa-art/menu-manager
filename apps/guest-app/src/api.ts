@@ -80,6 +80,8 @@ export interface Placed {
   deliveryFee: number;
   total: number;
   placedAt: string;
+  /** Opens GET /api/track/:token: delivery orders once the branch runs Dispatch. Older servers leave it out. */
+  trackToken?: string | null;
 }
 
 /** Problems come back in the guest's language; null means no connection or no message. */
@@ -99,3 +101,31 @@ async function post<T>(path: string, body: unknown): Promise<Posted<T>> {
 /** Through the guest worker, like the web checkout: it checks the branch takes orders and limits each connection. */
 export const quoteOrder = (token: string, body: GuestOrderBody) => post<Quote>(`/m/${encodeURIComponent(token)}/order/quote`, body);
 export const placeOrder = (token: string, body: GuestOrderBody) => post<Placed>(`/m/${encodeURIComponent(token)}/order`, body);
+
+/* ----- live tracking: GET /api/track/:token, mirrors TrackingView in apps/api/src/dispatch-track.ts ----- */
+
+export type TrackStatus = "confirmed" | "preparing" | "ready" | "driver_assigned" | "on_the_way" | "arriving" | "arrived" | "delivered" | "failed" | "cancelled";
+export type TrackNotice = "delayed" | "driver_trying_to_reach_you" | "driver_cant_find_you" | "unexpected_delay" | "other_delivery_first" | "location_unavailable" | "confirming_location" | "share_location" | "coming";
+
+export interface Tracking {
+  brand: { currency: string };
+  branch: { name: { en: string; ar: string }; phone: string | null; whatsapp: string | null };
+  order: { number: string; placedAt: string; items: { name: string; quantity: number; options: string[] }[]; total: number; payment: { kind: "paid" | "cash" | "card"; amountDue: number } | null };
+  status: TrackStatus;
+  step: number;
+  timeline: TrackStatus[];
+  notices: TrackNotice[];
+  eta: { earliest: string; latest: string } | null;
+  deliveredAt: string | null;
+  driver: { firstName: string | null; vehicle: "motorbike" | "car" | "bicycle" | "on_foot"; phone: string | null } | null;
+  pin: string | null;
+  updatedAt: string;
+}
+
+/** The order's end states: nothing more will change. */
+export const FINAL: readonly TrackStatus[] = ["delivered", "failed", "cancelled"];
+
+export const fetchTracking = (token: string, reload: boolean) => getJson<Tracking>(`${config.apiBaseUrl}/track/${encodeURIComponent(token)}${reload ? "?reload=1" : ""}`);
+
+/** The WebSocket that says { type: "changed" } whenever the order moves. */
+export const trackingSocketUrl = (token: string) => `${config.apiBaseUrl.replace(/^http/, "ws")}/track/${encodeURIComponent(token)}/live`;

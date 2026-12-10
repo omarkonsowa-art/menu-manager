@@ -5,7 +5,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { bannersAt, formatMoney, type BrandDesign } from "@menu/core";
 import { absolute, fetchMenu } from "../src/api";
 import { useI18n } from "../src/i18n";
-import { Grain, Rise } from "../src/motion";
+import { Grain, LiveDot, Pop, Rise } from "../src/motion";
+import { useTracking } from "../src/tracking";
 import { isActive, useStore, type PastOrder } from "../src/store";
 import { colors, radius } from "../src/theme";
 import { Body, Button, Heading, Strong, ui } from "../src/ui";
@@ -47,14 +48,7 @@ export default function HomeScreen() {
         <View style={styles.body}>
           {active.map((o, i) => (
             <Rise key={o.number} delay={60 * i}>
-              <View style={[ui.card, styles.active]}>
-                <View style={styles.rowBetween}>
-                  <Text style={[styles.tag, { fontFamily: font.bodyBold }]}>{t.activeTag}</Text>
-                  <Body style={styles.muted}>{new Date(o.placedAt).toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-GB", { hour: "numeric", minute: "2-digit" })}</Body>
-                </View>
-                <Heading style={styles.activeTitle}>{t.activeLine(o.number)}</Heading>
-                <Body style={styles.muted}>{t.activeSub}</Body>
-              </View>
+              <ActiveCard order={o} />
             </Rise>
           ))}
 
@@ -148,6 +142,33 @@ function PersonIcon() {
   );
 }
 
+/** An order still under way: its live status when it has a tracking link. Tap to follow it. */
+function ActiveCard({ order: o }: { order: PastOrder }) {
+  const store = useStore();
+  const { t, lang, font } = useI18n();
+  const live = useTracking(o.trackToken, (d) => store.noteStatus(d.order.number, d.status));
+  const status = live.kind === "ready" ? live.data.status : null;
+  return (
+    <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/order/[number]", params: { number: o.number } })} style={({ pressed }) => [ui.card, styles.active, pressed && ui.pressed]}>
+      <View style={styles.rowBetween}>
+        <View style={styles.tagRow}>
+          {status && <LiveDot color={colors.forest} />}
+          <Text style={[styles.tag, { fontFamily: font.bodyBold }]}>{t.activeTag}</Text>
+        </View>
+        <Body style={styles.muted}>{new Date(o.placedAt).toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-GB", { hour: "numeric", minute: "2-digit" })}</Body>
+      </View>
+      {status ? (
+        <Pop value={status}>
+          <Heading style={styles.activeTitle}>{t.status[status]}</Heading>
+        </Pop>
+      ) : (
+        <Heading style={styles.activeTitle}>{t.activeLine(o.number)}</Heading>
+      )}
+      <Body style={styles.muted}>{o.trackToken ? `${o.number} · ${t.tapToTrack}` : t.activeSub}</Body>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   header: { backgroundColor: colors.forest, paddingHorizontal: 20, paddingBottom: 24, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: "hidden", gap: 8 },
@@ -159,6 +180,7 @@ const styles = StyleSheet.create({
   body: { padding: 20, gap: 18 },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
   active: { gap: 6 },
+  tagRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   activeTitle: { fontSize: 22 },
   tag: { backgroundColor: colors.sunshine, color: colors.ink, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3, overflow: "hidden", fontSize: 12 },
   muted: { color: colors.muted, fontSize: 13 },

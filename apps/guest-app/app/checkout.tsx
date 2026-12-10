@@ -106,6 +106,7 @@ export default function CheckoutScreen() {
       currency: snap.brand.currency,
       lines,
       names: lines.map((l) => snap.products[l.pid]?.name ?? { en: "", ar: "" }),
+      trackToken: r.data.trackToken ?? null,
     });
     store.clear();
     router.dismissAll();
