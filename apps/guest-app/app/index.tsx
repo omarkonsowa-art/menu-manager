@@ -7,6 +7,8 @@ import { absolute, fetchMenu } from "../src/api";
 import { useI18n } from "../src/i18n";
 import { Grain, LiveDot, Pop, Rise, useReducedMotion } from "../src/motion";
 import { useTracking } from "../src/tracking";
+import { updateLive } from "../src/push";
+import { livePropsFrom } from "../src/live/props";
 import { isActive, useStore, type PastOrder } from "../src/store";
 import { colors, radius } from "../src/theme";
 import { Body, Button, Heading, Strong, ui } from "../src/ui";
@@ -199,7 +201,10 @@ function PersonIcon() {
 function ActiveCard({ order: o }: { order: PastOrder }) {
   const store = useStore();
   const { t, lang, font } = useI18n();
-  const live = useTracking(o.trackToken, (d) => store.noteStatus(d.order.number, d.status));
+  const live = useTracking(o.trackToken, (d) => {
+    store.noteStatus(d.order.number, d.status);
+    void updateLive(livePropsFrom(d, t, lang));
+  });
   const status = live.kind === "ready" ? live.data.status : null;
   return (
     <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/order/[number]", params: { number: o.number } })} style={({ pressed }) => [ui.card, styles.active, pressed && ui.pressed]}>

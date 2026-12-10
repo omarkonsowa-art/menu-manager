@@ -17,7 +17,11 @@
     },
     "android": {
       "package": "com.mabroom.guest",
-      "edgeToEdgeEnabled": true
+      "edgeToEdgeEnabled": true,
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.POST_PROMOTED_NOTIFICATIONS"
+      ]
     },
     "web": {
       "output": "single"
@@ -36,6 +40,21 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Mabroom uses your location to find the branch that delivers to you and to guide the rider."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#F96015",
+          "defaultChannel": "order-live"
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "enablePushNotifications": true,
+          "frequentUpdates": true,
+          "groupIdentifier": "group.com.mabroom.guest"
         }
       ]
     ],
