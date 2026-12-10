@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "Mabroom",
+    "slug": "mabroom",
+    "owner": "okonsowa",
+    "scheme": "mabroom",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F3E8CC",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.mabroom.guest"
+    },
+    "android": {
+      "package": "com.mabroom.guest",
+      "edgeToEdgeEnabled": true
+    },
+    "web": { "output": "single" },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-localization",
+      ["expo-splash-screen", { "backgroundColor": "#18542A" }]
+    ],
+    "experiments": { "typedRoutes": true },
+    "extra": {
+      "brandSlug": "mabroom",
+      "guestBaseUrl": "https://menu-test.crumblabs.app",
+      "apiBaseUrl": "https://admin-test.crumblabs.app/api"
+    }
+  }
+}
