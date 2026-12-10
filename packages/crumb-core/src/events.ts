@@ -39,7 +39,7 @@ export const EVENT_TYPES = [
 
 export type EventType = (typeof EVENT_TYPES)[number];
 
-export const MODULES = ["core", "menu", "dispatch", "pack", "pos", "stock", "kitchen", "care", "service", "reputation", "control", "intelligence"] as const;
+export const MODULES = ["core", "menu", "dispatch", "pack", "pos", "stock", "kitchen", "care", "service", "reputation", "control", "intelligence", "loyalty"] as const;
 export type CrumbModule = (typeof MODULES)[number];
 
 export interface Actor {

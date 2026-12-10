@@ -46,6 +46,7 @@ import { registerMediaRoutes } from "./routes/media";
 import { registerBrandKitRoutes } from "./routes/brand-kit";
 import { registerCatalogRoutes, internalRef } from "./routes/catalog";
 import { registerCustomerRoutes } from "./routes/customers";
+import { registerLoyaltyRoutes } from "./routes/loyalty";
 import { registerDispatchRoutes } from "./routes/dispatch";
 import { registerOrderRoutes } from "./routes/orders";
 import { registerPublicOrderRoutes } from "./routes/public-orders";
@@ -160,6 +161,7 @@ export function createApi(deps: ApiDeps) {
   registerBrandKitRoutes(app, deps);
   registerCatalogRoutes(app, deps);
   registerCustomerRoutes(app, deps);
+  registerLoyaltyRoutes(app, deps);
   registerDispatchRoutes(app, deps);
   registerOrderRoutes(app, deps);
   registerPublicOrderRoutes(app, deps);

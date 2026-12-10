@@ -70,6 +70,8 @@ export const CAPABILITIES = {
   "dispatch.cod.limit": "Change drivers' cash-on-delivery limits",
   "dispatch.cod.close": "Close cash-on-delivery discrepancies",
   "dispatch.fleet.multi_branch": "See and use the fleet across branches",
+  // Crumb Loyalty (offered only to organizations that have it)
+  "loyalty.manage": "Set up guest points: earn rate, streaks, rewards and expiry",
   // Orders (Crumb Core)
   "orders.take": "Take phone and WhatsApp orders, and change or cancel them",
 } as const;

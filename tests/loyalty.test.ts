@@ -7,8 +7,8 @@ import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
 import { ingestOrder, type OrderInput } from "../apps/api/src/orders";
-import { balanceOf, expiryOf, localDay, multiplierPct, pointsFor } from "../apps/api/src/loyalty";
-import { seedAccounts, seedSeekhMashwy } from "../scripts/seed";
+import { balanceOf, expiryOf, localDay, multiplierPct, pointsFor, streakNow } from "../apps/api/src/loyalty";
+import { client, seedAccounts, seedSeekhMashwy } from "../scripts/seed";
 import { memoryStore } from "./helpers";
 
 /** Crumb Loyalty: points earned on delivered or completed orders, given back on cancellation. */
@@ -23,7 +23,7 @@ const pos = { kind: "integration" as const, id: "foodics" };
 beforeAll(async () => {
   dbHandle = await createLocalDb();
   const mailer = new MemoryMailer();
-  api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
+  api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", signIn: { testMode: true } });
   accounts = await seedAccounts(api, dbHandle.db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
   await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
@@ -152,5 +152,54 @@ describe("earning on orders", () => {
   it("skips orders without a phone number", async () => {
     const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, order({ channel: "pickup", address: null, customer: null, state: "completed" }), pos);
     expect(await entries(orderId)).toHaveLength(0);
+  });
+});
+
+describe("streak shown to the guest", () => {
+  const p = { streakStepPct: 10, streakMaxPct: 150 };
+  it("keeps a streak alive through today and offers the next step", () => {
+    expect(streakNow(p, { day: "2026-12-10", streakDays: 3 }, "2026-12-10")).toEqual({ days: 3, today: true, nextMultiplierPct: 120 });
+    expect(streakNow(p, { day: "2026-12-09", streakDays: 3 }, "2026-12-10")).toEqual({ days: 3, today: false, nextMultiplierPct: 130 });
+    expect(streakNow(p, { day: "2026-12-08", streakDays: 3 }, "2026-12-10")).toEqual({ days: 0, today: false, nextMultiplierPct: 100 });
+    expect(streakNow(p, null, "2026-12-10")).toEqual({ days: 0, today: false, nextMultiplierPct: 100 });
+  });
+});
+
+describe("loyalty API", () => {
+  const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status: number }) => e.status);
+
+  it("lets Owners set the program once the organization has Crumb Loyalty", async () => {
+    expect(await status(accounts.owner("GET", "/loyalty/program"))).toBe(403);
+    await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/loyalty`, { active: true });
+    const rules = await accounts.owner<Record<string, unknown>>("GET", "/loyalty/program");
+    expect(rules).toMatchObject({ enabled: true, earnRateMilli: 7493 }); // set directly earlier in this file
+    const after = await accounts.owner<Record<string, unknown>>("PUT", "/loyalty/program", { streakStepPct: 20, streakMaxPct: 200, expiryMonths: null });
+    expect(after).toMatchObject({ enabled: true, earnRateMilli: 7493, streakStepPct: 20, streakMaxPct: 200, expiryMonths: null });
+    expect(await status(accounts.owner("PUT", "/loyalty/program", { earnRateMilli: 7.493 }))).toBe(400);
+    expect(await status(accounts.owner("PUT", "/loyalty/program", { streakMaxPct: 90 }))).toBe(400);
+    const logged = await dbHandle.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "loyalty.program"));
+    expect(logged).toHaveLength(1);
+    await accounts.owner("PUT", "/loyalty/program", { streakStepPct: 10, streakMaxPct: 150, expiryMonths: 12 });
+  });
+
+  it("shows staff a guest's points with order numbers", async () => {
+    const { orderId } = await ingestOrder(dbHandle.db, accounts.orgId, order({ channel: "pickup", address: null, state: "completed", customer: { name: "Laila", phone: "01117776655" } }), pos);
+    const customerId = await customerOf(orderId);
+    const points = await accounts.owner<{ balance: number; worth: number; entries: { kind: string; points: number; orderRef: string }[] }>("GET", `/customers/${customerId}/points`);
+    expect(points.balance).toBe(865);
+    expect(points.worth).toBe(0); // under the 1000-point minimum
+    expect(points.entries).toEqual([expect.objectContaining({ kind: "earn", points: 865, orderRef: expect.stringMatching(/^LOY-/) })]);
+    expect(await status(accounts.owner("GET", "/customers/cus_nope/points"))).toBe(404);
+  });
+
+  it("gives a signed-in guest their own points, and nobody else's", async () => {
+    const guest = client(api);
+    const base = "/public/brands/seekh-mashwy";
+    expect(await status(guest("GET", `${base}/me/points`))).toBe(401);
+    const start = await guest<{ testCode: string }>("POST", `${base}/sign-in`, { phone: "01117776655" });
+    const { token } = await guest<{ token: string }>("POST", `${base}/sign-in/verify`, { phone: "01117776655", code: start.testCode });
+    const mine = await client(api, token)<{ enabled: boolean; balance: number; streak: { days: number }; rules: { earnRateMilli: number }; entries: unknown[] }>("GET", `${base}/me/points`);
+    expect(mine).toMatchObject({ enabled: true, balance: 865, rules: { earnRateMilli: 7493 } });
+    expect(mine.entries).toHaveLength(1);
   });
 });
