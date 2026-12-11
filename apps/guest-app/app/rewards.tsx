@@ -7,7 +7,7 @@ import { count, isOn, textOn, times, useLoyalty } from "../src/loyalty";
 import { LoyaltyCard } from "../src/LoyaltyCard";
 import { Rise } from "../src/motion";
 import { colors, radius } from "../src/theme";
-import { Back, Body, Heading, Strong, ui } from "../src/ui";
+import { Back, Body, Heading, Strong } from "../src/ui";
 
 /**
  * Rewards, from the card on Home: the card again, the streak (best run, freezes), tokens about to
@@ -29,7 +29,7 @@ export default function RewardsScreen() {
 
         {on && (
           <>
-            <View style={[ui.card, styles.facts]}>
+            <View style={styles.facts}>
               <Fact label={t.bestStreak} value={t.days(on.streak.longest)} />
               <Fact label={t.freezes} value={count(on.streak.freezesLeft)} />
               {on.tokens.pendingMinor > 0 && <Fact label={t.pending} value={money(on.tokens.pendingMinor)} />}
@@ -37,9 +37,9 @@ export default function RewardsScreen() {
             </View>
 
             <Heading style={styles.title}>{t.ranks}</Heading>
-            <View style={[ui.card, styles.ranks]}>
+            <View style={styles.ranks}>
               {on.ranks.map((r) => (
-                <View key={r.key} style={[styles.rankRow, r.key === on.rank.key && styles.rankNow]}>
+                <View key={r.key} style={[styles.line, styles.rankRow, r.key === on.rank.key && styles.rankNow]}>
                   <Strong style={[styles.rankChip, { backgroundColor: r.color, color: textOn(r.color) }]}>{r.name[lang]}</Strong>
                   <Body style={styles.muted}>{t.fromLevel(r.fromLevel)}</Body>
                 </View>
@@ -47,7 +47,7 @@ export default function RewardsScreen() {
             </View>
 
             <Heading style={styles.title}>{t.howItWorks}</Heading>
-            <View style={[ui.card, styles.facts]}>
+            <View style={styles.how}>
               <Body>{t.howXp(money(100))}</Body>
               {on.tokens.milestoneMinor !== null && on.tokens.nextDropTokens !== null ? (
                 <Body>{t.howDrops(String(on.rewardRateBp / 100), count(on.tokens.nextDropTokens), money(on.tokens.milestoneMinor))}</Body>
@@ -74,7 +74,7 @@ export default function RewardsScreen() {
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <View style={styles.fact}>
+    <View style={[styles.line, styles.fact]}>
       <Body style={{ flex: 1 }}>{label}</Body>
       <Strong style={styles.num}>{value}</Strong>
     </View>
@@ -85,7 +85,7 @@ function HistoryRow({ h, when }: { h: Loyalty["history"][number]; when: string }
   const { t } = useI18n();
   const detail = [when, h.multiplierPct > 100 ? t.streakBonus(times(h.multiplierPct)) : null, h.reversed ? t.cancelled : null].filter(Boolean).join(" · ");
   return (
-    <View style={[ui.card, styles.entry, h.reversed && styles.reversed]}>
+    <View style={[styles.line, styles.entry, h.reversed && styles.reversed]}>
       <View style={{ flex: 1, gap: 2 }}>
         <Strong numberOfLines={1}>{t.orderRef(h.orderRef ?? "")}</Strong>
         <Body style={styles.muted}>{detail}</Body>
@@ -103,12 +103,15 @@ const styles = StyleSheet.create({
   body: { paddingHorizontal: 20, gap: 12 },
   title: { fontSize: 22, marginTop: 10 },
   muted: { color: colors.muted, fontSize: 13 },
-  facts: { gap: 8 },
+  facts: { gap: 0 },
+  how: { gap: 8 },
+  /* Lists with hairlines, not a card per row (11 Dec). */
+  line: { paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
   fact: { flexDirection: "row", alignItems: "center", gap: 10 },
   num: { writingDirection: "ltr" },
-  ranks: { gap: 6 },
-  rankRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, padding: 6, borderRadius: 12 },
-  rankNow: { borderWidth: 2, borderColor: colors.ink },
+  ranks: { gap: 0 },
+  rankRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  rankNow: { backgroundColor: colors.card, paddingHorizontal: 8, borderRadius: 12, borderBottomWidth: 0 },
   rankChip: { fontSize: 14, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 3, overflow: "hidden" },
   entry: { flexDirection: "row", alignItems: "center", gap: 10 },
   reversed: { opacity: 0.6 },

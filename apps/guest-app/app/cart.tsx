@@ -8,7 +8,7 @@ import { placeOrder, quoteOrder, type GuestOrderBody, type Quote } from "../src/
 import { useI18n } from "../src/i18n";
 import { useSession } from "../src/session";
 import { useReady } from "../src/store";
-import { addressText, WhereCard } from "../src/where";
+import { addressText } from "../src/where";
 import { followOrder } from "../src/push";
 import { colors } from "../src/theme";
 import { Receipt } from "../src/receipt";
@@ -29,7 +29,6 @@ export default function OrderScreen() {
   const insets = useSafeAreaInsets();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [notes, setNotes] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoting, setQuoting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -63,12 +62,12 @@ export default function OrderScreen() {
       lang,
       channel,
       items: lines.map((l) => ({ itemId: l.pid, quantity: l.qty, optionIds: Object.values(l.sel).flat() })),
-      ...(forOrder ? { customer: { name: name.trim(), phone: phone.trim() }, notes: notes.trim() || null } : {}),
+      ...(forOrder ? { customer: { name: name.trim(), phone: phone.trim() }, notes: null } : {}),
       ...(channel === "delivery" && address
         ? { address: { text: addressText(address, { building: t.building, floor: t.floor, flat: t.flat }), area: null, lat: address.lat, lng: address.lng, notes: address.landmark || null } }
         : {}),
     }),
-    [lang, channel, lines, name, phone, notes, address, t],
+    [lang, channel, lines, name, phone, address, t],
   );
 
   const ask = useCallback(async () => {
@@ -161,15 +160,21 @@ export default function OrderScreen() {
             ...(channel === "delivery" ? [{ label: t.delivery, value: quoting ? "…" : fee == null ? "—" : fee === 0 ? t.free : money(fee) }] : []),
           ]}
           total={{ label: t.total, value: money(total) }}
+          where={{
+            heading: channel === "delivery" ? t.deliveringTo : t.pickupFrom,
+            name: channel === "delivery" ? (address?.label ?? t.needAddress) : branch.name[lang] || branch.name.en,
+            lines: channel === "delivery" && address ? [addressText(address, { building: t.building, floor: t.floor, flat: t.flat })] : [],
+            changeLabel: t.change,
+            onChange: () => router.push("/start"),
+          }}
           footer={`${channel === "pickup" ? t.cashPickup : t.cash} · ${t.receiptThanks}`}
         />
 
-        <WhereCard mode={mode} address={address} branch={branch} />
-
-        <Strong style={styles.section}>{t.you}</Strong>
-        <Field label={t.name} value={name} onChangeText={setName} autoComplete="name" textContentType="name" />
-        <Field label={t.phone} value={phone} onChangeText={setPhone} autoComplete="tel" textContentType="telephoneNumber" keyboardType="phone-pad" />
-        <Field label={t.notes} value={notes} onChangeText={setNotes} multiline />
+        {/* Just the receipt and where it goes (Omar, 11 Dec): name and phone come from the account.
+            A name field shows only if the account has none yet, since the branch needs one to call out. */}
+        {account && !account.name?.trim() && (
+          <Field label={t.name} value={name} onChangeText={setName} autoComplete="name" textContentType="name" />
+        )}
 
         {problem && <Body style={styles.warn}>{problem}</Body>}
         {/* At the end, so the guest scrolls past the whole order before placing it. */}

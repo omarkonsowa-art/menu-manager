@@ -18,7 +18,7 @@ export function Meter({ share, color, label }: { share: number; color: string; l
 }
 
 /**
- * Mabroom rewards on Home and Account: rank and level with XP to the next level, tokens with the
+ * Mabroom rewards on Home and Account, on the page rather than in a box (11 Dec design): rank and level with XP to the next level, tokens with the
  * spending toward the next drop, and the streak's multiplier. Opens the rewards screen. Before the
  * program is switched on (or offline on first open) it keeps the "coming soon" card.
  */
@@ -26,7 +26,7 @@ export function LoyaltyCard({ loyalty, link = true }: { loyalty: LoyaltyAnswer |
   const { t, lang } = useI18n();
   if (!isOn(loyalty)) {
     return (
-      <View style={[ui.card, styles.card]}>
+      <View style={styles.card}>
         <Heading style={styles.title}>{t.points}</Heading>
         <View style={styles.stamps}>
           {Array.from({ length: 7 }, (_, i) => (
@@ -85,9 +85,9 @@ export function LoyaltyCard({ loyalty, link = true }: { loyalty: LoyaltyAnswer |
     </>
   );
 
-  if (!link) return <View style={[ui.card, styles.card]}>{body}</View>;
+  if (!link) return <View style={styles.card}>{body}</View>;
   return (
-    <Pressable accessibilityRole="button" accessibilityHint={t.seeRewards} onPress={() => router.push("/rewards")} style={[ui.card, styles.card]}>
+    <Pressable accessibilityRole="button" accessibilityHint={t.seeRewards} onPress={() => router.push("/rewards")} style={({ pressed }) => [styles.card, pressed && ui.pressed]}>
       {body}
     </Pressable>
   );

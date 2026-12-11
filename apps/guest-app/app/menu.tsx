@@ -111,7 +111,7 @@ function DishCard({ p, currency, now, tz }: { p: SnapshotProduct; currency: stri
   const photo = absolute(p.photo ? photoSrc(p.photo) : p.imageUrl);
   const description = p.description[lang] || p.description.en;
   return (
-    <Pressable accessibilityRole="button" disabled={soldOut} onPress={() => router.push({ pathname: "/dish/[id]", params: { id: p.id } })} style={({ pressed }) => [styles.card, styles.dish, soldOut && styles.dim, pressed && styles.pressed]}>
+    <Pressable accessibilityRole="button" disabled={soldOut} onPress={() => router.push({ pathname: "/dish/[id]", params: { id: p.id } })} style={({ pressed }) => [styles.dish, soldOut && styles.dim, pressed && styles.pressedRow]}>
       <View style={styles.dishText}>
         <Body style={styles.dishName} numberOfLines={2}>{p.name[lang] || p.name.en}</Body>
         {!!description && <Body style={styles.dishDesc} numberOfLines={2}>{description}</Body>}
@@ -146,7 +146,7 @@ const styles = StyleSheet.create({
   logo: { width: 84, height: 44 },
   headerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   upper: { textTransform: "uppercase" },
-  list: { padding: 16, paddingBottom: 120, gap: 12 },
+  list: { padding: 16, paddingBottom: 120 },
   pressed: { transform: [{ scale: 0.99 }] },
   cartBar: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12 },
   chips: { gap: 8, paddingBottom: 4 },
@@ -154,10 +154,11 @@ const styles = StyleSheet.create({
   chipOn: { backgroundColor: colors.forest, borderColor: colors.forest },
   chipText: { color: colors.ink, fontSize: 14 },
   chipTextOn: { color: colors.cream },
-  heading: { marginTop: 16 },
+  heading: { marginTop: 24, marginBottom: 2 },
   note: { textAlign: "center", color: colors.muted, marginTop: 12 },
-  card: { backgroundColor: colors.card, borderRadius: radius.card, borderWidth: 2, borderColor: colors.ink, padding: 14 },
-  dish: { flexDirection: "row", gap: 12, minHeight: 112 },
+  /* A plain list, not cards (11 Dec): dishes are alike, so rows with a hairline scan faster and fit more on screen. */
+  dish: { flexDirection: "row", gap: 14, minHeight: 124, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.line },
+  pressedRow: { opacity: 0.7 },
   dim: { opacity: 0.6 },
   dishText: { flex: 1, gap: 4 },
   dishName: { fontSize: 17, fontWeight: "700" },
@@ -166,6 +167,6 @@ const styles = StyleSheet.create({
   price: { fontSize: 16, fontWeight: "700" },
   was: { color: colors.muted, textDecorationLine: "line-through", fontSize: 14 },
   soldOut: { color: colors.cream, backgroundColor: colors.tomato, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 2, overflow: "hidden", fontSize: 12, fontWeight: "700" },
-  photo: { width: 96, height: 96, borderRadius: 14, backgroundColor: colors.line },
+  photo: { width: 96, height: 96, borderRadius: 14, borderWidth: 2, borderColor: colors.ink, backgroundColor: colors.line },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 16 },
 });

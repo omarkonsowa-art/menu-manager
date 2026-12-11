@@ -74,7 +74,7 @@ export default function HomeScreen() {
           {last && (
             <Rise delay={260} style={styles.section}>
               <Heading style={styles.sectionTitle}>{t.again}</Heading>
-              <View style={[ui.card, styles.again]}>
+              <View style={styles.again}>
                 <View style={{ flex: 1, gap: 2 }}>
                   <Strong numberOfLines={2}>{last.names.map((n) => n[lang] || n.en).join(" · ")}</Strong>
                   <Body style={styles.muted}>{formatMoney(last.total, last.currency, lang)}</Body>
@@ -249,6 +249,6 @@ const styles = StyleSheet.create({
   dealSub: { fontSize: 14 },
   dealImg: { width: "42%" },
   dealBadge: { fontSize: 36, alignSelf: "center", paddingHorizontal: 16 },
-  again: { flexDirection: "row", alignItems: "center", gap: 12 },
+  again: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.line },
   againButton: { minHeight: 44, paddingHorizontal: 14 },
 });

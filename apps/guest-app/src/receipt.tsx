@@ -21,6 +21,15 @@ export interface ReceiptLine {
   onQty?: (n: number) => void;
 }
 
+/** Where the order goes, printed on the receipt like a delivery ticket, with a Change link. */
+export interface ReceiptWhere {
+  heading: string;
+  name: string;
+  lines: string[];
+  changeLabel: string;
+  onChange: () => void;
+}
+
 export interface ReceiptRow {
   label: string;
   value: string;
@@ -77,7 +86,7 @@ function Barcode() {
   );
 }
 
-export function Receipt({ title, subtitle, lines, rows, total, footer }: { title: string; subtitle: string[]; lines: ReceiptLine[]; rows: ReceiptRow[]; total: ReceiptRow; footer: string }) {
+export function Receipt({ title, subtitle, lines, rows, total, where, footer }: { title: string; subtitle: string[]; lines: ReceiptLine[]; rows: ReceiptRow[]; total: ReceiptRow; where?: ReceiptWhere; footer: string }) {
   const { lang, font, rtl } = useI18n();
   const type: TextStyle = { fontFamily: lang === "ar" ? font.body : MONO, color: INK };
   const bold: TextStyle = { fontFamily: lang === "ar" ? font.bodyBold : MONO, fontWeight: lang === "ar" ? undefined : "700", color: INK };
@@ -133,6 +142,25 @@ export function Receipt({ title, subtitle, lines, rows, total, footer }: { title
         <Rule double />
         <Leader {...total} strong />
         <Rule />
+        {where && (
+          <View style={styles.where}>
+            <Text style={[type, styles.small, upper, start]}>{where.heading}</Text>
+            <View style={styles.whereRow}>
+              <View style={styles.whereText}>
+                <Text style={[bold, styles.text, upper, start]}>{where.name}</Text>
+                {where.lines.map((l) => (
+                  <Text key={l} style={[type, styles.small, start]} numberOfLines={2}>
+                    {l}
+                  </Text>
+                ))}
+              </View>
+              <Pressable accessibilityRole="button" onPress={where.onChange} hitSlop={12}>
+                <Text style={[bold, styles.change, upper]}>{where.changeLabel}</Text>
+              </Pressable>
+            </View>
+            <Rule />
+          </View>
+        )}
         <Text style={[type, styles.center, styles.small, upper]}>{footer}</Text>
         <Barcode />
       </View>
@@ -169,6 +197,10 @@ const styles = StyleSheet.create({
   qtyButton: { width: 36, height: 32, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: INK, borderStyle: "dashed", borderRadius: 4 },
   qtyMark: { fontSize: 18, lineHeight: 20 },
   qtyValue: { minWidth: 28, textAlign: "center", fontSize: 15 },
+  where: { gap: 4 },
+  whereRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  whereText: { flex: 1, gap: 2 },
+  change: { fontSize: 14, textDecorationLine: "underline" },
   barcode: { flexDirection: "row", justifyContent: "center", marginTop: 6, direction: "ltr" },
 });
 
