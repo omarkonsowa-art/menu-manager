@@ -7,7 +7,7 @@ import { Rise } from "../src/motion";
 import { useSession } from "../src/session";
 import { useStore, type PastOrder } from "../src/store";
 import { colors } from "../src/theme";
-import { Back, Body, Button, Heading, Strong, ui } from "../src/ui";
+import { Back, Body, Button, Heading, Strong } from "../src/ui";
 
 /**
  * Account, behind the icon on Home: past orders to repeat, saved addresses, and the rest as it comes
@@ -25,11 +25,20 @@ export default function AccountScreen() {
     store.queueReorder(o.lines);
     router.push("/start");
   };
-  const when = (iso: string) => new Date(iso).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short" });
+  const when = (iso: string) =>
+    new Date(iso).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-GB", {
+      day: "numeric",
+      month: "short",
+    });
 
   return (
     <View style={[styles.screen, { direction: rtl ? "rtl" : "ltr" }]}>
-      <ScrollView contentContainerStyle={[styles.body, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 32 }]}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.body,
+          { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 32 },
+        ]}
+      >
         <Back />
         {!!who.name && (
           <View>
@@ -40,33 +49,70 @@ export default function AccountScreen() {
 
         <Heading style={styles.title}>{t.pastOrders}</Heading>
         {!store.orders.length && <Body style={styles.muted}>{t.noOrders}</Body>}
-        {store.orders.map((o, i) => (
-          <Rise key={o.number} delay={40 * Math.min(i, 6)}>
-            <View style={[ui.card, styles.order]}>
-              <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/order/[number]", params: { number: o.number } })} style={{ flex: 1, gap: 2 }}>
-                <Strong numberOfLines={2}>{o.names.map((n) => n[lang] || n.en).join(" · ")}</Strong>
-                <Body style={styles.muted}>{[when(o.placedAt), o.channel === "delivery" ? t.delivery : t.pickup, formatMoney(o.total, o.currency, lang)].join(" · ")}</Body>
-                {o.status && <Body style={styles.muted}>{t.status[o.status]}</Body>}
-              </Pressable>
-              <Button kind="plain" label={t.reorder} onPress={() => reorder(o)} style={styles.small} />
-            </View>
-          </Rise>
-        ))}
+        <View>
+          {store.orders.map((o, i) => (
+            <Rise key={o.number} delay={40 * Math.min(i, 6)}>
+              <View style={[styles.row, styles.order]}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/order/[number]",
+                      params: { number: o.number },
+                    })
+                  }
+                  style={{ flex: 1, gap: 2 }}
+                >
+                  <Strong numberOfLines={2}>
+                    {o.names.map((n) => n[lang] || n.en).join(" · ")}
+                  </Strong>
+                  <Body style={styles.muted}>
+                    {[
+                      when(o.placedAt),
+                      o.channel === "delivery" ? t.delivery : t.pickup,
+                      formatMoney(o.total, o.currency, lang),
+                    ].join(" · ")}
+                  </Body>
+                  {o.status && (
+                    <Body style={styles.muted}>{t.status[o.status]}</Body>
+                  )}
+                </Pressable>
+                <Button
+                  kind="plain"
+                  label={t.reorder}
+                  onPress={() => reorder(o)}
+                  style={styles.small}
+                />
+              </View>
+            </Rise>
+          ))}
+        </View>
 
         <Heading style={styles.title}>{t.savedAddresses}</Heading>
-        {store.addresses.map((a) => (
-          <View key={a.id} style={[ui.card, { gap: 2 }]}>
-            <Strong>{a.label}</Strong>
-            <Body style={styles.muted}>{[a.street, a.building].filter(Boolean).join("، ")}</Body>
-          </View>
-        ))}
-        <Button kind="plain" label={t.newAddress} onPress={() => router.push("/address")} />
-
-        <View style={[ui.card, styles.points]}>
-          <Strong>{t.points}</Strong>
-          <Body style={styles.muted}>{t.pointsSoon}</Body>
+        <View>
+          {store.addresses.map((a) => (
+            <View key={a.id} style={[styles.row, { gap: 2 }]}>
+              <Strong>{a.label}</Strong>
+              <Body style={styles.muted}>
+                {[a.street, a.building].filter(Boolean).join("، ")}
+              </Body>
+            </View>
+          ))}
         </View>
-        <Button kind="plain" label={t.signOut} onPress={() => void session.signOut()} style={{ marginTop: 10 }} />
+        <Button
+          kind="plain"
+          label={t.newAddress}
+          onPress={() => router.push("/address")}
+        />
+
+        <Heading style={styles.title}>{t.points}</Heading>
+        <Body style={styles.muted}>{t.pointsSoon}</Body>
+        <Button
+          kind="plain"
+          label={t.signOut}
+          onPress={() => void session.signOut()}
+          style={{ marginTop: 10 }}
+        />
         <Body style={[styles.muted, styles.center]}>{t.langNote}</Body>
       </ScrollView>
     </View>
@@ -81,5 +127,10 @@ const styles = StyleSheet.create({
   center: { textAlign: "center", marginTop: 8 },
   order: { flexDirection: "row", alignItems: "center", gap: 10 },
   small: { minHeight: 44, paddingHorizontal: 14 },
-  points: { gap: 4, marginTop: 10 },
+  /* Lists with hairlines, not a card per order or address (11 Dec). */
+  row: {
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
 });

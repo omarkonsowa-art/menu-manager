@@ -116,7 +116,7 @@ function LiveBody({ data }: { data: Tracking }) {
 
       {data.driver && going && (
         <Rise delay={90}>
-          <View style={[ui.card, styles.driver]}>
+          <View style={styles.driver}>
             <Strong style={styles.flex}>{data.driver.firstName ? t.driverIs(data.driver.firstName) : t.driverAnon}</Strong>
             {data.driver.phone && <Button label={t.callDriver} onPress={() => call(data.driver!.phone!)} kind="dark" />}
           </View>
@@ -124,7 +124,7 @@ function LiveBody({ data }: { data: Tracking }) {
       )}
 
       <Rise delay={120}>
-        <View style={ui.card}>
+        <View>
           {data.timeline.map((s, i) => (
             <View key={s} style={styles.stepRow}>
               <View style={[styles.stepDot, i < data.step && styles.stepDone, i === data.step && styles.stepNow]}>{i < data.step && <Text style={styles.check}>✓</Text>}</View>
@@ -135,7 +135,7 @@ function LiveBody({ data }: { data: Tracking }) {
       </Rise>
 
       <Rise delay={150}>
-        <View style={[ui.card, styles.items]}>
+        <View style={styles.items}>
           <Heading style={styles.sectionTitle}>{t.whatYouOrdered}</Heading>
           {data.order.items.map((it, i) => (
             <View key={i} style={styles.itemRow}>
@@ -166,11 +166,11 @@ function LocalBody({ order, state }: { order: PastOrder | undefined; state: "end
   const message = state === "error" ? t.trackError : order?.trackToken ? t.trackEnded : order?.channel === "pickup" ? t.pickupReady(name) : t.noLive;
   return (
     <>
-      <View style={ui.card}>
+      <View>
         <Body>{message}</Body>
       </View>
       {order && (
-        <View style={[ui.card, styles.items]}>
+        <View style={styles.items}>
           <Heading style={styles.sectionTitle}>{t.whatYouOrdered}</Heading>
           {order.lines.map((l, i) => (
             <View key={i} style={styles.itemRow}>
@@ -211,7 +211,8 @@ const styles = StyleSheet.create({
   pinLabel: { fontSize: 13 },
   pinValue: { fontSize: 40, letterSpacing: 10, color: colors.ink, fontWeight: "900", fontVariant: ["tabular-nums"] },
   center: { textAlign: "center" },
-  driver: { flexDirection: "row", alignItems: "center", gap: 12 },
+  /* Only alerts and the PIN stay boxed (11 Dec); driver, steps and items sit on the page. */
+  driver: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.line },
   flex: { flex: 1 },
   stepRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 7 },
   stepDot: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.ink, backgroundColor: colors.cream, alignItems: "center", justifyContent: "center" },
@@ -220,7 +221,7 @@ const styles = StyleSheet.create({
   check: { color: colors.cream, fontSize: 12, fontWeight: "900" },
   muted: { color: colors.muted },
   bold: { fontWeight: "700" },
-  items: { gap: 8 },
+  items: { gap: 8, marginTop: 6 },
   sectionTitle: { fontSize: 20 },
   itemRow: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
   small: { fontSize: 13, color: colors.muted },
