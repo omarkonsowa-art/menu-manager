@@ -55,8 +55,7 @@ function Shell() {
         <Stack.Screen name="address" options={{ presentation: "modal" }} />
         <Stack.Screen name="menu" />
         <Stack.Screen name="dish/[id]" options={{ presentation: "modal" }} />
-        <Stack.Screen name="cart" options={{ presentation: "modal" }} />
-        <Stack.Screen name="checkout" />
+        <Stack.Screen name="cart" />
         <Stack.Screen name="done" options={{ gestureEnabled: false, animation: "fade" }} />
         <Stack.Screen name="account" />
         <Stack.Screen name="order/[number]" />

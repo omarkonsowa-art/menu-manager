@@ -6,12 +6,13 @@ import { ApiError, askCode, checkCode, type CodeSent } from "../src/api";
 import { useI18n } from "../src/i18n";
 import { Grain, Rise } from "../src/motion";
 import { useSession } from "../src/session";
+import { useStore } from "../src/store";
 import { colors } from "../src/theme";
 import { Body, Button, Field, Heading, Strong, ui } from "../src/ui";
 
 const LOGO = require("../assets/logo-cream.png");
 
-type Step = { at: "phone" } | { at: "code"; phone: string; sent: CodeSent; sentAt: number } | { at: "name" };
+type Step = { at: "phone" } | { at: "code"; phone: string; sent: CodeSent; sentAt: number } | { at: "name" } | { at: "address" };
 
 /**
  * Sign in or create an account with a mobile number: number, then the 6-digit code, then a name the
@@ -20,6 +21,7 @@ type Step = { at: "phone" } | { at: "code"; phone: string; sent: CodeSent; sentA
  */
 export default function LoginScreen() {
   const session = useSession();
+  const store = useStore();
   const { t, lang, rtl, font } = useI18n();
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<Step>(session.token && !session.customer?.name ? { at: "name" } : { at: "phone" });
@@ -66,11 +68,18 @@ export default function LoginScreen() {
       else router.replace("/");
     });
 
+  // A new account with no saved address is asked for one next, with Later to skip.
   const saveName = () =>
     run(async () => {
       await session.setName(name.trim());
-      router.replace("/");
+      if (store.addresses.length) router.replace("/");
+      else setStep({ at: "address" });
     });
+
+  const addAddress = () => {
+    router.replace("/");
+    router.push("/address");
+  };
 
   const onCode = (v: string) => {
     const digits = v.replace(/\D/g, "").slice(0, 6);
@@ -86,8 +95,8 @@ export default function LoginScreen() {
         <View style={[styles.top, { paddingTop: insets.top + 28 }]}>
           <Grain />
           <Image source={LOGO} style={styles.logo} resizeMode="contain" accessibilityLabel="Mabroom" />
-          <Heading style={styles.hero}>{step.at === "name" ? t.nameTitle : step.at === "code" ? t.codeTitle : t.signInTitle}</Heading>
-          <Body style={styles.lead}>{step.at === "name" ? t.nameBody : step.at === "code" ? t.codeSentTo(step.phone, step.sent.channel) : t.signInBody}</Body>
+          <Heading style={styles.hero}>{step.at === "address" ? t.addressAskTitle : step.at === "name" ? t.nameTitle : step.at === "code" ? t.codeTitle : t.signInTitle}</Heading>
+          <Body style={styles.lead}>{step.at === "address" ? t.addressBody : step.at === "name" ? t.nameBody : step.at === "code" ? t.codeSentTo(step.phone, step.sent.channel) : t.signInBody}</Body>
         </View>
 
         <View style={[styles.body, { paddingBottom: insets.bottom + 28 }]}>
@@ -156,6 +165,15 @@ export default function LoginScreen() {
               <View style={styles.gap}>
                 <Field label={t.name} value={name} onChangeText={setName} autoComplete="name" textContentType="name" autoFocus returnKeyType="done" onSubmitEditing={() => name.trim().length > 1 && void saveName()} />
                 <Button label={t.letsEat} onPress={() => void saveName()} disabled={busy || name.trim().length < 2} />
+              </View>
+            </Rise>
+          )}
+
+          {step.at === "address" && (
+            <Rise>
+              <View style={styles.gap}>
+                <Button label={t.addAddressNow} onPress={addAddress} />
+                <Button kind="plain" label={t.later} onPress={() => router.replace("/")} />
               </View>
             </Rise>
           )}

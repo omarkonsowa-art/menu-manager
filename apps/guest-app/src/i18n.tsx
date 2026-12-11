@@ -35,6 +35,7 @@ const en = {
   pickup: "Pickup",
   total: "Total",
   feeAtCheckout: "Delivery fee at checkout",
+  receiptThanks: "Thank you, come back hungry",
   checkout: "Checkout",
   // checkout
   howGet: "How do you want it?",
@@ -130,6 +131,10 @@ const en = {
   letsEat: "Let's eat",
   signOut: "Sign out",
   needMobile: "Type your mobile number",
+  addressAskTitle: "Where do we bring it?",
+  addressBody: "Save your address now and ordering is one tap. You can add it later from your account.",
+  addAddressNow: "Add my address",
+  later: "Later",
   somethingWrong: "Something went wrong. Try again.",
   // loading
   firingUp: "Firing up the grill…",
@@ -203,6 +208,7 @@ const ar: typeof en = {
   pickup: "استلام من الفرع",
   total: "الإجمالي",
   feeAtCheckout: "مصاريف التوصيل في الخطوة الجاية",
+  receiptThanks: "شكراً، ارجع جعان تاني",
   checkout: "كمل الطلب",
   howGet: "عايزه إزاي؟",
   address: "نوصلك فين؟",
@@ -291,6 +297,10 @@ const ar: typeof en = {
   letsEat: "يلا ناكل",
   signOut: "تسجيل الخروج",
   needMobile: "اكتب رقم موبايلك",
+  addressAskTitle: "نجيبهولك فين؟",
+  addressBody: "احفظ عنوانك دلوقتي والطلب يبقى بضغطة. وتقدر تضيفه بعدين من حسابك.",
+  addAddressNow: "ضيف عنواني",
+  later: "بعدين",
   somethingWrong: "حصلت مشكلة. جرّب تاني.",
   firingUp: "بنسخّن الفحم…",
   // tracking
