@@ -68,7 +68,7 @@ export default function DishScreen() {
   return (
     <View style={[styles.screen, { direction: rtl ? "rtl" : "ltr" }]}>
       <ScrollView contentContainerStyle={{ paddingBottom: 140 }}>
-        {photo ? <Image source={{ uri: photo }} style={styles.photo} accessibilityIgnoresInvertColors /> : <View style={styles.grabber} />}
+        {photo ? <Image source={{ uri: photo }} style={styles.photo} resizeMode="contain" accessibilityIgnoresInvertColors /> : <View style={styles.grabber} />}
         <View style={styles.body}>
           <Heading>{p.name[lang] || p.name.en}</Heading>
           {!!description && <Body style={styles.muted}>{description}</Body>}
@@ -116,7 +116,8 @@ export default function DishScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.cream },
-  photo: { width: "100%", aspectRatio: 4 / 3, backgroundColor: colors.line },
+  /* Cut-out dish photos (no background, standing upright, close on the filling) float on the page (11 Dec). */
+  photo: { width: "100%", height: 340, marginTop: 24 },
   grabber: { height: 24 },
   body: { padding: 20, gap: 8 },
   muted: { color: colors.muted, fontSize: 14 },
