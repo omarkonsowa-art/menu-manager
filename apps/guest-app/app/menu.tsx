@@ -126,7 +126,7 @@ function DishCard({ p, currency, now, tz }: { p: SnapshotProduct; currency: stri
           {soldOut && <Text style={styles.soldOut}>{t.soldOut}</Text>}
         </View>
       </View>
-      {photo && <Image source={{ uri: photo }} style={styles.photo} accessibilityIgnoresInvertColors />}
+      {photo && <Image source={{ uri: photo }} style={styles.photo} resizeMode="contain" accessibilityIgnoresInvertColors />}
     </Pressable>
   );
 }
@@ -167,6 +167,7 @@ const styles = StyleSheet.create({
   price: { fontSize: 16, fontWeight: "700" },
   was: { color: colors.muted, textDecorationLine: "line-through", fontSize: 14 },
   soldOut: { color: colors.cream, backgroundColor: colors.tomato, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 2, overflow: "hidden", fontSize: 12, fontWeight: "700" },
-  photo: { width: 96, height: 96, borderRadius: 14, borderWidth: 2, borderColor: colors.ink, backgroundColor: colors.line },
+  /* Cut-out photos, no frame or background, standing upright (11 Dec). */
+  photo: { width: 104, height: 124, marginBottom: -14 },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 16 },
 });
