@@ -424,12 +424,32 @@ function ModulesCard({ orgId }: { orgId: string }) {
   const [message, setMessage] = useState<string | null>(null);
   if (error) return <Notice kind="error">{error}</Notice>;
   if (!data) return null;
-  const dispatchOn = data.modules.includes("dispatch");
-  const toggle = async () => {
+  const modules = [
+    {
+      key: "dispatch",
+      name: t("Crumb Dispatch"),
+      about: t("Delivery dispatch, the driver app and customer tracking. Owners get every dispatch permission while it is on."),
+      offTitle: t("Switch off Crumb Dispatch?"),
+      offBody: t("Its Owners lose the dispatch permissions and nobody can use dispatch until it is switched on again."),
+      offDone: t("Crumb Dispatch switched off."),
+      onDone: t("Crumb Dispatch switched on. Its Owners have every dispatch permission, and the Dispatcher roles are in Team & Roles."),
+    },
+    {
+      key: "loyalty",
+      name: t("Crumb Loyalty"),
+      about: t("XP, levels, tokens and day streaks for guests, earned on delivered and completed orders by phone number. Owners set it up under Loyalty."),
+      offTitle: t("Switch off Crumb Loyalty?"),
+      offBody: t("Its Owners lose the loyalty settings, orders stop earning and the app hides rewards. Guests keep what they have."),
+      offDone: t("Crumb Loyalty switched off."),
+      onDone: t("Crumb Loyalty switched on. Its Owners can set it up under Loyalty; nothing earns until they switch the program on."),
+    },
+  ];
+  const toggle = async (m: (typeof modules)[number]) => {
     setMessage(null);
-    if (dispatchOn && !(await ask({ title: t("Switch off Crumb Dispatch?"), body: t("Its Owners lose the dispatch permissions and nobody can use dispatch until it is switched on again."), confirmLabel: t("Switch off"), danger: true }))) return;
-    if (await action.run(() => api("PUT", `/platform/organizations/${orgId}/modules/dispatch`, { active: !dispatchOn }))) {
-      setMessage(dispatchOn ? t("Crumb Dispatch switched off.") : t("Crumb Dispatch switched on. Its Owners have every dispatch permission, and the Dispatcher roles are in Team & Roles."));
+    const on = data.modules.includes(m.key);
+    if (on && !(await ask({ title: m.offTitle, body: m.offBody, confirmLabel: t("Switch off"), danger: true }))) return;
+    if (await action.run(() => api("PUT", `/platform/organizations/${orgId}/modules/${m.key}`, { active: !on }))) {
+      setMessage(on ? m.offDone : m.onDone);
       await reload();
     }
   };
@@ -439,15 +459,20 @@ function ModulesCard({ orgId }: { orgId: string }) {
       <Notice kind="success">{message}</Notice>
       <Notice kind="error">{action.error}</Notice>
       <p className="muted">{t("Crumb Menu is always on.")}</p>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <div>
-          <strong>{t("Crumb Dispatch")}</strong> {dispatchOn ? <span className="pill">{t("On")}</span> : <span className="pill warn">{t("Off")}</span>}
-          <small className="muted block">{t("Delivery dispatch, the driver app and customer tracking. Owners get every dispatch permission while it is on.")}</small>
-        </div>
-        <button className={dispatchOn ? "ghost danger" : "primary"} disabled={action.busy} onClick={() => void toggle()}>
-          {dispatchOn ? t("Switch off") : t("Switch on")}
-        </button>
-      </div>
+      {modules.map((m) => {
+        const on = data.modules.includes(m.key);
+        return (
+          <div key={m.key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <div>
+              <strong>{m.name}</strong> {on ? <span className="pill">{t("On")}</span> : <span className="pill warn">{t("Off")}</span>}
+              <small className="muted block">{m.about}</small>
+            </div>
+            <button className={on ? "ghost danger" : "primary"} disabled={action.busy} onClick={() => void toggle(m)}>
+              {on ? t("Switch off") : t("Switch on")}
+            </button>
+          </div>
+        );
+      })}
     </section>
   );
 }

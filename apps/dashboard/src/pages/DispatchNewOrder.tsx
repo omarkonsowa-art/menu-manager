@@ -105,6 +105,27 @@ function Picker({ menu, product, at, onAdd, onClose }: { menu: MenuSnapshot; pro
   );
 }
 
+/**
+ * A regular's rewards beside their name, when the organization runs Crumb Loyalty, so staff can tell
+ * them on the phone ("Level 6 Rookie, 224 tokens, 3 days in a row"). Says nothing otherwise.
+ */
+function CustomerLoyalty({ customerId }: { customerId: string }) {
+  type Summary = { enabled: boolean; level?: { level: number }; rank?: { name: { en: string; ar: string } }; tokens?: { available: number }; streak?: { days: number; today: boolean; activePct: number; nextPct: number } };
+  const { data } = useLoad(() => get<Summary>(`/customers/${customerId}/loyalty`).catch(() => null), [customerId]);
+  if (!data?.enabled || !data.level || !data.rank || !data.tokens || !data.streak) return null;
+  const s = data.streak;
+  const x = String((s.today ? s.activePct : s.nextPct) / 100);
+  return (
+    <span className="muted">
+      {" · "}
+      {t("Level {level} {rank}", { level: data.level.level, rank: lang() === "ar" ? data.rank.name.ar : data.rank.name.en })}
+      {" · "}
+      {tn(data.tokens.available, "{n} token", "{n} tokens", { n: data.tokens.available.toLocaleString("en-US") })}
+      {s.days > 0 && ` · ${t("{days}-day streak, this order ×{x}", { days: s.days, x })}`}
+    </span>
+  );
+}
+
 /** The customer: phone first, so a regular's name, saved addresses and last orders fill in. */
 function CustomerSection({ draft, set, lookup, onLookup, onRepeat, canLookup, branchId, maps }: {
   draft: OrderDraft;
@@ -134,6 +155,7 @@ function CustomerSection({ draft, set, lookup, onLookup, onRepeat, canLookup, br
           {lookup.customer ? (
             <p className="small">
               <strong>{lookup.customer.name || t("Returning customer")}</strong> <span className="muted">· {tn(lookup.orderCount, "{n} order before", "{n} orders before")}</span>
+              <CustomerLoyalty customerId={lookup.customer.id} />
             </p>
           ) : (
             <p className="small muted">{t("New customer")}</p>
