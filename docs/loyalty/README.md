@@ -47,7 +47,19 @@ Decisions the spec left open (configurable later if needed):
 - A multiplier that has **fully decayed** to the first step starts again at day 1 (1×). It doesn't jump to 1.25×.
 - Orders must be applied in business-day order. A late-arriving older order replays the guest's history from that day (the database layer does this).
 
+## Ledgers and order processing
+
+- **Tables** (`loyalty` schema): `config_versions` (every saved config, numbered per organization, newest in force), `members` (derived guest state for fast reads), `orders` (one row per processed order: the idempotency key and its latest outcome), `xp_ledger` and `token_ledger` (append-only), and `token_lots` (released tokens with their expiry).
+- **When an order earns**: Dispatch records the delivery as delivered, or a source reports the order `completed`. The guest is the order's Core customer, matched by phone.
+  Loyalty reacts inside `recordEvents`, in the same transaction. `ORDER_CANCELLED` reverses.
+- **Replay.** After any change, the guest's live orders are replayed in time order, each under the config version it was first processed with.
+  New orders write `order`, `accrue` and `issue` rows. A cancelled order writes `reverse` rows. Any other order whose outcome moved (because its streak changed) writes `recalc` rows.
+  Rows are only ever added: nothing in a ledger is edited.
+- **Taking tokens back** comes from the order's own lot first, then the newest lots. If they were already spent, the balance goes below zero (the negative-balance policy is configurable later).
+- **Token ledger values**: `accrue` +value, `issue` −(tokens × token value) with +tokens.
+  So the sum of `value` is the pending reward value, and the sum of `tokens` is the wallet balance. `reconcileMember()` checks both against `members` and `token_lots` (spec test J).
+
 ## Acceptance tests
 
 Tests A to G of the spec, plus the milestone examples, are in `tests/crumb-loyalty-engine.test.ts`.
-H (idempotency) and J (reconciliation) need the ledgers and come with the database PR. I (redemption) comes with the marketplace.
+A, C, G and H, plus reconciliation (J), cancellations and late orders, run against the database in `tests/loyalty.test.ts`. I (redemption) comes with the marketplace.
