@@ -190,7 +190,7 @@ function LocalBody({ order, state }: { order: PastOrder | undefined; state: "end
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
-  header: { backgroundColor: colors.forest, paddingHorizontal: 20, paddingBottom: 26, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: "hidden", gap: 4 },
+  header: { backgroundColor: colors.forest, paddingHorizontal: 20, paddingBottom: 26, overflow: "hidden", gap: 4 },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
   liveTag: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.ink, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 },
   liveText: { color: colors.cream, fontSize: 13, textTransform: "uppercase" },

@@ -191,7 +191,7 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
-  top: { backgroundColor: colors.forest, paddingHorizontal: 24, paddingBottom: 28, gap: 10, overflow: "hidden", borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
+  top: { backgroundColor: colors.forest, paddingHorizontal: 24, paddingBottom: 28, gap: 10, overflow: "hidden" },
   logo: { width: 120, height: 70, marginBottom: 6 },
   hero: { color: colors.sunshine, fontSize: 34, lineHeight: 42 },
   lead: { color: colors.cream, fontSize: 15 },
