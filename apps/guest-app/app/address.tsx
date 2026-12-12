@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useI18n } from "../src/i18n";
-import { precisePoint, type Point } from "../src/location";
+import { currentPoint, precisePoint, type Point } from "../src/location";
+import { PinMap } from "../src/PinMap";
 import { newId, useStore } from "../src/store";
 import { colors } from "../src/theme";
 import { Body, Button, Field, Heading } from "../src/ui";
@@ -17,6 +18,11 @@ export default function AddressScreen() {
   const [locating, setLocating] = useState<"idle" | "busy" | "off">("idle");
   const [f, setF] = useState({ label: store.addresses.length ? "" : t.labelHome, street: "", building: "", floor: "", flat: "", landmark: "" });
   const set = (k: keyof typeof f) => (v: string) => setF((cur) => ({ ...cur, [k]: v }));
+
+  // Start the map where the phone is when location is already allowed; never ask on open.
+  useEffect(() => {
+    void currentPoint(false).then((p) => p && setPin((cur) => cur ?? p));
+  }, []);
 
   const locate = async () => {
     setLocating("busy");
@@ -36,6 +42,8 @@ export default function AddressScreen() {
       <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 120 }]} keyboardShouldPersistTaps="handled">
         <Heading>{t.addressTitle}</Heading>
         <Body style={styles.muted}>{t.pinFirst}</Body>
+        <PinMap pin={pin} onPin={setPin} />
+        {Platform.OS !== "web" && <Body style={styles.muted}>{t.pinMove}</Body>}
         <Button kind={pin ? "dark" : "plain"} label={locating === "busy" ? t.locating : pin ? t.located : t.useLocation} onPress={() => void locate()} disabled={locating === "busy"} />
         {locating === "off" && <Body style={styles.warn}>{t.locationOff}</Body>}
         <Field label={t.label} value={f.label} onChangeText={set("label")} />

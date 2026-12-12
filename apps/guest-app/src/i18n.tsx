@@ -153,6 +153,7 @@ const en = {
   label: "Name it (Home, Work…)",
   labelHome: "Home",
   pinFirst: "Pin your location so we know who delivers to you.",
+  pinMove: "Move the map until the pin sits on your door.",
   saveAddress: "Save address",
   // account
   pastOrders: "Past orders",
@@ -368,6 +369,7 @@ const ar: typeof en = {
   label: "سمّيه (البيت، الشغل…)",
   labelHome: "البيت",
   pinFirst: "حدد مكانك عشان نعرف مين يوصلك.",
+  pinMove: "حرّك الخريطة لحد ما الدبوس ييجي على باب بيتك.",
   saveAddress: "احفظ العنوان",
   pastOrders: "طلباتك اللي فاتت",
   noOrders: "طلباتك هتظهر هنا.",
