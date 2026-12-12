@@ -3,6 +3,7 @@ import { newId, type Actor } from "@crumb/core";
 import { levelFor, wholeXp, XP_SCALE } from "@crumb/loyalty";
 import { schema, type Db } from "@menu/db";
 import { activeConfig, addMonths, lockMember } from "./loyalty";
+import { checkAchievements } from "./loyalty-achievements";
 
 const { loyaltyMembers, loyaltyRewards, loyaltyRedemptions, loyaltyTokenLedger, loyaltyTokenLots, loyaltyXpLedger } = schema;
 
@@ -306,6 +307,7 @@ export async function confirmRedemption(db: Db, organizationId: string, id: stri
     .returning();
   if (!row) return redemptionOf(db, organizationId, id);
   await db.insert(loyaltyTokenLedger).values(ledger(organizationId, r.customerId, actor, { kind: "redeem", tokens: 0, orderId: opts.orderId ?? null, reason: `Redeemed ${r.reward.name.en} (${r.code})`, createdAt: now }));
+  await checkAchievements(db, organizationId, r.customerId, { now });
   return row;
 }
 
@@ -424,6 +426,8 @@ export async function adjustMember(
     .update(loyaltyMembers)
     .set({ tokens: sql`${loyaltyMembers.tokens} + ${input.tokens}`, xpMilli: sql`${loyaltyMembers.xpMilli} + ${input.xp * XP_SCALE}`, updatedAt: now })
     .where(eq(loyaltyMembers.customerId, customerId));
+  // Added XP can reach a level achievement.
+  if (input.xp > 0) await checkAchievements(db, organizationId, customerId, { now, actor });
 }
 
 /* ---------------------------------------------------------------- daily sweep */

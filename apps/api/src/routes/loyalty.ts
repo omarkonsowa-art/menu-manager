@@ -10,6 +10,7 @@ import { canAnywhere } from "../auth/access";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { activeConfig, configHistory, loyaltySummary, saveConfig } from "../loyalty";
 import { ADJUST_REASONS, adjustMember, cancelRedemption, confirmRedemption, createReward, fulfillRedemption, listRewards, redemptionByCode, rewardInput, settleWallet, updateReward, type AdjustReason } from "../loyalty-rewards";
+import { achievementInput, addStarterAchievements, createAchievement, listAchievements, updateAchievement } from "../loyalty-achievements";
 import type { Db } from "@menu/db";
 
 const { coreCustomers } = schema;
@@ -23,6 +24,8 @@ const { coreCustomers } = schema;
  *   GET /loyalty/redemptions/by-code/:code, POST /loyalty/redemptions/:id/{confirm,fulfill,cancel}
  *                                  loyalty.redeem → rewards at the till
  *   POST /customers/:id/loyalty/adjustments  loyalty.adjust { tokens, xp, reason, note }
+ *   GET/POST /loyalty/achievements, PUT /loyalty/achievements/:id, POST /loyalty/achievements/starter
+ *                                  loyalty.manage → achievements (the starter set lands as drafts)
  * Saving never edits an earlier version: orders keep the version they were processed under.
  */
 export function registerLoyaltyRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
@@ -162,5 +165,33 @@ export function registerLoyaltyRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     await inTx((tx) => adjustMember(tx, orgId, customer.id, input, { kind: "user", id: p.user.id }));
     await audit(db, { ...actorOf(p), action: "adjust", entity: "loyalty_member", entityId: customer.id, after: input });
     return c.json(await loyaltySummary(db, orgId, customer.id));
+  });
+
+  app.get("/loyalty/achievements", async (c) => {
+    const { orgId } = await need(c, "loyalty.manage");
+    return c.json({ achievements: await listAchievements(db, orgId) });
+  });
+
+  app.post("/loyalty/achievements", async (c) => {
+    const { p, orgId } = await need(c, "loyalty.manage");
+    const input = await inTx(async () => achievementInput(await body(c)));
+    const row = await createAchievement(db, orgId, input);
+    await audit(db, { ...actorOf(p), action: "create", entity: "loyalty_achievement", entityId: row.id, after: row });
+    return c.json(row, 201);
+  });
+
+  app.put("/loyalty/achievements/:id", async (c) => {
+    const { p, orgId } = await need(c, "loyalty.manage");
+    const b = await body(c);
+    const { before, after } = await inTx((tx) => updateAchievement(tx, orgId, c.req.param("id"), achievementInput(b)));
+    await audit(db, { ...actorOf(p), action: "update", entity: "loyalty_achievement", entityId: after.id, before, after });
+    return c.json(after);
+  });
+
+  app.post("/loyalty/achievements/starter", async (c) => {
+    const { p, orgId } = await need(c, "loyalty.manage");
+    const added = await inTx((tx) => addStarterAchievements(tx, orgId));
+    if (added.length) await audit(db, { ...actorOf(p), action: "create", entity: "loyalty_achievement", entityId: "starter", after: { added: added.map((a) => a.id) } });
+    return c.json({ added: added.length, achievements: await listAchievements(db, orgId) });
   });
 }
