@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { formatMoney } from "@menu/core";
-import { placeOrder, quoteOrder, type GuestOrderBody, type Quote } from "../src/api";
+import { cancelRedemption, placeOrder, quoteOrder, type GuestOrderBody, type Quote } from "../src/api";
+import { affordableDiscounts, heldDiscount, useMarketplace } from "../src/rewards";
+import { count } from "../src/loyalty";
 import { useI18n } from "../src/i18n";
 import { useSession } from "../src/session";
 import { useReady } from "../src/store";
@@ -21,7 +23,8 @@ const CONTACT_KEY = "contact";
  * The order and checkout on one page (Omar, 10 Dec): View order opens it, the guest reads the order
  * as a till receipt (changing quantities right on it), confirms where it goes and who it's for, and
  * places it at the end. Delivery or pickup and the place were chosen at the start. The server quotes
- * the fee and prices every line again; the app never sends prices.
+ * the fee and prices every line again; the app never sends prices. A discount reward the guest holds
+ * (taken on the rewards screen) is sent with the order and shows on the receipt; the server checks it.
  */
 export default function OrderScreen() {
   const store = useReady();
@@ -35,7 +38,11 @@ export default function OrderScreen() {
   const [sending, setSending] = useState(false);
   const asked = useRef(0);
 
-  const account = useSession().customer;
+  const { customer: account, token: session } = useSession();
+  const market = useMarketplace();
+  const [skipped, setSkipped] = useState<string | null>(null);
+  const held = heldDiscount(market.redemptions);
+  const reward = held && held.id !== skipped ? held : null;
   useEffect(() => {
     // The signed-in account first; the last contact used on this phone otherwise.
     if (account) {
@@ -63,18 +70,20 @@ export default function OrderScreen() {
       channel,
       items: lines.map((l) => ({ itemId: l.pid, quantity: l.qty, optionIds: Object.values(l.sel).flat() })),
       ...(forOrder ? { customer: { name: name.trim(), phone: phone.trim() }, notes: null } : {}),
+      // When the quote said the reward can't be used here, the order goes at the price shown, without it.
+      ...(reward && !(forOrder && quote?.rewardMessage) ? { redemptionId: reward.id } : {}),
       ...(channel === "delivery" && address
         ? { address: { text: addressText(address, { building: t.building, floor: t.floor, flat: t.flat }), area: null, lat: address.lat, lng: address.lng, notes: address.landmark || null } }
         : {}),
     }),
-    [lang, channel, lines, name, phone, address, t],
+    [lang, channel, lines, name, phone, address, t, reward?.id, quote?.rewardMessage],
   );
 
   const ask = useCallback(async () => {
     if (!token || !lines.length) return;
     const n = ++asked.current;
     setQuoting(true);
-    const r = await quoteOrder(token, body(false));
+    const r = await quoteOrder(token, body(false), session);
     if (n !== asked.current) return;
     setQuoting(false);
     if (r.ok) {
@@ -84,7 +93,7 @@ export default function OrderScreen() {
       setQuote(null);
       setProblem(r.error ?? t.failed);
     }
-  }, [token, lines, channel, address?.id]);
+  }, [token, lines, channel, address?.id, reward?.id]);
 
   useEffect(() => {
     void ask();
@@ -93,15 +102,21 @@ export default function OrderScreen() {
   if (!store) return null;
   const { snap, branch } = store.ready;
   const money = (v: number) => formatMoney(v, snap.brand.currency, lang);
+  /** "−EGP 50"; in Arabic the minus stays on its number ("‎−50 ج.م"). */
+  const off = (v: number) => (lang === "ar" ? money(v).replace(/^([\d.]+)/, "\u2066−$1\u2069") : `−${money(v)}`);
 
   const place = async () => {
     const missing = !name.trim() ? t.needName : phone.replace(/\D/g, "").length < 7 ? t.needPhone : channel === "delivery" && !address ? t.needAddress : null;
     if (missing) return setProblem(missing);
     setSending(true);
     setProblem(null);
-    const r = await placeOrder(branch.token, body(true));
+    const r = await placeOrder(branch.token, body(true), session);
     setSending(false);
-    if (!r.ok) return setProblem(r.error ?? t.failed);
+    if (!r.ok) {
+      // The reward may have run out or been used meanwhile: fetch it again so the receipt tells the truth.
+      if (reward) market.reload();
+      return setProblem(r.error ?? t.failed);
+    }
     await AsyncStorage.setItem(CONTACT_KEY, JSON.stringify({ name: name.trim(), phone: phone.trim() }));
     store.recordOrder({
       number: r.data.number,
@@ -133,6 +148,16 @@ export default function OrderScreen() {
   const fee = channel === "pickup" ? 0 : quote?.deliveryFee;
   const total = quote?.total ?? store.subtotal + (fee ?? 0);
   const blocked = sending || !lines.length || (quote != null && !quote.deliverable);
+  const discount = reward && quote && !quote.rewardMessage ? (quote.discount ?? 0) : 0;
+  const spendable = !reward && !held ? affordableDiscounts(market.rewards) : [];
+  const tokens = market.rewards?.enabled ? market.rewards.tokens : 0;
+  const dropReward = async () => {
+    if (!reward || !session) return;
+    setSkipped(reward.id);
+    // Tokens back to the wallet; if that fails the hold simply runs out.
+    await cancelRedemption(session, reward.id, lang).catch(() => undefined);
+    market.reload();
+  };
 
   if (!lines.length)
     return (
@@ -157,6 +182,7 @@ export default function OrderScreen() {
           lines={receiptLines}
           rows={[
             { label: t.subtotal, value: money(quote?.subtotal ?? store.subtotal) },
+            ...(discount > 0 && reward ? [{ label: t.rewardLine(reward.name[lang] || reward.name.en), value: off(discount) }] : []),
             ...(channel === "delivery" ? [{ label: t.delivery, value: quoting ? "…" : fee == null ? "—" : fee === 0 ? t.free : money(fee) }] : []),
           ]}
           total={{ label: t.total, value: money(total) }}
@@ -174,6 +200,25 @@ export default function OrderScreen() {
             A name field shows only if the account has none yet, since the branch needs one to call out. */}
         {account && !account.name?.trim() && (
           <Field label={t.name} value={name} onChangeText={setName} autoComplete="name" textContentType="name" />
+        )}
+
+        {/* The reward, as a plain row under the receipt (no card): what's held, or a way to spend tokens. */}
+        {reward && (
+          <View style={styles.rewardRow}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Strong numberOfLines={1}>{t.rewardLine(reward.name[lang] || reward.name.en)}</Strong>
+              {quote?.rewardMessage ? <Body style={styles.warn}>{quote.rewardMessage}</Body> : null}
+            </View>
+            <Pressable accessibilityRole="button" onPress={() => void dropReward()} hitSlop={8}>
+              <Body style={styles.link}>{t.removeReward}</Body>
+            </Pressable>
+          </View>
+        )}
+        {spendable.length > 0 && (
+          <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/rewards", params: { from: "order" } })} style={styles.rewardRow}>
+            <Strong style={{ flex: 1 }}>{t.useTokens(count(tokens))}</Strong>
+            <Body style={styles.link}>{rtl ? "‹" : "›"}</Body>
+          </Pressable>
         )}
 
         {problem && <Body style={styles.warn}>{problem}</Body>}
@@ -195,4 +240,6 @@ const styles = StyleSheet.create({
   empty: { alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
   warn: { color: colors.tomato, fontSize: 14 },
   end: { marginTop: 18 },
+  rewardRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
+  link: { color: colors.forest, fontSize: 14, textDecorationLine: "underline" },
 });
