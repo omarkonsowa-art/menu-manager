@@ -122,3 +122,130 @@ export function changedFields(before: LoyaltyConfig | null, after: LoyaltyConfig
 
 /** "×1.25" for 125. */
 export const times = (pct: number) => `×${String(pct / 100)}`;
+
+/* ---------------------------------------------------------------- rewards */
+
+/** A reward as GET /loyalty/rewards sends it. Money in piastres. */
+export interface RewardRow {
+  id: string;
+  kind: "discount" | "product" | "other";
+  name: { en: string; ar: string };
+  description: { en: string; ar: string };
+  tokens: number;
+  valueMinor: number;
+  costMinor: number;
+  productId: string | null;
+  minOrderMinor: number;
+  minLevel: number;
+  perGuestLimit: number | null;
+  stock: number | null;
+  status: "draft" | "published" | "archived";
+  startsAt: string | null;
+  endsAt: string | null;
+  sort: number;
+}
+
+/** The reward form: pounds and plain numbers as typed; empty means "no limit" where that applies. */
+export interface RewardForm {
+  kind: RewardRow["kind"];
+  nameEn: string;
+  nameAr: string;
+  descriptionEn: string;
+  descriptionAr: string;
+  tokens: string;
+  /** What it's worth to the guest (the discount, or the item's menu price), in pounds. */
+  value: string;
+  /** What it costs the business to give, in pounds. */
+  cost: string;
+  minOrder: string;
+  minLevel: string;
+  perGuestLimit: string;
+  stock: string;
+  status: RewardRow["status"];
+  /** "YYYY-MM-DD" or empty. */
+  starts: string;
+  ends: string;
+}
+
+export type RewardProblem = "name" | "tokens" | "value" | "cost" | "minOrder" | "minLevel" | "perGuestLimit" | "stock" | "dates";
+
+export const emptyReward = (): RewardForm => ({ kind: "discount", nameEn: "", nameAr: "", descriptionEn: "", descriptionAr: "", tokens: "", value: "", cost: "", minOrder: "", minLevel: "1", perGuestLimit: "", stock: "", status: "draft", starts: "", ends: "" });
+
+const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
+
+export function rewardToForm(r: RewardRow): RewardForm {
+  return {
+    kind: r.kind,
+    nameEn: r.name.en,
+    nameAr: r.name.ar,
+    descriptionEn: r.description.en,
+    descriptionAr: r.description.ar,
+    tokens: String(r.tokens),
+    value: r.valueMinor ? plain(r.valueMinor / 100) : "",
+    cost: r.costMinor ? plain(r.costMinor / 100) : "",
+    minOrder: r.minOrderMinor ? plain(r.minOrderMinor / 100) : "",
+    minLevel: String(r.minLevel),
+    perGuestLimit: r.perGuestLimit === null ? "" : String(r.perGuestLimit),
+    stock: r.stock === null ? "" : String(r.stock),
+    status: r.status,
+    starts: day(r.startsAt),
+    ends: day(r.endsAt),
+  };
+}
+
+/** Pounds as typed ("50", "12.5", "12,5") to piastres; empty is 0. */
+const piastres = (s: string) => (s.trim() === "" ? 0 : Math.round(num(s) * 100));
+const count = (s: string) => (/^\s*\d+\s*$/.test(s) ? Number(s.trim()) : NaN);
+
+/** The body for POST/PUT /loyalty/rewards, or the first field that doesn't read. Dates are Cairo midnights. */
+export function rewardFrom(f: RewardForm, sort = 0): Record<string, unknown> | RewardProblem {
+  if (!f.nameEn.trim() || !f.nameAr.trim()) return "name";
+  const tokens = count(f.tokens);
+  if (!(tokens >= 1)) return "tokens";
+  const valueMinor = piastres(f.value);
+  if (Number.isNaN(valueMinor) || (f.kind === "discount" && valueMinor < 1)) return "value";
+  const costMinor = piastres(f.cost);
+  if (Number.isNaN(costMinor)) return "cost";
+  const minOrderMinor = piastres(f.minOrder);
+  if (Number.isNaN(minOrderMinor)) return "minOrder";
+  const minLevel = count(f.minLevel || "1");
+  if (!(minLevel >= 1)) return "minLevel";
+  const perGuestLimit = f.perGuestLimit.trim() === "" ? null : count(f.perGuestLimit);
+  if (perGuestLimit !== null && !(perGuestLimit >= 1)) return "perGuestLimit";
+  const stock = f.stock.trim() === "" ? null : count(f.stock);
+  if (stock !== null && Number.isNaN(stock)) return "stock";
+  const date = (s: string) => (s ? (/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00+02:00` : undefined) : null);
+  const startsAt = date(f.starts);
+  const endsAt = date(f.ends);
+  if (startsAt === undefined || endsAt === undefined || (startsAt && endsAt && endsAt <= startsAt)) return "dates";
+  return {
+    kind: f.kind,
+    name: { en: f.nameEn.trim(), ar: f.nameAr.trim() },
+    description: { en: f.descriptionEn.trim(), ar: f.descriptionAr.trim() },
+    tokens,
+    valueMinor,
+    costMinor,
+    minOrderMinor,
+    minLevel,
+    perGuestLimit,
+    stock,
+    status: f.status,
+    startsAt,
+    endsAt,
+    sort,
+  };
+}
+
+/**
+ * What a reward costs against what earned it: the tokens took this much eligible spending to earn
+ * (tokens × token value ÷ reward rate), and giving it costs this share of that spending. Null when
+ * the program gives nothing back (rate 0).
+ */
+export function rewardEconomics(tokens: number, costMinor: number, c: Pick<LoyaltyConfig, "rewardRateBp" | "tokenValueMinor">): { spendMinor: number; costPct: number } | null {
+  if (!(c.rewardRateBp > 0) || !(tokens > 0)) return null;
+  const spendMinor = Math.round((tokens * c.tokenValueMinor * 10_000) / c.rewardRateBp);
+  return { spendMinor, costPct: spendMinor ? Math.round((costMinor / spendMinor) * 1000) / 10 : 0 };
+}
+
+/** A correction as typed: whole numbers with an optional sign ("+50", "-20"); empty is 0, anything else null. */
+export const signed = (s: string): number | null => (/^\s*[+-]?\d+\s*$/.test(s) ? Number(s.trim().replace("+", "")) : s.trim() === "" ? 0 : null);

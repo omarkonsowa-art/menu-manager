@@ -283,8 +283,8 @@ export function RestaurantShell() {
           <p className="nav-heading">{t("Organization")}</p>
           {can("analytics.view") && <NavLink to="/analytics"><NavIcon name="analytics" /><span className="nav-label">{t("Analytics")}</span></NavLink>}
           {can("qr.manage") && brands.length > 1 && <NavLink to="/places"><NavIcon name="qr" /><span className="nav-label">{t("Multi-brand QR codes")}</span></NavLink>}
-          {/* Only organizations with Crumb Loyalty hand out loyalty.manage. */}
-          {can("loyalty.manage") && <NavLink to="/loyalty"><NavIcon name="loyalty" /><span className="nav-label">{t("Loyalty")}</span></NavLink>}
+          {/* Only organizations with Crumb Loyalty hand out loyalty capabilities (settings, till, corrections). */}
+          {(can("loyalty.manage") || can("loyalty.redeem") || can("loyalty.adjust")) && <NavLink to="/loyalty"><NavIcon name="loyalty" /><span className="nav-label">{t("Loyalty")}</span></NavLink>}
           {(can("access.grant") || can("roles.manage")) && <NavLink to="/team"><NavIcon name="team" /><span className="nav-label">{t("Team & Roles")}</span></NavLink>}
           <NavLink to="/approvals" className="has-count"><NavIcon name="approvals" /><span className="nav-label">{t("Approvals")}</span><WaitingCount /></NavLink>
           {can("audit.view") && <NavLink to="/audit"><NavIcon name="audit" /><span className="nav-label">{t("Audit Log")}</span></NavLink>}

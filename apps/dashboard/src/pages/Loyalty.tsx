@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import type { LoyaltyConfig } from "@crumb/loyalty";
 import { api, get } from "../api";
 import { lang, t } from "../i18n";
+import { useSession } from "../session";
 import { dateTime, Loading, money, Notice, useAction, useLoad } from "../ui";
+import { LoyaltyDesk } from "./LoyaltyDesk";
+import { LoyaltyRewards } from "./LoyaltyRewards";
 import { changedFields, configFrom, times, toForm, type FormProblem, type LoyaltyForm } from "./loyaltyModel";
 
 interface Version {
@@ -38,6 +41,38 @@ const problem = (p: FormProblem) =>
  * affects orders from now on. Levels and ranks follow the launch table for now.
  */
 export function Loyalty() {
+  const { can } = useSession();
+  const tabs = [
+    { key: "settings", label: t("Settings"), show: can("loyalty.manage") },
+    { key: "rewards", label: t("Rewards"), show: can("loyalty.manage") },
+    { key: "desk", label: t("Till and corrections"), show: can("loyalty.redeem") || (can("loyalty.adjust") && can("customers.view")) },
+  ].filter((x) => x.show);
+  const [tab, setTab] = useState(tabs[0]?.key ?? "settings");
+  return (
+    <div className="stack">
+      <div className="page-head">
+        <div>
+          <h1>{t("Loyalty")}</h1>
+          <p className="muted">{t("Guests earn XP and tokens on every delivered or completed order, matched by phone number, including phone and WhatsApp orders.")}</p>
+        </div>
+      </div>
+      {tabs.length > 1 && (
+        <div className="tabs" role="tablist">
+          {tabs.map((x) => (
+            <button key={x.key} role="tab" aria-selected={tab === x.key} className={tab === x.key ? "on" : ""} onClick={() => setTab(x.key)}>
+              {x.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {tab === "settings" && can("loyalty.manage") && <LoyaltySettings />}
+      {tab === "rewards" && <LoyaltyRewards />}
+      {tab === "desk" && <LoyaltyDesk />}
+    </div>
+  );
+}
+
+function LoyaltySettings() {
   const { data, error, reload } = useLoad(() => get<ConfigAnswer>("/loyalty/config"), []);
   const [form, setForm] = useState<LoyaltyForm | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
@@ -67,12 +102,6 @@ export function Loyalty() {
   const ar = lang() === "ar";
   return (
     <div className="stack">
-      <div className="page-head">
-        <div>
-          <h1>{t("Loyalty")}</h1>
-          <p className="muted">{t("Guests earn XP and tokens on every delivered or completed order, matched by phone number, including phone and WhatsApp orders.")}</p>
-        </div>
-      </div>
       {!data.current && <Notice kind="info">{t("These are the suggested launch settings. Nothing earns until you switch the program on and save.")}</Notice>}
       <Notice kind="success">{saved}</Notice>
       <Notice kind="error">{action.error}</Notice>
