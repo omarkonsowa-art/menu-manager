@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { router } from "expo-router";
-import { Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputInstance, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
 import { useI18n } from "./i18n";
 import { colors, radius } from "./theme";
 
@@ -76,12 +76,12 @@ export function Back({ onPress, light }: { onPress?: () => void; light?: boolean
 }
 
 /** A labelled text field. */
-export function Field({ label, style, ...rest }: TextInputProps & { label: string }) {
+export function Field({ label, style, inputRef, ...rest }: TextInputProps & { label: string; inputRef?: Ref<TextInputInstance> }) {
   const { font, rtl } = useI18n();
   return (
     <View style={[ui.field, style]}>
       <Body style={ui.fieldLabel}>{label}</Body>
-      <TextInput {...rest} placeholderTextColor={colors.muted} style={[ui.input, rest.multiline && ui.multi, { fontFamily: font.body, textAlign: rtl ? "right" : "left" }]} />
+      <TextInput ref={inputRef} {...rest} placeholderTextColor={colors.muted} style={[ui.input, rest.multiline && ui.multi, { fontFamily: font.body, textAlign: rtl ? "right" : "left" }]} />
     </View>
   );
 }
