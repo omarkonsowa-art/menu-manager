@@ -131,3 +131,16 @@ Still to come: spending a reserved discount at online checkout, the app's market
   earned on the part paid with tokens. Staff changing the order keep the discount; cancelling the order
   gives the tokens back (`reverseRedemptionsForOrder`).
 - Tests: `tests/loyalty-checkout.test.ts`.
+
+## Achievements (Phase 4a)
+
+`apps/api/src/loyalty-achievements.ts`, tables `loyalty.achievements` and `loyalty.member_achievements` (migration 0004).
+
+- An achievement is a rule `{ kind, target }` with kind one of `orders`, `spend` (eligible minor units), `streak` (longest run of days), `level`, `redemptions` (confirmed or fulfilled), `branches` and `dishes` (distinct catalogue items). Counts come from processed orders that are not reversed.
+- Unlocks give **XP only** (spec section 9): a `bonus` row in the XP ledger plus the member's XP, so `reconcileMember` stays exact. They never issue tokens, so they add nothing to reward cost.
+- `checkAchievements()` runs under the guest's lock after every order is processed, after a redemption is confirmed and after a positive XP adjustment. It checks again (up to 5 rounds) because unlock XP can reach a level that unlocks a level badge. The unique `(customer, achievement)` index makes a double unlock impossible.
+- A cancelled order keeps the unlock and its XP: the guest earned the moment, and taking a badge back reads badly. Its order XP is still reversed.
+- Only `published` achievements inside `startsAt`/`endsAt` unlock. `secret` ones stay hidden from guests until unlocked. Nothing runs while the program is switched off.
+- Staff: `GET/POST /loyalty/achievements`, `PUT /loyalty/achievements/:id`, `POST /loyalty/achievements/starter` (adds the 12 suggested ones as drafts, skipping rules the program already has). All need `loyalty.manage` and are audited.
+- Guests: `GET /public/brands/:slug/me/loyalty/achievements` (progress, `unlockedAt`, `seen`) and `POST .../achievements/seen { ids }` once the app has shown the celebration.
+- Tests: `tests/loyalty-achievements.test.ts`.

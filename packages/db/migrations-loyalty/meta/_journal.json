@@ -29,6 +29,13 @@
       "when": 1797069714020,
       "tag": "0003_loyalty_rewards",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797081257959,
+      "tag": "0004_loyalty_achievements",
+      "breakpoints": true
     }
   ]
 }

@@ -212,3 +212,54 @@ export const loyaltyRedemptions = loyalty.table(
   },
   (t) => [uniqueIndex("redemptions_idempotency").on(t.customerId, t.idempotencyKey), index("redemptions_customer_state").on(t.customerId, t.state), index("redemptions_org_code").on(t.organizationId, t.code)],
 );
+
+/* ------------------------------------------------------------------ achievements (spec 9) */
+
+/** What an achievement counts, and how many it needs: orders, spending (minor), streak days, level, redemptions, branches, dishes. */
+export type AchievementRule = { kind: "orders" | "spend" | "streak" | "level" | "redemptions" | "branches" | "dishes"; target: number };
+
+/**
+ * Achievements a program offers (spec 9): recognition that runs apart from levels and tokens. One
+ * unlocks once per guest and can give XP (never tokens: XP is not money, spec 4.3). Drafts and
+ * archived ones stay hidden; dates make seasonal or limited-time ones.
+ */
+export const loyaltyAchievements = loyalty.table(
+  "achievements",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    name: jsonb("name").$type<{ en: string; ar: string }>().notNull(),
+    description: jsonb("description").$type<{ en: string; ar: string }>().notNull(),
+    /** A short emoji or icon name the apps draw on the badge. */
+    icon: text("icon").notNull().default("star"),
+    rule: jsonb("rule").$type<AchievementRule>().notNull(),
+    xpReward: integer("xp_reward").notNull().default(0),
+    /** Hidden achievements show only once unlocked (surprises). */
+    secret: boolean("secret").notNull().default(false),
+    status: text("status", { enum: ["draft", "published", "archived"] }).notNull().default("draft"),
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    sort: integer("sort").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("achievements_org").on(t.organizationId, t.status)],
+);
+
+/** A guest's unlocked achievement, once each (the unique index is the guard against double awards). */
+export const loyaltyMemberAchievements = loyalty.table(
+  "member_achievements",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
+    achievementId: text("achievement_id").notNull().references(() => loyaltyAchievements.id, { onDelete: "cascade" }),
+    xpAwarded: integer("xp_awarded").notNull().default(0),
+    /** The order that completed it, when one did. */
+    orderId: text("order_id").references(() => coreOrders.id, { onDelete: "set null" }),
+    unlockedAt: timestamp("unlocked_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When the guest's app first showed the celebration (null until then). */
+    seenAt: timestamp("seen_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("member_achievements_once").on(t.customerId, t.achievementId), index("member_achievements_customer").on(t.customerId, t.unlockedAt)],
+);
