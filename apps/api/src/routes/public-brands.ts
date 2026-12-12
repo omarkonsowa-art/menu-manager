@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { haversineMeters, validLatLng, type LatLng } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
 import { branchPoints } from "../dispatch-recommend";
@@ -113,7 +113,8 @@ export function registerPublicBrandRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       .select({ id: brands.id, organizationId: brands.organizationId, slug: brands.slug, nameEn: brands.nameEn, nameAr: brands.nameAr, currency: brands.currency, defaultLocale: brands.defaultLocale, status: organizations.status })
       .from(brands)
       .innerJoin(organizations, eq(organizations.id, brands.organizationId))
-      .where(eq(brands.slug, slug));
+      // Case-insensitive, like sign-in: a brand saved as "Mabroom" still answers to "mabroom".
+      .where(sql`lower(${brands.slug}) = ${slug}`);
     if (!brand || brand.status !== "active") throw new HTTPException(404, { message: "Brand not found" });
 
     const latQ = c.req.query("lat");
