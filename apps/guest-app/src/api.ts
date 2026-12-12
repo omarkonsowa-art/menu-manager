@@ -63,20 +63,27 @@ export interface GuestOrderBody {
   address?: { text: string; area: string | null; lat: number | null; lng: number | null; notes: string | null } | null;
   items: { itemId: string; quantity: number; optionIds: string[] }[];
   notes?: string | null;
+  /** A discount reward the signed-in guest is holding, spent on this order. */
+  redemptionId?: string | null;
 }
 
 export interface Quote {
   subtotal: number;
+  /** The reward taken off the food (0 or missing without one; older servers leave it out). */
+  discount?: number;
   deliveryFee: number;
   total: number;
   deliverable: boolean;
   /** Why it can't go yet (outside the area, under the minimum), in the guest's language. */
   message?: string;
+  /** Why the reward sent can't be used on this order; the order can still go without it. */
+  rewardMessage?: string;
 }
 
 export interface Placed {
   number: string;
   subtotal: number;
+  discount?: number;
   deliveryFee: number;
   total: number;
   placedAt: string;
@@ -87,9 +94,12 @@ export interface Placed {
 /** Problems come back in the guest's language; null means no connection or no message. */
 export type Posted<T> = { ok: true; data: T } | { ok: false; status: number; error: string | null };
 
-async function post<T>(path: string, body: unknown): Promise<Posted<T>> {
+async function post<T>(path: string, body: unknown, token?: string | null): Promise<Posted<T>> {
   try {
-    const res = await fetch(`${config.guestBaseUrl}${path}`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
+    const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
+    // The sign-in token, so a loyalty reward on the order can be spent (the guest worker passes it on).
+    if (token) headers.authorization = `Bearer ${token}`;
+    const res = await fetch(`${config.guestBaseUrl}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
     const json = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
     if (res.ok && json) return { ok: true, data: json };
     return { ok: false, status: res.status, error: json?.error ?? null };
@@ -99,8 +109,8 @@ async function post<T>(path: string, body: unknown): Promise<Posted<T>> {
 }
 
 /** Through the guest worker, like the web checkout: it checks the branch takes orders and limits each connection. */
-export const quoteOrder = (token: string, body: GuestOrderBody) => post<Quote>(`/m/${encodeURIComponent(token)}/order/quote`, body);
-export const placeOrder = (token: string, body: GuestOrderBody) => post<Placed>(`/m/${encodeURIComponent(token)}/order`, body);
+export const quoteOrder = (token: string, body: GuestOrderBody, session?: string | null) => post<Quote>(`/m/${encodeURIComponent(token)}/order/quote`, body, session);
+export const placeOrder = (token: string, body: GuestOrderBody, session?: string | null) => post<Placed>(`/m/${encodeURIComponent(token)}/order`, body, session);
 
 /* ----- live tracking: GET /api/track/:token, mirrors TrackingView in apps/api/src/dispatch-track.ts ----- */
 
@@ -191,3 +201,46 @@ export interface Loyalty {
 export type LoyaltyAnswer = Loyalty | { enabled: false };
 
 export const fetchLoyalty = (token: string, lang: "ar" | "en") => sendJson<LoyaltyAnswer>("GET", accountUrl(`/me/loyalty?lang=${lang}`), undefined, token);
+
+/* ----- rewards marketplace: mirrors guestRewards and the redemption routes in apps/api ----- */
+
+export interface GuestReward {
+  id: string;
+  /** A discount comes off an online order; product and other rewards are handed over at the till with the code. */
+  kind: "discount" | "product" | "other";
+  name: { en: string; ar: string };
+  description: { en: string; ar: string };
+  tokens: number;
+  valueMinor: number;
+  minOrderMinor: number;
+  minLevel: number;
+  endsAt: string | null;
+  /** Stock left, or null for no limit. */
+  left: number | null;
+  /** Why the guest can't take it now: used up their limit, level too low, or not enough tokens. */
+  blocked: "limit" | "level" | "tokens" | null;
+  /** Tokens still needed. */
+  short: number;
+}
+
+export type RewardsAnswer = { enabled: false } | { enabled: true; tokens: number; level: number; rewards: GuestReward[] };
+
+export interface Redemption {
+  id: string;
+  name: { en: string; ar: string };
+  kind: GuestReward["kind"];
+  valueMinor: number;
+  minOrderMinor: number;
+  tokens: number;
+  state: "initiated" | "reserved" | "confirmed" | "fulfilled" | "cancelled" | "expired" | "reversed";
+  code: string;
+  reservedUntil: string;
+  createdAt: string;
+}
+
+export const fetchRewards = (token: string, lang: "ar" | "en") => sendJson<RewardsAnswer>("GET", accountUrl(`/me/loyalty/rewards?lang=${lang}`), undefined, token);
+export const fetchRedemptions = (token: string, lang: "ar" | "en") => sendJson<{ redemptions: Redemption[] }>("GET", accountUrl(`/me/loyalty/redemptions?lang=${lang}`), undefined, token);
+/** Holds the reward's tokens for 15 minutes. The key makes a double tap one redemption. */
+export const redeemReward = (token: string, rewardId: string, idempotencyKey: string, lang: "ar" | "en") =>
+  sendJson<{ redemption: Redemption }>("POST", accountUrl(`/me/loyalty/redemptions?lang=${lang}`), { rewardId, idempotencyKey, lang }, token);
+export const cancelRedemption = (token: string, id: string, lang: "ar" | "en") => sendJson<{ redemption: Redemption }>("POST", accountUrl(`/me/loyalty/redemptions/${encodeURIComponent(id)}/cancel?lang=${lang}`), undefined, token);

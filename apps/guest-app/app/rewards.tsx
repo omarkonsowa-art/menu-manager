@@ -1,23 +1,68 @@
-import { ScrollView, StyleSheet, View } from "react-native";
+import { useRef, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatMoney } from "@menu/core";
-import type { Loyalty } from "../src/api";
+import { cancelRedemption, redeemReward, type GuestReward, type Loyalty, type Redemption } from "../src/api";
 import { useI18n } from "../src/i18n";
 import { count, isOn, textOn, times, useLoyalty } from "../src/loyalty";
 import { LoyaltyCard } from "../src/LoyaltyCard";
+import { liveRedemptions, redeemKey, useMarketplace } from "../src/rewards";
+import { useSession } from "../src/session";
 import { Rise } from "../src/motion";
 import { colors, radius } from "../src/theme";
-import { Back, Body, Heading, Strong } from "../src/ui";
+import { Back, Body, Button, Heading, Strong } from "../src/ui";
 
 /**
  * Rewards, from the card on Home: the card again, the streak (best run, freezes), tokens about to
- * expire, the ranks ladder, how it works, then each recent order with its XP, multiplier and tokens.
+ * expire, what tokens buy and the rewards the guest holds, the ranks ladder, how it works, then each
+ * recent order with its XP, multiplier and tokens. Opened from the order page (?from=order), taking a
+ * discount goes straight back there, where it comes off the total.
  */
 export default function RewardsScreen() {
   const { t, lang, rtl } = useI18n();
   const insets = useSafeAreaInsets();
   const loyalty = useLoyalty();
   const on = isOn(loyalty) ? loyalty : null;
+  const { token } = useSession();
+  const { from } = useLocalSearchParams<{ from?: string }>();
+  const market = useMarketplace();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const keys = useRef(new Map<string, string>());
+  const rewards = market.rewards?.enabled ? market.rewards.rewards : [];
+  const mine = liveRedemptions(market.redemptions);
+  const clock = (iso: string) => new Date(iso).toLocaleTimeString(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+
+  const take = async (r: GuestReward) => {
+    if (!token || busy) return;
+    const key = keys.current.get(r.id) ?? redeemKey();
+    keys.current.set(r.id, key);
+    setBusy(r.id);
+    setProblem(null);
+    try {
+      await redeemReward(token, r.id, key, lang);
+      keys.current.delete(r.id);
+      if (r.kind === "discount" && from === "order") return router.back();
+      market.reload();
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const giveBack = async (d: Redemption) => {
+    if (!token || busy) return;
+    setBusy(d.id);
+    try {
+      await cancelRedemption(token, d.id, lang);
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setBusy(null);
+      market.reload();
+    }
+  };
   const money = (minor: number) => formatMoney(minor, on?.currency ?? "EGP", lang);
   const when = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
 
@@ -35,6 +80,22 @@ export default function RewardsScreen() {
               {on.tokens.pendingMinor > 0 && <Fact label={t.pending} value={money(on.tokens.pendingMinor)} />}
               {on.tokens.expiring && <Fact label={t.expiring(when(on.tokens.expiring.at))} value={count(on.tokens.expiring.tokens)} />}
             </View>
+
+            {mine.length > 0 && (
+              <>
+                <Heading style={styles.title}>{t.yourRewards}</Heading>
+                {mine.map((d) => (
+                  <HeldRow key={d.id} d={d} clock={clock(d.reservedUntil)} busy={busy === d.id} onCancel={() => void giveBack(d)} />
+                ))}
+              </>
+            )}
+
+            <Heading style={styles.title}>{t.spendTokens}</Heading>
+            {problem && <Body style={styles.warn}>{problem}</Body>}
+            {market.rewards?.enabled && !rewards.length && <Body style={styles.muted}>{t.noRewardsToSpend}</Body>}
+            {rewards.map((r) => (
+              <RewardRow key={r.id} r={r} money={money} busy={busy === r.id} onUse={() => void take(r)} />
+            ))}
 
             <Heading style={styles.title}>{t.ranks}</Heading>
             <View style={styles.ranks}>
@@ -55,7 +116,7 @@ export default function RewardsScreen() {
                 <Body>{t.howTokens(String(on.rewardRateBp / 100))}</Body>
               )}
               <Body>{t.howStreak(money(on.streak.qualifyingMinor), times(on.streak.topPct))}</Body>
-              <Body style={styles.muted}>{t.spendSoon}</Body>
+              <Body style={styles.muted}>{t.spendHow}</Body>
             </View>
 
             <Heading style={styles.title}>{t.recentOrders}</Heading>
@@ -77,6 +138,54 @@ function Fact({ label, value }: { label: string; value: string }) {
     <View style={[styles.line, styles.fact]}>
       <Body style={{ flex: 1 }}>{label}</Body>
       <Strong style={styles.num}>{value}</Strong>
+    </View>
+  );
+}
+
+/** One reward tokens buy: what it is, its cost, and Use (or why not yet). */
+function RewardRow({ r, money, busy, onUse }: { r: GuestReward; money: (m: number) => string; busy: boolean; onUse: () => void }) {
+  const { t, lang } = useI18n();
+  const why = r.blocked === "tokens" ? t.needMore(count(r.short)) : r.blocked === "level" ? t.fromLevel(r.minLevel) : r.blocked === "limit" ? t.usedAll : null;
+  const detail = [r.description[lang] || r.description.en, r.minOrderMinor > 0 ? t.onOrdersOver(money(r.minOrderMinor)) : null, r.left !== null ? t.left(count(r.left)) : null].filter(Boolean).join(" · ");
+  return (
+    <View style={[styles.line, styles.entry]}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Strong numberOfLines={2}>{r.name[lang] || r.name.en}</Strong>
+        <Body style={styles.muted}>{[t.tokenCost(count(r.tokens)), detail].filter(Boolean).join(" · ")}</Body>
+      </View>
+      {busy ? (
+        <ActivityIndicator color={colors.forest} />
+      ) : why ? (
+        <Body style={[styles.muted, styles.why]}>{why}</Body>
+      ) : (
+        <Button label={t.use} kind="dark" onPress={onUse} style={styles.use} />
+      )}
+    </View>
+  );
+}
+
+/** A reward the guest holds or used: its code, and Cancel while it's only held. */
+function HeldRow({ d, clock, busy, onCancel }: { d: Redemption; clock: string; busy: boolean; onCancel: () => void }) {
+  const { t, lang } = useI18n();
+  const held = d.state === "reserved";
+  const detail = held ? (d.kind === "discount" ? t.heldDiscount(clock) : t.heldAtTill(clock)) : d.state === "fulfilled" ? t.handedOver : t.usedReward;
+  return (
+    <View style={[styles.line, styles.entry, !held && styles.reversed]}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Strong numberOfLines={2}>{d.name[lang] || d.name.en}</Strong>
+        <Body style={styles.muted}>{detail}</Body>
+      </View>
+      <View style={styles.amounts}>
+        <Strong style={[styles.num, styles.code]}>{d.code}</Strong>
+        {held &&
+          (busy ? (
+            <ActivityIndicator color={colors.forest} />
+          ) : (
+            <Pressable accessibilityRole="button" onPress={onCancel} hitSlop={8}>
+              <Body style={styles.link}>{t.giveBack}</Body>
+            </Pressable>
+          ))}
+      </View>
     </View>
   );
 }
@@ -117,4 +226,9 @@ const styles = StyleSheet.create({
   reversed: { opacity: 0.6 },
   amounts: { alignItems: "flex-end", gap: 2 },
   struck: { textDecorationLine: "line-through" },
+  warn: { color: colors.tomato, fontSize: 14 },
+  why: { maxWidth: 130 },
+  use: { minHeight: 40, paddingHorizontal: 18, flexGrow: 0 },
+  code: { fontSize: 17, letterSpacing: 2 },
+  link: { color: colors.forest, fontSize: 14, textDecorationLine: "underline" },
 });
