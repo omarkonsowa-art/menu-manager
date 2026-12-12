@@ -72,6 +72,8 @@ export const CAPABILITIES = {
   "dispatch.fleet.multi_branch": "See and use the fleet across branches",
   // Crumb Loyalty (offered only to organizations that have it)
   "loyalty.manage": "Set up the loyalty program: rewards, XP, streaks, levels and ranks",
+  "loyalty.redeem": "Confirm and hand over guests' rewards, and look up reward codes",
+  "loyalty.adjust": "Correct a guest's tokens or XP, with a reason",
   // Orders (Crumb Core)
   "orders.take": "Take phone and WhatsApp orders, and change or cancel them",
 } as const;

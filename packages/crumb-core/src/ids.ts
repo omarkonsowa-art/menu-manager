@@ -45,6 +45,8 @@ export const ID_PREFIXES = {
   assignment: "asg",
   // Crumb Loyalty
   loyaltyEntry: "lpe",
+  loyaltyReward: "lrw",
+  loyaltyRedemption: "lrd",
 } as const;
 
 export type EntityKind = keyof typeof ID_PREFIXES;

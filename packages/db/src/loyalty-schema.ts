@@ -1,4 +1,4 @@
-import { bigint, boolean, index, integer, jsonb, pgSchema, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, jsonb, pgSchema, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import type { AccrualState, LoyaltyConfig, StreakState } from "@crumb/loyalty";
 import { coreCustomers, coreOrders, organizations } from "./schema";
 
@@ -106,7 +106,9 @@ export const loyaltyXpLedger = loyalty.table(
 /**
  * Append-only token ledger (spec 5.5). `value` is reward value in value units (minor x 10,000) and
  * `tokens` whole tokens. accrue: value earned (pending until released); issue: tokens released to
- * the wallet (a lot); reverse/recalc: corrections; redeem, expire and adjust come with later phases.
+ * the wallet (a lot); reverse/recalc: corrections; reserve/release: tokens held for a redemption and
+ * given back; redeem: a confirmed redemption (tokens 0, the reserve row already took them); expire:
+ * lots past their date; adjust: staff corrections with a reason code.
  */
 export const loyaltyTokenLedger = loyalty.table(
   "token_ledger",
@@ -142,4 +144,71 @@ export const loyaltyTokenLots = loyalty.table(
     expiresAt: timestamp("expires_at", { withTimezone: true }),
   },
   (t) => [index("token_lots_customer_expiry").on(t.customerId, t.expiresAt)],
+);
+
+/**
+ * The rewards marketplace (spec 10): what tokens buy. A fixed discount takes `valueMinor` off an
+ * order; a product or other reward is handed over by staff. Drafts and archived rewards stay
+ * hidden from guests; redemptions keep the price they were reserved at.
+ */
+export const loyaltyRewards = loyalty.table(
+  "rewards",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["discount", "product", "other"] }).notNull(),
+    name: jsonb("name").$type<{ en: string; ar: string }>().notNull(),
+    description: jsonb("description").$type<{ en: string; ar: string }>().notNull(),
+    tokens: integer("tokens").notNull(),
+    /** Discount: money off the order. Product or other: its retail value, for reporting. Minor units. */
+    valueMinor: integer("value_minor").notNull(),
+    /** What fulfilling it costs the restaurant (estimate), minor units (spec 10.4). */
+    costMinor: integer("cost_minor").notNull().default(0),
+    /** Core product id, for product rewards. */
+    productId: text("product_id"),
+    minOrderMinor: integer("min_order_minor").notNull().default(0),
+    minLevel: integer("min_level").notNull().default(1),
+    /** Redemptions per guest, ever; null for no limit. */
+    perGuestLimit: integer("per_guest_limit"),
+    /** How many are left to give; null for no limit. */
+    stock: integer("stock"),
+    status: text("status", { enum: ["draft", "published", "archived"] }).notNull().default("draft"),
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    sort: integer("sort").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("rewards_org").on(t.organizationId, t.status)],
+);
+
+/**
+ * A guest spending tokens (spec 10.5): reserved while checkout runs, then confirmed (tokens gone),
+ * or cancelled/expired (tokens back). `lots` records which lots the tokens came from, earliest
+ * expiring first, so a release puts them back where they were.
+ */
+export const loyaltyRedemptions = loyalty.table(
+  "redemptions",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
+    rewardId: text("reward_id").references(() => loyaltyRewards.id, { onDelete: "set null" }),
+    /** Copied from the reward when reserved, so later edits don't change it. */
+    reward: jsonb("reward").$type<{ kind: string; name: { en: string; ar: string }; valueMinor: number; costMinor: number; productId: string | null; minOrderMinor: number }>().notNull(),
+    tokens: integer("tokens").notNull(),
+    lots: jsonb("lots").$type<{ lotId: string; tokens: number }[]>().notNull(),
+    state: text("state", { enum: ["reserved", "confirmed", "fulfilled", "cancelled", "expired", "reversed"] }).notNull(),
+    /** Chosen by the caller so a retried request doesn't reserve twice. */
+    idempotencyKey: text("idempotency_key").notNull(),
+    orderId: text("order_id").references(() => coreOrders.id, { onDelete: "set null" }),
+    /** Short code staff type or read at the till. */
+    code: text("code").notNull(),
+    reservedUntil: timestamp("reserved_until", { withTimezone: true }).notNull(),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("redemptions_idempotency").on(t.customerId, t.idempotencyKey), index("redemptions_customer_state").on(t.customerId, t.state), index("redemptions_org_code").on(t.organizationId, t.code)],
 );

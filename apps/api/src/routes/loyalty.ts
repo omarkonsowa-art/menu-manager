@@ -7,8 +7,10 @@ import { schema } from "@menu/db";
 import { activeModules } from "../accounts";
 import { audit } from "../audit";
 import { canAnywhere } from "../auth/access";
-import { actorOf, merchant, type ApiDeps, type AppEnv } from "../env";
+import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { activeConfig, configHistory, loyaltySummary, saveConfig } from "../loyalty";
+import { ADJUST_REASONS, adjustMember, cancelRedemption, confirmRedemption, createReward, fulfillRedemption, listRewards, redemptionByCode, rewardInput, settleWallet, updateReward, type AdjustReason } from "../loyalty-rewards";
+import type { Db } from "@menu/db";
 
 const { coreCustomers } = schema;
 
@@ -17,6 +19,10 @@ const { coreCustomers } = schema;
  *   GET /loyalty/config            loyalty.manage → { current, defaults, history }
  *   PUT /loyalty/config            loyalty.manage { enabled, config?, note? } → a new version
  *   GET /customers/:id/loyalty     customers.view → the guest's summary (same shape as the app's)
+ *   GET/POST /loyalty/rewards, PUT /loyalty/rewards/:id               loyalty.manage → the marketplace
+ *   GET /loyalty/redemptions/by-code/:code, POST /loyalty/redemptions/:id/{confirm,fulfill,cancel}
+ *                                  loyalty.redeem → rewards at the till
+ *   POST /customers/:id/loyalty/adjustments  loyalty.adjust { tokens, xp, reason, note }
  * Saving never edits an earlier version: orders keep the version they were processed under.
  */
 export function registerLoyaltyRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
@@ -66,6 +72,95 @@ export function registerLoyaltyRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       .from(coreCustomers)
       .where(and(eq(coreCustomers.id, c.req.param("id")), eq(coreCustomers.organizationId, orgId)));
     if (!customer) throw new HTTPException(404, { message: "Customer not found" });
+    await db.transaction((tx) => settleWallet(tx as unknown as Db, orgId, customer.id));
+    return c.json(await loyaltySummary(db, orgId, customer.id));
+  });
+
+  /** Runs fn in one transaction, so the member row lock holds until it commits. Maps engine errors to HTTP. */
+  const inTx = async <T>(fn: (tx: Db) => Promise<T>): Promise<T> => {
+    try {
+      return await db.transaction((tx) => fn(tx as unknown as Db));
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      if (status && status >= 400 && status < 500) throw new HTTPException(status as ContentfulStatusCode, { message: (err as Error).message });
+      throw err;
+    }
+  };
+  const body = async (c: Ctx) => {
+    const b = await c.req.json<Record<string, unknown>>().catch(() => null);
+    if (!b || typeof b !== "object") throw new HTTPException(400, { message: "Send a JSON body" });
+    return b;
+  };
+  const need = async (c: Ctx, capability: "loyalty.manage" | "loyalty.redeem" | "loyalty.adjust") => {
+    const p = merchant(c);
+    if (!canAnywhere(p, capability)) throw new HTTPException(403, { message: `You don't have permission for this (${capability})` });
+    return { p, orgId: await orgWithLoyalty(p.user.organizationId!) };
+  };
+
+  app.get("/loyalty/rewards", async (c) => {
+    const { orgId } = await need(c, "loyalty.manage");
+    return c.json({ rewards: await listRewards(db, orgId) });
+  });
+
+  app.post("/loyalty/rewards", async (c) => {
+    const { p, orgId } = await need(c, "loyalty.manage");
+    const input = await inTx(async () => rewardInput(await body(c)));
+    const row = await createReward(db, orgId, input);
+    await audit(db, { ...actorOf(p), action: "create", entity: "loyalty_reward", entityId: row.id, after: row });
+    return c.json(row, 201);
+  });
+
+  app.put("/loyalty/rewards/:id", async (c) => {
+    const { p, orgId } = await need(c, "loyalty.manage");
+    const b = await body(c);
+    const { before, after } = await inTx((tx) => updateReward(tx, orgId, c.req.param("id"), rewardInput(b)));
+    await audit(db, { ...actorOf(p), action: "update", entity: "loyalty_reward", entityId: after.id, before, after });
+    return c.json(after);
+  });
+
+  app.get("/loyalty/redemptions/by-code/:code", async (c) => {
+    const { orgId } = await need(c, "loyalty.redeem");
+    const r = await inTx((tx) => redemptionByCode(tx, orgId, c.req.param("code")));
+    const [who] = await db.select({ name: coreCustomers.name, phone: coreCustomers.phone }).from(coreCustomers).where(eq(coreCustomers.id, r.customerId));
+    return c.json({ redemption: r, customer: who ?? null });
+  });
+
+  app.post("/loyalty/redemptions/:id/confirm", async (c) => {
+    const { p, orgId } = await need(c, "loyalty.redeem");
+    const b: Record<string, unknown> = (await c.req.json<Record<string, unknown>>().catch(() => null)) ?? {};
+    const orderId = typeof b.orderId === "string" ? b.orderId : null;
+    const r = await inTx((tx) => confirmRedemption(tx, orgId, c.req.param("id"), { orderId }, new Date(), { kind: "user", id: p.user.id }));
+    if (r.state === "expired") throw new HTTPException(409, { message: "This reward was held too long and went back to the guest's wallet" });
+    return c.json({ redemption: r });
+  });
+
+  app.post("/loyalty/redemptions/:id/fulfill", async (c) => {
+    const { orgId } = await need(c, "loyalty.redeem");
+    return c.json({ redemption: await inTx((tx) => fulfillRedemption(tx, orgId, c.req.param("id"))) });
+  });
+
+  app.post("/loyalty/redemptions/:id/cancel", async (c) => {
+    const { p, orgId } = await need(c, "loyalty.redeem");
+    const b: Record<string, unknown> = (await c.req.json<Record<string, unknown>>().catch(() => null)) ?? {};
+    const reason = typeof b.reason === "string" && b.reason.trim() ? b.reason.trim().slice(0, 200) : undefined;
+    const r = await inTx((tx) => cancelRedemption(tx, orgId, c.req.param("id"), { reverse: b.reverse === true, reason }, new Date(), { kind: "user", id: p.user.id }));
+    await audit(db, { ...actorOf(p), action: r.state === "reversed" ? "reverse" : "cancel", entity: "loyalty_redemption", entityId: r.id, after: { state: r.state, tokens: r.tokens, reason } });
+    return c.json({ redemption: r });
+  });
+
+  app.post("/customers/:id/loyalty/adjustments", async (c) => {
+    const { p, orgId } = await need(c, "loyalty.adjust");
+    const b = await body(c);
+    const [customer] = await db.select({ id: coreCustomers.id }).from(coreCustomers).where(and(eq(coreCustomers.id, c.req.param("id")), eq(coreCustomers.organizationId, orgId)));
+    if (!customer) throw new HTTPException(404, { message: "Customer not found" });
+    const input = {
+      tokens: typeof b.tokens === "number" ? b.tokens : 0,
+      xp: typeof b.xp === "number" ? b.xp : 0,
+      reason: (ADJUST_REASONS as readonly string[]).includes(b.reason as string) ? (b.reason as AdjustReason) : ("" as AdjustReason),
+      note: typeof b.note === "string" ? b.note : "",
+    };
+    await inTx((tx) => adjustMember(tx, orgId, customer.id, input, { kind: "user", id: p.user.id }));
+    await audit(db, { ...actorOf(p), action: "adjust", entity: "loyalty_member", entityId: customer.id, after: input });
     return c.json(await loyaltySummary(db, orgId, customer.id));
   });
 }

@@ -2,8 +2,9 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle
 import { newId, type Actor, type CrumbEvent } from "@crumb/core";
 import { businessDay, carriedSpend, configProblems, EMPTY_GUEST, levelFor, pendingValue, processOrder, streakOn, VALUE_SCALE, valueToMinor, wholeXp, type GuestState, type LoyaltyConfig } from "@crumb/loyalty";
 import { schema, type Db } from "@menu/db";
+import { reverseRedemptionsForOrder } from "./loyalty-rewards";
 
-const { loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, coreOrders } = schema;
+const { loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, loyaltyRedemptions, coreOrders } = schema;
 
 /*
  * Crumb Loyalty's database side. The rules live in @crumb/loyalty; this file keeps the ledgers.
@@ -63,7 +64,7 @@ export async function configHistory(db: Db, organizationId: string, limit = 50) 
 /* ---------------------------------------------------------------- members and replay */
 
 /** Locks the guest's member row for this transaction, making it on first use. */
-async function lockMember(db: Db, organizationId: string, customerId: string) {
+export async function lockMember(db: Db, organizationId: string, customerId: string) {
   const empty = EMPTY_GUEST();
   await db.insert(loyaltyMembers).values({ customerId, organizationId, accrual: empty.accrual, streak: empty.streak }).onConflictDoNothing();
   const [m] = await db.select().from(loyaltyMembers).where(eq(loyaltyMembers.customerId, customerId)).for("update");
@@ -153,7 +154,9 @@ async function rebuild(db: Db, organizationId: string, customerId: string, now: 
   if (lots.length) await db.insert(loyaltyTokenLots).values(lots);
   if (tokenRows.length) await db.insert(loyaltyTokenLedger).values(tokenRows.map((r) => ({ ...r, createdAt: now })));
   for (const t of takeBack) await takeFromLots(db, customerId, t.orderId, t.tokens);
-  await db.update(loyaltyMembers).set({ xpMilli: state.xpMilli, accrual: state.accrual, streak: state.streak, tokens: member.tokens + tokenDelta, updatedAt: now }).where(eq(loyaltyMembers.customerId, customerId));
+  // XP and tokens move by what this replay wrote, so staff adjustments (outside the replay) stay.
+  const xpDelta = xpRows.reduce((n, r) => n + r.xpMilli, 0);
+  await db.update(loyaltyMembers).set({ xpMilli: member.xpMilli + xpDelta, accrual: state.accrual, streak: state.streak, tokens: member.tokens + tokenDelta, updatedAt: now }).where(eq(loyaltyMembers.customerId, customerId));
 }
 
 /**
@@ -173,7 +176,7 @@ async function takeFromLots(db: Db, customerId: string, orderId: string, tokens:
   }
 }
 
-function addMonths(from: Date, months: number): Date {
+export function addMonths(from: Date, months: number): Date {
   const at = new Date(from);
   at.setUTCMonth(at.getUTCMonth() + months);
   return at;
@@ -237,7 +240,11 @@ export async function onLoyaltyEvents(db: Db, events: CrumbEvent[]): Promise<voi
     const at = new Date(e.occurredAt);
     if (e.type === "DELIVERY_COMPLETED" && after.outcome === "delivered") await processLoyaltyOrder(db, e.entityId, at);
     else if ((e.type === "ORDER_CREATED" || e.type === "ORDER_UPDATED") && after.state === "completed") await processLoyaltyOrder(db, e.entityId, at);
-    else if (e.type === "ORDER_CANCELLED") await reverseLoyaltyOrder(db, e.entityId, at);
+    else if (e.type === "ORDER_CANCELLED") {
+      await reverseLoyaltyOrder(db, e.entityId, at);
+      // Tokens spent on a cancelled order go back to the guest.
+      await reverseRedemptionsForOrder(db, e.entityId, at);
+    }
   }
 }
 
@@ -311,6 +318,10 @@ export async function loyaltySummary(db: Db, organizationId: string, customerId:
     .groupBy(loyaltyTokenLots.expiresAt)
     .orderBy(asc(loyaltyTokenLots.expiresAt))
     .limit(1);
+  const [reserved] = await db
+    .select({ n: sql<string>`coalesce(sum(${loyaltyRedemptions.tokens}), 0)` })
+    .from(loyaltyRedemptions)
+    .where(and(eq(loyaltyRedemptions.customerId, customerId), eq(loyaltyRedemptions.state, "reserved"), gt(loyaltyRedemptions.reservedUntil, now)));
   const history = await db
     .select({ order: loyaltyOrders, ref: coreOrders.externalRef })
     .from(loyaltyOrders)
@@ -325,6 +336,8 @@ export async function loyaltySummary(db: Db, organizationId: string, customerId:
     ranks: config.ranks.map((r) => ({ key: r.key, name: r.name, fromLevel: r.fromLevel, color: r.color })),
     tokens: {
       available: m?.tokens ?? 0,
+      /** Held for a checkout in progress (already out of `available`). */
+      reserved: Number(reserved?.n ?? 0),
       tokenValueMinor: config.tokenValueMinor,
       /** Accrued value not yet released as tokens (minor units, rounded down). */
       pendingMinor: valueToMinor(pending),
