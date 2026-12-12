@@ -207,18 +207,24 @@ export function parseBg(v: unknown): string | null | undefined {
  * box holding everything clearly different from it is the dish (with a little room around it).
  * Works on a small RGBA copy of the upright photo (about 200 px wide is plenty). Returns no frame
  * when the edges aren't one plain colour (a table scene, say), or when the dish already fills the
- * photo, so such photos keep covering the frame as before.
+ * photo, so such photos keep covering the frame as before. A cut-out with a transparent
+ * background gets neither frame nor background colour.
  */
 export function detectFrame(rgba: Uint8Array | Uint8ClampedArray, width: number, height: number): { frame: PhotoFrame | null; bg: string | null } {
   const at = (x: number, y: number) => (y * width + x) * 4;
   const ring = Math.max(1, Math.round(Math.min(width, height) * 0.02));
   const edge: number[][] = [];
+  let clear = 0;
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       if (x >= ring && x < width - ring && y >= ring && y < height - ring) continue;
       const i = at(x, y);
+      if (rgba[i + 3]! < 16) clear++;
       edge.push([rgba[i]!, rgba[i + 1]!, rgba[i + 2]!]);
     }
+  // A cut-out (transparent background): its clear pixels read as black here, and a black fill
+  // would show around the dish. Leave it unframed, so it sits on the menu's own background.
+  if (clear / edge.length >= 0.3) return { frame: null, bg: null };
   const median = (c: number) => edge.map((p) => p[c]!).sort((a, b) => a - b)[edge.length >> 1]!;
   const bgRgb = [median(0), median(1), median(2)];
   const diff = (r: number, g: number, b: number) => Math.max(Math.abs(r - bgRgb[0]!), Math.abs(g - bgRgb[1]!), Math.abs(b - bgRgb[2]!));
