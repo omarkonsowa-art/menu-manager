@@ -3,6 +3,7 @@ import { newId, type Actor, type CrumbEvent } from "@crumb/core";
 import { businessDay, carriedSpend, configProblems, EMPTY_GUEST, levelFor, pendingValue, processOrder, streakOn, VALUE_SCALE, valueToMinor, wholeXp, type GuestState, type LoyaltyConfig } from "@crumb/loyalty";
 import { schema, type Db } from "@menu/db";
 import { reverseRedemptionsForOrder } from "./loyalty-rewards";
+import { checkAchievements } from "./loyalty-achievements";
 
 const { loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, loyaltyRedemptions, coreOrders } = schema;
 
@@ -216,6 +217,7 @@ export async function processLoyaltyOrder(db: Db, orderId: string, now = new Dat
     .returning({ orderId: loyaltyOrders.orderId });
   if (!inserted.length) return false;
   await rebuild(db, order.organizationId, order.customerId, now, null, actor);
+  await checkAchievements(db, order.organizationId, order.customerId, { orderId, now, actor });
   return true;
 }
 

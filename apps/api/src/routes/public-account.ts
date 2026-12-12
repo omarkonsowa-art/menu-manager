@@ -7,6 +7,7 @@ import { activeModules } from "../accounts";
 import { resolveCustomer, signOutCustomer, startSignIn, updateCustomer, verifySignIn } from "../customer-auth";
 import { loyaltySummary } from "../loyalty";
 import { cancelRedemption, guestRedemptions, guestRewards, reserveReward, settleWallet } from "../loyalty-rewards";
+import { guestAchievements, markAchievementsSeen } from "../loyalty-achievements";
 import type { Db } from "@menu/db";
 import type { ApiDeps, AppEnv, Ctx } from "../env";
 
@@ -200,6 +201,24 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       return c.json({ redemption: shown(r) });
     }),
   );
+
+  app.get("/public/brands/:slug/me/loyalty/achievements", (c) =>
+    service(c, undefined, async () => {
+      const g = await loyaltyGuest(c);
+      return c.json({ achievements: await guestAchievements(db, g.orgId, g.customerId) });
+    }),
+  );
+
+  /** The app showed the celebration for these unlocks, so it won't again. */
+  app.post("/public/brands/:slug/me/loyalty/achievements/seen", async (c) => {
+    const b = await c.req.json<Record<string, unknown>>().catch(() => undefined);
+    return service(c, b, async () => {
+      const g = await loyaltyGuest(c);
+      const ids = Array.isArray(b?.ids) ? b.ids.filter((x): x is string => typeof x === "string").slice(0, 100) : [];
+      await markAchievementsSeen(db, g.customerId, ids);
+      return c.json({ ok: true });
+    });
+  });
 
   app.post("/public/brands/:slug/sign-out", (c) =>
     service(c, undefined, async () => {
