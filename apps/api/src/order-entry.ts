@@ -45,6 +45,8 @@ export interface TakenResult extends IngestResult {
   /** The number staff read out and type into the POS, e.g. P-261209-14 (one sequence per organization and day). */
   number: string;
   subtotal: number;
+  /** Taken off the food (a loyalty reward the guest spent); 0 for most orders. */
+  discount: number;
   deliveryFee: number;
   total: number;
 }
@@ -107,10 +109,14 @@ export async function priced(store: MenuStore, input: TakenOrder, now: Date) {
   }
   if (problems.length) throw fail(422, [...new Set(problems)].join(". "));
   const subtotal = items.reduce((n, l) => n + l.unitPrice * l.quantity, 0);
-  return { items, subtotal, fee, tz };
+  // A discount (a loyalty reward the guest spends) is set by the caller after pricing; never from the order body.
+  return { items, subtotal, fee, tz, discount: 0 };
 }
 
 export type Priced = Awaited<ReturnType<typeof priced>>;
+
+/** What the guest pays: food after its discount (never below 0), plus delivery. */
+export const totalOf = (p: Pick<Priced, "subtotal" | "fee" | "discount">) => Math.max(0, p.subtotal - p.discount) + p.fee;
 
 const money = (n: number) => (n / 100).toFixed(2);
 
@@ -137,8 +143,9 @@ function orderInput(input: TakenOrder, externalRef: string, p: Priced, placedAt:
     placedAt: placedAt.toISOString(),
     scheduledFor: input.scheduledFor ? new Date(input.scheduledFor).toISOString() : null,
     subtotal: p.subtotal,
+    discount: Math.min(p.discount, p.subtotal),
     deliveryFee: p.fee,
-    total: p.subtotal + p.fee,
+    total: totalOf(p),
     paymentType: input.paymentType ?? "cash",
     notes: text(input.notes, 1000),
     customer: { name: text(input.customer.name, 200), phone: text(input.customer.phone, 40) },
@@ -172,7 +179,7 @@ export async function recordOrder(db: Db, organizationId: string, input: TakenOr
   const n = await nextNumber(db, organizationId, day);
   const number = `${PREFIX[input.source]}-${day.slice(2).replaceAll("-", "")}-${n}`;
   const result = await ingestOrder(db, organizationId, orderInput(input, number, p, now), actor);
-  return { ...result, number, subtotal: p.subtotal, deliveryFee: p.fee, total: p.subtotal + p.fee };
+  return { ...result, number, subtotal: p.subtotal, discount: Math.min(p.discount, p.subtotal), deliveryFee: p.fee, total: totalOf(p) };
 }
 
 async function takenOrder(db: Db, organizationId: string, orderId: string) {
@@ -200,8 +207,10 @@ export async function changeOrder(db: Db, store: MenuStore, organizationId: stri
   await assertChangeable(db, orderId, "changed");
   const full: TakenOrder = { ...input, source: o.source as CrumbSource, branchId: o.branchId };
   const p = await zoned(db, organizationId, full, await priced(store, full, now));
+  // A reward the guest already spent on this order stays applied (capped at the new food total).
+  p.discount = Math.min(o.discount, p.subtotal);
   const result = await ingestOrder(db, organizationId, orderInput(full, o.externalRef, p, o.placedAt), actor);
-  return { ...result, number: o.externalRef, subtotal: p.subtotal, deliveryFee: p.fee, total: p.subtotal + p.fee };
+  return { ...result, number: o.externalRef, subtotal: p.subtotal, discount: p.discount, deliveryFee: p.fee, total: totalOf(p) };
 }
 
 /** Cancels a taken order; its Dispatch task is cancelled with it (syncDeliveryTask). */

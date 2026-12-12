@@ -3,7 +3,8 @@ import { HTTPException } from "hono/http-exception";
 import { audit } from "../audit";
 import { branchTarget, demand } from "../auth/access";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
-import { guestArabic, zonesQuoter, onlineOrdering, placeGuestOrder, quoteGuestOrder, setOnlineOrdering, type GuestOrder } from "../online-orders";
+import { guestArabic, zonesQuoter, onlineOrdering, placeGuestOrder, quoteGuestOrder, setOnlineOrdering, type GuestLookup, type GuestOrder } from "../online-orders";
+import { resolveCustomer } from "../customer-auth";
 import { schema } from "@menu/db";
 import { and, eq } from "drizzle-orm";
 
@@ -24,7 +25,7 @@ export function registerPublicOrderRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       return await fn();
     } catch (err) {
       const status = (err as { status?: number }).status;
-      if (status === 400 || status === 404 || status === 409 || status === 422 || status === 429) throw new HTTPException(status, { message: lang === "en" ? (err as Error).message : guestArabic((err as Error).message, status) });
+      if (status === 400 || status === 401 || status === 404 || status === 409 || status === 422 || status === 429) throw new HTTPException(status, { message: lang === "en" ? (err as Error).message : guestArabic((err as Error).message, status) });
       throw err;
     }
   };
@@ -37,19 +38,26 @@ export function registerPublicOrderRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return b;
   };
 
+  /** The app's signed-in guest (the guest worker passes Authorization on), looked up only when a reward is spent. */
+  const guestOf = (c: Ctx): GuestLookup => async (organizationId) => {
+    const token = c.req.header("authorization")?.match(/^Bearer (.+)$/i)?.[1] ?? null;
+    const who = await resolveCustomer(db, organizationId, token);
+    return who ? { customerId: who.customer.id, phone: who.customer.phone } : null;
+  };
+
   app.post("/public/orders/quote", async (c) => {
     c.header("Cache-Control", "no-store");
     const b = await guestBody(c);
-    return c.json(await service(b.lang, () => quoteGuestOrder(db, store, quoter, b)));
+    return c.json(await service(b.lang, () => quoteGuestOrder(db, store, quoter, b, new Date(), guestOf(c))));
   });
 
   app.post("/public/orders", async (c) => {
     c.header("Cache-Control", "no-store");
     const b = await guestBody(c);
-    const r = await service(b.lang, () => placeGuestOrder(db, store, quoter, b));
+    const r = await service(b.lang, () => placeGuestOrder(db, store, quoter, b, new Date(), guestOf(c)));
     // trackToken opens GET /track/:token (delivery orders once Dispatch is on); trackUrl is the same as a web page.
     const trackUrl = r.trackToken && deps.trackBaseUrl ? `${deps.trackBaseUrl.replace(/\/$/, "")}/t/${r.trackToken}` : null;
-    return c.json({ number: r.number, subtotal: r.subtotal, deliveryFee: r.deliveryFee, total: r.total, placedAt: r.placedAt, trackToken: r.trackToken, trackUrl }, 201);
+    return c.json({ number: r.number, subtotal: r.subtotal, discount: r.discount, deliveryFee: r.deliveryFee, total: r.total, placedAt: r.placedAt, trackToken: r.trackToken, trackUrl }, 201);
   });
 
   /* ----- staff side: the switch ----- */

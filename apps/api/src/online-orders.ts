@@ -3,7 +3,8 @@ import type { Actor } from "@crumb/core";
 import { schema, type Db } from "@menu/db";
 import { phoneKey } from "./orders";
 import { branchHasZones, quoteDelivery } from "./dispatch-zones";
-import { priced, recordOrder, type TakenOrder, type TakenResult } from "./order-entry";
+import { priced, recordOrder, totalOf, type TakenOrder, type TakenResult } from "./order-entry";
+import { checkoutReward, confirmRedemption } from "./loyalty-rewards";
 import { issueTrackingLink } from "./dispatch-track";
 import type { MenuStore } from "./store";
 
@@ -94,15 +95,30 @@ export interface GuestOrder {
   address?: { text?: string | null; area?: string | null; lat?: number | null; lng?: number | null; notes?: string | null } | null;
   items: { itemId: string; quantity: number; optionIds?: string[]; notes?: string | null }[];
   notes?: string | null;
+  /** A loyalty reward the signed-in guest reserved (POST /me/loyalty/rewards/:id/redeem), spent as a discount. */
+  redemptionId?: string | null;
 }
+
+/** The app's signed-in guest (Authorization: Bearer), when there is one. Needed to spend a reward. */
+export interface SignedInGuest {
+  customerId: string;
+  phone: string | null;
+}
+/** Finds the signed-in guest within the menu's organization (only asked when a reward is sent). */
+export type GuestLookup = (organizationId: string) => Promise<SignedInGuest | null>;
+const nobody: GuestLookup = async () => null;
 
 export interface GuestQuote {
   subtotal: number;
+  /** The reward taken off the food, when the guest sent one that can be used. */
+  discount: number;
   deliveryFee: number;
   total: number;
   deliverable: boolean;
   /** Why the order can't go yet (outside the delivery area, under the minimum), for the guest. */
   message?: string;
+  /** Why the reward sent can't be used on this order (it still can be placed without it). */
+  rewardMessage?: string;
 }
 
 /** Orders one phone may place in RECENT_MINUTES before it has to wait (bots, double taps, pranks). */
@@ -110,6 +126,7 @@ const RECENT_LIMIT = 3;
 const RECENT_MINUTES = 15;
 
 const NOT_HERE = "Online ordering isn't available for this menu";
+const SIGN_IN_FOR_REWARD = "Sign in to use a reward";
 
 /** The branch behind a menu link, if guests may order online from it. Table codes are for dine-in, so never. */
 async function orderingBranch(db: Db, qr: unknown) {
@@ -153,7 +170,7 @@ const money = (n: number) => (n / 100).toFixed(2).replace(/\.00$/, "");
 /** Prices the order and settles the delivery fee for its address. */
 async function quoted(db: Db, store: MenuStore, quoter: DeliveryQuoter, organizationId: string, taken: TakenOrder, now: Date) {
   const p = await priced(store, taken, now);
-  if (taken.channel === "pickup") return { p, quote: { subtotal: p.subtotal, deliveryFee: 0, total: p.subtotal, deliverable: true } satisfies GuestQuote };
+  if (taken.channel === "pickup") return { p, quote: { subtotal: p.subtotal, discount: 0, deliveryFee: 0, total: p.subtotal, deliverable: true } satisfies GuestQuote };
   const a = taken.address;
   const point = a?.lat != null && a?.lng != null ? { lat: a.lat, lng: a.lng } : null;
   const q = await quoter.quote(db, organizationId, { branchIds: [taken.branchId], point, subtotal: p.subtotal });
@@ -166,24 +183,45 @@ async function quoted(db: Db, store: MenuStore, quoter: DeliveryQuoter, organiza
     : q.shortBy > 0
       ? `The minimum order for delivery here is ${money(q.minOrder ?? 0)}. Add ${money(q.shortBy)} more`
       : undefined;
-  const quote: GuestQuote = { subtotal: p.subtotal, deliveryFee: fee, total: p.subtotal + fee, deliverable: q.deliverable && q.shortBy <= 0, ...(message ? { message } : {}) };
+  const quote: GuestQuote = { subtotal: p.subtotal, discount: 0, deliveryFee: fee, total: p.subtotal + fee, deliverable: q.deliverable && q.shortBy <= 0, ...(message ? { message } : {}) };
   return { p, quote };
 }
 
 /** What the order would cost, before the guest gives their details. */
-export async function quoteGuestOrder(db: Db, store: MenuStore, quoter: DeliveryQuoter, b: GuestOrder, now = new Date()): Promise<GuestQuote> {
+export async function quoteGuestOrder(db: Db, store: MenuStore, quoter: DeliveryQuoter, b: GuestOrder, now = new Date(), who: GuestLookup = nobody): Promise<GuestQuote> {
   const branch = await orderingBranch(db, b?.qr);
   const taken = toTaken(branch.branchId, b);
   // Pricing wants a phone and an address, which the guest may not have typed yet.
   const draft: TakenOrder = { ...taken, customer: { ...taken.customer, phone: taken.customer.phone || "-" }, address: taken.channel === "delivery" ? { ...taken.address, text: taken.address?.text || "-" } : null };
   const { quote } = await quoted(db, store, quoter, branch.organizationId, draft, now);
-  return quote.message && b.lang !== "en" ? { ...quote, message: guestArabic(quote.message, 422) } : quote;
+  const ar = b.lang !== "en";
+  if (quote.message && ar) quote.message = guestArabic(quote.message, 422);
+  if (b.redemptionId) {
+    // A reward that can't be used here is explained, not refused: the guest can fix the order or drop it.
+    try {
+      const guest = await who(branch.organizationId);
+      if (!guest) throw fail(401, SIGN_IN_FOR_REWARD);
+      const { discount } = await checkoutReward(db, branch.organizationId, guest.customerId, b.redemptionId, quote.subtotal, now);
+      quote.discount = discount;
+      quote.total = totalOf({ subtotal: quote.subtotal, discount, fee: quote.deliveryFee });
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      if (!status) throw e;
+      quote.rewardMessage = ar ? guestArabic((e as Error).message, status) : (e as Error).message;
+    }
+  }
+  return quote;
 }
 
 /** Places a guest's online order. Same pricing as the quote; refused if the address can't be served. */
-export async function placeGuestOrder(db: Db, store: MenuStore, quoter: DeliveryQuoter, b: GuestOrder, now = new Date()): Promise<TakenResult & { placedAt: string; trackToken: string | null }> {
+export async function placeGuestOrder(db: Db, store: MenuStore, quoter: DeliveryQuoter, b: GuestOrder, now = new Date(), who: GuestLookup = nobody): Promise<TakenResult & { placedAt: string; trackToken: string | null }> {
   const branch = await orderingBranch(db, b?.qr);
   const taken = toTaken(branch.branchId, b);
+  const redemptionId = b.redemptionId || null;
+  const guest = redemptionId ? await who(branch.organizationId) : null;
+  if (redemptionId && !guest) throw fail(401, SIGN_IN_FOR_REWARD);
+  // A reward is the account's, so the order goes on the account's phone (and earns there too).
+  if (redemptionId && guest?.phone) taken.customer.phone = guest.phone;
   const digits = (taken.customer.phone.match(/\d/g) ?? []).length;
   if (digits < 8 || digits > 15 || !/^[\d\s()+-]+$/.test(taken.customer.phone)) throw fail(400, "Enter a phone number we can call");
   if (!taken.customer.name) throw fail(400, "Enter your name");
@@ -203,7 +241,14 @@ export async function placeGuestOrder(db: Db, store: MenuStore, quoter: Delivery
       .innerJoin(coreCustomers, eq(coreCustomers.id, coreOrders.customerId))
       .where(and(eq(coreOrders.organizationId, branch.organizationId), eq(coreOrders.source, "crumb_online"), eq(coreCustomers.phoneKey, key), gt(coreOrders.placedAt, new Date(now.getTime() - RECENT_MINUTES * 60_000))));
     if ((recent?.n ?? 0) >= RECENT_LIMIT) throw fail(429, "You've just placed several orders. Please wait a few minutes, or call the restaurant.");
-    return recordOrder(tx as unknown as Db, branch.organizationId, taken, p, actor, now);
+    const t = tx as unknown as Db;
+    if (!redemptionId) return recordOrder(t, branch.organizationId, taken, p, actor, now);
+    // Checked under the guest's loyalty lock, so the same reward can't pay for two orders.
+    const { discount } = await checkoutReward(t, branch.organizationId, guest!.customerId, redemptionId, p.subtotal, now, { lock: true });
+    p.discount = discount;
+    const placed = await recordOrder(t, branch.organizationId, taken, p, actor, now);
+    await confirmRedemption(t, branch.organizationId, redemptionId, { orderId: placed.orderId, customerId: guest!.customerId }, now, actor);
+    return placed;
   });
   return { ...result, placedAt: now.toISOString(), trackToken: await guestTrackToken(db, branch.organizationId, result.orderId) };
 }
@@ -240,12 +285,23 @@ const AR: Record<string, string> = {
   "Pin your location on the map so we can check we deliver there": "حدّد موقعك على الخريطة لنتأكد أننا نوصّل إليه",
   "Sorry, we can't deliver this order": "عذرًا، لا يمكننا توصيل هذا الطلب",
   "You've just placed several orders. Please wait a few minutes, or call the restaurant.": "لقد أرسلت عدة طلبات للتو. انتظر بضع دقائق أو اتصل بالمطعم.",
+  [SIGN_IN_FOR_REWARD]: "سجّل الدخول لاستخدام المكافأة",
+  "Redemption not found": "لم نجد هذه المكافأة",
+  "Rewards aren't available here yet": "المكافآت غير متاحة هنا بعد",
+  "Your reward hold ran out. Choose the reward again": "انتهت مدة حجز المكافأة. اخترها مرة أخرى",
+  "This reward is used at the restaurant, not online": "هذه المكافأة تُستخدم في المطعم وليس أونلاين",
+  "This reward was cancelled": "تم إلغاء هذه المكافأة",
+  "This reward was expired": "انتهت صلاحية هذه المكافأة",
+  "This reward was reversed": "تم استرجاع هذه المكافأة",
+  "This reward was already used": "تم استخدام هذه المكافأة بالفعل",
 };
 
 export function guestArabic(message: string, status: number): string {
   if (AR[message]) return AR[message];
   const min = message.match(/^The minimum order for delivery here is ([\d.]+)\. Add ([\d.]+) more$/);
   if (min) return `الحد الأدنى لطلب التوصيل هنا ${min[1]}. أضف ${min[2]} أخرى`;
+  const more = message.match(/^Add ([\d.]+) more to use this reward$/);
+  if (more) return `أضف ${more[1]} أخرى لاستخدام هذه المكافأة`;
   if (status === 422) return "بعض الأصناف أو الاختيارات لم تعد متاحة. راجع طلبك وحاول مرة أخرى.";
   return "تعذّر إرسال الطلب. راجع البيانات وحاول مرة أخرى.";
 }

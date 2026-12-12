@@ -309,6 +309,28 @@ export async function confirmRedemption(db: Db, organizationId: string, id: stri
   return row;
 }
 
+/**
+ * A reserved discount a guest is spending on an online order (spec 10.4): theirs, still held, a
+ * discount, and the order meets its minimum. Changes nothing; the caller confirms it with the order
+ * id once the order is recorded. Pass lock when checking inside the order's transaction.
+ */
+export async function checkoutReward(db: Db, organizationId: string, customerId: string, redemptionId: unknown, subtotal: number, now = new Date(), opts: { lock?: boolean } = {}): Promise<{ redemption: Redemption; discount: number }> {
+  if (typeof redemptionId !== "string" || !/^[\w-]{1,64}$/.test(redemptionId)) throw fail(404, "Redemption not found");
+  const active = await activeConfig(db, organizationId);
+  if (!active?.enabled) throw fail(404, "Rewards aren't available here yet");
+  if (opts.lock) await lockMember(db, organizationId, customerId);
+  const r = await redemptionOf(db, organizationId, redemptionId);
+  if (r.customerId !== customerId) throw fail(404, "Redemption not found");
+  if (r.state === "confirmed" || r.state === "fulfilled") throw fail(409, "This reward was already used");
+  if (r.state !== "reserved") throw fail(409, `This reward was ${r.state}`);
+  if (r.reservedUntil <= now) throw fail(409, "Your reward hold ran out. Choose the reward again");
+  if (r.reward.kind !== "discount") throw fail(422, "This reward is used at the restaurant, not online");
+  if (subtotal < r.reward.minOrderMinor) throw fail(422, `Add ${money(r.reward.minOrderMinor - subtotal)} more to use this reward`);
+  return { redemption: r, discount: Math.min(r.reward.valueMinor, subtotal) };
+}
+
+const money = (n: number) => (n / 100).toFixed(2).replace(/\.00$/, "");
+
 /** Staff handed the reward over. */
 export async function fulfillRedemption(db: Db, organizationId: string, id: string, now = new Date()): Promise<Redemption> {
   const r = await redemptionOf(db, organizationId, id);

@@ -22,7 +22,7 @@ let guest: ApiCall;
 let dishes: { product: SnapshotProduct; picks: string[]; unit: number }[];
 
 type Placed = { number: string; subtotal: number; deliveryFee: number; total: number; placedAt: string; trackToken: string | null; trackUrl: string | null };
-type Quote = { subtotal: number; deliveryFee: number; total: number; deliverable: boolean; message?: string };
+type Quote = { subtotal: number; discount: number; deliveryFee: number; total: number; deliverable: boolean; message?: string };
 
 const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status: number }) => e.status);
 const picksFor = (p: SnapshotProduct) =>
@@ -92,7 +92,7 @@ describe("Online ordering", () => {
 
   it("quotes from the live menu, ignoring prices the page sends", async () => {
     const subtotal = dishes[0]!.unit * 2 + dishes[1]!.unit;
-    expect(await guest<Quote>("POST", "/public/orders/quote", order({ customer: undefined, address: undefined }))).toEqual({ subtotal, deliveryFee: 0, total: subtotal, deliverable: true });
+    expect(await guest<Quote>("POST", "/public/orders/quote", order({ customer: undefined, address: undefined }))).toEqual({ subtotal, discount: 0, deliveryFee: 0, total: subtotal, deliverable: true });
   });
 
   it("places a cash order numbered O-, priced by Crumb, and queues it for Dispatch", async () => {
@@ -160,7 +160,7 @@ describe("Online ordering", () => {
     };
     const zoned = client(createApi({ db: dbHandle.db, store, guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", deliveryQuoter: quoter }));
     const subtotal = dishes[0]!.unit * 2 + dishes[1]!.unit;
-    expect(await zoned<Quote>("POST", "/public/orders/quote", order())).toEqual({ subtotal, deliveryFee: 2500, total: subtotal + 2500, deliverable: true });
+    expect(await zoned<Quote>("POST", "/public/orders/quote", order())).toEqual({ subtotal, discount: 0, deliveryFee: 2500, total: subtotal + 2500, deliverable: true });
     const far = await zoned<Quote>("POST", "/public/orders/quote", order({ address: { text: "Far", lat: 32, lng: 29 } }));
     expect(far.deliverable).toBe(false);
     expect(far.message).toMatch(/don't deliver/);
@@ -180,7 +180,7 @@ describe("Online ordering", () => {
     await accounts.owner("POST", `/dispatch/branches/${seed.branchA.id}/zones`, { nameEn: "Roushdy 3 km", nameAr: "رشدي ٣ كم", kind: "radius", radiusM: 3000, deliveryFee: 1500, minOrder: 0, freeOver: null });
     const subtotal = dishes[0]!.unit * 2 + dishes[1]!.unit;
     const near = { text: "Near", lat: 31.2196, lng: 29.9425 };
-    expect(await guest<Quote>("POST", "/public/orders/quote", order({ address: near }))).toEqual({ subtotal, deliveryFee: 1500, total: subtotal + 1500, deliverable: true });
+    expect(await guest<Quote>("POST", "/public/orders/quote", order({ address: near }))).toEqual({ subtotal, discount: 0, deliveryFee: 1500, total: subtotal + 1500, deliverable: true });
     // With zones set up, a pin is needed, and it has to be inside one.
     expect((await guest<Quote>("POST", "/public/orders/quote", order({ address: { text: "No pin" } }))).deliverable).toBe(false);
     expect((await guest<Quote>("POST", "/public/orders/quote", order({ address: { text: "Cairo", lat: 30.04, lng: 31.24 } }))).message).toMatch(/don't deliver/);
