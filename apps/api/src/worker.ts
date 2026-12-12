@@ -5,6 +5,7 @@ import { createApi } from "./app";
 import { releasesMayBeDue, rememberNextRelease } from "./release-timer";
 import { runDueReleases } from "./scheduled-releases";
 import { runDueRestocks } from "./restock";
+import { runLoyaltySweep } from "./loyalty-rewards";
 import { runDueDesignSchedules } from "./design-schedules";
 import { runDueDeletions } from "./org-deletion";
 import { mailerFromEnv } from "./email/mailer";
@@ -104,12 +105,15 @@ export default {
   /**
    * Every minute: publish the scheduled releases that are due, and every UPTIME_EVERY_MINUTES load
    * each live menu to check it is up. Once a day (DELETIONS_CRON): purge the organizations whose
-   * scheduled deletion has come. Repeat runs of any of them are safe.
+   * scheduled deletion has come, and settle loyalty wallets (expired tokens, stale reservations). Repeat runs of any of them are safe.
    */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     if (controller.cron === DELETIONS_CRON) {
       const purged = await withDb(env, ctx, (db, store) => runDueDeletions(db, store, new Date(controller.scheduledTime)));
       if (purged.length) console.log("organizations purged", JSON.stringify(purged));
+      // Loyalty: expire tokens past their date and give back checkouts that never finished.
+      const swept = await withDb(env, ctx, (db) => runLoyaltySweep(db, new Date(controller.scheduledTime)));
+      if (swept.wallets) console.log("loyalty wallets settled", swept.wallets);
       return;
     }
     const now = new Date(controller.scheduledTime);

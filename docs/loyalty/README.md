@@ -82,3 +82,36 @@ The summary has `level` (level, xp, levelXp, nextXp, remaining), `rank` (and the
 nextDropTokens, the soonest `expiring` lot), `streak` (days, today, activePct, nextPct, topPct,
 longest, freezesLeft, qualifyingMinor) and the last 30 orders in `history`. XP is shown whole
 (rounded down); money is in minor units.
+
+## Rewards marketplace and spending tokens (Phase 3)
+
+Tables: `loyalty.rewards` (the catalog) and `loyalty.redemptions` (migration `0003_loyalty_rewards`).
+
+**Lifecycle (spec 10.5).**
+1. **Reserved.** The guest picks a reward. Its tokens come out of the wallet straight away, from the earliest-expiring lots first. They are held for 15 minutes. The ledger gets a `reserve` row with negative tokens. Sending the same `idempotencyKey` again returns the same redemption. The member row lock makes concurrent reservations wait their turn, so one balance can't be spent twice.
+2. **Confirmed.** Checkout or staff confirm the redemption and the tokens are spent. The ledger gets a `redeem` row with 0 tokens, because the reserve row already took them.
+3. **Fulfilled.** Staff hand the reward over.
+4. **Cancelled or expired.** The tokens go back to the lots they came from. The ledger gets a `release` row.
+5. **Reversed.** The order a reward was spent on is cancelled, so the reward is given back the same way.
+
+Redeeming never touches XP, levels, ranks or streaks (test I). The member balance always equals both the token ledger and the tokens left in lots, so `reconcileMember` covers redemptions (test J).
+
+**Expiry.** A lot past its date is expired with an `expire` row and leaves the balance. This happens:
+- lazily, whenever a guest's wallet is read or spent;
+- once a day, in the worker's daily cron (`runLoyaltySweep`), which also gives back stale reservations.
+
+**Staff adjustments** (`loyalty.adjust`) need a reason code and a note. The reason codes are goodwill, complaint, correction, missing_order, fraud, migration and other.
+- Added tokens become a new lot with the program's validity.
+- Removed tokens come out earliest-expiring first and can't take the wallet below zero.
+- XP adjustments are `adjust` rows in the XP ledger.
+- Order replays move XP by the difference they write, so an adjustment survives later replays.
+
+| Route | Who |
+| --- | --- |
+| `GET/POST /api/loyalty/rewards`, `PUT /api/loyalty/rewards/:id` | `loyalty.manage` |
+| `GET /api/loyalty/redemptions/by-code/:code`, `POST /api/loyalty/redemptions/:id/{confirm,fulfill,cancel}` (cancel takes `{ reverse: true }` for a used one) | `loyalty.redeem` |
+| `POST /api/customers/:id/loyalty/adjustments` `{ tokens, xp, reason, note }` | `loyalty.adjust` |
+| `GET /api/public/brands/:slug/me/loyalty/rewards` | signed-in guest |
+| `GET/POST /api/public/brands/:slug/me/loyalty/redemptions`, `POST …/redemptions/:id/cancel` | signed-in guest |
+
+Still to come: spending a reserved discount at online checkout, the app's marketplace screen, and the dashboard's rewards editor and adjustments.

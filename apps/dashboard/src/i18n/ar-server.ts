@@ -76,6 +76,8 @@ export const SERVER: Dictionary = {
   "See and use the fleet across branches": "عرض الأسطول واستخدامه عبر الفروع",
   "Take phone and WhatsApp orders, and change or cancel them": "استقبال طلبات الهاتف وواتساب وتعديلها أو إلغاؤها",
   "Set up the loyalty program: rewards, XP, streaks, levels and ranks": "إعداد برنامج الولاء: المكافآت والخبرة والأيام المتتالية والمستويات والرتب",
+  "Confirm and hand over guests' rewards, and look up reward codes": "تأكيد مكافآت الضيوف وتسليمها، والبحث عن أكواد المكافآت",
+  "Correct a guest's tokens or XP, with a reason": "تصحيح توكنز الضيف أو نقاط خبرته، مع ذكر السبب",
 
   // Notification kinds
   "Approval requested": "طلب موافقة",

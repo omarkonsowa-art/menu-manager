@@ -6,6 +6,8 @@ import { schema } from "@menu/db";
 import { activeModules } from "../accounts";
 import { resolveCustomer, signOutCustomer, startSignIn, updateCustomer, verifySignIn } from "../customer-auth";
 import { loyaltySummary } from "../loyalty";
+import { cancelRedemption, guestRedemptions, guestRewards, reserveReward, settleWallet } from "../loyalty-rewards";
+import type { Db } from "@menu/db";
 import type { ApiDeps, AppEnv, Ctx } from "../env";
 
 const { brands, organizations } = schema;
@@ -28,6 +30,13 @@ const AR: Record<string, string> = {
   "Brand not found": "البراند ده مش موجود",
   "Send a JSON body": "حصلت مشكلة. جرّب تاني",
   "Rewards aren't available here yet": "المكافآت لسه مش متاحة هنا",
+  "This reward isn't available": "المكافأة دي مش متاحة دلوقتي",
+  "This reward needs a higher level": "المكافأة دي محتاجة مستوى أعلى",
+  "You've already used this reward as many times as it allows": "استخدمت المكافأة دي أكتر عدد مسموح بيه",
+  "Not enough tokens": "التوكنز مش كفاية",
+  "Send an idempotency key": "حصلت مشكلة. جرّب تاني",
+  "Redemption not found": "المكافأة دي مش موجودة",
+  "This reward was already used": "المكافأة دي اتستخدمت خلاص",
 };
 
 /**
@@ -38,6 +47,10 @@ const AR: Record<string, string> = {
  *   PUT  /public/brands/:slug/me             { name?, email? }           → { customer }
  *   POST /public/brands/:slug/sign-out
  *   GET  /public/brands/:slug/me/loyalty                                 → the guest's XP, level, rank, tokens, streak
+ *   GET  /public/brands/:slug/me/loyalty/rewards                         → the marketplace, with what they can take
+ *   GET  /public/brands/:slug/me/loyalty/redemptions                     → their rewards, newest first
+ *   POST /public/brands/:slug/me/loyalty/redemptions   { rewardId, idempotencyKey } → tokens held for 15 minutes
+ *   POST /public/brands/:slug/me/loyalty/redemptions/:id/cancel          → tokens back
  * The app sends the token as Authorization: Bearer. Every answer is no-store.
  */
 export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
@@ -127,8 +140,63 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       const who = await signedIn(c, orgId);
       if (!(await activeModules(db, orgId)).includes("loyalty")) throw Object.assign(new Error("Rewards aren't available here yet"), { status: 404 });
       const [brand] = await db.select({ currency: brands.currency }).from(brands).where(eq(brands.slug, c.req.param("slug")));
+      await db.transaction((tx) => settleWallet(tx as unknown as Db, orgId, who.customer.id));
       const summary = await loyaltySummary(db, orgId, who.customer.id);
       return c.json({ currency: brand?.currency ?? "EGP", ...summary });
+    }),
+  );
+
+  /** The signed-in guest of a brand whose organization runs Crumb Loyalty. */
+  const loyaltyGuest = async (c: Ctx) => {
+    const orgId = await brandOrg(c);
+    const who = await signedIn(c, orgId);
+    if (!(await activeModules(db, orgId)).includes("loyalty")) throw Object.assign(new Error("Rewards aren't available here yet"), { status: 404 });
+    return { orgId, customerId: who.customer.id };
+  };
+  const shown = (r: Awaited<ReturnType<typeof guestRedemptions>>[number]) => ({
+    id: r.id,
+    name: r.reward.name,
+    kind: r.reward.kind,
+    valueMinor: r.reward.valueMinor,
+    minOrderMinor: r.reward.minOrderMinor,
+    tokens: r.tokens,
+    state: r.state,
+    code: r.code,
+    reservedUntil: r.reservedUntil,
+    createdAt: r.createdAt,
+  });
+
+  app.get("/public/brands/:slug/me/loyalty/rewards", (c) =>
+    service(c, undefined, async () => {
+      const g = await loyaltyGuest(c);
+      await db.transaction((tx) => settleWallet(tx as unknown as Db, g.orgId, g.customerId));
+      return c.json(await guestRewards(db, g.orgId, g.customerId));
+    }),
+  );
+
+  app.get("/public/brands/:slug/me/loyalty/redemptions", (c) =>
+    service(c, undefined, async () => {
+      const g = await loyaltyGuest(c);
+      await db.transaction((tx) => settleWallet(tx as unknown as Db, g.orgId, g.customerId));
+      return c.json({ redemptions: (await guestRedemptions(db, g.customerId)).map(shown) });
+    }),
+  );
+
+  app.post("/public/brands/:slug/me/loyalty/redemptions", async (c) => {
+    const b = await c.req.json<Record<string, unknown>>().catch(() => undefined);
+    return service(c, b, async () => {
+      const body = b ?? (await json(c));
+      const g = await loyaltyGuest(c);
+      const r = await db.transaction((tx) => reserveReward(tx as unknown as Db, g.orgId, g.customerId, String(body.rewardId ?? ""), String(body.idempotencyKey ?? ""), new Date(), { kind: "system", id: "guest-app" }));
+      return c.json({ redemption: shown(r) }, 201);
+    });
+  });
+
+  app.post("/public/brands/:slug/me/loyalty/redemptions/:id/cancel", (c) =>
+    service(c, undefined, async () => {
+      const g = await loyaltyGuest(c);
+      const r = await db.transaction((tx) => cancelRedemption(tx as unknown as Db, g.orgId, c.req.param("id"), { customerId: g.customerId, reason: "Guest cancelled" }, new Date(), { kind: "system", id: "guest-app" }));
+      return c.json({ redemption: shown(r) });
     }),
   );
 
