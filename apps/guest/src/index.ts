@@ -273,6 +273,7 @@ async function forwardOrder(c: { env: Env; req: { param(k: "token"): string; raw
   if (on !== "1" || table || hidden !== null) return json({ error: say("This menu doesn't take online orders.", "هذا المنيو لا يستقبل طلبات أونلاين.") }, 404);
   if (!c.env.API) return json({ error: say("Online ordering isn't available right now. Please call the restaurant.", "الطلب أونلاين غير متاح الآن. من فضلك اتصل بالمطعم.") }, 503);
   const ip = c.req.header("cf-connecting-ip") ?? "";
+  const auth = c.req.header("authorization");
   if (kind === "order" && c.env.ORDER_LIMIT && ip) {
     const { success } = await c.env.ORDER_LIMIT.limit({ key: ip });
     if (!success) return json({ error: say("Too many orders from this connection. Please wait a minute and try again.", "طلبات كثيرة من هذا الاتصال. انتظر دقيقة وحاول مرة أخرى.") }, 429);
@@ -280,7 +281,8 @@ async function forwardOrder(c: { env: Env; req: { param(k: "token"): string; raw
   if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: say("Send the order as JSON", "تعذّر قراءة الطلب") }, 400);
   const res = await c.env.API.fetch(`https://api${ORDER_PATHS[kind]}`, {
     method: "POST",
-    headers: { "content-type": "application/json", ...(ip ? { "x-guest-ip": ip } : {}) },
+    // The app's sign-in token goes on: a guest spending a loyalty reward must be signed in.
+    headers: { "content-type": "application/json", ...(ip ? { "x-guest-ip": ip } : {}), ...(auth ? { authorization: auth } : {}) },
     body: JSON.stringify({ ...body, qr: token }),
   });
   return new Response(res.body, { status: res.status, headers: { "Content-Type": res.headers.get("content-type") ?? "application/json", "Cache-Control": "no-store" } });

@@ -115,3 +115,19 @@ Redeeming never touches XP, levels, ranks or streaks (test I). The member balanc
 | `GET/POST /api/public/brands/:slug/me/loyalty/redemptions`, `POST …/redemptions/:id/cancel` | signed-in guest |
 
 Still to come: spending a reserved discount at online checkout, the app's marketplace screen, and the dashboard's rewards editor and adjustments.
+
+### Spending a reward on an online order
+
+- The app reserves a discount reward (`POST /public/brands/:slug/me/loyalty/redemptions`), then sends its
+  `redemptionId` with the order to `/m/:token/order/quote` and `/m/:token/order`. The guest worker passes the
+  app's `Authorization: Bearer` token on to the API; a reward needs a signed-in guest.
+- The quote checks the hold (the guest's own, still reserved, a `discount` reward, order at or over its
+  `minOrderMinor`) and answers `discount` and the lower `total`. A reward that can't be used comes back as
+  `rewardMessage` with full price, so the guest can fix the order or drop the reward.
+- Placing checks the same under the guest's loyalty lock, records the order with `discount` (capped at the
+  food subtotal) on the account's phone, and confirms the redemption with the order id, all in one transaction.
+  `product` and `other` rewards are used at the restaurant with the code, not online.
+- The discount is the order's `discount`, so it is already outside eligible spending: no XP or tokens are
+  earned on the part paid with tokens. Staff changing the order keep the discount; cancelling the order
+  gives the tokens back (`reverseRedemptionsForOrder`).
+- Tests: `tests/loyalty-checkout.test.ts`.
