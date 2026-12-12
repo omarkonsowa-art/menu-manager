@@ -287,6 +287,13 @@ describe("framing the dish", () => {
     expect(detectFrame(picture(100, 100, null, undefined, true), 100, 100)).toEqual({ frame: null, bg: null });
   });
 
+  it("leaves cut-outs (transparent background) unframed, with no fill colour", () => {
+    const px = picture(100, 125, { x: 30, y: 20, w: 40, h: 105 });
+    // Everything but the dish is clear; canvas reports clear pixels as transparent black.
+    for (let i = 0; i < px.length; i += 4) if (px[i] === 250) px.set([0, 0, 0, 0], i);
+    expect(detectFrame(px, 100, 125)).toEqual({ frame: null, bg: null });
+  });
+
   it("checks frame boxes", () => {
     expect(parseFrame({ x: 10, y: 10, w: 50, h: 50 })).toEqual({ x: 10, y: 10, w: 50, h: 50 });
     expect(parseFrame(null)).toBeNull();
