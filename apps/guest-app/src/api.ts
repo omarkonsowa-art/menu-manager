@@ -244,3 +244,25 @@ export const fetchRedemptions = (token: string, lang: "ar" | "en") => sendJson<{
 export const redeemReward = (token: string, rewardId: string, idempotencyKey: string, lang: "ar" | "en") =>
   sendJson<{ redemption: Redemption }>("POST", accountUrl(`/me/loyalty/redemptions?lang=${lang}`), { rewardId, idempotencyKey, lang }, token);
 export const cancelRedemption = (token: string, id: string, lang: "ar" | "en") => sendJson<{ redemption: Redemption }>("POST", accountUrl(`/me/loyalty/redemptions/${encodeURIComponent(id)}/cancel?lang=${lang}`), undefined, token);
+
+/* ----- achievements (badges): mirrors guestAchievements in apps/api/src/loyalty-achievements.ts ----- */
+
+export interface GuestAchievement {
+  id: string;
+  name: { en: string; ar: string };
+  description: { en: string; ar: string };
+  /** An emoji. */
+  icon: string;
+  kind: "orders" | "spend" | "streak" | "level" | "redemptions" | "branches" | "dishes";
+  target: number;
+  /** Capped at target. Spending counts in minor units. */
+  progress: number;
+  xpReward: number;
+  endsAt: string | null;
+  unlockedAt: string | null;
+  /** null while locked; false until the app has shown the celebration. */
+  seen: boolean | null;
+}
+
+export const fetchAchievements = (token: string) => sendJson<{ achievements: GuestAchievement[] }>("GET", accountUrl("/me/loyalty/achievements"), undefined, token);
+export const markAchievementsSeen = (token: string, ids: string[]) => sendJson<{ ok: true }>("POST", accountUrl("/me/loyalty/achievements/seen"), { ids }, token);

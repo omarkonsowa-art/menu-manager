@@ -14,6 +14,8 @@ import { colors, radius } from "../src/theme";
 import { Body, Button, Heading, Strong, ui } from "../src/ui";
 import { useLoyalty } from "../src/loyalty";
 import { LoyaltyCard } from "../src/LoyaltyCard";
+import { useAchievements, unseen } from "../src/achievements";
+import { NewBadge } from "../src/Badges";
 
 const LOGO = require("../assets/logo-orange.png");
 
@@ -29,6 +31,8 @@ export default function HomeScreen() {
   const active = store.orders.filter((o) => isActive(o));
   const last = store.orders[0];
   const loyalty = useLoyalty();
+  const badges = useAchievements();
+  const fresh = unseen(badges.list);
 
   const reorder = (o: PastOrder) => {
     store.queueReorder(o.lines);
@@ -55,6 +59,12 @@ export default function HomeScreen() {
             </Rise>
           ))}
 
+
+          {fresh.length > 0 && (
+            <Rise delay={40}>
+              <NewBadge list={fresh} onDone={badges.markSeen} />
+            </Rise>
+          )}
 
           <Rise delay={80}>
             <LoyaltyCard loyalty={loyalty} />
