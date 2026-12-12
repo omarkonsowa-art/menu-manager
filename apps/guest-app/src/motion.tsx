@@ -20,6 +20,7 @@ export function useReducedMotion(): boolean {
 
 const LOGO = require("../assets/logo-orange.png");
 const GRAIN = require("../assets/grain.png");
+const FLAME = require("../assets/flame.png");
 
 /** Film grain over a dark surface, drifting a step at a time like old stock. */
 export function Grain({ live = false, opacity = 0.35 }: { live?: boolean; opacity?: number }) {
@@ -41,7 +42,25 @@ export function Grain({ live = false, opacity = 0.35 }: { live?: boolean; opacit
   );
 }
 
-/** The opening screen: grain drifting on forest, grill steam rising, the brush logo stamped in, then the tagline. */
+/* Whether the opening screen has gone, so a screen under it waits before raising the keyboard. */
+let opened = false;
+const openedListeners = new Set<() => void>();
+export function markOpened() {
+  opened = true;
+  openedListeners.forEach((l) => l());
+}
+export function useOpened(): boolean {
+  const [is, setIs] = useState(opened);
+  useEffect(() => {
+    if (opened) return setIs(true);
+    const l = () => setIs(true);
+    openedListeners.add(l);
+    return () => void openedListeners.delete(l);
+  }, []);
+  return is;
+}
+
+/** The opening screen: grain drifting on forest, grill flames flickering, the brush logo stamped in, then the tagline. */
 export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean }) {
   const { t, font } = useI18n();
   const reduced = useReducedMotion();
@@ -63,7 +82,7 @@ export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean 
       Animated.timing(words, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
     ]).start(() => setShown(true));
     const loops = steam.map((v, i) =>
-      Animated.loop(Animated.sequence([Animated.delay(i * 220), Animated.timing(v, { toValue: 1, duration: 1300, easing: Easing.inOut(Easing.quad), useNativeDriver: true }), Animated.timing(v, { toValue: 0, duration: 0, useNativeDriver: true })])),
+      Animated.loop(Animated.sequence([Animated.delay(i * 140), Animated.timing(v, { toValue: 1, duration: 520 + i * 90, easing: Easing.inOut(Easing.quad), useNativeDriver: true }), Animated.timing(v, { toValue: 0, duration: 0, useNativeDriver: true })])),
     );
     loops.forEach((l) => l.start());
     return () => loops.forEach((l) => l.stop());
@@ -84,7 +103,12 @@ export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean 
       <Grain live opacity={0.45} />
       <View style={styles.steam}>
         {steam.map((v, i) => (
-          <Animated.View key={i} style={[styles.puff, { opacity: v.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 0.9, 0] }), transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [6, -18] }) }] }]} />
+          <Animated.Image
+            key={i}
+            source={FLAME}
+            resizeMode="contain"
+            style={[styles.flame, i === 1 && styles.flameMid, { transform: [{ scaleY: v.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.86, 1.1, 0.86] }) }, { scaleX: v.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1.04, 0.94, 1.04] }) }] }]}
+          />
         ))}
       </View>
       <Animated.Image source={LOGO} style={[styles.logo, { opacity: stamp, transform: [{ scale }, { rotate }] }]} resizeMode="contain" />
@@ -218,8 +242,10 @@ export function Progress({ step, of, failed }: { step: number; of: number; faile
 
 const styles = StyleSheet.create({
   opening: { backgroundColor: colors.forest, alignItems: "center", justifyContent: "center", gap: 18, zIndex: 100 },
-  steam: { flexDirection: "row", gap: 10, height: 26, alignItems: "flex-end" },
-  puff: { width: 6, height: 22, borderRadius: 3, backgroundColor: colors.sunshine },
+  steam: { flexDirection: "row", gap: 6, height: 44, alignItems: "flex-end" },
+  /* Grill flames flickering (Omar, 12 Dec: flames instead of the three bars). */
+  flame: { width: 22, height: 31, transformOrigin: "bottom" },
+  flameMid: { width: 28, height: 40 },
   logo: { width: 220, height: 140 },
   tagline: { color: colors.sunshine, fontSize: 16, writingDirection: "rtl" },
   firing: { color: colors.cream, fontSize: 18 },
