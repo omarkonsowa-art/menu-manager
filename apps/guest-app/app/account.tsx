@@ -8,6 +8,8 @@ import { useSession } from "../src/session";
 import { useStore, type PastOrder } from "../src/store";
 import { colors } from "../src/theme";
 import { Back, Body, Button, Heading, Strong } from "../src/ui";
+import { useLoyalty } from "../src/loyalty";
+import { LoyaltyCard } from "../src/LoyaltyCard";
 
 /**
  * Account, behind the icon on Home: past orders to repeat, saved addresses, and the rest as it comes
@@ -20,6 +22,7 @@ export default function AccountScreen() {
   const insets = useSafeAreaInsets();
   const session = useSession();
   const who = session.customer ?? { name: null, phone: null };
+  const loyalty = useLoyalty();
 
   const reorder = (o: PastOrder) => {
     store.queueReorder(o.lines);
@@ -105,8 +108,9 @@ export default function AccountScreen() {
           onPress={() => router.push("/address")}
         />
 
-        <Heading style={styles.title}>{t.points}</Heading>
-        <Body style={styles.muted}>{t.pointsSoon}</Body>
+        <View style={styles.points}>
+          <LoyaltyCard loyalty={loyalty} />
+        </View>
         <Button
           kind="plain"
           label={t.signOut}
@@ -127,6 +131,7 @@ const styles = StyleSheet.create({
   center: { textAlign: "center", marginTop: 8 },
   order: { flexDirection: "row", alignItems: "center", gap: 10 },
   small: { minHeight: 44, paddingHorizontal: 14 },
+  points: { marginTop: 18 },
   /* Lists with hairlines, not a card per order or address (11 Dec). */
   row: {
     paddingVertical: 12,

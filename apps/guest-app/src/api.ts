@@ -165,3 +165,29 @@ export const checkCode = (phone: string, code: string, lang: "ar" | "en") =>
 export const fetchMe = (token: string, lang: "ar" | "en") => sendJson<{ customer: Customer }>("GET", accountUrl(`/me?lang=${lang}`), undefined, token);
 export const saveMe = (token: string, body: { name?: string; email?: string }, lang: "ar" | "en") => sendJson<{ customer: Customer }>("PUT", accountUrl("/me"), { ...body, lang }, token);
 export const endSession = (token: string) => sendJson<{ ok: true }>("POST", accountUrl("/sign-out"), undefined, token);
+
+/** A guest's Crumb Loyalty summary (GET /public/brands/:slug/me/loyalty). Money in minor units, XP whole. */
+export interface Loyalty {
+  currency: string;
+  enabled: boolean;
+  level: { level: number; maxLevel: number; xp: number; levelXp: number; nextXp: number | null; remaining: number | null };
+  rank: { key: string; name: { en: string; ar: string }; color: string; next: { key: string; name: { en: string; ar: string }; fromLevel: number } | null };
+  ranks: { key: string; name: { en: string; ar: string }; fromLevel: number; color: string }[];
+  tokens: {
+    available: number;
+    tokenValueMinor: number;
+    pendingMinor: number;
+    milestoneMinor: number | null;
+    progressMinor: number | null;
+    nextDropTokens: number | null;
+    expiring: { at: string; tokens: number } | null;
+  };
+  streak: { days: number; today: boolean; activePct: number; nextPct: number; topPct: number; longest: number; freezesLeft: number; qualifyingMinor: number };
+  rewardRateBp: number;
+  history: { orderId: string; orderRef: string | null; day: string; eligibleMinor: number; multiplierPct: number; baseXp: number; xp: number; tokens: number; rewardMinor: number; reversed: boolean }[];
+}
+
+/** Before the program is switched on the API answers { enabled: false } alone (or 404 while the module is off). */
+export type LoyaltyAnswer = Loyalty | { enabled: false };
+
+export const fetchLoyalty = (token: string, lang: "ar" | "en") => sendJson<LoyaltyAnswer>("GET", accountUrl(`/me/loyalty?lang=${lang}`), undefined, token);

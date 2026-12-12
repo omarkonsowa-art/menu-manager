@@ -12,12 +12,14 @@ import { livePropsFrom } from "../src/live/props";
 import { isActive, useStore, type PastOrder } from "../src/store";
 import { colors, radius } from "../src/theme";
 import { Body, Button, Heading, Strong, ui } from "../src/ui";
+import { useLoyalty } from "../src/loyalty";
+import { LoyaltyCard } from "../src/LoyaltyCard";
 
 const LOGO = require("../assets/logo-orange.png");
 
 /**
  * Home: where the app opens. An order on its way jumps to the top, then Start an order, deals (the
- * brand's menu banners), Mabroom points, and the last order to repeat. Account sits in the corner.
+ * brand's menu banners), Mabroom rewards, and the last order to repeat. Account sits in the corner.
  */
 export default function HomeScreen() {
   const store = useStore();
@@ -26,6 +28,7 @@ export default function HomeScreen() {
   const banners = useBanners();
   const active = store.orders.filter((o) => isActive(o));
   const last = store.orders[0];
+  const loyalty = useLoyalty();
 
   const reorder = (o: PastOrder) => {
     store.queueReorder(o.lines);
@@ -54,17 +57,7 @@ export default function HomeScreen() {
 
 
           <Rise delay={80}>
-            <View style={styles.points}>
-              <View style={styles.rowBetween}>
-                <Heading style={styles.sectionTitle}>{t.points}</Heading>
-              </View>
-              <View style={styles.stamps}>
-                {Array.from({ length: 10 }, (_, i) => (
-                  <View key={i} style={[styles.stamp, i === 9 && { backgroundColor: colors.sunshine }]} />
-                ))}
-              </View>
-              <Body style={styles.muted}>{t.pointsSoon}</Body>
-            </View>
+            <LoyaltyCard loyalty={loyalty} />
           </Rise>
 
           {banners.length > 0 && (
@@ -256,10 +249,6 @@ const styles = StyleSheet.create({
   dealSub: { fontSize: 14 },
   dealImg: { width: "42%" },
   dealBadge: { fontSize: 36, alignSelf: "center", paddingHorizontal: 16 },
-  /* Points and Order again sit on the page, not in boxes (11 Dec): only the live order and deals keep a frame. */
-  points: { gap: 10 },
-  stamps: { flexDirection: "row", gap: 5 },
-  stamp: { flex: 1, aspectRatio: 1, borderRadius: 99, borderWidth: 2, borderColor: colors.ink },
   again: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.line },
   againButton: { minHeight: 44, paddingHorizontal: 14 },
 });

@@ -58,6 +58,7 @@ function Shell() {
         <Stack.Screen name="cart" />
         <Stack.Screen name="done" options={{ gestureEnabled: false, animation: "fade" }} />
         <Stack.Screen name="account" />
+        <Stack.Screen name="rewards" />
         <Stack.Screen name="order/[number]" />
       </Stack>
       {opening && <Opening ready={(session.ready && (!!store.brand || store.brandError)) || timedOut} onDone={done} />}
