@@ -283,6 +283,8 @@ export function RestaurantShell() {
           <p className="nav-heading">{t("Organization")}</p>
           {can("analytics.view") && <NavLink to="/analytics"><NavIcon name="analytics" /><span className="nav-label">{t("Analytics")}</span></NavLink>}
           {can("qr.manage") && brands.length > 1 && <NavLink to="/places"><NavIcon name="qr" /><span className="nav-label">{t("Multi-brand QR codes")}</span></NavLink>}
+          {/* Only organizations with Crumb Loyalty hand out loyalty.manage. */}
+          {can("loyalty.manage") && <NavLink to="/loyalty"><NavIcon name="loyalty" /><span className="nav-label">{t("Loyalty")}</span></NavLink>}
           {(can("access.grant") || can("roles.manage")) && <NavLink to="/team"><NavIcon name="team" /><span className="nav-label">{t("Team & Roles")}</span></NavLink>}
           <NavLink to="/approvals" className="has-count"><NavIcon name="approvals" /><span className="nav-label">{t("Approvals")}</span><WaitingCount /></NavLink>
           {can("audit.view") && <NavLink to="/audit"><NavIcon name="audit" /><span className="nav-label">{t("Audit Log")}</span></NavLink>}
@@ -401,6 +403,7 @@ function WaitingCount() {
 
 /** Line icons for the sidebar and rail, 18px, drawn in the text colour. */
 const ICONS: Record<string, string> = {
+  loyalty: "M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM10 6l1.2 2.6 2.8.3-2.1 1.9.6 2.8L10 12.2l-2.5 1.4.6-2.8-2.1-1.9 2.8-.3z",
   catalog: "M4 5.5h12M4 10h12M4 14.5h7M15 13l2 2-2 2",
   menus: "M5 3.5h10v13H5zM8 7h4M8 10h4M8 13h2",
   offers: "M10 3l1.8 4.6L16.5 8l-3.6 3 1.1 4.8L10 13.4 6 15.8l1.1-4.8L3.5 8l4.7-.4z",
