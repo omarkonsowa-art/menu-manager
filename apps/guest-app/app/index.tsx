@@ -222,7 +222,7 @@ function ActiveCard({ order: o }: { order: PastOrder }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
-  header: { backgroundColor: colors.forest, paddingHorizontal: 20, paddingBottom: 12, borderBottomLeftRadius: 24, borderBottomRightRadius: 24, overflow: "hidden" },
+  header: { backgroundColor: colors.forest, paddingHorizontal: 20, paddingBottom: 12, overflow: "hidden" },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   logo: { width: 96, height: 52 },
   iconButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: colors.cream, alignItems: "center", justifyContent: "center" },

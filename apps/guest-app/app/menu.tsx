@@ -142,7 +142,7 @@ function Centered({ children }: { children: React.ReactNode }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
-  header: { backgroundColor: colors.forest, paddingHorizontal: 16, paddingBottom: 8, borderBottomLeftRadius: 20, borderBottomRightRadius: 20, overflow: "hidden" },
+  header: { backgroundColor: colors.forest, paddingHorizontal: 16, paddingBottom: 8, overflow: "hidden" },
   logo: { width: 84, height: 44 },
   headerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   upper: { textTransform: "uppercase" },
