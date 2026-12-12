@@ -97,6 +97,15 @@ describe("GET /public/brands/:slug/branches", () => {
     expect(pinned.headers.get("cache-control")).toBe("no-store");
   });
 
+  it("finds a brand saved with capital letters by its lowercase name", async () => {
+    await dbHandle.db.update(schema.brands).set({ slug: "Seekh-Mashwy" }).where(eq(schema.brands.slug, "seekh-mashwy"));
+    try {
+      expect((await list()).brand.name.en).toBe("Seekh Mashwy");
+    } finally {
+      await dbHandle.db.update(schema.brands).set({ slug: "seekh-mashwy" }).where(eq(schema.brands.slug, "Seekh-Mashwy"));
+    }
+  });
+
   it("hides a suspended organization's brand", async () => {
     await dbHandle.db.update(schema.organizations).set({ status: "suspended" }).where(eq(schema.organizations.id, accounts.orgId));
     expect(await status(list())).toBe(404);

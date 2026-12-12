@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { schema } from "@menu/db";
 import { activeModules } from "../accounts";
 import { resolveCustomer, signOutCustomer, startSignIn, updateCustomer, verifySignIn } from "../customer-auth";
@@ -64,7 +64,8 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       .select({ organizationId: brands.organizationId, status: organizations.status })
       .from(brands)
       .innerJoin(organizations, eq(organizations.id, brands.organizationId))
-      .where(eq(brands.slug, slug));
+      // Case-insensitive: some brands were saved with a capital letter ("Mabroom") before slugs were checked.
+      .where(sql`lower(${brands.slug}) = ${slug}`);
     if (!b || b.status !== "active") throw Object.assign(new Error("Brand not found"), { status: 404 });
     return b.organizationId;
   };
@@ -139,7 +140,7 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       const orgId = await brandOrg(c);
       const who = await signedIn(c, orgId);
       if (!(await activeModules(db, orgId)).includes("loyalty")) throw Object.assign(new Error("Rewards aren't available here yet"), { status: 404 });
-      const [brand] = await db.select({ currency: brands.currency }).from(brands).where(eq(brands.slug, c.req.param("slug")));
+      const [brand] = await db.select({ currency: brands.currency }).from(brands).where(sql`lower(${brands.slug}) = ${c.req.param("slug")}`);
       await db.transaction((tx) => settleWallet(tx as unknown as Db, orgId, who.customer.id));
       const summary = await loyaltySummary(db, orgId, who.customer.id);
       return c.json({ currency: brand?.currency ?? "EGP", ...summary });
