@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ApiError, askCode, checkCode, type CodeSent } from "../src/api";
 import { useI18n } from "../src/i18n";
-import { Grain, Rise } from "../src/motion";
+import { Grain, Rise, useOpened } from "../src/motion";
 import { useSession } from "../src/session";
 import { useStore } from "../src/store";
 import { colors } from "../src/theme";
@@ -32,6 +32,14 @@ export default function LoginScreen() {
   const [problem, setProblem] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const codeInput = useRef<TextInputInstance>(null);
+  const phoneInput = useRef<TextInputInstance>(null);
+  // Raise the keyboard only once the opening screen has gone, not under it (Omar, 12 Dec).
+  const opened = useOpened();
+  useEffect(() => {
+    if (!opened || step.at !== "phone") return;
+    const id = setTimeout(() => phoneInput.current?.focus(), 200);
+    return () => clearTimeout(id);
+  }, [opened, step.at]);
 
   useEffect(() => {
     if (step.at !== "code") return;
@@ -111,7 +119,7 @@ export default function LoginScreen() {
                   keyboardType="phone-pad"
                   autoComplete="tel"
                   textContentType="telephoneNumber"
-                  autoFocus
+                  inputRef={phoneInput}
                   returnKeyType="send"
                   onSubmitEditing={() => void send(phone)}
                   style={{ direction: "ltr" }}

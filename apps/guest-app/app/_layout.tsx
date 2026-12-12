@@ -10,7 +10,7 @@ import { Lalezar_400Regular } from "@expo-google-fonts/lalezar";
 import { IBMPlexSansArabic_400Regular, IBMPlexSansArabic_700Bold } from "@expo-google-fonts/ibm-plex-sans-arabic";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { I18nProvider } from "../src/i18n";
-import { Opening } from "../src/motion";
+import { markOpened, Opening } from "../src/motion";
 import { SessionProvider, useSession } from "../src/session";
 import { StoreProvider, useStore } from "../src/store";
 import { colors } from "../src/theme";
@@ -44,7 +44,10 @@ function Shell() {
       stop();
     };
   }, []);
-  const done = useCallback(() => setOpening(false), []);
+  const done = useCallback(() => {
+    setOpening(false);
+    markOpened();
+  }, []);
   return (
     <View style={{ flex: 1, backgroundColor: colors.cream }}>
       <StatusBar style="light" />
