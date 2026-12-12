@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, configProblems } from "@crumb/loyalty";
-import { changedFields, configFrom, toForm } from "../apps/dashboard/src/pages/loyaltyModel";
+import { changedFields, configFrom, emptyReward, rewardEconomics, rewardFrom, rewardToForm, signed, toForm, type RewardRow } from "../apps/dashboard/src/pages/loyaltyModel";
 
 /** The Loyalty settings form: typed the way people read the rules, sent the way the API stores them. */
 describe("loyalty settings form", () => {
@@ -35,5 +35,58 @@ describe("loyalty settings form", () => {
     expect(changedFields(DEFAULT_CONFIG, next)).toEqual(["Reward", "Streak"]);
     expect(changedFields(null, next)).toEqual([]);
     expect(changedFields(DEFAULT_CONFIG, DEFAULT_CONFIG)).toEqual([]);
+  });
+});
+
+describe("reward form", () => {
+  const base = { ...emptyReward(), nameEn: "EGP 50 off", nameAr: "خصم 50 ج.م", tokens: "50", value: "50", cost: "50" };
+
+  it("sends pounds as piastres, empty limits as none, and dates as Cairo midnights", () => {
+    expect(rewardFrom({ ...base, minOrder: "150", perGuestLimit: "", stock: "", starts: "2027-01-01", ends: "2027-02-01", status: "published" })).toMatchObject({
+      kind: "discount",
+      name: { en: "EGP 50 off", ar: "خصم 50 ج.م" },
+      tokens: 50,
+      valueMinor: 5000,
+      costMinor: 5000,
+      minOrderMinor: 15000,
+      minLevel: 1,
+      perGuestLimit: null,
+      stock: null,
+      status: "published",
+      startsAt: "2027-01-01T00:00:00+02:00",
+      endsAt: "2027-02-01T00:00:00+02:00",
+    });
+  });
+
+  it("reads a saved reward back into the same form", () => {
+    const row: RewardRow = { id: "lrw_1", kind: "product", name: { en: "Kunafa", ar: "كنافة" }, description: { en: "", ar: "" }, tokens: 80, valueMinor: 9050, costMinor: 3000, productId: null, minOrderMinor: 0, minLevel: 3, perGuestLimit: 1, stock: 12, status: "draft", startsAt: null, endsAt: "2027-03-01T22:00:00.000Z", sort: 0 };
+    const f = rewardToForm(row);
+    expect(f).toMatchObject({ kind: "product", tokens: "80", value: "90.5", cost: "30", minOrder: "", minLevel: "3", perGuestLimit: "1", stock: "12", ends: "2027-03-01" });
+    expect(rewardFrom(f)).toMatchObject({ valueMinor: 9050, costMinor: 3000, perGuestLimit: 1, stock: 12 });
+  });
+
+  it("names the first field that doesn't read", () => {
+    expect(rewardFrom({ ...base, nameAr: " " })).toBe("name");
+    expect(rewardFrom({ ...base, tokens: "1.5" })).toBe("tokens");
+    expect(rewardFrom({ ...base, value: "" })).toBe("value");
+    expect(rewardFrom({ ...base, kind: "other", value: "" })).not.toBe("value");
+    expect(rewardFrom({ ...base, perGuestLimit: "0" })).toBe("perGuestLimit");
+    expect(rewardFrom({ ...base, starts: "2027-02-01", ends: "2027-01-01" })).toBe("dates");
+  });
+
+  it("shows what a reward costs against the spending that earned it", () => {
+    // 7% back, 1 token = EGP 1: 50 tokens take EGP 714.29 of spending; an EGP 50 discount is 7% of it.
+    expect(rewardEconomics(50, 5000, DEFAULT_CONFIG)).toEqual({ spendMinor: 71429, costPct: 7 });
+    expect(rewardEconomics(80, 3000, DEFAULT_CONFIG)).toEqual({ spendMinor: 114286, costPct: 2.6 });
+    expect(rewardEconomics(50, 5000, { ...DEFAULT_CONFIG, rewardRateBp: 0 })).toBeNull();
+  });
+});
+
+describe("loyalty desk", () => {
+  it("reads signed whole numbers for corrections", () => {
+    expect(signed("+50")).toBe(50);
+    expect(signed("-20")).toBe(-20);
+    expect(signed("")).toBe(0);
+    expect(signed("1.5")).toBeNull();
   });
 });
