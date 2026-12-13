@@ -43,6 +43,7 @@ import { DispatchZones } from "./pages/DispatchZones";
 import { DispatchDrivers } from "./pages/DispatchDrivers";
 import { DispatchNewOrder } from "./pages/DispatchNewOrder";
 import { DispatchOrders } from "./pages/DispatchOrders";
+import { BranchBoard } from "./pages/BranchBoard";
 import { DispatchOrderSlip } from "./pages/DispatchOrderSlip";
 import { DispatchHome, DispatchShell } from "./DispatchShell";
 import { dispatchUrl, isDispatchHost } from "./hosts";
@@ -88,6 +89,7 @@ function DispatchApp() {
       <Route path="/sign-in" element={me ? <Navigate to="/" replace /> : <SignIn />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
+      {me && <Route path="/branches/:branchId/board" element={<BranchBoard />} />}
       {me ? (
         <Route element={<DispatchShell />}>
           <Route path="/" element={<DispatchHome />} />
@@ -162,6 +164,8 @@ function DashboardApp() {
   return (
     <Routes>
       {publicRoutes}
+      {/* Full screen, for a tablet at the pass. */}
+      <Route path="/branches/:branchId/board" element={<BranchBoard />} />
       <Route element={<RestaurantShell />}>
         <Route path="/" element={<Home />} />
         <Route path="/brands/:brandId/catalog" element={<Catalog />} />

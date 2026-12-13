@@ -8,6 +8,7 @@ import { driversOfTasks } from "../dispatch-driver-run";
 import type { Actor } from "@crumb/core";
 import { branchBoard, manualAccept, orderBranchId, orderTask, prepAction, setManualAccept, PREP_ACTIONS, type PrepAction } from "../branch-prep";
 import { acceptOrder, cancelOrder } from "../order-entry";
+import { branchBusy, setBranchBusy, type BusyChange } from "../branch-busy";
 import { audit } from "../audit";
 
 /**
@@ -39,7 +40,28 @@ export function registerBranchPrepRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const { p, orgId } = ctx(c);
     const branchId = c.req.param("branchId");
     demand(p, "orders.prepare", await branchTarget(db, p, branchId));
-    return c.json(await service(() => branchBoard(db, orgId, branchId)));
+    const [board, busy] = await Promise.all([service(() => branchBoard(db, orgId, branchId)), branchBusy(db, orgId, branchId)]);
+    return c.json({ ...board, busy });
+  });
+
+  /** Busy mode: pause online orders for a while, or add minutes to new orders' preparation. */
+  app.get("/prep/branches/:branchId/busy", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    demand(p, "orders.prepare", await branchTarget(db, p, branchId));
+    return c.json(await branchBusy(db, orgId, branchId));
+  });
+
+  app.put("/prep/branches/:branchId/busy", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    demand(p, "orders.prepare", await branchTarget(db, p, branchId));
+    const b = await c.req.json<BusyChange>().catch(() => null);
+    if (!b || typeof b !== "object") throw new HTTPException(400, { message: "Send a JSON body" });
+    const before = await branchBusy(db, orgId, branchId);
+    const after = await service(() => setBranchBusy(db, orgId, branchId, b, p.user.id));
+    await audit(db, { ...actorOf(p), action: "orders.busy.set", entity: "branch", entityId: branchId, branchId, before: { ...before }, after: { ...after } });
+    return c.json(after);
   });
 
   app.post("/prep/orders/:orderId", async (c) => {

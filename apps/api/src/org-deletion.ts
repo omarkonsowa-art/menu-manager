@@ -12,7 +12,7 @@ const {
   designSchedules, brandMedia, posFiles, posPriceLists, channelPrices,
   coreGroups, coreLocations, coreStaff, coreModuleActivations, coreSettings, coreEvents, coreOrders, coreOrderCounters, coreCustomers, coreCustomerCodes, coreCustomerSessions, coreCustomerDevices,
   dispatchDrivers, dispatchRuns, dispatchDeliveryTasks, dispatchFleetPools, dispatchExceptions,
-  loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, loyaltyRedemptions, loyaltyRewards, loyaltyMemberAchievements, loyaltyAchievements, loyaltyMemberChallenges, loyaltyChallenges, loyaltyNotifications, loyaltyNoticePrefs,
+  loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, loyaltyRedemptions, loyaltyRewards, loyaltyMemberAchievements, loyaltyAchievements, loyaltyMemberChallenges, loyaltyChallenges, loyaltyNotifications, loyaltyNoticePrefs, loyaltyExperiments,
 } = schema;
 
 /** How long a scheduled deletion waits before the purge, so it can still be cancelled. */
@@ -103,6 +103,7 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     await wipe("brandMedia", brandMedia, brandMedia.id, any(brandMedia.brandId, brandIds));
     await wipe("importJobs", importJobs, importJobs.id, any(importJobs.brandId, brandIds));
     // Crumb Loyalty: ledgers, lots, guest state and config point at Core customers and orders.
+    await wipe("loyaltyExperiments", loyaltyExperiments, loyaltyExperiments.id, eq(loyaltyExperiments.organizationId, orgId));
     await wipe("loyaltyNotifications", loyaltyNotifications, loyaltyNotifications.id, eq(loyaltyNotifications.organizationId, orgId));
     await wipe("loyaltyNoticePrefs", loyaltyNoticePrefs, loyaltyNoticePrefs.customerId, eq(loyaltyNoticePrefs.organizationId, orgId));
     await wipe("loyaltyRedemptions", loyaltyRedemptions, loyaltyRedemptions.id, eq(loyaltyRedemptions.organizationId, orgId));

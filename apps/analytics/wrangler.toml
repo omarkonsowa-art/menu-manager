@@ -12,9 +12,7 @@ compatibility_flags = ["nodejs_compat"]
 workers_dev = false
 
 # The rollup and retention clean-up run hourly (more often keeps Neon's free database from ever
-# sleeping). Left off until analytics is switched on together with the guest Worker's
-# ANALYTICS="on", after Omar approves; then use
-#   crons = ["0 * * * *"]
+# sleeping), in each environment where the guest Worker has ANALYTICS="on".
 [triggers]
 crons = []
 
@@ -32,8 +30,9 @@ id = "8a38193e6bd24d57b2b1737d23c1f47a"
 [env.production]
 name = "menu-analytics"
 
+# On since guest analytics went on in production (Omar, 2026-12-13).
 [env.production.triggers]
-crons = []
+crons = ["0 * * * *"]
 
 [[env.production.hyperdrive]]
 binding = "HYPERDRIVE"

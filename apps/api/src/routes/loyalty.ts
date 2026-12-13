@@ -14,6 +14,7 @@ import { achievementInput, addStarterAchievements, createAchievement, listAchiev
 import { challengeInput, createChallenge, listChallenges, updateChallenge } from "../loyalty-challenges";
 import { simulateConfig } from "../loyalty-simulate";
 import { loyaltyAnalytics } from "../loyalty-analytics";
+import { createExperiment, endExperiment, experimentResults, listExperiments, startExperiment, updateExperiment } from "../loyalty-experiments";
 import type { Db } from "@menu/db";
 
 const { coreCustomers } = schema;
@@ -32,6 +33,8 @@ const { coreCustomers } = schema;
  *   GET/POST /loyalty/achievements, PUT /loyalty/achievements/:id, POST /loyalty/achievements/starter
  *   GET/POST /loyalty/challenges, PUT /loyalty/challenges/:id
  *                                  loyalty.manage → achievements (the starter set lands as drafts)
+ *   GET/POST /loyalty/experiments, PUT /loyalty/experiments/:id, POST …/:id/start, POST …/:id/end,
+ *   GET …/:id/results              loyalty.manage → A/B tests of earning settings
  * Saving never edits an earlier version: orders keep the version they were processed under.
  */
 export function registerLoyaltyRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
@@ -244,5 +247,45 @@ export function registerLoyaltyRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const { before, after } = await inTx((tx) => updateChallenge(tx, orgId, c.req.param("id"), input));
     await audit(db, { ...actorOf(p), action: "update", entity: "loyalty_challenge", entityId: after.id, before, after });
     return c.json(after);
+  });
+
+  app.get("/loyalty/experiments", async (c) => {
+    const { orgId } = await need(c, "loyalty.manage");
+    return c.json({ experiments: await listExperiments(db, orgId) });
+  });
+
+  app.post("/loyalty/experiments", async (c) => {
+    const { p, orgId } = await need(c, "loyalty.manage");
+    const b = await body(c);
+    const row = await inTx((tx) => createExperiment(tx, orgId, b));
+    await audit(db, { ...actorOf(p), action: "create", entity: "loyalty_experiment", entityId: row.id, after: row });
+    return c.json(row, 201);
+  });
+
+  app.put("/loyalty/experiments/:id", async (c) => {
+    const { p, orgId } = await need(c, "loyalty.manage");
+    const b = await body(c);
+    const row = await inTx((tx) => updateExperiment(tx, orgId, c.req.param("id"), b));
+    await audit(db, { ...actorOf(p), action: "update", entity: "loyalty_experiment", entityId: row.id, after: row });
+    return c.json(row);
+  });
+
+  app.post("/loyalty/experiments/:id/start", async (c) => {
+    const { p, orgId } = await need(c, "loyalty.manage");
+    const row = await inTx((tx) => startExperiment(tx, orgId, c.req.param("id"), { kind: "user", id: p.user.id }));
+    await audit(db, { ...actorOf(p), action: "update", entity: "loyalty_experiment", entityId: row.id, after: row });
+    return c.json(row);
+  });
+
+  app.post("/loyalty/experiments/:id/end", async (c) => {
+    const { p, orgId } = await need(c, "loyalty.manage");
+    const row = await inTx((tx) => endExperiment(tx, orgId, c.req.param("id")));
+    await audit(db, { ...actorOf(p), action: "update", entity: "loyalty_experiment", entityId: row.id, after: row });
+    return c.json(row);
+  });
+
+  app.get("/loyalty/experiments/:id/results", async (c) => {
+    const { orgId } = await need(c, "loyalty.manage");
+    return c.json(await inTx((tx) => experimentResults(tx, orgId, c.req.param("id"))));
   });
 }

@@ -3,6 +3,7 @@ import type { Actor } from "@crumb/core";
 import { schema, type Db } from "@menu/db";
 import { phoneKey } from "./orders";
 import { manualAccept } from "./branch-prep";
+import { assertTakingOrders } from "./branch-busy";
 import { branchHasZones, quoteDelivery } from "./dispatch-zones";
 import { priced, recordOrder, totalOf, type TakenOrder, type TakenResult } from "./order-entry";
 import { checkoutReward, confirmRedemption } from "./loyalty-rewards";
@@ -140,6 +141,7 @@ async function orderingBranch(db: Db, qr: unknown) {
     .innerJoin(organizations, eq(organizations.id, brands.organizationId))
     .where(and(eq(qrCodes.token, qr), eq(qrCodes.active, true), isNull(qrCodes.table)));
   if (!row || row.status !== "active" || !(await onlineOrdering(db, row.organizationId, row.branchId))) throw fail(404, NOT_HERE);
+  await assertTakingOrders(db, row.organizationId, row.branchId);
   return row;
 }
 
@@ -303,6 +305,8 @@ export function guestArabic(message: string, status: number): string {
   if (AR[message]) return AR[message];
   const min = message.match(/^The minimum order for delivery here is ([\d.]+)\. Add ([\d.]+) more$/);
   if (min) return `الحد الأدنى لطلب التوصيل هنا ${min[1]}. أضف ${min[2]} أخرى`;
+  const busy = message.match(/^The kitchen is busy right now\. Try again in (\d+) min$/);
+  if (busy) return `المطبخ مشغول الآن. حاول مرة أخرى بعد ${busy[1]} دقيقة`;
   const more = message.match(/^Add ([\d.]+) more to use this reward$/);
   if (more) return `أضف ${more[1]} أخرى لاستخدام هذه المكافأة`;
   if (status === 422) return "بعض الأصناف أو الاختيارات لم تعد متاحة. راجع طلبك وحاول مرة أخرى.";

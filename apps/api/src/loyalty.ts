@@ -7,7 +7,7 @@ import { checkAchievements } from "./loyalty-achievements";
 import { checkChallenges } from "./loyalty-challenges";
 import { notify } from "./loyalty-notify";
 
-const { loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, loyaltyRedemptions, coreOrders } = schema;
+const { loyaltyConfigVersions, loyaltyExperiments, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, loyaltyRedemptions, coreOrders } = schema;
 
 /*
  * Crumb Loyalty's database side. The rules live in @crumb/loyalty; this file keeps the ledgers.
@@ -36,8 +36,36 @@ export interface ConfigVersion {
 
 /** The configuration in force (the newest version), or null when the organization never set one. */
 export async function activeConfig(db: Db, organizationId: string): Promise<ConfigVersion | null> {
-  const [row] = await db.select().from(loyaltyConfigVersions).where(eq(loyaltyConfigVersions.organizationId, organizationId)).orderBy(desc(loyaltyConfigVersions.version)).limit(1);
+  const [row] = await db
+    .select()
+    .from(loyaltyConfigVersions)
+    .where(and(eq(loyaltyConfigVersions.organizationId, organizationId), isNull(loyaltyConfigVersions.experimentId)))
+    .orderBy(desc(loyaltyConfigVersions.version))
+    .limit(1);
   return row ? { version: row.version, enabled: row.enabled, config: row.config, note: row.note, createdAt: row.createdAt } : null;
+}
+
+/** Whether a guest is in an experiment's test group: a stable hash of both ids, so it never changes. */
+export function inTestGroup(experimentId: string, customerId: string, shareBp: number): boolean {
+  let h = 0x811c9dc5;
+  for (const ch of `${experimentId}:${customerId}`) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h % 10_000 < shareBp;
+}
+
+/**
+ * The settings a guest earns under now: the live ones, or a running experiment's when the guest is
+ * in its test group (loyalty-experiments.ts). Same shape as activeConfig.
+ */
+export async function configFor(db: Db, organizationId: string, customerId: string): Promise<ConfigVersion | null> {
+  const active = await activeConfig(db, organizationId);
+  if (!active) return null;
+  const [x] = await db.select().from(loyaltyExperiments).where(and(eq(loyaltyExperiments.organizationId, organizationId), eq(loyaltyExperiments.status, "running"))).limit(1);
+  if (!x?.configVersion || !inTestGroup(x.id, customerId, x.shareBp)) return active;
+  const [row] = await db.select().from(loyaltyConfigVersions).where(and(eq(loyaltyConfigVersions.organizationId, organizationId), eq(loyaltyConfigVersions.version, x.configVersion)));
+  return row ? { version: row.version, enabled: active.enabled, config: row.config, note: row.note, createdAt: row.createdAt } : active;
 }
 
 /** Saves a new configuration version after checking it. Earlier versions stay, for orders that used them. */
@@ -49,8 +77,9 @@ export async function saveConfig(db: Db, organizationId: string, input: { enable
     problems = ["The loyalty settings aren't in the right shape"];
   }
   if (problems.length) throw fail(400, problems.join(". "));
-  const current = await activeConfig(db, organizationId);
-  const version = (current?.version ?? 0) + 1;
+  const [running] = await db.select({ id: loyaltyExperiments.id }).from(loyaltyExperiments).where(and(eq(loyaltyExperiments.organizationId, organizationId), eq(loyaltyExperiments.status, "running"))).limit(1);
+  if (running) throw fail(409, "End the running experiment before changing the settings");
+  const version = await nextConfigVersion(db, organizationId);
   const [row] = await db
     .insert(loyaltyConfigVersions)
     .values({ organizationId, version, enabled: input.enabled, config: input.config, note: input.note ?? null, actorKind: actor.kind, actorId: actor.id })
@@ -58,9 +87,20 @@ export async function saveConfig(db: Db, organizationId: string, input: { enable
   return { version: row!.version, enabled: row!.enabled, config: row!.config, note: row!.note, createdAt: row!.createdAt };
 }
 
+/** The next version number, counting experiment versions too. */
+export async function nextConfigVersion(db: Db, organizationId: string): Promise<number> {
+  const [r] = await db.select({ v: sql<number | null>`max(${loyaltyConfigVersions.version})` }).from(loyaltyConfigVersions).where(eq(loyaltyConfigVersions.organizationId, organizationId));
+  return Number(r?.v ?? 0) + 1;
+}
+
 /** Every saved version, newest first, with who saved it (spec 13: versioned and audited). */
 export async function configHistory(db: Db, organizationId: string, limit = 50) {
-  const rows = await db.select().from(loyaltyConfigVersions).where(eq(loyaltyConfigVersions.organizationId, organizationId)).orderBy(desc(loyaltyConfigVersions.version)).limit(limit);
+  const rows = await db
+    .select()
+    .from(loyaltyConfigVersions)
+    .where(and(eq(loyaltyConfigVersions.organizationId, organizationId), isNull(loyaltyConfigVersions.experimentId)))
+    .orderBy(desc(loyaltyConfigVersions.version))
+    .limit(limit);
   return rows.map((r) => ({ version: r.version, enabled: r.enabled, note: r.note, actorKind: r.actorKind, actorId: r.actorId, createdAt: r.createdAt, config: r.config }));
 }
 
@@ -195,7 +235,7 @@ export function addMonths(from: Date, months: number): Date {
 export async function processLoyaltyOrder(db: Db, orderId: string, now = new Date(), actor: Actor = SYSTEM): Promise<boolean> {
   const [order] = await db.select().from(coreOrders).where(eq(coreOrders.id, orderId));
   if (!order?.customerId || order.commercialState === "cancelled") return false;
-  const active = await activeConfig(db, order.organizationId);
+  const active = await configFor(db, order.organizationId, order.customerId);
   if (!active?.enabled) return false;
   const before = await lockMember(db, order.organizationId, order.customerId);
   const inserted = await db
@@ -320,7 +360,7 @@ const RECENT = 30;
  * the program isn't set up.
  */
 export async function loyaltySummary(db: Db, organizationId: string, customerId: string, now = new Date()) {
-  const active = await activeConfig(db, organizationId);
+  const active = await configFor(db, organizationId, customerId);
   if (!active) return { enabled: false as const };
   const config = active.config;
   const [m] = await db.select().from(loyaltyMembers).where(eq(loyaltyMembers.customerId, customerId));
