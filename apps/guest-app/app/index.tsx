@@ -45,7 +45,7 @@ export default function HomeScreen() {
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <Grain />
         <View style={styles.headRow}>
-          {/* Account on the leading side, like Back on the menu: on iPhone the trailing end of the top strip belongs
+          {/* Account on the leading side, logo on the trailing side: on iPhone the trailing end of the top strip belongs
               to iOS's (hidden) navigation bar, which swallowed taps on a button there. */}
           <Pressable
             accessibilityRole="button"
@@ -242,7 +242,7 @@ function ActiveCard({ order: o }: { order: PastOrder }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   header: { backgroundColor: colors.forest, paddingHorizontal: 20, paddingBottom: 12, overflow: "hidden" },
-  headRow: { flexDirection: "row", alignItems: "center", gap: 12, zIndex: 1 },
+  headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", zIndex: 1 },
   logo: { width: 96, height: 52 },
   iconButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: colors.cream, alignItems: "center", justifyContent: "center" },
   iconPressed: { backgroundColor: "rgba(243,232,204,0.2)" },
