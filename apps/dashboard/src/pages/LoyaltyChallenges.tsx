@@ -94,7 +94,7 @@ export function LoyaltyChallenges() {
                 <tr>
                   <th>{t("Challenge")}</th>
                   <th>{t("Steps")}</th>
-                  <th>{t("Runs")}</th>
+                  <th>{t("Repeats")}</th>
                   <th>{t("XP")}</th>
                   <th>{t("Status")}</th>
                   <th />
@@ -212,7 +212,7 @@ function ChallengeEditor({ form, isNew, busy, sections, branches, onChange, onSa
 
       <div className="grid-2">
         <label>
-          {t("Runs")}
+          {t("Repeats")}
           <select value={form.period} onChange={(ev) => set({ period: ev.target.value as ChallengeForm["period"] })}>
             <option value="once">{periodLabel("once")}</option>
             <option value="week">{periodLabel("week")}</option>

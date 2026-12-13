@@ -207,6 +207,7 @@ export const LOYALTY: Dictionary = {
     "أهداف لفترة محددة بخطوة أو أكثر. يُنهي الضيف التحدي عندما يصل إلى كل خطواته ويحصل على نقاط خبرته. التحديات تمنح نقاط خبرة فقط وليس توكنز.",
   "No challenges yet. Try one for a slow day of the week or a new menu section.": "لا توجد تحديات بعد. جرّب واحدًا ليوم هادئ في الأسبوع أو لقسم جديد في المنيو.",
   "Steps": "الخطوات",
+  "Repeats": "التكرار",
   "From level {n}": "من المستوى {n}",
   "At 1 branch": "في فرع واحد",
   "At {n} branches": "في {n} فروع",
