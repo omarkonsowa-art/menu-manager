@@ -257,6 +257,7 @@ export function RestaurantShell() {
                   <NavLink className="sub" to={`/branches/${branch.id}/publish`}>{t("Preview & Publish")}</NavLink>
                   <NavLink className="sub" to={`/branches/${branch.id}/qr`}>{t("QR Codes & Links")}</NavLink>
                   <NavLink className="sub" to={`/branches/${branch.id}/history`}>{t("Publishing History")}</NavLink>
+                  {can("orders.prepare") && <NavLink className="sub" to={`/branches/${branch.id}/board`}>{t("Incoming orders")}</NavLink>}
                   {/* Only organizations with Crumb Dispatch hand out dispatch.* capabilities. */}
                   {can("dispatch.view") && <DispatchLink branchId={branch.id} />}
                 </NavSub>
