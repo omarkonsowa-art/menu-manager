@@ -177,3 +177,16 @@ Still to come: spending a reserved discount at online checkout, the app's market
 `POST /loyalty/simulate { config, days? }` (`loyalty.manage`; `apps/api/src/loyalty-simulate.ts`) runs it on the organization's real orders of the last `days` (7 to 730, default 365): every order with a guest that wasn't cancelled, including ones from before the program started, newest 200,000 at most. It answers `{ from, to, trimmed, draft, current }`, where `current` is the saved settings on the same orders (null before the first save). Nothing is written. Orders only: badge and challenge XP, staff corrections and spent tokens are left out.
 
 The dashboard's Loyalty Settings tab has "Try these settings on past orders" above Save: the settings as typed next to the saved ones, with the change in XP, tokens and cost. Tests: `tests/loyalty-simulate.test.ts`.
+
+## Analytics (Phase 5b)
+
+`GET /loyalty/analytics?days=7|30|90|365` (`loyalty.manage`; `apps/api/src/loyalty-analytics.ts`), read from the ledgers so it agrees with guests' balances:
+
+- Guests: members in all and new in the period, guests who ordered, how many came back (more than one order), on a streak now (2+ days up to yesterday), and members per rank.
+- Orders: loyalty orders, all orders, and orders with a guest on them; eligible spending; share with a streak boost and the average multiplier.
+- XP: from orders (order, recalc, reverse), bonus (badges and challenges), staff corrections.
+- Tokens: given (issue, recalc, reverse rows), corrections, spent (confirmed or handed-over redemptions), expired, and the positive balances in wallets now with their value: the liability if every token is spent.
+- Redemptions: count, guests, value to guests and cost, and the five rewards taken most.
+- Badges unlocked and challenges done.
+
+The dashboard's Loyalty page has an Analytics tab. Tests: `tests/loyalty-analytics.test.ts`.

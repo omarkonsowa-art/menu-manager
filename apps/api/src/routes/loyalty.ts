@@ -13,6 +13,7 @@ import { ADJUST_REASONS, adjustMember, cancelRedemption, confirmRedemption, crea
 import { achievementInput, addStarterAchievements, createAchievement, listAchievements, updateAchievement } from "../loyalty-achievements";
 import { challengeInput, createChallenge, listChallenges, updateChallenge } from "../loyalty-challenges";
 import { simulateConfig } from "../loyalty-simulate";
+import { loyaltyAnalytics } from "../loyalty-analytics";
 import type { Db } from "@menu/db";
 
 const { coreCustomers } = schema;
@@ -21,6 +22,7 @@ const { coreCustomers } = schema;
  * Crumb Loyalty for staff (needs the loyalty module switched on):
  *   GET /loyalty/config            loyalty.manage → { current, defaults, history }
  *   PUT /loyalty/config            loyalty.manage { enabled, config?, note? } → a new version
+ *   GET /loyalty/analytics?days=   loyalty.manage → reach, what was given and spent, wallet liability (7, 30, 90 or 365 days)
  *   POST /loyalty/simulate         loyalty.manage { config, days? } → what the draft and the live settings give on real orders (nothing saved)
  *   GET /customers/:id/loyalty     customers.view → the guest's summary (same shape as the app's)
  *   GET/POST /loyalty/rewards, PUT /loyalty/rewards/:id               loyalty.manage → the marketplace
@@ -103,6 +105,17 @@ export function registerLoyaltyRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (!canAnywhere(p, capability)) throw new HTTPException(403, { message: `You don't have permission for this (${capability})` });
     return { p, orgId: await orgWithLoyalty(p.user.organizationId!) };
   };
+
+  app.get("/loyalty/analytics", async (c) => {
+    const { orgId } = await need(c, "loyalty.manage");
+    try {
+      return c.json(await loyaltyAnalytics(db, orgId, Number(c.req.query("days") ?? 30)));
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      if (status && status >= 400 && status < 500) throw new HTTPException(status as ContentfulStatusCode, { message: (err as Error).message });
+      throw err;
+    }
+  });
 
   app.post("/loyalty/simulate", async (c) => {
     const { orgId } = await need(c, "loyalty.manage");
