@@ -30,7 +30,7 @@ describe("sending", () => {
   let server: Server;
   let received: Buffer[] = [];
   beforeAll(async () => {
-    server = createServer((s) => s.on("data", (d) => received.push(d)));
+    server = createServer((s) => s.on("data", (d) => received.push(Buffer.from(d))));
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   });
   afterAll(() => server.close());
