@@ -169,3 +169,11 @@ Still to come: spending a reserved discount at online checkout, the app's market
 - Guests: `GET .../me/loyalty/notifications` (`{ unread, notifications }`, newest 50), `POST .../notifications/read { ids | all: true }`, `GET/PUT .../notification-prefs` (`muted`, `quietStart`, `quietEnd` in minutes after midnight; `push: false` turns pushes off), `POST .../me/loyalty/push { token, platform, lang }` and `POST .../push/off { token? }`.
 - Email, WhatsApp and SMS channels are not built.
 - Tests: `tests/loyalty-notify.test.ts`.
+
+## Program simulator (Phase 5a)
+
+`simulateProgram(config, guests)` in `@crumb/loyalty` replays each guest's orders in time order through the engine, in memory, and sums: guests, orders, eligible spending, XP, tokens released and their value (cost if every token is spent), cost as basis points of spending, value earned but not released at the end, share of orders with a streak boost, average multiplier, median level and guests per rank.
+
+`POST /loyalty/simulate { config, days? }` (`loyalty.manage`; `apps/api/src/loyalty-simulate.ts`) runs it on the organization's real orders of the last `days` (7 to 730, default 365): every order with a guest that wasn't cancelled, including ones from before the program started, newest 200,000 at most. It answers `{ from, to, trimmed, draft, current }`, where `current` is the saved settings on the same orders (null before the first save). Nothing is written. Orders only: badge and challenge XP, staff corrections and spent tokens are left out.
+
+The dashboard's Loyalty Settings tab has "Try these settings on past orders" above Save: the settings as typed next to the saved ones, with the change in XP, tokens and cost. Tests: `tests/loyalty-simulate.test.ts`.
