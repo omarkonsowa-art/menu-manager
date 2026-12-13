@@ -332,3 +332,100 @@ export function badgeFrom(f: BadgeForm, sort = 0): Record<string, unknown> | Bad
     sort,
   };
 }
+
+/* ---------------------------------------------------------------- challenges */
+
+export type StepKind = "orders" | "spend" | "dishes" | "branches" | "category";
+export const STEP_KINDS: StepKind[] = ["orders", "spend", "dishes", "branches", "category"];
+
+/** A row of GET /loyalty/challenges. */
+export interface ChallengeRow {
+  id: string;
+  name: { en: string; ar: string };
+  description: { en: string; ar: string };
+  icon: string;
+  steps: { kind: StepKind; target: number; categoryId?: string | null }[];
+  branchIds: string[];
+  period: "once" | "week" | "month";
+  minLevel: number;
+  xpReward: number;
+  status: "draft" | "published" | "archived";
+  startsAt: string | null;
+  endsAt: string | null;
+  sort: number;
+}
+
+/** The challenge form as typed. A spending goal is in pounds. */
+export interface ChallengeForm {
+  nameEn: string;
+  nameAr: string;
+  descriptionEn: string;
+  descriptionAr: string;
+  icon: string;
+  steps: { kind: StepKind; goal: string; categoryId: string }[];
+  branchIds: string[];
+  period: ChallengeRow["period"];
+  minLevel: string;
+  xp: string;
+  status: ChallengeRow["status"];
+  starts: string;
+  ends: string;
+}
+
+export type ChallengeProblem = "name" | "steps" | "goal" | "section" | "minLevel" | "xp" | "dates";
+
+export const emptyStep = (): ChallengeForm["steps"][number] => ({ kind: "orders", goal: "", categoryId: "" });
+export const emptyChallenge = (): ChallengeForm => ({ nameEn: "", nameAr: "", descriptionEn: "", descriptionAr: "", icon: "🎯", steps: [emptyStep()], branchIds: [], period: "once", minLevel: "1", xp: "0", status: "draft", starts: "", ends: "" });
+
+export function challengeToForm(c: ChallengeRow): ChallengeForm {
+  return {
+    nameEn: c.name.en,
+    nameAr: c.name.ar,
+    descriptionEn: c.description.en,
+    descriptionAr: c.description.ar,
+    icon: c.icon,
+    steps: c.steps.map((s) => ({ kind: s.kind, goal: s.kind === "spend" ? plain(s.target / 100) : String(s.target), categoryId: s.categoryId ?? "" })),
+    branchIds: [...c.branchIds],
+    period: c.period,
+    minLevel: String(c.minLevel),
+    xp: String(c.xpReward),
+    status: c.status,
+    starts: day(c.startsAt),
+    ends: day(c.endsAt),
+  };
+}
+
+/** The body for POST/PUT /loyalty/challenges, or the first field that doesn't read. Dates are Cairo midnights. */
+export function challengeFrom(f: ChallengeForm, sort = 0): Record<string, unknown> | ChallengeProblem {
+  if (!f.nameEn.trim() || !f.nameAr.trim()) return "name";
+  if (f.steps.length < 1 || f.steps.length > 5) return "steps";
+  const steps: { kind: StepKind; target: number; categoryId?: string }[] = [];
+  for (const s of f.steps) {
+    const target = s.kind === "spend" ? piastres(s.goal) : count(s.goal);
+    if (!(target >= 1) || !Number.isInteger(target)) return "goal";
+    if (s.kind === "category" && !s.categoryId) return "section";
+    steps.push(s.kind === "category" ? { kind: s.kind, target, categoryId: s.categoryId } : { kind: s.kind, target });
+  }
+  const minLevel = count(f.minLevel || "1");
+  if (!(minLevel >= 1)) return "minLevel";
+  const xpReward = count(f.xp || "0");
+  if (!(xpReward >= 0)) return "xp";
+  const date = (s: string) => (s ? (/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00+02:00` : undefined) : null);
+  const startsAt = date(f.starts);
+  const endsAt = date(f.ends);
+  if (startsAt === undefined || endsAt === undefined || (startsAt && endsAt && endsAt <= startsAt)) return "dates";
+  return {
+    name: { en: f.nameEn.trim(), ar: f.nameAr.trim() },
+    description: { en: f.descriptionEn.trim(), ar: f.descriptionAr.trim() },
+    icon: f.icon.trim() || "🎯",
+    steps,
+    branchIds: f.branchIds,
+    period: f.period,
+    minLevel,
+    xpReward,
+    status: f.status,
+    startsAt,
+    endsAt,
+    sort,
+  };
+}
