@@ -3,6 +3,7 @@ import { makeEvent, newId, type Actor, type CrumbEvent } from "@crumb/core";
 import { ASSIGNMENT, DELIVERY, KITCHEN, RETURN_WINDOW_MS, RUN, SHIFT, TransitionError, canTransition, driverStatus, isReturning, isTerminal, predictedDeliveryAt, queueOf, readyWaitMinutes, rescueCause, scheduledAhead, slaAnchor, slaSnapshot, slaStatus, transition, type DeliveryAction, type DeliveryState, type KitchenAction, type RunAction, type ShiftAction } from "@crumb/dispatch";
 import { schema, type Db } from "@menu/db";
 import { recordEvents } from "./events";
+import { extraPrepMinutes } from "./branch-busy";
 import { createStaff } from "./staff";
 import { assertCashSettled, recordCollection } from "./dispatch-cod";
 import { checkDeliveryPin, pinAtPickup, withoutPin } from "./dispatch-pin";
@@ -260,7 +261,9 @@ async function taskTiming(tx: Tx, order: { organizationId: string; branchId: str
   const settings = await settingValues(tx, order.organizationId, order.branchId);
   const anchor = slaAnchor(order.placedAt, order.scheduledFor, settings["dispatch.sla_target_minutes"]);
   const sla = slaSnapshot(anchor, { targetMinutes: settings["dispatch.sla_target_minutes"], warningMinutes: settings["dispatch.sla_warning_minutes"], criticalMinutes: settings["dispatch.sla_critical_minutes"] });
-  return { predictedReadyAt: new Date(anchor.getTime() + settings["dispatch.prep_minutes"] * 60_000), slaTargetAt: sla.targetAt, slaWarningAt: sla.warningAt, slaCriticalAt: sla.criticalAt };
+  // Busy mode: the branch asked for more time on new orders (branch-busy.ts).
+  const extra = await extraPrepMinutes(tx, order.organizationId, order.branchId);
+  return { predictedReadyAt: new Date(anchor.getTime() + (settings["dispatch.prep_minutes"] + extra) * 60_000), slaTargetAt: sla.targetAt, slaWarningAt: sla.warningAt, slaCriticalAt: sla.criticalAt };
 }
 
 async function taskOf(tx: Tx, organizationId: string, taskId: string) {

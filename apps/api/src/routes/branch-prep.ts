@@ -1,11 +1,13 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { branchTarget, demand } from "../auth/access";
-import { merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
+import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { liveChanges, noteBranches, noteTasks } from "../live";
 import { customerPushAfter } from "../customer-push";
 import { driversOfTasks } from "../dispatch-driver-run";
 import { branchBoard, orderBranchId, prepAction, PREP_ACTIONS, type PrepAction } from "../branch-prep";
+import { branchBusy, setBranchBusy, type BusyChange } from "../branch-busy";
+import { audit } from "../audit";
 
 /**
  * The branch's incoming orders (any source, delivery and pickup) and moving them along: start
@@ -36,7 +38,28 @@ export function registerBranchPrepRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const { p, orgId } = ctx(c);
     const branchId = c.req.param("branchId");
     demand(p, "orders.prepare", await branchTarget(db, p, branchId));
-    return c.json(await service(() => branchBoard(db, orgId, branchId)));
+    const [board, busy] = await Promise.all([service(() => branchBoard(db, orgId, branchId)), branchBusy(db, orgId, branchId)]);
+    return c.json({ ...board, busy });
+  });
+
+  /** Busy mode: pause online orders for a while, or add minutes to new orders' preparation. */
+  app.get("/prep/branches/:branchId/busy", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    demand(p, "orders.prepare", await branchTarget(db, p, branchId));
+    return c.json(await branchBusy(db, orgId, branchId));
+  });
+
+  app.put("/prep/branches/:branchId/busy", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    demand(p, "orders.prepare", await branchTarget(db, p, branchId));
+    const b = await c.req.json<BusyChange>().catch(() => null);
+    if (!b || typeof b !== "object") throw new HTTPException(400, { message: "Send a JSON body" });
+    const before = await branchBusy(db, orgId, branchId);
+    const after = await service(() => setBranchBusy(db, orgId, branchId, b, p.user.id));
+    await audit(db, { ...actorOf(p), action: "orders.busy.set", entity: "branch", entityId: branchId, branchId, before: { ...before }, after: { ...after } });
+    return c.json(after);
   });
 
   app.post("/prep/orders/:orderId", async (c) => {
