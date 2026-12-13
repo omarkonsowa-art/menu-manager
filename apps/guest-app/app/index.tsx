@@ -16,6 +16,7 @@ import { useLoyalty } from "../src/loyalty";
 import { LoyaltyCard } from "../src/LoyaltyCard";
 import { useAchievements, unseen } from "../src/achievements";
 import { NewBadge } from "../src/Badges";
+import { unseenDone, useChallenges } from "../src/challenges";
 
 const LOGO = require("../assets/logo-orange.png");
 
@@ -33,6 +34,8 @@ export default function HomeScreen() {
   const loyalty = useLoyalty();
   const badges = useAchievements();
   const fresh = unseen(badges.list);
+  const challenges = useChallenges();
+  const finished = unseenDone(challenges.list);
 
   const reorder = (o: PastOrder) => {
     store.queueReorder(o.lines);
@@ -67,11 +70,16 @@ export default function HomeScreen() {
           ))}
 
 
-          {fresh.length > 0 && (
+          {/* One celebration at a time: a new badge first, then a finished challenge. */}
+          {fresh.length > 0 ? (
             <Rise delay={40}>
               <NewBadge list={fresh} onDone={badges.markSeen} />
             </Rise>
-          )}
+          ) : finished.length > 0 ? (
+            <Rise delay={40}>
+              <NewBadge list={finished} onDone={challenges.markSeen} kicker={t.challengeComplete} more={t.moreChallenges} seeLabel={t.seeChallenges} />
+            </Rise>
+          ) : null}
 
           <Rise delay={80}>
             <LoyaltyCard loyalty={loyalty} />

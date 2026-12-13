@@ -266,3 +266,25 @@ export interface GuestAchievement {
 
 export const fetchAchievements = (token: string) => sendJson<{ achievements: GuestAchievement[] }>("GET", accountUrl("/me/loyalty/achievements"), undefined, token);
 export const markAchievementsSeen = (token: string, ids: string[]) => sendJson<{ ok: true }>("POST", accountUrl("/me/loyalty/achievements/seen"), { ids }, token);
+
+/* ----- challenges: mirrors guestChallenges in apps/api/src/loyalty-challenges.ts ----- */
+
+export interface GuestChallenge {
+  id: string;
+  name: { en: string; ar: string };
+  description: { en: string; ar: string };
+  icon: string;
+  /** once: one run between its dates; week (Saturday to Friday) or month: starts over each run. */
+  period: "once" | "week" | "month";
+  /** Every step must be reached. Spending counts in minor units; category counts items from one menu section. */
+  steps: { kind: "orders" | "spend" | "dishes" | "branches" | "category"; target: number; categoryId: string | null; category: { en: string; ar: string } | null; progress: number }[];
+  xpReward: number;
+  /** The last business day of this run (YYYY-MM-DD), or null for no end. */
+  endsOn: string | null;
+  /** Done in this run. */
+  completedAt: string | null;
+  seen: boolean | null;
+}
+
+export const fetchChallenges = (token: string) => sendJson<{ challenges: GuestChallenge[] }>("GET", accountUrl("/me/loyalty/challenges"), undefined, token);
+export const markChallengesSeen = (token: string, ids: string[]) => sendJson<{ ok: true }>("POST", accountUrl("/me/loyalty/challenges/seen"), { ids }, token);
