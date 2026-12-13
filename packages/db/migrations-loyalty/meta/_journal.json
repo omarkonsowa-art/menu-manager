@@ -50,6 +50,13 @@
       "when": 1797121810204,
       "tag": "0006_loyalty_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797174287819,
+      "tag": "0007_loyalty_experiments",
+      "breakpoints": true
     }
   ]
 }

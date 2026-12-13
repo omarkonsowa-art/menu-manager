@@ -29,6 +29,8 @@ export const loyaltyConfigVersions = loyalty.table(
     enabled: boolean("enabled").notNull(),
     config: jsonb("config").$type<LoyaltyConfig>().notNull(),
     note: text("note"),
+    /** Set on a version saved for an experiment's test group: never the program's live settings. */
+    experimentId: text("experiment_id"),
     actorKind: text("actor_kind", { enum: ["user", "staff", "system", "integration"] }).notNull(),
     actorId: text("actor_id").notNull(),
     createdAt: createdAt(),
@@ -361,3 +363,33 @@ export const loyaltyNoticePrefs = loyalty.table("notice_prefs", {
   quietEnd: integer("quiet_end").notNull().default(9 * 60),
   updatedAt: updatedAt(),
 });
+
+/* ------------------------------------------------------------------ experiments (spec Phase 5) */
+
+/**
+ * A/B test of earning settings: a fixed share of guests (picked by a hash of the guest and the
+ * experiment, so the same guest always lands in the same group) earn under `config` while it runs;
+ * everyone else keeps the live settings. Starting it saves `config` as its own config version, so
+ * orders keep the settings they earned under. One running per organization.
+ */
+export const loyaltyExperiments = loyalty.table(
+  "experiments",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    note: text("note"),
+    /** The test group's settings (only the earning parts may differ from the live ones). */
+    config: jsonb("config").$type<LoyaltyConfig>().notNull(),
+    /** Share of guests in the test group, in basis points (1,000 = 10%). */
+    shareBp: integer("share_bp").notNull(),
+    status: text("status", { enum: ["draft", "running", "ended"] }).notNull().default("draft"),
+    /** The config version saved for the test group when it started. */
+    configVersion: integer("config_version"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("experiments_org").on(t.organizationId, t.status)],
+);
