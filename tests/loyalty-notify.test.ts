@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { programForBrand } from "../apps/api/src/loyalty-programs";
 import { fileURLToPath } from "node:url";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -32,6 +33,7 @@ let db: Db;
 let api: ReturnType<typeof createApi>;
 let accounts: Awaited<ReturnType<typeof seedAccounts>>;
 let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+let programId: string;
 const base = "/public/brands/seekh-mashwy";
 const owner = { kind: "user" as const, id: "usr_owner" };
 const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status: number }) => e.status);
@@ -56,8 +58,9 @@ beforeAll(async () => {
   api = createApi({ db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", signIn: { testMode: true }, push: sender });
   accounts = await seedAccounts(api, db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
+  programId = (await programForBrand(db, seed.brandId))!;
   await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/loyalty`, { active: true });
-  await saveConfig(db, accounts.orgId, { enabled: true, config: DEFAULT_CONFIG }, owner);
+  await saveConfig(db, programId, { enabled: true, config: DEFAULT_CONFIG }, owner);
 });
 afterAll(() => dbHandle.close());
 
@@ -136,7 +139,7 @@ describe("notifications", () => {
     await me("POST", `${base}/me/loyalty/notifications/read`, { all: true });
     expect((await inbox(me)).unread).toBe(0);
     // The same dedupe key never makes a second notice.
-    expect(await notify(db, accounts.orgId, customerId, "level", "level:2", { n: 2 })).toBe(false);
+    expect(await notify(db, programId, customerId, "level", "level:2", { n: 2 })).toBe(false);
     expect(await rows(customerId)).toHaveLength(2);
   });
 
@@ -167,8 +170,8 @@ describe("notifications", () => {
     await me("POST", `${base}/me/loyalty/push`, { token: token("phone5"), platform: "ios", lang: "en" });
     await me("PUT", `${base}/me/loyalty/notification-prefs`, { muted: ["level"] });
     const now = new Date("2026-12-04T12:00:00Z");
-    await notify(db, accounts.orgId, customerId, "tokens", "t:1", { n: 7, total: 7 }, now);
-    await notify(db, accounts.orgId, customerId, "level", "l:1", { n: 3 }, now);
+    await notify(db, programId, customerId, "tokens", "t:1", { n: 7, total: 7 }, now);
+    await notify(db, programId, customerId, "level", "l:1", { n: 3 }, now);
     const byKey = Object.fromEntries((await rows(customerId)).map((r) => [r.dedupeKey, r.push]));
     expect(byKey).toMatchObject({ "t:1": "pending", "l:1": "off" });
     sent.length = 0;
@@ -184,7 +187,7 @@ describe("notifications", () => {
     const { me, customerId } = await signIn("01006660006");
     await me("POST", `${base}/me/loyalty/push`, { token: token("phone6"), platform: "android" });
     const late = new Date("2026-12-04T21:00:00Z"); // 23:00 Cairo
-    await notify(db, accounts.orgId, customerId, "tokens", "t:late", { n: 7 }, late);
+    await notify(db, programId, customerId, "tokens", "t:late", { n: 7 }, late);
     const [row] = await rows(customerId);
     expect(row!.sendAfter?.toISOString()).toBe("2026-12-05T07:00:00.000Z");
     expect(await deliverLoyaltyPushes(db, sender, late, [customerId])).toEqual({ sent: 0, capped: 0 });
@@ -207,14 +210,14 @@ describe("notifications", () => {
     const { me, customerId } = await signIn("01006660007");
     await me("POST", `${base}/me/loyalty/push`, { token: token("phone7"), platform: "ios" });
     const now = new Date("2026-12-06T12:00:00Z");
-    for (let i = 1; i <= 5; i++) await notify(db, accounts.orgId, customerId, "level", `cap:${i}`, { n: i }, new Date(now.getTime() + i));
+    for (let i = 1; i <= 5; i++) await notify(db, programId, customerId, "level", `cap:${i}`, { n: i }, new Date(now.getTime() + i));
     expect(await deliverLoyaltyPushes(db, sender, new Date(now.getTime() + 10), [customerId])).toEqual({ sent: 3, capped: 2 });
     const later = new Date(now.getTime() + 3600_000);
-    await notify(db, accounts.orgId, customerId, "level", "cap:6", { n: 6 }, later);
+    await notify(db, programId, customerId, "level", "cap:6", { n: 6 }, later);
     expect(await deliverLoyaltyPushes(db, sender, later, [customerId])).toEqual({ sent: 0, capped: 1 });
     // The next day there is room again.
     const tomorrow = new Date(now.getTime() + 25 * 3600_000);
-    await notify(db, accounts.orgId, customerId, "level", "cap:7", { n: 7 }, tomorrow);
+    await notify(db, programId, customerId, "level", "cap:7", { n: 7 }, tomorrow);
     expect(await deliverLoyaltyPushes(db, sender, tomorrow, [customerId])).toEqual({ sent: 1, capped: 0 });
     expect((await inbox(me)).notifications.filter((n) => n.data.kind === "level")).toHaveLength(7);
   });
@@ -225,18 +228,18 @@ describe("notifications", () => {
     await me("POST", `${base}/me/loyalty/push`, { token: token("new8"), platform: "ios" });
     gone.add(token("old8"));
     const now = new Date("2026-12-07T12:00:00Z");
-    await notify(db, accounts.orgId, customerId, "tokens", "g:1", { n: 7 }, now);
+    await notify(db, programId, customerId, "tokens", "g:1", { n: 7 }, now);
     expect((await deliverLoyaltyPushes(db, sender, now, [customerId])).sent).toBe(1);
     const devices = await db.select().from(schema.coreCustomerDevices).where(eq(schema.coreCustomerDevices.customerId, customerId));
     expect(Object.fromEntries(devices.map((d) => [d.token, d.disabledAt !== null]))).toEqual({ [token("old8")]: true, [token("new8")]: false });
     // Off: what was waiting stays in the inbox only.
     const late = new Date("2026-12-07T21:00:00Z");
-    await notify(db, accounts.orgId, customerId, "tokens", "g:2", { n: 7 }, late);
+    await notify(db, programId, customerId, "tokens", "g:2", { n: 7 }, late);
     const off = await me<{ prefs: { push: boolean } }>("POST", `${base}/me/loyalty/push/off`, { token: token("new8") });
     expect(off.prefs.push).toBe(false);
     const [waiting] = await db.select().from(schema.loyaltyNotifications).where(and(eq(schema.loyaltyNotifications.customerId, customerId), eq(schema.loyaltyNotifications.dedupeKey, "g:2")));
     expect(waiting!.push).toBe("off");
-    await notify(db, accounts.orgId, customerId, "tokens", "g:3", { n: 7 }, now);
+    await notify(db, programId, customerId, "tokens", "g:3", { n: 7 }, now);
     expect((await rows(customerId)).find((r) => r.dedupeKey === "g:3")!.push).toBe("off");
   });
 
@@ -262,7 +265,7 @@ describe("notifications", () => {
       const app = new Hono<AppEnv>();
       app.use(loyaltyPushes(db, push, store.kv));
       app.post("/x/:key", async (c) => {
-        await db.transaction((tx) => notify(tx as unknown as Db, accounts.orgId, customerId, "level", c.req.param("key"), { n: 9 }, new Date("2026-12-08T12:00:00Z")));
+        await db.transaction((tx) => notify(tx as unknown as Db, programId, customerId, "level", c.req.param("key"), { n: 9 }, new Date("2026-12-08T12:00:00Z")));
         return c.json({ ok: true });
       });
       return app;

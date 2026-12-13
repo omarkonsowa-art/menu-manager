@@ -8,7 +8,7 @@ import type { AppEnv } from "./env";
 import type { KvLike } from "./store";
 import { activeConfig } from "./loyalty";
 
-const { coreCustomerDevices, loyaltyNoticePrefs, loyaltyNotifications } = schema;
+const { coreCustomerDevices, coreCustomers, loyaltyNoticePrefs, loyaltyNotifications } = schema;
 export type LoyaltyNoticeKind = typeof loyaltyNotifications.$inferSelect.kind;
 
 /*
@@ -73,14 +73,14 @@ const noteCustomer = (customerId: string) => scope.getStore()?.add(customerId);
 export type NoticePrefs = { push: boolean; muted: LoyaltyNoticeKind[]; quietStart: number; quietEnd: number };
 const DEFAULT_PREFS: NoticePrefs = { push: false, muted: [], quietStart: 22 * 60, quietEnd: 9 * 60 };
 
-export async function noticePrefs(db: Db, customerId: string): Promise<NoticePrefs> {
-  const [p] = await db.select().from(loyaltyNoticePrefs).where(eq(loyaltyNoticePrefs.customerId, customerId));
+export async function noticePrefs(db: Db, programId: string, customerId: string): Promise<NoticePrefs> {
+  const [p] = await db.select().from(loyaltyNoticePrefs).where(and(eq(loyaltyNoticePrefs.programId, programId), eq(loyaltyNoticePrefs.customerId, customerId)));
   return p ? { push: p.push, muted: p.muted, quietStart: p.quietStart, quietEnd: p.quietEnd } : { ...DEFAULT_PREFS };
 }
 
 /** Saves a guest's choices from the app. Body: any of { push, muted, quietStart, quietEnd }. */
-export async function saveNoticePrefs(db: Db, organizationId: string, customerId: string, body: Record<string, unknown>): Promise<NoticePrefs> {
-  const now = await noticePrefs(db, customerId);
+export async function saveNoticePrefs(db: Db, programId: string, customerId: string, body: Record<string, unknown>): Promise<NoticePrefs> {
+  const now = await noticePrefs(db, programId, customerId);
   const next = { ...now };
   if (body.push !== undefined) {
     if (typeof body.push !== "boolean") throw fail(400, "push is true or false");
@@ -98,8 +98,8 @@ export async function saveNoticePrefs(db: Db, organizationId: string, customerId
   }
   await db
     .insert(loyaltyNoticePrefs)
-    .values({ customerId, organizationId, ...next })
-    .onConflictDoUpdate({ target: loyaltyNoticePrefs.customerId, set: { ...next, updatedAt: new Date() } });
+    .values({ customerId, programId, ...next })
+    .onConflictDoUpdate({ target: [loyaltyNoticePrefs.programId, loyaltyNoticePrefs.customerId], set: { ...next, updatedAt: new Date() } });
   return next;
 }
 
@@ -126,16 +126,16 @@ export function pushTime(prefs: Pick<NoticePrefs, "quietStart" | "quietEnd">, no
  * Tells a guest something, once per dedupeKey: into the inbox, and queued as a push when their
  * choices allow. Call inside the change that caused it.
  */
-export async function notify(db: Db, organizationId: string, customerId: string, kind: LoyaltyNoticeKind, dedupeKey: string, data: Record<string, unknown>, now = new Date()): Promise<boolean> {
-  const prefs = await noticePrefs(db, customerId);
-  const active = await activeConfig(db, organizationId);
+export async function notify(db: Db, programId: string, customerId: string, kind: LoyaltyNoticeKind, dedupeKey: string, data: Record<string, unknown>, now = new Date()): Promise<boolean> {
+  const prefs = await noticePrefs(db, programId, customerId);
+  const active = await activeConfig(db, programId);
   const pushOn = prefs.push && !prefs.muted.includes(kind);
   const { title, body } = noticeText(kind, data);
   const [row] = await db
     .insert(loyaltyNotifications)
     .values({
       id: newId("loyaltyNotice"),
-      organizationId,
+      programId,
       customerId,
       kind,
       title,
@@ -154,9 +154,9 @@ export async function notify(db: Db, organizationId: string, customerId: string,
 
 /* ---------------------------------------------------------------- inbox */
 
-export async function guestNotices(db: Db, customerId: string, limit = 50) {
-  const list = await db.select().from(loyaltyNotifications).where(eq(loyaltyNotifications.customerId, customerId)).orderBy(desc(loyaltyNotifications.createdAt)).limit(limit);
-  const [unread] = await db.select({ n: count() }).from(loyaltyNotifications).where(and(eq(loyaltyNotifications.customerId, customerId), isNull(loyaltyNotifications.readAt)));
+export async function guestNotices(db: Db, programId: string, customerId: string, limit = 50) {
+  const list = await db.select().from(loyaltyNotifications).where(and(eq(loyaltyNotifications.programId, programId), eq(loyaltyNotifications.customerId, customerId))).orderBy(desc(loyaltyNotifications.createdAt)).limit(limit);
+  const [unread] = await db.select({ n: count() }).from(loyaltyNotifications).where(and(and(eq(loyaltyNotifications.programId, programId), eq(loyaltyNotifications.customerId, customerId)), isNull(loyaltyNotifications.readAt)));
   return {
     unread: Number(unread?.n ?? 0),
     notifications: list.map((n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, data: n.data, createdAt: n.createdAt, read: n.readAt !== null })),
@@ -164,8 +164,8 @@ export async function guestNotices(db: Db, customerId: string, limit = 50) {
 }
 
 /** Marks notices read: the ids given, or all of them. */
-export async function readNotices(db: Db, customerId: string, ids: string[] | "all", now = new Date()) {
-  const mine = and(eq(loyaltyNotifications.customerId, customerId), isNull(loyaltyNotifications.readAt));
+export async function readNotices(db: Db, programId: string, customerId: string, ids: string[] | "all", now = new Date()) {
+  const mine = and(and(eq(loyaltyNotifications.programId, programId), eq(loyaltyNotifications.customerId, customerId)), isNull(loyaltyNotifications.readAt));
   if (ids === "all") await db.update(loyaltyNotifications).set({ readAt: now }).where(mine);
   else if (ids.length) await db.update(loyaltyNotifications).set({ readAt: now }).where(and(mine, inArray(loyaltyNotifications.id, ids)));
 }
@@ -180,27 +180,29 @@ const MAX_DEVICES = 5;
  * The guest turned notifications on in the app: saves the phone's push token and records consent
  * (prefs.push = true). Body: { token, platform, lang }.
  */
-export async function registerDevice(db: Db, organizationId: string, customerId: string, body: Record<string, unknown>, now = new Date()) {
+export async function registerDevice(db: Db, programId: string, customerId: string, body: Record<string, unknown>, now = new Date()) {
   const token = typeof body.token === "string" ? body.token.trim() : "";
   if (!EXPO_TOKEN.test(token)) throw fail(400, "That push token doesn't look right");
   if (body.platform !== "ios" && body.platform !== "android") throw fail(400, "platform must be ios or android");
   const lang = body.lang === "en" ? "en" : "ar";
+  const [guest] = await db.select({ organizationId: coreCustomers.organizationId }).from(coreCustomers).where(eq(coreCustomers.id, customerId));
+  if (!guest) throw fail(404, "Guest not found");
   await db
     .insert(coreCustomerDevices)
-    .values({ organizationId, customerId, token, platform: body.platform, lang })
+    .values({ organizationId: guest.organizationId, customerId, token, platform: body.platform, lang })
     .onConflictDoUpdate({ target: [coreCustomerDevices.customerId, coreCustomerDevices.token], set: { platform: body.platform, lang, disabledAt: null, updatedAt: now } });
   // Keep the newest few: an old phone the guest stopped using drops off.
   const all = await db.select({ id: coreCustomerDevices.id }).from(coreCustomerDevices).where(and(eq(coreCustomerDevices.customerId, customerId), isNull(coreCustomerDevices.disabledAt))).orderBy(desc(coreCustomerDevices.updatedAt));
   const extra = all.slice(MAX_DEVICES).map((d) => d.id);
   if (extra.length) await db.update(coreCustomerDevices).set({ disabledAt: now }).where(inArray(coreCustomerDevices.id, extra));
-  return saveNoticePrefs(db, organizationId, customerId, { push: true });
+  return saveNoticePrefs(db, programId, customerId, { push: true });
 }
 
 /** The guest turned notifications off: no more pushes (the inbox carries on). Forgets this phone's token if given. */
-export async function pushOff(db: Db, organizationId: string, customerId: string, token: string | null, now = new Date()) {
+export async function pushOff(db: Db, programId: string, customerId: string, token: string | null, now = new Date()) {
   if (token) await db.update(coreCustomerDevices).set({ disabledAt: now }).where(and(eq(coreCustomerDevices.customerId, customerId), eq(coreCustomerDevices.token, token)));
-  await db.update(loyaltyNotifications).set({ push: "off" }).where(and(eq(loyaltyNotifications.customerId, customerId), eq(loyaltyNotifications.push, "pending")));
-  return saveNoticePrefs(db, organizationId, customerId, { push: false });
+  await db.update(loyaltyNotifications).set({ push: "off" }).where(and(and(eq(loyaltyNotifications.programId, programId), eq(loyaltyNotifications.customerId, customerId)), eq(loyaltyNotifications.push, "pending")));
+  return saveNoticePrefs(db, programId, customerId, { push: false });
 }
 
 /* ---------------------------------------------------------------- delivery */
@@ -308,10 +310,10 @@ export async function remindExpiringTokens(db: Db, now = new Date()): Promise<nu
   const { loyaltyTokenLots } = schema;
   const soon = new Date(now.getTime() + 14 * 86_400_000);
   const rows = await db
-    .select({ organizationId: loyaltyTokenLots.organizationId, customerId: loyaltyTokenLots.customerId, tokens: sql<string>`sum(${loyaltyTokenLots.remaining})`, first: min(loyaltyTokenLots.expiresAt) })
+    .select({ programId: loyaltyTokenLots.programId, customerId: loyaltyTokenLots.customerId, tokens: sql<string>`sum(${loyaltyTokenLots.remaining})`, first: min(loyaltyTokenLots.expiresAt) })
     .from(loyaltyTokenLots)
     .where(and(sql`${loyaltyTokenLots.remaining} > 0`, gte(loyaltyTokenLots.expiresAt, now), lte(loyaltyTokenLots.expiresAt, soon)))
-    .groupBy(loyaltyTokenLots.organizationId, loyaltyTokenLots.customerId);
+    .groupBy(loyaltyTokenLots.programId, loyaltyTokenLots.customerId);
   let made = 0;
   for (const r of rows) {
     if (!r.first) continue;
@@ -319,7 +321,7 @@ export async function remindExpiringTokens(db: Db, now = new Date()): Promise<nu
     const on = first.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Cairo" });
     const onAr = first.toLocaleDateString("ar-EG-u-nu-latn", { day: "numeric", month: "long", timeZone: "Africa/Cairo" });
     const key = `expiring:${first.toISOString().slice(0, 10)}`;
-    if (await notify(db, r.organizationId, r.customerId, "expiring", key, { n: Number(r.tokens), on: `on ${on}`, onAr: `يوم ${onAr}`, link: "/rewards" }, now)) made++;
+    if (await notify(db, r.programId, r.customerId, "expiring", key, { n: Number(r.tokens), on: `on ${on}`, onAr: `يوم ${onAr}`, link: "/rewards" }, now)) made++;
   }
   return made;
 }

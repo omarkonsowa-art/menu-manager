@@ -2,10 +2,11 @@ import { and, asc, count, countDistinct, eq, gte, inArray, isNotNull, isNull, lt
 import { newId, type Actor } from "@crumb/core";
 import { businessDay, levelFor, wholeXp, XP_SCALE } from "@crumb/loyalty";
 import { schema, type Db } from "@menu/db";
+import { programBrandIds } from "./loyalty-programs";
 import { activeConfig, lockMember } from "./loyalty";
 import { notify } from "./loyalty-notify";
 
-const { branches, brands, categories, coreOrders, coreOrderItems, loyaltyChallenges, loyaltyMemberChallenges, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, placements } = schema;
+const { branches, categories, coreOrders, coreOrderItems, loyaltyChallenges, loyaltyMemberChallenges, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, placements } = schema;
 
 /*
  * Crumb Loyalty challenges (spec 9): time-boxed goals with one or more steps ("order 3 times and try
@@ -47,7 +48,7 @@ const when = (v: unknown): Date | null | undefined => {
 };
 
 /** Reads a challenge from a request body, checking its branches and categories belong to the organization (400). */
-export async function challengeInput(db: Db, organizationId: string, body: Record<string, unknown>): Promise<ChallengeInput> {
+export async function challengeInput(db: Db, programId: string, body: Record<string, unknown>): Promise<ChallengeInput> {
   const n = (body.name ?? {}) as Record<string, unknown>;
   const d = (body.description ?? {}) as Record<string, unknown>;
   const name = { en: text(n.en, 60), ar: text(n.ar, 60) };
@@ -68,12 +69,12 @@ export async function challengeInput(db: Db, organizationId: string, body: Recor
   });
   const categoryIds = [...new Set(steps.map((s) => s.categoryId).filter((x): x is string => !!x))];
   if (categoryIds.length) {
-    const found = await db.select({ id: categories.id }).from(categories).innerJoin(brands, eq(brands.id, categories.brandId)).where(and(inArray(categories.id, categoryIds), eq(brands.organizationId, organizationId)));
+    const found = await db.select({ id: categories.id }).from(categories).where(and(inArray(categories.id, categoryIds), inArray(categories.brandId, await programBrandIds(db, programId))));
     if (found.length !== categoryIds.length) throw fail(400, "That menu section isn't in this organization");
   }
   const branchIds = Array.isArray(body.branchIds) ? [...new Set(body.branchIds.filter((x): x is string => typeof x === "string"))].slice(0, 200) : [];
   if (branchIds.length) {
-    const found = await db.select({ id: branches.id }).from(branches).innerJoin(brands, eq(brands.id, branches.brandId)).where(and(inArray(branches.id, branchIds), eq(brands.organizationId, organizationId)));
+    const found = await db.select({ id: branches.id }).from(branches).where(and(inArray(branches.id, branchIds), inArray(branches.brandId, await programBrandIds(db, programId))));
     if (found.length !== branchIds.length) throw fail(400, "That branch isn't in this organization");
   }
   const period = body.period ?? "once";
@@ -92,17 +93,17 @@ export async function challengeInput(db: Db, organizationId: string, body: Recor
   return { name, description, icon, steps, branchIds, period: period as Challenge["period"], minLevel, xpReward, status, startsAt, endsAt, sort };
 }
 
-export async function listChallenges(db: Db, organizationId: string): Promise<Challenge[]> {
-  return db.select().from(loyaltyChallenges).where(eq(loyaltyChallenges.organizationId, organizationId)).orderBy(asc(loyaltyChallenges.sort), asc(loyaltyChallenges.createdAt));
+export async function listChallenges(db: Db, programId: string): Promise<Challenge[]> {
+  return db.select().from(loyaltyChallenges).where(eq(loyaltyChallenges.programId, programId)).orderBy(asc(loyaltyChallenges.sort), asc(loyaltyChallenges.createdAt));
 }
 
-export async function createChallenge(db: Db, organizationId: string, input: ChallengeInput): Promise<Challenge> {
-  const [row] = await db.insert(loyaltyChallenges).values({ id: newId("loyaltyChallenge"), organizationId, ...input }).returning();
+export async function createChallenge(db: Db, programId: string, input: ChallengeInput): Promise<Challenge> {
+  const [row] = await db.insert(loyaltyChallenges).values({ id: newId("loyaltyChallenge"), programId, ...input }).returning();
   return row!;
 }
 
-export async function updateChallenge(db: Db, organizationId: string, id: string, input: ChallengeInput): Promise<{ before: Challenge; after: Challenge }> {
-  const [before] = await db.select().from(loyaltyChallenges).where(and(eq(loyaltyChallenges.id, id), eq(loyaltyChallenges.organizationId, organizationId)));
+export async function updateChallenge(db: Db, programId: string, id: string, input: ChallengeInput): Promise<{ before: Challenge; after: Challenge }> {
+  const [before] = await db.select().from(loyaltyChallenges).where(and(eq(loyaltyChallenges.id, id), eq(loyaltyChallenges.programId, programId)));
   if (!before) throw fail(404, "Challenge not found");
   const [after] = await db.update(loyaltyChallenges).set({ ...input, updatedAt: new Date() }).where(eq(loyaltyChallenges.id, id)).returning();
   return { before, after: after! };
@@ -135,9 +136,9 @@ export function periodOf(period: Challenge["period"], day: string): { key: strin
 /* ---------------------------------------------------------------- progress */
 
 /** How far the guest is on each step, counting only orders in the challenge's dates, run and branches. */
-export async function stepProgress(db: Db, customerId: string, c: Challenge, day: string): Promise<number[]> {
+export async function stepProgress(db: Db, programId: string, customerId: string, c: Challenge, day: string): Promise<number[]> {
   const p = periodOf(c.period, day);
-  const where: SQL[] = [eq(loyaltyOrders.customerId, customerId), isNull(loyaltyOrders.reversedAt)];
+  const where: SQL[] = [eq(loyaltyOrders.programId, programId), eq(loyaltyOrders.customerId, customerId), isNull(loyaltyOrders.reversedAt)];
   if (p.from) where.push(gte(loyaltyOrders.day, p.from));
   if (p.to) where.push(lte(loyaltyOrders.day, p.to));
   if (c.startsAt) where.push(gte(loyaltyOrders.placedAt, c.startsAt));
@@ -181,9 +182,9 @@ export async function stepProgress(db: Db, customerId: string, c: Challenge, day
 
 const liveAt = (c: Challenge, at: Date) => c.status === "published" && (!c.startsAt || c.startsAt <= at) && (!c.endsAt || c.endsAt > at);
 
-async function levelOf(db: Db, organizationId: string, customerId: string): Promise<number> {
-  const active = await activeConfig(db, organizationId);
-  const [m] = await db.select({ xpMilli: loyaltyMembers.xpMilli }).from(loyaltyMembers).where(eq(loyaltyMembers.customerId, customerId));
+async function levelOf(db: Db, programId: string, customerId: string): Promise<number> {
+  const active = await activeConfig(db, programId);
+  const [m] = await db.select({ xpMilli: loyaltyMembers.xpMilli }).from(loyaltyMembers).where(and(eq(loyaltyMembers.programId, programId), eq(loyaltyMembers.customerId, customerId)));
   return active ? levelFor(active.config, wholeXp(m?.xpMilli ?? 0)).level : 1;
 }
 
@@ -192,52 +193,52 @@ async function levelOf(db: Db, organizationId: string, customerId: string): Prom
  * order falls in, giving its XP once. Run under the guest's lock (inside the caller's transaction),
  * after an order is processed. Returns what it completed.
  */
-export async function checkChallenges(db: Db, organizationId: string, customerId: string, opts: { orderId?: string | null; now?: Date; actor?: Actor } = {}): Promise<Challenge[]> {
+export async function checkChallenges(db: Db, programId: string, customerId: string, opts: { orderId?: string | null; now?: Date; actor?: Actor } = {}): Promise<Challenge[]> {
   const now = opts.now ?? new Date();
   const actor = opts.actor ?? SYSTEM;
-  const active = await activeConfig(db, organizationId);
+  const active = await activeConfig(db, programId);
   if (!active?.enabled) return [];
   const [order] = opts.orderId ? await db.select({ day: loyaltyOrders.day, placedAt: loyaltyOrders.placedAt }).from(loyaltyOrders).where(eq(loyaltyOrders.orderId, opts.orderId)) : [];
   const at = order?.placedAt ?? now;
   const day = order?.day ?? businessDay(now, active.config.timezone, active.config.dayCutoffMinutes);
-  const all = (await listChallenges(db, organizationId)).filter((c) => liveAt(c, at));
+  const all = (await listChallenges(db, programId)).filter((c) => liveAt(c, at));
   if (!all.length) return [];
-  await lockMember(db, organizationId, customerId);
-  const level = await levelOf(db, organizationId, customerId);
-  const done = new Set((await db.select({ id: loyaltyMemberChallenges.challengeId, period: loyaltyMemberChallenges.period }).from(loyaltyMemberChallenges).where(eq(loyaltyMemberChallenges.customerId, customerId))).map((r) => `${r.id}:${r.period}`));
+  await lockMember(db, programId, customerId);
+  const level = await levelOf(db, programId, customerId);
+  const done = new Set((await db.select({ id: loyaltyMemberChallenges.challengeId, period: loyaltyMemberChallenges.period }).from(loyaltyMemberChallenges).where(and(eq(loyaltyMemberChallenges.programId, programId), eq(loyaltyMemberChallenges.customerId, customerId)))).map((r) => `${r.id}:${r.period}`));
   const completed: Challenge[] = [];
   let xp = 0;
   for (const c of all) {
     if (level < c.minLevel) continue;
     const key = periodOf(c.period, day).key;
     if (done.has(`${c.id}:${key}`)) continue;
-    const progress = await stepProgress(db, customerId, c, day);
+    const progress = await stepProgress(db, programId, customerId, c, day);
     if (!progress.every((v, i) => v >= c.steps[i]!.target)) continue;
     const [row] = await db
       .insert(loyaltyMemberChallenges)
-      .values({ id: newId("loyaltyMemberChallenge"), organizationId, customerId, challengeId: c.id, period: key, xpAwarded: c.xpReward, orderId: opts.orderId ?? null, completedAt: now })
+      .values({ id: newId("loyaltyMemberChallenge"), programId, customerId, challengeId: c.id, period: key, xpAwarded: c.xpReward, orderId: opts.orderId ?? null, completedAt: now })
       .onConflictDoNothing()
       .returning({ id: loyaltyMemberChallenges.id });
     if (!row) continue;
     completed.push(c);
-    await notify(db, organizationId, customerId, "challenge", `challenge:${c.id}:${key}`, { name: c.name, xp: c.xpReward, link: "/rewards", ref: c.id }, now);
+    await notify(db, programId, customerId, "challenge", `challenge:${c.id}:${key}`, { name: c.name, xp: c.xpReward, link: "/rewards", ref: c.id }, now);
     if (c.xpReward > 0) {
       xp += c.xpReward * XP_SCALE;
-      await db.insert(loyaltyXpLedger).values({ id: newId("loyaltyEntry"), organizationId, customerId, orderId: null, kind: "bonus", xpMilli: c.xpReward * XP_SCALE, reason: `Challenge: ${c.name.en}`, actorKind: actor.kind, actorId: actor.id, createdAt: now });
+      await db.insert(loyaltyXpLedger).values({ id: newId("loyaltyEntry"), programId, customerId, orderId: null, kind: "bonus", xpMilli: c.xpReward * XP_SCALE, reason: `Challenge: ${c.name.en}`, actorKind: actor.kind, actorId: actor.id, createdAt: now });
     }
   }
-  if (xp) await db.update(loyaltyMembers).set({ xpMilli: sql`${loyaltyMembers.xpMilli} + ${xp}`, updatedAt: now }).where(eq(loyaltyMembers.customerId, customerId));
+  if (xp) await db.update(loyaltyMembers).set({ xpMilli: sql`${loyaltyMembers.xpMilli} + ${xp}`, updatedAt: now }).where(and(eq(loyaltyMembers.programId, programId), eq(loyaltyMembers.customerId, customerId)));
   return completed;
 }
 
 /** The guest's live challenges (their level allows), with progress in the current run, and whether this run is done. */
-export async function guestChallenges(db: Db, organizationId: string, customerId: string, now = new Date()) {
-  const active = await activeConfig(db, organizationId);
+export async function guestChallenges(db: Db, programId: string, customerId: string, now = new Date()) {
+  const active = await activeConfig(db, programId);
   if (!active?.enabled) return [];
   const day = businessDay(now, active.config.timezone, active.config.dayCutoffMinutes);
-  const level = await levelOf(db, organizationId, customerId);
-  const list = (await listChallenges(db, organizationId)).filter((c) => liveAt(c, now) && level >= c.minLevel);
-  const mine = await db.select().from(loyaltyMemberChallenges).where(eq(loyaltyMemberChallenges.customerId, customerId));
+  const level = await levelOf(db, programId, customerId);
+  const list = (await listChallenges(db, programId)).filter((c) => liveAt(c, now) && level >= c.minLevel);
+  const mine = await db.select().from(loyaltyMemberChallenges).where(and(eq(loyaltyMemberChallenges.programId, programId), eq(loyaltyMemberChallenges.customerId, customerId)));
   const sectionIds = [...new Set(list.flatMap((c) => c.steps.map((s) => s.categoryId).filter((x): x is string => !!x)))];
   const sections = new Map(
     (sectionIds.length ? await db.select({ id: categories.id, en: categories.nameEn, ar: categories.nameAr }).from(categories).where(inArray(categories.id, sectionIds)) : []).map((r) => [r.id, { en: r.en, ar: r.ar }]),
@@ -246,7 +247,7 @@ export async function guestChallenges(db: Db, organizationId: string, customerId
   for (const c of list) {
     const p = periodOf(c.period, day);
     const m = mine.find((r) => r.challengeId === c.id && r.period === p.key);
-    const progress = await stepProgress(db, customerId, c, day);
+    const progress = await stepProgress(db, programId, customerId, c, day);
     out.push({
       id: c.id,
       name: c.name,
@@ -265,10 +266,10 @@ export async function guestChallenges(db: Db, organizationId: string, customerId
 }
 
 /** The app showed the celebration for these completions. */
-export async function markChallengesSeen(db: Db, customerId: string, ids: string[], now = new Date()) {
+export async function markChallengesSeen(db: Db, programId: string, customerId: string, ids: string[], now = new Date()) {
   if (!ids.length) return;
   await db
     .update(loyaltyMemberChallenges)
     .set({ seenAt: now })
-    .where(and(eq(loyaltyMemberChallenges.customerId, customerId), inArray(loyaltyMemberChallenges.challengeId, ids), isNull(loyaltyMemberChallenges.seenAt)));
+    .where(and(and(eq(loyaltyMemberChallenges.programId, programId), eq(loyaltyMemberChallenges.customerId, customerId)), inArray(loyaltyMemberChallenges.challengeId, ids), isNull(loyaltyMemberChallenges.seenAt)));
 }

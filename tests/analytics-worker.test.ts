@@ -104,13 +104,18 @@ describe("the analytics Worker as deployed", () => {
     expect(await count("analytics_daily_branch")).toBe(2);
   });
 
-  it("the cron runs only where the guest menu has analytics switched on (staging)", () => {
+  it("the cron runs where the guest menu has analytics switched on (staging and production)", () => {
     const toml = readFileSync("apps/analytics/wrangler.toml", "utf8");
     const guest = readFileSync("apps/guest/wrangler.toml", "utf8");
     const section = (text: string, name: string) => text.split(`[${name}]`)[1]?.split(/^\[/m)[0] ?? "";
     expect(section(toml, "env.staging.triggers")).toContain('crons = ["0 * * * *"]');
-    expect(section(toml, "env.production.triggers")).toContain("crons = []");
+    expect(section(toml, "env.production.triggers")).toContain('crons = ["0 * * * *"]');
     expect(section(guest, "env.staging.vars")).toContain('ANALYTICS = "on"');
-    expect(section(guest, "env.production.vars")).toContain('ANALYTICS = "off"');
+    expect(section(guest, "env.production.vars")).toContain('ANALYTICS = "on"');
+    // The guest menu can only send what it collects when its queue and the analytics service are bound.
+    for (const env of ["staging", "production"]) {
+      expect(section(guest, `env.${env}.queues.producers`)).toContain("ANALYTICS_QUEUE");
+      expect(section(guest, `env.${env}.queues.consumers`)).toContain("menu-analytics");
+    }
   });
 });

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, get } from "../api";
 import { lang, t } from "../i18n";
 import { Loading, money, Notice, useAction, useLoad } from "../ui";
-import { BADGE_KINDS, badgeFrom, badgeToForm, emptyBadge, type BadgeForm, type BadgeKind, type BadgeProblem, type BadgeRow } from "./loyaltyModel";
+import { BADGE_KINDS, badgeFrom, badgeToForm, emptyBadge, type BadgeForm, type BadgeKind, type BadgeProblem, type BadgeRow, lp } from "./loyaltyModel";
 
 const problem = (p: BadgeProblem) =>
   ({
@@ -31,7 +31,7 @@ const goalText = (b: BadgeRow) => (b.rule.kind === "spend" ? money(b.rule.target
  * starter set as drafts; nothing unlocks until a badge is published.
  */
 export function LoyaltyBadges() {
-  const { data, error, reload } = useLoad(() => get<{ achievements: BadgeRow[] }>("/loyalty/achievements"), []);
+  const { data, error, reload } = useLoad(() => get<{ achievements: BadgeRow[] }>(lp("/loyalty/achievements")), []);
   const [editing, setEditing] = useState<{ id: string | null; form: BadgeForm } | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const action = useAction();
@@ -45,7 +45,7 @@ export function LoyaltyBadges() {
     const was = editing.id ? data.achievements.find((r) => r.id === editing.id) : undefined;
     const body = badgeFrom(editing.form, was?.sort ?? (data.achievements.at(-1)?.sort ?? 0) + 10);
     if (typeof body === "string") return action.setError(problem(body));
-    if (await action.run(() => (editing.id ? api("PUT", `/loyalty/achievements/${editing.id}`, body) : api("POST", "/loyalty/achievements", body)))) {
+    if (await action.run(() => (editing.id ? api("PUT", lp(`/loyalty/achievements/${editing.id}`), body) : api("POST", lp("/loyalty/achievements"), body)))) {
       setSaved(editing.form.status === "published" ? t("Saved. Guests can unlock it now.") : t("Saved."));
       setEditing(null);
       await reload();
@@ -53,7 +53,7 @@ export function LoyaltyBadges() {
   };
   const suggested = async () => {
     setSaved(null);
-    const r = await action.run(() => api<{ added: number }>("POST", "/loyalty/achievements/starter"));
+    const r = await action.run(() => api<{ added: number }>("POST", lp("/loyalty/achievements/starter")));
     if (r) {
       const added = r.added;
       setSaved(added ? t("Added {n} suggested badges as drafts. Check them, then publish the ones you want.", { n: String(added) }) : t("You already have all the suggested badges."));

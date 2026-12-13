@@ -10,7 +10,8 @@ import { LoyaltyDesk } from "./LoyaltyDesk";
 import { LoyaltyRewards } from "./LoyaltyRewards";
 import { LoyaltySimulator } from "./LoyaltySimulator";
 import { LoyaltyAnalytics } from "./LoyaltyAnalytics";
-import { changedFields, configFrom, times, toForm, type FormProblem, type LoyaltyForm } from "./loyaltyModel";
+import { LoyaltyExperiments } from "./LoyaltyExperiments";
+import { changedFields, configFrom, lp, setLoyaltyProgram, times, toForm, type FormProblem, type LoyaltyForm } from "./loyaltyModel";
 
 interface Version {
   version: number;
@@ -18,6 +19,11 @@ interface Version {
   config: LoyaltyConfig;
   note: string | null;
   createdAt: string;
+}
+interface Program {
+  id: string;
+  name: string;
+  brands: { id: string; nameEn: string; nameAr: string }[];
 }
 interface ConfigAnswer {
   current: Version | null;
@@ -49,12 +55,22 @@ export function Loyalty() {
   const tabs = [
     { key: "settings", label: t("Settings"), show: can("loyalty.manage") },
     { key: "analytics", label: t("Analytics"), show: can("loyalty.manage") },
+    { key: "experiments", label: t("Experiments"), show: can("loyalty.manage") },
     { key: "rewards", label: t("Rewards"), show: can("loyalty.manage") },
     { key: "badges", label: t("Badges"), show: can("loyalty.manage") },
     { key: "challenges", label: t("Challenges"), show: can("loyalty.manage") },
     { key: "desk", label: t("Till and corrections"), show: can("loyalty.redeem") || (can("loyalty.adjust") && can("customers.view")) },
   ].filter((x) => x.show);
   const [tab, setTab] = useState(tabs[0]?.key ?? "settings");
+  // Each brand runs its own program; with more than one brand, staff pick which one they're working on.
+  const programs = useLoad(() => get<{ programs: Program[] }>("/loyalty/programs").catch(() => ({ programs: [] as Program[] })), []);
+  const list = programs.data?.programs ?? [];
+  const [picked, setPicked] = useState<string | null>(null);
+  const program = picked && list.some((p) => p.id === picked) ? picked : (list[0]?.id ?? null);
+  setLoyaltyProgram(program);
+  useEffect(() => () => setLoyaltyProgram(null), []);
+  const brandName = (p: Program) => p.brands.map((b) => (lang() === "ar" ? b.nameAr : b.nameEn)).join(" + ") || p.name;
+  if (!programs.data) return <Loading />;
   return (
     <div className="stack">
       <div className="page-head">
@@ -63,6 +79,19 @@ export function Loyalty() {
           <p className="muted">{t("Guests earn XP and tokens on every delivered or completed order, matched by phone number, including phone and WhatsApp orders.")}</p>
         </div>
       </div>
+      {list.length > 1 && (
+        <div className="loyalty-brand">
+          <label htmlFor="loyalty-brand">{t("Brand")}</label>
+          <select id="loyalty-brand" value={program ?? ""} onChange={(e) => setPicked(e.target.value)}>
+            {list.map((p) => (
+              <option key={p.id} value={p.id}>
+                {brandName(p)}
+              </option>
+            ))}
+          </select>
+          <small className="muted">{t("Each brand has its own settings, rewards and guest balances.")}</small>
+        </div>
+      )}
       {tabs.length > 1 && (
         <div className="tabs" role="tablist">
           {tabs.map((x) => (
@@ -72,18 +101,30 @@ export function Loyalty() {
           ))}
         </div>
       )}
-      {tab === "settings" && can("loyalty.manage") && <LoyaltySettings />}
-      {tab === "analytics" && <LoyaltyAnalytics />}
-      {tab === "rewards" && <LoyaltyRewards />}
-      {tab === "badges" && <LoyaltyBadges />}
-      {tab === "challenges" && <LoyaltyChallenges />}
-      {tab === "desk" && <LoyaltyDesk />}
+      <div className="stack" key={program ?? "first"}>
+        {tab === "settings" && can("loyalty.manage") && <LoyaltySettings />}
+        {tab === "analytics" && <LoyaltyAnalytics />}
+        {tab === "experiments" && <ExperimentsTab />}
+        {tab === "rewards" && <LoyaltyRewards />}
+        {tab === "badges" && <LoyaltyBadges />}
+        {tab === "challenges" && <LoyaltyChallenges />}
+        {tab === "desk" && <LoyaltyDesk />}
+      </div>
     </div>
   );
 }
 
+/** Experiments need the live settings: what the test group's settings start from and are compared with. */
+function ExperimentsTab() {
+  const { data, error } = useLoad(() => get<ConfigAnswer>(lp("/loyalty/config")), []);
+  if (error) return <Notice kind="error">{error}</Notice>;
+  if (!data) return <Loading />;
+  if (!data.current?.enabled) return <Notice kind="info">{t("Switch the program on before testing settings.")}</Notice>;
+  return <LoyaltyExperiments live={data.current.config} problemText={problem} />;
+}
+
 function LoyaltySettings() {
-  const { data, error, reload } = useLoad(() => get<ConfigAnswer>("/loyalty/config"), []);
+  const { data, error, reload } = useLoad(() => get<ConfigAnswer>(lp("/loyalty/config")), []);
   const [form, setForm] = useState<LoyaltyForm | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const action = useAction();
@@ -103,7 +144,7 @@ function LoyaltySettings() {
 
   const save = async () => {
     if (typeof config === "string") return action.setError(problem(config));
-    if (await action.run(() => api("PUT", "/loyalty/config", { enabled: form.enabled, config, note: form.note.trim() || null }))) {
+    if (await action.run(() => api("PUT", lp("/loyalty/config"), { enabled: form.enabled, config, note: form.note.trim() || null }))) {
       setSaved(form.enabled ? t("Saved as a new version. Orders from now on earn with these settings.") : t("Saved. The program is off: orders don't earn anything."));
       await reload();
     }

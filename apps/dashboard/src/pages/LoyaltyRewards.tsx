@@ -3,7 +3,7 @@ import type { LoyaltyConfig } from "@crumb/loyalty";
 import { api, get } from "../api";
 import { lang, t } from "../i18n";
 import { Loading, money, Notice, useAction, useLoad } from "../ui";
-import { emptyReward, rewardEconomics, rewardFrom, rewardToForm, type RewardForm, type RewardProblem, type RewardRow } from "./loyaltyModel";
+import { emptyReward, rewardEconomics, rewardFrom, rewardToForm, type RewardForm, type RewardProblem, type RewardRow, lp } from "./loyaltyModel";
 
 const problem = (p: RewardProblem) =>
   ({
@@ -27,8 +27,8 @@ const statusLabel = (s: RewardRow["status"]) => ({ draft: t("Draft"), published:
  * archived ones stay in history for redemptions already made.
  */
 export function LoyaltyRewards() {
-  const { data, error, reload } = useLoad(() => get<{ rewards: RewardRow[] }>("/loyalty/rewards"), []);
-  const settings = useLoad(() => get<{ current: { enabled: boolean; config: LoyaltyConfig } | null }>("/loyalty/config"), []);
+  const { data, error, reload } = useLoad(() => get<{ rewards: RewardRow[] }>(lp("/loyalty/rewards")), []);
+  const settings = useLoad(() => get<{ current: { enabled: boolean; config: LoyaltyConfig } | null }>(lp("/loyalty/config")), []);
   const config = settings.data?.current?.enabled ? settings.data.current.config : null;
   const [editing, setEditing] = useState<{ id: string | null; form: RewardForm } | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
@@ -44,7 +44,7 @@ export function LoyaltyRewards() {
     const body = rewardFrom(editing.form, was?.sort ?? 0);
     if (typeof body === "string") return action.setError(problem(body));
     const sent = { ...body, productId: was?.productId ?? null };
-    if (await action.run(() => (editing.id ? api("PUT", `/loyalty/rewards/${editing.id}`, sent) : api("POST", "/loyalty/rewards", sent)))) {
+    if (await action.run(() => (editing.id ? api("PUT", lp(`/loyalty/rewards/${editing.id}`), sent) : api("POST", lp("/loyalty/rewards"), sent)))) {
       setSaved(editing.form.status === "published" ? t("Saved. Guests see it in the app now.") : t("Saved."));
       setEditing(null);
       await reload();
