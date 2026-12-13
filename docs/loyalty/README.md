@@ -190,3 +190,15 @@ The dashboard's Loyalty Settings tab has "Try these settings on past orders" abo
 - Badges unlocked and challenges done.
 
 The dashboard's Loyalty page has an Analytics tab. Tests: `tests/loyalty-analytics.test.ts`.
+
+## Experiments (Phase 5c)
+
+An experiment tries other earning settings on a random share of guests (1% to 50%) and compares them with everyone else. Table `loyalty.experiments` (loyalty migration 0007); `apps/api/src/loyalty-experiments.ts`.
+
+- What can change: reward rate, token release (issuance), XP rate and the streak settings. Everything else must equal the live settings.
+- Grouping: a guest is in the test group when `fnv1a(experimentId + customerId) % 10000 < shareBp`. The same guest stays in the same group for the whole run. Starting saves the experiment's settings as a new config version marked with `experiment_id`; those versions never become the live settings. Orders of test guests are processed with that version, so a reversal later still uses the version the order earned with, even after the experiment ends.
+- One experiment runs at a time. While it runs, saving the live settings is refused (409, "End the running experiment before changing the settings"), and an experiment can't start if the live settings changed since it was drafted.
+- Two guests who spend the same can earn differently while it runs. Guests are not told they are in a test.
+- Results per group: guests who ordered, orders, orders and spending per guest, share who came back, tokens given and their cost as a share of spending, average multiplier, rewards taken. Under 100 guests in a group the dashboard warns that differences are mostly luck.
+- Routes (`loyalty.manage`, audited as `loyalty_experiment`): `GET/POST /loyalty/experiments`, `PUT /loyalty/experiments/:id` (a draft; once started only name and note), `POST .../:id/start`, `POST .../:id/end`, `GET .../:id/results`.
+- The dashboard's Loyalty page has an Experiments tab. Tests: `tests/loyalty-experiments.test.ts`.

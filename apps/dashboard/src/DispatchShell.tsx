@@ -125,6 +125,7 @@ export function DispatchShell() {
               </NavLink>
               {can("orders.take") && <NavLink to={`/branches/${current.id}/orders/new`}>{t("New order")}</NavLink>}
               <NavLink to={`/branches/${current.id}/zones`}>{t("Zones")}</NavLink>
+              {can("orders.prepare") && <NavLink to={`/branches/${current.id}/board`}>{t("Incoming orders")}</NavLink>}
             </nav>
           )}
           <span className="spacer" />

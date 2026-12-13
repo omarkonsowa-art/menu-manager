@@ -10,6 +10,7 @@ import { LoyaltyDesk } from "./LoyaltyDesk";
 import { LoyaltyRewards } from "./LoyaltyRewards";
 import { LoyaltySimulator } from "./LoyaltySimulator";
 import { LoyaltyAnalytics } from "./LoyaltyAnalytics";
+import { LoyaltyExperiments } from "./LoyaltyExperiments";
 import { changedFields, configFrom, times, toForm, type FormProblem, type LoyaltyForm } from "./loyaltyModel";
 
 interface Version {
@@ -49,6 +50,7 @@ export function Loyalty() {
   const tabs = [
     { key: "settings", label: t("Settings"), show: can("loyalty.manage") },
     { key: "analytics", label: t("Analytics"), show: can("loyalty.manage") },
+    { key: "experiments", label: t("Experiments"), show: can("loyalty.manage") },
     { key: "rewards", label: t("Rewards"), show: can("loyalty.manage") },
     { key: "badges", label: t("Badges"), show: can("loyalty.manage") },
     { key: "challenges", label: t("Challenges"), show: can("loyalty.manage") },
@@ -74,12 +76,22 @@ export function Loyalty() {
       )}
       {tab === "settings" && can("loyalty.manage") && <LoyaltySettings />}
       {tab === "analytics" && <LoyaltyAnalytics />}
+      {tab === "experiments" && <ExperimentsTab />}
       {tab === "rewards" && <LoyaltyRewards />}
       {tab === "badges" && <LoyaltyBadges />}
       {tab === "challenges" && <LoyaltyChallenges />}
       {tab === "desk" && <LoyaltyDesk />}
     </div>
   );
+}
+
+/** Experiments need the live settings: what the test group's settings start from and are compared with. */
+function ExperimentsTab() {
+  const { data, error } = useLoad(() => get<ConfigAnswer>("/loyalty/config"), []);
+  if (error) return <Notice kind="error">{error}</Notice>;
+  if (!data) return <Loading />;
+  if (!data.current?.enabled) return <Notice kind="info">{t("Switch the program on before testing settings.")}</Notice>;
+  return <LoyaltyExperiments live={data.current.config} problemText={problem} />;
 }
 
 function LoyaltySettings() {

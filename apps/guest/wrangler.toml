@@ -47,9 +47,8 @@ max_batch_timeout = 5
 binding = "INGEST"
 service = "menu-analytics"
 
-# Analytics stays off in both environments until Omar approves going live. Turning it on also
-# needs the menu-analytics queue and the analytics Worker created, then the same queue and
-# INGEST bindings as above added under this environment (see docs/deploy/go-live.md).
+# Analytics is on in both environments (staging since 2026-10-03, production since Omar's go-ahead
+# 2026-12-13). Each environment lists its own queue and INGEST bindings below.
 
 # Staging is the cheap test setup, on menu-test.crumblabs.app (the crumblabs.app zone is on
 # Cloudflare) and still on its workers.dev address.
@@ -106,8 +105,11 @@ simple = { limit = 5, period = 60 }
 name = "menu-guest"
 routes = [{ pattern = "menu.crumblabs.app", custom_domain = true }]
 
+# Guest analytics on in production too (Omar, 2026-12-13). The first deploy after this must use the
+# Deploy workflow's "analytics" choice: it creates the menu-analytics queue and the menu-analytics
+# Worker that the bindings below need, and sets INGEST_TOKEN on both Workers.
 [env.production.vars]
-ANALYTICS = "off"
+ANALYTICS = "on"
 PRIVACY_EMAIL = "omarkonsowa@crumblabs.app"
 
 [[env.production.kv_namespaces]]
@@ -131,3 +133,16 @@ service = "menu-api"
 name = "ORDER_LIMIT"
 namespace_id = "2002"
 simple = { limit = 5, period = 60 }
+
+[[env.production.queues.producers]]
+binding = "ANALYTICS_QUEUE"
+queue = "menu-analytics"
+
+[[env.production.queues.consumers]]
+queue = "menu-analytics"
+max_batch_size = 100
+max_batch_timeout = 5
+
+[[env.production.services]]
+binding = "INGEST"
+service = "menu-analytics"
