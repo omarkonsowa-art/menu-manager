@@ -171,7 +171,8 @@ export type RewardProblem = "name" | "tokens" | "value" | "cost" | "minOrder" | 
 
 export const emptyReward = (): RewardForm => ({ kind: "discount", nameEn: "", nameAr: "", descriptionEn: "", descriptionAr: "", tokens: "", value: "", cost: "", minOrder: "", minLevel: "1", perGuestLimit: "", stock: "", status: "draft", starts: "", ends: "" });
 
-const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
+/** The Cairo calendar day of a stored time (the API sends UTC, so a Cairo midnight reads as the day before in UTC). */
+const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }) : "");
 
 export function rewardToForm(r: RewardRow): RewardForm {
   return {
@@ -249,3 +250,85 @@ export function rewardEconomics(tokens: number, costMinor: number, c: Pick<Loyal
 
 /** A correction as typed: whole numbers with an optional sign ("+50", "-20"); empty is 0, anything else null. */
 export const signed = (s: string): number | null => (/^\s*[+-]?\d+\s*$/.test(s) ? Number(s.trim().replace("+", "")) : s.trim() === "" ? 0 : null);
+
+/* ---------------------------------------------------------------- badges (achievements) */
+
+export type BadgeKind = "orders" | "spend" | "streak" | "level" | "redemptions" | "branches" | "dishes";
+export const BADGE_KINDS: BadgeKind[] = ["orders", "spend", "streak", "level", "redemptions", "branches", "dishes"];
+
+/** A row of GET /loyalty/achievements. */
+export interface BadgeRow {
+  id: string;
+  name: { en: string; ar: string };
+  description: { en: string; ar: string };
+  icon: string;
+  rule: { kind: BadgeKind; target: number };
+  xpReward: number;
+  secret: boolean;
+  status: "draft" | "published" | "archived";
+  startsAt: string | null;
+  endsAt: string | null;
+  sort: number;
+}
+
+/** The badge form as typed. The goal is pounds for spending, a plain count otherwise. */
+export interface BadgeForm {
+  kind: BadgeKind;
+  goal: string;
+  nameEn: string;
+  nameAr: string;
+  descriptionEn: string;
+  descriptionAr: string;
+  icon: string;
+  xp: string;
+  secret: boolean;
+  status: BadgeRow["status"];
+  starts: string;
+  ends: string;
+}
+
+export type BadgeProblem = "name" | "goal" | "xp" | "dates";
+
+export const emptyBadge = (): BadgeForm => ({ kind: "orders", goal: "", nameEn: "", nameAr: "", descriptionEn: "", descriptionAr: "", icon: "⭐", xp: "0", secret: false, status: "draft", starts: "", ends: "" });
+
+export function badgeToForm(b: BadgeRow): BadgeForm {
+  return {
+    kind: b.rule.kind,
+    goal: b.rule.kind === "spend" ? plain(b.rule.target / 100) : String(b.rule.target),
+    nameEn: b.name.en,
+    nameAr: b.name.ar,
+    descriptionEn: b.description.en,
+    descriptionAr: b.description.ar,
+    icon: b.icon,
+    xp: String(b.xpReward),
+    secret: b.secret,
+    status: b.status,
+    starts: day(b.startsAt),
+    ends: day(b.endsAt),
+  };
+}
+
+/** The body for POST/PUT /loyalty/achievements, or the first field that doesn't read. Dates are Cairo midnights. */
+export function badgeFrom(f: BadgeForm, sort = 0): Record<string, unknown> | BadgeProblem {
+  if (!f.nameEn.trim() || !f.nameAr.trim()) return "name";
+  const target = f.kind === "spend" ? piastres(f.goal) : count(f.goal);
+  if (!(target >= 1) || !Number.isInteger(target)) return "goal";
+  const xpReward = count(f.xp || "0");
+  if (!(xpReward >= 0)) return "xp";
+  const date = (s: string) => (s ? (/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00+02:00` : undefined) : null);
+  const startsAt = date(f.starts);
+  const endsAt = date(f.ends);
+  if (startsAt === undefined || endsAt === undefined || (startsAt && endsAt && endsAt <= startsAt)) return "dates";
+  return {
+    name: { en: f.nameEn.trim(), ar: f.nameAr.trim() },
+    description: { en: f.descriptionEn.trim(), ar: f.descriptionAr.trim() },
+    icon: f.icon.trim() || "⭐",
+    rule: { kind: f.kind, target },
+    xpReward,
+    secret: f.secret,
+    status: f.status,
+    startsAt,
+    endsAt,
+    sort,
+  };
+}

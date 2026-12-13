@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, configProblems } from "@crumb/loyalty";
-import { changedFields, configFrom, emptyReward, rewardEconomics, rewardFrom, rewardToForm, signed, toForm, type RewardRow } from "../apps/dashboard/src/pages/loyaltyModel";
+import { badgeFrom, badgeToForm, changedFields, configFrom, emptyBadge, emptyReward, rewardEconomics, rewardFrom, rewardToForm, signed, toForm, type BadgeRow, type RewardRow } from "../apps/dashboard/src/pages/loyaltyModel";
 
 /** The Loyalty settings form: typed the way people read the rules, sent the way the API stores them. */
 describe("loyalty settings form", () => {
@@ -59,7 +59,7 @@ describe("reward form", () => {
   });
 
   it("reads a saved reward back into the same form", () => {
-    const row: RewardRow = { id: "lrw_1", kind: "product", name: { en: "Kunafa", ar: "كنافة" }, description: { en: "", ar: "" }, tokens: 80, valueMinor: 9050, costMinor: 3000, productId: null, minOrderMinor: 0, minLevel: 3, perGuestLimit: 1, stock: 12, status: "draft", startsAt: null, endsAt: "2027-03-01T22:00:00.000Z", sort: 0 };
+    const row: RewardRow = { id: "lrw_1", kind: "product", name: { en: "Kunafa", ar: "كنافة" }, description: { en: "", ar: "" }, tokens: 80, valueMinor: 9050, costMinor: 3000, productId: null, minOrderMinor: 0, minLevel: 3, perGuestLimit: 1, stock: 12, status: "draft", startsAt: null, endsAt: "2027-02-28T22:00:00.000Z", sort: 0 };
     const f = rewardToForm(row);
     expect(f).toMatchObject({ kind: "product", tokens: "80", value: "90.5", cost: "30", minOrder: "", minLevel: "3", perGuestLimit: "1", stock: "12", ends: "2027-03-01" });
     expect(rewardFrom(f)).toMatchObject({ valueMinor: 9050, costMinor: 3000, perGuestLimit: 1, stock: 12 });
@@ -88,5 +88,24 @@ describe("loyalty desk", () => {
     expect(signed("-20")).toBe(-20);
     expect(signed("")).toBe(0);
     expect(signed("1.5")).toBeNull();
+  });
+});
+
+describe("badge form", () => {
+  const filled = { ...emptyBadge(), nameEn: "First week", nameAr: "أول أسبوع", kind: "streak" as const, goal: "7", xp: "300" };
+  it("reads a badge and refuses what doesn't read", () => {
+    expect(badgeFrom(filled, 40)).toMatchObject({ rule: { kind: "streak", target: 7 }, xpReward: 300, sort: 40, secret: false, status: "draft", startsAt: null, endsAt: null, icon: "⭐" });
+    expect(badgeFrom({ ...filled, nameAr: " " })).toBe("name");
+    expect(badgeFrom({ ...filled, goal: "0" })).toBe("goal");
+    expect(badgeFrom({ ...filled, goal: "2.5" })).toBe("goal");
+    expect(badgeFrom({ ...filled, xp: "-1" })).toBe("xp");
+    expect(badgeFrom({ ...filled, starts: "2026-12-20", ends: "2026-12-10" })).toBe("dates");
+  });
+  it("takes spending goals in pounds and gives them back the same way", () => {
+    const body = badgeFrom({ ...filled, kind: "spend", goal: "10,000".replace(",", "") }) as { rule: { target: number } };
+    expect(body.rule.target).toBe(1_000_000);
+    const row: BadgeRow = { id: "lac_1", name: { en: "Big", ar: "كبير" }, description: { en: "", ar: "" }, icon: "💎", rule: { kind: "spend", target: 1_250_050 }, xpReward: 500, secret: true, status: "published", startsAt: "2026-11-30T22:00:00.000Z", endsAt: null, sort: 0 };
+    expect(badgeToForm(row)).toMatchObject({ kind: "spend", goal: "12500.5", xp: "500", secret: true, starts: "2026-12-01", ends: "" });
+    expect(badgeFrom(badgeToForm(row))).toMatchObject({ rule: { kind: "spend", target: 1_250_050 }, secret: true, status: "published" });
   });
 });
