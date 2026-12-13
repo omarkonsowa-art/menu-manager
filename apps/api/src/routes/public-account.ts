@@ -8,6 +8,7 @@ import { resolveCustomer, signOutCustomer, startSignIn, updateCustomer, verifySi
 import { loyaltySummary } from "../loyalty";
 import { cancelRedemption, guestRedemptions, guestRewards, reserveReward, settleWallet } from "../loyalty-rewards";
 import { guestAchievements, markAchievementsSeen } from "../loyalty-achievements";
+import { guestChallenges, markChallengesSeen } from "../loyalty-challenges";
 import type { Db } from "@menu/db";
 import type { ApiDeps, AppEnv, Ctx } from "../env";
 
@@ -52,6 +53,8 @@ const AR: Record<string, string> = {
  *   GET  /public/brands/:slug/me/loyalty/redemptions                     → their rewards, newest first
  *   POST /public/brands/:slug/me/loyalty/redemptions   { rewardId, idempotencyKey } → tokens held for 15 minutes
  *   POST /public/brands/:slug/me/loyalty/redemptions/:id/cancel          → tokens back
+ *   GET  /public/brands/:slug/me/loyalty/achievements                    → badges with progress; POST …/achievements/seen { ids }
+ *   GET  /public/brands/:slug/me/loyalty/challenges                      → live challenges with step progress; POST …/challenges/seen { ids }
  * The app sends the token as Authorization: Bearer. Every answer is no-store.
  */
 export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
@@ -216,6 +219,24 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       const g = await loyaltyGuest(c);
       const ids = Array.isArray(b?.ids) ? b.ids.filter((x): x is string => typeof x === "string").slice(0, 100) : [];
       await markAchievementsSeen(db, g.customerId, ids);
+      return c.json({ ok: true });
+    });
+  });
+
+  app.get("/public/brands/:slug/me/loyalty/challenges", (c) =>
+    service(c, undefined, async () => {
+      const g = await loyaltyGuest(c);
+      return c.json({ challenges: await guestChallenges(db, g.orgId, g.customerId) });
+    }),
+  );
+
+  /** The app showed the celebration for these completed challenges. */
+  app.post("/public/brands/:slug/me/loyalty/challenges/seen", async (c) => {
+    const b = await c.req.json<Record<string, unknown>>().catch(() => undefined);
+    return service(c, b, async () => {
+      const g = await loyaltyGuest(c);
+      const ids = Array.isArray(b?.ids) ? b.ids.filter((x): x is string => typeof x === "string").slice(0, 100) : [];
+      await markChallengesSeen(db, g.customerId, ids);
       return c.json({ ok: true });
     });
   });
