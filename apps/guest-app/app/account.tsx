@@ -10,10 +10,12 @@ import { colors } from "../src/theme";
 import { Back, Body, Button, Heading, Strong } from "../src/ui";
 import { useLoyalty } from "../src/loyalty";
 import { LoyaltyCard } from "../src/LoyaltyCard";
+import { InboxRow } from "../src/InboxRow";
+import { isOn } from "../src/loyalty";
 
 /**
  * Account, behind the icon on Home: past orders to repeat, saved addresses, and the rest as it comes
- * (points, notifications). Name and number come from the signed-in account; orders and addresses
+ * (points, rewards messages). Name and number come from the signed-in account; orders and addresses
  * still live on this phone.
  */
 export default function AccountScreen() {
@@ -111,6 +113,7 @@ export default function AccountScreen() {
         <View style={styles.points}>
           <LoyaltyCard loyalty={loyalty} />
         </View>
+        {isOn(loyalty) && <InboxRow />}
         <Button
           kind="plain"
           label={t.signOut}
