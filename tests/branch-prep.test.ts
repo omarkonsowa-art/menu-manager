@@ -20,6 +20,7 @@ let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
 let dish: { product: SnapshotProduct; picks: string[] };
 
 type Board = {
+  branch: { id: string; nameEn: string };
   orders: {
     id: string;
     number: string;
@@ -74,7 +75,9 @@ describe("Branch order receiving", () => {
   it("gives branch staff the board, and only for their branch", async () => {
     staff = await invite("kitchen@local.test", "staff");
     await order();
-    expect((await board()).orders.length).toBeGreaterThan(0);
+    const b = await board();
+    expect(b.branch).toMatchObject({ id: seed.branchA.id, nameEn: expect.any(String) });
+    expect(b.orders.length).toBeGreaterThan(0);
     expect(await status(staff("GET", `/prep/branches/${seed.branchB.id}/orders`))).toBe(403);
     const marketing = await invite("marketing@local.test", "marketing");
     expect(await status(marketing("GET", `/prep/branches/${seed.branchA.id}/orders`))).toBe(403);

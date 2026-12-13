@@ -3,7 +3,7 @@ import { KITCHEN, TransitionError, transition, type KitchenState } from "@crumb/
 import { schema, type Db } from "@menu/db";
 import { kitchenAction } from "./dispatch";
 
-const { coreOrders, coreOrderItems, coreOrderPrep, coreCustomers, coreAddresses, dispatchDeliveryTasks } = schema;
+const { coreOrders, coreOrderItems, coreOrderPrep, coreCustomers, coreAddresses, dispatchDeliveryTasks, branches } = schema;
 
 const fail = (status: 400 | 404 | 409, message: string) => Object.assign(new Error(message), { status });
 
@@ -45,7 +45,9 @@ export interface BoardOrder {
 }
 
 /** A branch's orders of the last service hours (and ones scheduled from then on), newest first, with their lines. */
-export async function branchBoard(db: Db, organizationId: string, branchId: string, now = new Date()): Promise<{ orders: BoardOrder[]; truncated: boolean }> {
+export async function branchBoard(db: Db, organizationId: string, branchId: string, now = new Date()): Promise<{ branch: { id: string; nameEn: string; nameAr: string }; orders: BoardOrder[]; truncated: boolean }> {
+  const [branch] = await db.select({ id: branches.id, nameEn: branches.nameEn, nameAr: branches.nameAr }).from(branches).where(eq(branches.id, branchId));
+  if (!branch) throw fail(404, "Branch not found");
   const since = new Date(now.getTime() - BOARD_HOURS * 3_600_000);
   const rows = await db
     .select({ order: coreOrders, customerName: coreCustomers.name, area: coreAddresses.area })
@@ -73,6 +75,7 @@ export async function branchBoard(db: Db, organizationId: string, branchId: stri
   const taskOf = new Map(tasks.map((t) => [t.orderId, t]));
   const prepOf = new Map(preps.map((p) => [p.orderId, p]));
   return {
+    branch,
     orders: kept.map(({ order: o, customerName, area }) => {
       const task = taskOf.get(o.id);
       const prep = prepOf.get(o.id);
