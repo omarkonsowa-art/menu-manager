@@ -34,8 +34,8 @@ export function Grain({ live = false, opacity = 0.35 }: { live?: boolean; opacit
   }, [live, reduced, shift]);
   const t = shift.interpolate({ inputRange: [0, 1], outputRange: [0, -37] });
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: "hidden", opacity }]}>
-      <Animated.View style={{ position: "absolute", top: -80, left: -80, right: -80, bottom: -80, transform: [{ translateX: t }, { translateY: t }] }}>
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: "hidden", opacity, pointerEvents: "none" }]}>
+      <Animated.View pointerEvents="none" style={{ position: "absolute", top: -80, left: -80, right: -80, bottom: -80, transform: [{ translateX: t }, { translateY: t }] }}>
         <Image source={GRAIN} resizeMode="repeat" style={{ width: "100%", height: "100%" }} />
       </Animated.View>
     </View>
