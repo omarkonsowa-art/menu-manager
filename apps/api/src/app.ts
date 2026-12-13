@@ -49,6 +49,7 @@ import { registerCustomerRoutes } from "./routes/customers";
 import { registerLoyaltyRoutes } from "./routes/loyalty";
 import { registerDispatchRoutes } from "./routes/dispatch";
 import { registerOrderRoutes } from "./routes/orders";
+import { registerBranchPrepRoutes } from "./routes/branch-prep";
 import { registerPublicOrderRoutes } from "./routes/public-orders";
 import { registerPublicBrandRoutes } from "./routes/public-brands";
 import { registerPublicAccountRoutes } from "./routes/public-account";
@@ -168,6 +169,7 @@ export function createApi(deps: ApiDeps) {
   registerLoyaltyRoutes(app, deps);
   registerDispatchRoutes(app, deps);
   registerOrderRoutes(app, deps);
+  registerBranchPrepRoutes(app, deps);
   registerPublicOrderRoutes(app, deps);
   registerPublicBrandRoutes(app, deps);
   registerPublicAccountRoutes(app, deps);
