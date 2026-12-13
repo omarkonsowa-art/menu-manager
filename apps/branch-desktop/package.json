@@ -1,0 +1,34 @@
+{
+  "name": "@crumb/branch-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Crumb Branch for Windows: the Incoming orders screen with silent printing to the branch's receipt printer",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "staging": "electron . --url=https://admin-test.crumblabs.app",
+    "dist:win": "electron-builder --win zip --x64"
+  },
+  "build": {
+    "appId": "app.crumblabs.branch",
+    "productName": "Crumb Branch",
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "printer.cjs",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "win": {
+      "target": [
+        "zip"
+      ]
+    },
+    "npmRebuild": false
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "repository": "github:omarkonsowa-art/menu-manager"
+}
