@@ -263,3 +263,56 @@ export const loyaltyMemberAchievements = loyalty.table(
   },
   (t) => [uniqueIndex("member_achievements_once").on(t.customerId, t.achievementId), index("member_achievements_customer").on(t.customerId, t.unlockedAt)],
 );
+
+/* ------------------------------------------------------------------ challenges (spec 9) */
+
+/** One goal inside a challenge: orders, spending (minor), different dishes or branches, or items from a menu category. */
+export type ChallengeStep = { kind: "orders" | "spend" | "dishes" | "branches" | "category"; target: number; categoryId?: string | null };
+
+/**
+ * Time-boxed goals (spec 9): every step must be reached, counting only orders inside the challenge's
+ * dates (and its period, for weekly or monthly ones that start over), at the chosen branches. A
+ * completion gives XP once per guest and period, never tokens. minLevel targets a segment.
+ */
+export const loyaltyChallenges = loyalty.table(
+  "challenges",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    name: jsonb("name").$type<{ en: string; ar: string }>().notNull(),
+    description: jsonb("description").$type<{ en: string; ar: string }>().notNull(),
+    icon: text("icon").notNull().default("🎯"),
+    steps: jsonb("steps").$type<ChallengeStep[]>().notNull(),
+    /** Empty: every branch. */
+    branchIds: jsonb("branch_ids").$type<string[]>().notNull().default([]),
+    /** once: one run between the dates; week (Saturday to Friday) or month: starts over each period. */
+    period: text("period", { enum: ["once", "week", "month"] }).notNull().default("once"),
+    minLevel: integer("min_level").notNull().default(1),
+    xpReward: integer("xp_reward").notNull().default(0),
+    status: text("status", { enum: ["draft", "published", "archived"] }).notNull().default("draft"),
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    sort: integer("sort").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("challenges_org").on(t.organizationId, t.status)],
+);
+
+/** A guest's completed challenge, once per period (the unique index guards against double awards). */
+export const loyaltyMemberChallenges = loyalty.table(
+  "member_challenges",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
+    challengeId: text("challenge_id").notNull().references(() => loyaltyChallenges.id, { onDelete: "cascade" }),
+    /** "all" for once-only challenges, else the first business day of the week or month. */
+    period: text("period").notNull(),
+    xpAwarded: integer("xp_awarded").notNull().default(0),
+    orderId: text("order_id").references(() => coreOrders.id, { onDelete: "set null" }),
+    completedAt: timestamp("completed_at", { withTimezone: true }).notNull().defaultNow(),
+    seenAt: timestamp("seen_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("member_challenges_once").on(t.customerId, t.challengeId, t.period), index("member_challenges_customer").on(t.customerId, t.completedAt)],
+);

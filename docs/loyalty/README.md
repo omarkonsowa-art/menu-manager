@@ -144,3 +144,16 @@ Still to come: spending a reserved discount at online checkout, the app's market
 - Staff: `GET/POST /loyalty/achievements`, `PUT /loyalty/achievements/:id`, `POST /loyalty/achievements/starter` (adds the 12 suggested ones as drafts, skipping rules the program already has). All need `loyalty.manage` and are audited.
 - Guests: `GET /public/brands/:slug/me/loyalty/achievements` (progress, `unlockedAt`, `seen`) and `POST .../achievements/seen { ids }` once the app has shown the celebration.
 - Tests: `tests/loyalty-achievements.test.ts`.
+
+## Challenges (Phase 4d)
+
+`apps/api/src/loyalty-challenges.ts`, tables `loyalty.challenges` and `loyalty.member_challenges` (migration 0005).
+
+- A challenge has 1 to 5 steps, all of which must be reached: `orders`, `spend` (eligible minor units), `dishes` (different catalogue items), `branches` (different branches) and `category` (item quantity from one menu section, through placements).
+- Only orders inside its `startsAt`/`endsAt`, inside the current run and at its `branchIds` (empty = all) count. `period` is `once`, `week` (Saturday to Friday, the Egyptian week) or `month`; weekly and monthly ones start over and can be completed once per run (`member_challenges.period` = the run's first business day, or `all`).
+- `minLevel` targets a segment: guests below it neither see nor complete it.
+- Completion gives **XP only** (a `bonus` ledger row), never tokens. The run is the one the processed order's business day falls in, so a late-synced order counts toward the week it was placed. A cancelled order keeps the completion; its order XP is still reversed.
+- Checked after every processed order, before achievements (challenge XP can reach a level badge).
+- Staff: `GET/POST /loyalty/challenges`, `PUT /loyalty/challenges/:id` (`loyalty.manage`, audited; branches and sections must belong to the organization).
+- Guests: `GET /public/brands/:slug/me/loyalty/challenges` (steps with progress in the current run and the section name for section steps, `endsOn`, `completedAt`, `seen`) and `POST .../challenges/seen { ids }`.
+- Tests: `tests/loyalty-challenges.test.ts`.

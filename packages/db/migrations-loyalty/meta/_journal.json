@@ -36,6 +36,13 @@
       "when": 1797081257959,
       "tag": "0004_loyalty_achievements",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797120415457,
+      "tag": "0005_loyalty_challenges",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,7 @@ import { businessDay, carriedSpend, configProblems, EMPTY_GUEST, levelFor, pendi
 import { schema, type Db } from "@menu/db";
 import { reverseRedemptionsForOrder } from "./loyalty-rewards";
 import { checkAchievements } from "./loyalty-achievements";
+import { checkChallenges } from "./loyalty-challenges";
 
 const { loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, loyaltyRedemptions, coreOrders } = schema;
 
@@ -217,6 +218,8 @@ export async function processLoyaltyOrder(db: Db, orderId: string, now = new Dat
     .returning({ orderId: loyaltyOrders.orderId });
   if (!inserted.length) return false;
   await rebuild(db, order.organizationId, order.customerId, now, null, actor);
+  // Challenges first: their XP can reach a level that unlocks a badge.
+  await checkChallenges(db, order.organizationId, order.customerId, { orderId, now, actor });
   await checkAchievements(db, order.organizationId, order.customerId, { orderId, now, actor });
   return true;
 }
