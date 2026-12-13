@@ -993,6 +993,26 @@ export const coreCustomerCodes = core.table(
   (t) => [index("customer_codes_phone").on(t.organizationId, t.phoneKey, t.createdAt), index("customer_codes_ip").on(t.ip, t.createdAt)],
 );
 
+/**
+ * A guest's phone the apps may send push notifications to (Expo push token), saved when the guest
+ * turns notifications on in the app. Set disabledAt once the push service says the token is gone.
+ */
+export const coreCustomerDevices = core.table(
+  "customer_devices",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
+    token: text("token").notNull(),
+    platform: text("platform").$type<"ios" | "android">().notNull(),
+    lang: text("lang").$type<"ar" | "en">().notNull().default("ar"),
+    disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("customer_devices_token").on(t.customerId, t.token)],
+);
+
 /** A guest app sign-in. Only the token's SHA-256 is stored, like staff sessions. */
 export const coreCustomerSessions = core.table(
   "customer_sessions",

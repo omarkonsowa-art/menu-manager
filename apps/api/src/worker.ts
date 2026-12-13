@@ -6,6 +6,7 @@ import { releasesMayBeDue, rememberNextRelease } from "./release-timer";
 import { runDueReleases } from "./scheduled-releases";
 import { runDueRestocks } from "./restock";
 import { runLoyaltySweep } from "./loyalty-rewards";
+import { deliverLoyaltyPushes, pushesMayBeDue, remindExpiringTokens, rememberNextPush } from "./loyalty-notify";
 import { runDueDesignSchedules } from "./design-schedules";
 import { runDueDeletions } from "./org-deletion";
 import { mailerFromEnv } from "./email/mailer";
@@ -105,7 +106,8 @@ export default {
   /**
    * Every minute: publish the scheduled releases that are due, and every UPTIME_EVERY_MINUTES load
    * each live menu to check it is up. Once a day (DELETIONS_CRON): purge the organizations whose
-   * scheduled deletion has come, and settle loyalty wallets (expired tokens, stale reservations). Repeat runs of any of them are safe.
+   * scheduled deletion has come, settle loyalty wallets (expired tokens, stale reservations) and remind
+   * guests of tokens expiring soon. Loyalty pushes held for quiet hours go out on the minute. Repeat runs of any of them are safe.
    */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     if (controller.cron === DELETIONS_CRON) {
@@ -114,6 +116,13 @@ export default {
       // Loyalty: expire tokens past their date and give back checkouts that never finished.
       const swept = await withDb(env, ctx, (db) => runLoyaltySweep(db, new Date(controller.scheduledTime)));
       if (swept.wallets) console.log("loyalty wallets settled", swept.wallets);
+      // Loyalty notices for tokens expiring soon; pushes wait for quiet hours to end.
+      const reminded = await withDb(env, ctx, async (db, store) => {
+        const made = await remindExpiringTokens(db, new Date(controller.scheduledTime));
+        await rememberNextPush(db, store.kv);
+        return made;
+      });
+      if (reminded) console.log("loyalty expiry reminders", reminded);
       return;
     }
     const now = new Date(controller.scheduledTime);
@@ -123,6 +132,13 @@ export default {
           .then((r) => r.down.length && console.log("menus down", JSON.stringify(r)))
           .catch((e) => console.error("uptime check failed", e instanceof Error ? e.message : e)),
       );
+    }
+    // Loyalty pushes held for quiet hours: KV says when one is due, so most minutes skip the database.
+    if (await pushesMayBeDue(env.MENU_KV, now)) {
+      await withDb(env, ctx, async (db, store) => {
+        await deliverLoyaltyPushes(db, pushSender(pushConfigFromEnv(strings(env))), now);
+        await rememberNextPush(db, store.kv);
+      }).catch((e) => console.error("loyalty pushes failed", e instanceof Error ? e.message : e));
     }
     if (!(await releasesMayBeDue(env.MENU_KV, now))) return;
     await withDb(env, ctx, async (db, store) => {

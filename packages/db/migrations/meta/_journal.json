@@ -295,6 +295,13 @@
       "when": 1796929699692,
       "tag": "0041_customer_sign_in",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797121809785,
+      "tag": "0042_customer_devices",
+      "breakpoints": true
     }
   ]
 }

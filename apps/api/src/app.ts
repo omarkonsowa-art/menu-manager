@@ -57,6 +57,7 @@ import { registerDriverRoutes } from "./routes/dispatch-driver";
 import { registerTrackRoutes } from "./routes/dispatch-track";
 import { registerDispatchTestRoutes } from "./routes/dispatch-test-data";
 import { BADGES, DIETARY, cleanTags, menuAt, priceAt } from "@menu/core";
+import { loyaltyPushes } from "./loyalty-notify";
 
 export { DEFAULT_THEME } from "./brands";
 export type { ApiDeps } from "./env";
@@ -125,6 +126,9 @@ export function createApi(deps: ApiDeps) {
       console.error(`Checking approvals after a change failed: ${(e as Error).message}`);
     }
   });
+
+  // Loyalty notices a change queued as pushes go out once it has committed (loyalty-notify.ts).
+  app.use(loyaltyPushes(db, deps.push, store.kv));
 
   app.onError((err, c) => {
     if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);

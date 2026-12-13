@@ -9,6 +9,7 @@ import { loyaltySummary } from "../loyalty";
 import { cancelRedemption, guestRedemptions, guestRewards, reserveReward, settleWallet } from "../loyalty-rewards";
 import { guestAchievements, markAchievementsSeen } from "../loyalty-achievements";
 import { guestChallenges, markChallengesSeen } from "../loyalty-challenges";
+import { guestNotices, noticePrefs, pushOff, readNotices, registerDevice, saveNoticePrefs } from "../loyalty-notify";
 import type { Db } from "@menu/db";
 import type { ApiDeps, AppEnv, Ctx } from "../env";
 
@@ -37,6 +38,12 @@ const AR: Record<string, string> = {
   "You've already used this reward as many times as it allows": "استخدمت المكافأة دي أكتر عدد مسموح بيه",
   "Not enough tokens": "التوكنز مش كفاية",
   "Send an idempotency key": "حصلت مشكلة. جرّب تاني",
+  "That push token doesn't look right": "معرفناش نفعّل الإشعارات على الموبايل ده",
+  "platform must be ios or android": "معرفناش نفعّل الإشعارات على الموبايل ده",
+  "push is true or false": "حصلت مشكلة. جرّب تاني",
+  "Allow notifications on this phone first": "فعّل الإشعارات من الموبايل الأول",
+  "Pick notification kinds to mute": "حصلت مشكلة. جرّب تاني",
+  "Quiet hours are minutes after midnight, 0 to 1439": "اختار ساعات الهدوء تاني",
   "Redemption not found": "المكافأة دي مش موجودة",
   "This reward was already used": "المكافأة دي اتستخدمت خلاص",
 };
@@ -55,6 +62,10 @@ const AR: Record<string, string> = {
  *   POST /public/brands/:slug/me/loyalty/redemptions/:id/cancel          → tokens back
  *   GET  /public/brands/:slug/me/loyalty/achievements                    → badges with progress; POST …/achievements/seen { ids }
  *   GET  /public/brands/:slug/me/loyalty/challenges                      → live challenges with step progress; POST …/challenges/seen { ids }
+ *   GET  /public/brands/:slug/me/loyalty/notifications                   → { unread, notifications } newest first; POST …/notifications/read { ids | all: true }
+ *   GET  /public/brands/:slug/me/loyalty/notification-prefs              → { push, muted, quietStart, quietEnd }; PUT the same to change them
+ *   POST /public/brands/:slug/me/loyalty/push      { token, platform, lang } → pushes on (consent) for this phone
+ *   POST /public/brands/:slug/me/loyalty/push/off  { token? }               → pushes off; the inbox carries on
  * The app sends the token as Authorization: Bearer. Every answer is no-store.
  */
 export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
@@ -238,6 +249,63 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       const ids = Array.isArray(b?.ids) ? b.ids.filter((x): x is string => typeof x === "string").slice(0, 100) : [];
       await markChallengesSeen(db, g.customerId, ids);
       return c.json({ ok: true });
+    });
+  });
+
+  app.get("/public/brands/:slug/me/loyalty/notifications", (c) =>
+    service(c, undefined, async () => {
+      const g = await loyaltyGuest(c);
+      return c.json(await guestNotices(db, g.customerId));
+    }),
+  );
+
+  /** The guest opened these notices (ids), or the whole inbox (all: true). */
+  app.post("/public/brands/:slug/me/loyalty/notifications/read", async (c) => {
+    const b = await c.req.json<Record<string, unknown>>().catch(() => undefined);
+    return service(c, b, async () => {
+      const g = await loyaltyGuest(c);
+      const ids = b?.all === true ? "all" : Array.isArray(b?.ids) ? b.ids.filter((x): x is string => typeof x === "string").slice(0, 100) : [];
+      await readNotices(db, g.customerId, ids);
+      return c.json({ ok: true });
+    });
+  });
+
+  app.get("/public/brands/:slug/me/loyalty/notification-prefs", (c) =>
+    service(c, undefined, async () => {
+      const g = await loyaltyGuest(c);
+      return c.json({ prefs: await noticePrefs(db, g.customerId) });
+    }),
+  );
+
+  app.put("/public/brands/:slug/me/loyalty/notification-prefs", async (c) => {
+    const b = await c.req.json<Record<string, unknown>>().catch(() => undefined);
+    return service(c, b, async () => {
+      const body = b ?? (await json(c));
+      const g = await loyaltyGuest(c);
+      // Turning pushes on goes through POST …/push, which brings the phone's token with the consent.
+      if (body.push === true) throw Object.assign(new Error("Allow notifications on this phone first"), { status: 400 });
+      const { lang: _lang, push, ...rest } = body;
+      if (push === false) await pushOff(db, g.orgId, g.customerId, null);
+      return c.json({ prefs: await saveNoticePrefs(db, g.orgId, g.customerId, rest) });
+    });
+  });
+
+  /** The guest allowed notifications on this phone: its push token, and their consent. */
+  app.post("/public/brands/:slug/me/loyalty/push", async (c) => {
+    const b = await c.req.json<Record<string, unknown>>().catch(() => undefined);
+    return service(c, b, async () => {
+      const body = b ?? (await json(c));
+      const g = await loyaltyGuest(c);
+      return c.json({ prefs: await registerDevice(db, g.orgId, g.customerId, body) });
+    });
+  });
+
+  app.post("/public/brands/:slug/me/loyalty/push/off", async (c) => {
+    const b = await c.req.json<Record<string, unknown>>().catch(() => undefined);
+    return service(c, b, async () => {
+      const g = await loyaltyGuest(c);
+      const token = typeof b?.token === "string" ? b.token : null;
+      return c.json({ prefs: await pushOff(db, g.orgId, g.customerId, token) });
     });
   });
 
