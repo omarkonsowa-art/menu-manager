@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { programForBrand } from "../apps/api/src/loyalty-programs";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { DEFAULT_CONFIG } from "@crumb/loyalty";
@@ -17,6 +18,7 @@ let dbHandle: Awaited<ReturnType<typeof createLocalDb>>;
 let db: Db;
 let accounts: Awaited<ReturnType<typeof seedAccounts>>;
 let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+let programId: string;
 const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status: number }) => e.status);
 const tenPct = { ...DEFAULT_CONFIG, rewardRateBp: 1_000 };
 
@@ -27,6 +29,7 @@ beforeAll(async () => {
   const api = createApi({ db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
   accounts = await seedAccounts(api, db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
+  programId = (await programForBrand(db, seed.brandId))!;
   await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/loyalty`, { active: true });
 });
 afterAll(() => dbHandle.close());
@@ -65,7 +68,7 @@ describe("test groups", () => {
 describe("experiments", () => {
   it("need the program on and only change earning settings", async () => {
     expect(await status(make())).toBe(409);
-    await saveConfig(db, accounts.orgId, { enabled: true, config: DEFAULT_CONFIG }, { kind: "user", id: "usr_owner" });
+    await saveConfig(db, programId, { enabled: true, config: DEFAULT_CONFIG }, { kind: "user", id: "usr_owner" });
     expect(await status(make({ name: "" }))).toBe(400);
     expect(await status(make({ shareBp: 50 }))).toBe(400);
     expect(await status(make({ shareBp: 6_000 }))).toBe(400);
@@ -94,12 +97,12 @@ describe("experiments", () => {
 
     // Forty guests, one EGP 200 order each: 20 tokens in the test group, 14 outside it.
     for (let i = 0; i < 40; i++) await ingest(order(`010055500${String(i).padStart(2, "0")}`, 200));
-    const recs = await db.select().from(schema.loyaltyOrders).where(eq(schema.loyaltyOrders.organizationId, accounts.orgId));
+    const recs = await db.select().from(schema.loyaltyOrders).where(eq(schema.loyaltyOrders.programId, programId));
     const test = recs.filter((r) => inTestGroup(x.id, r.customerId, 5_000));
     expect(test.length).toBeGreaterThan(5);
     expect(test.length).toBeLessThan(35);
     for (const r of recs) expect([r.tokensIssued, r.configVersion]).toEqual(inTestGroup(x.id, r.customerId, 5_000) ? [20, 2] : [14, 1]);
-    expect((await configFor(db, accounts.orgId, test[0]!.customerId))!.config.rewardRateBp).toBe(1_000);
+    expect((await configFor(db, programId, test[0]!.customerId))!.config.rewardRateBp).toBe(1_000);
 
     type Group = { guests: number; orders: number; costBp: number; tokensIssued: number };
     const res = await accounts.owner<{ control: Group; test: Group }>("GET", `/loyalty/experiments/${x.id}/results`);
@@ -116,9 +119,9 @@ describe("experiments", () => {
     await ingest(order(cust!.phone!, 200, core!.placedAt.toISOString(), { externalRef: core!.externalRef, state: "cancelled" }));
     const [after] = await db.select().from(schema.loyaltyMembers).where(eq(schema.loyaltyMembers.customerId, guest.customerId));
     expect(after!.tokens).toBe(0);
-    expect((await reconcileMember(db, guest.customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, guest.customerId)).ok).toBe(true);
     // After the end, everyone earns the live settings again.
-    expect((await configFor(db, accounts.orgId, guest.customerId))!.version).toBe(1);
+    expect((await configFor(db, programId, guest.customerId))!.version).toBe(1);
     // Live settings can change again.
     expect(await status(accounts.owner("PUT", "/loyalty/config", { enabled: true, config: DEFAULT_CONFIG }))).toBe(200);
   });

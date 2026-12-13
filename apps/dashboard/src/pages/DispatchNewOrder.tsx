@@ -109,9 +109,9 @@ function Picker({ menu, product, at, onAdd, onClose }: { menu: MenuSnapshot; pro
  * A regular's rewards beside their name, when the organization runs Crumb Loyalty, so staff can tell
  * them on the phone ("Level 6 Rookie, 224 tokens, 3 days in a row"). Says nothing otherwise.
  */
-function CustomerLoyalty({ customerId }: { customerId: string }) {
+function CustomerLoyalty({ customerId, branchId }: { customerId: string; branchId: string }) {
   type Summary = { enabled: boolean; level?: { level: number }; rank?: { name: { en: string; ar: string } }; tokens?: { available: number }; streak?: { days: number; today: boolean; activePct: number; nextPct: number } };
-  const { data } = useLoad(() => get<Summary>(`/customers/${customerId}/loyalty`).catch(() => null), [customerId]);
+  const { data } = useLoad(() => get<Summary>(`/customers/${customerId}/loyalty?branch=${encodeURIComponent(branchId)}`).catch(() => null), [customerId, branchId]);
   if (!data?.enabled || !data.level || !data.rank || !data.tokens || !data.streak) return null;
   const s = data.streak;
   const x = String((s.today ? s.activePct : s.nextPct) / 100);
@@ -155,7 +155,7 @@ function CustomerSection({ draft, set, lookup, onLookup, onRepeat, canLookup, br
           {lookup.customer ? (
             <p className="small">
               <strong>{lookup.customer.name || t("Returning customer")}</strong> <span className="muted">· {tn(lookup.orderCount, "{n} order before", "{n} orders before")}</span>
-              <CustomerLoyalty customerId={lookup.customer.id} />
+              <CustomerLoyalty customerId={lookup.customer.id} branchId={branchId} />
             </p>
           ) : (
             <p className="small muted">{t("New customer")}</p>

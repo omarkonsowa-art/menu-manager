@@ -3,7 +3,7 @@ import { api, get, type Catalog } from "../api";
 import { lang, nm, t } from "../i18n";
 import { useOrg } from "../Shell";
 import { Loading, money, Notice, useAction, useLoad } from "../ui";
-import { challengeFrom, challengeToForm, emptyChallenge, emptyStep, STEP_KINDS, type ChallengeForm, type ChallengeProblem, type ChallengeRow, type StepKind } from "./loyaltyModel";
+import { challengeFrom, challengeToForm, emptyChallenge, emptyStep, STEP_KINDS, type ChallengeForm, type ChallengeProblem, type ChallengeRow, type StepKind, lp } from "./loyaltyModel";
 
 const problem = (p: ChallengeProblem) =>
   ({
@@ -28,7 +28,7 @@ type Section = { id: string; label: string };
  */
 export function LoyaltyChallenges() {
   const { brands, branches } = useOrg();
-  const { data, error, reload } = useLoad(() => get<{ challenges: ChallengeRow[] }>("/loyalty/challenges"), []);
+  const { data, error, reload } = useLoad(() => get<{ challenges: ChallengeRow[] }>(lp("/loyalty/challenges")), []);
   const sections = useLoad(async () => {
     const lists = await Promise.all(brands.map((b) => get<Catalog>(`/brands/${b.id}/catalog`)));
     return lists.flatMap((c, i) => c.categories.map((s): Section => ({ id: s.id, label: brands.length > 1 ? `${nm(brands[i])} · ${lang() === "ar" ? s.name.ar || s.name.en : s.name.en || s.name.ar}` : lang() === "ar" ? s.name.ar || s.name.en : s.name.en || s.name.ar })));
@@ -48,7 +48,7 @@ export function LoyaltyChallenges() {
     const was = editing.id ? data.challenges.find((r) => r.id === editing.id) : undefined;
     const body = challengeFrom(editing.form, was?.sort ?? (data.challenges.at(-1)?.sort ?? 0) + 10);
     if (typeof body === "string") return action.setError(problem(body));
-    if (await action.run(() => (editing.id ? api("PUT", `/loyalty/challenges/${editing.id}`, body) : api("POST", "/loyalty/challenges", body)))) {
+    if (await action.run(() => (editing.id ? api("PUT", lp(`/loyalty/challenges/${editing.id}`), body) : api("POST", lp("/loyalty/challenges"), body)))) {
       setSaved(editing.form.status === "published" ? t("Saved. Guests see it in the app now.") : t("Saved."));
       setEditing(null);
       await reload();

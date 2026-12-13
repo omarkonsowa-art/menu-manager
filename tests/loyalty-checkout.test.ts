@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { programForBrand } from "../apps/api/src/loyalty-programs";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { DEFAULT_CONFIG } from "@crumb/loyalty";
@@ -20,6 +21,7 @@ let api: ReturnType<typeof createApi>;
 let store: ReturnType<typeof memoryStore>;
 let accounts: Awaited<ReturnType<typeof seedAccounts>>;
 let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+let programId: string;
 let dish: { product: SnapshotProduct; picks: string[]; unit: number };
 const base = "/public/brands/seekh-mashwy";
 const owner = { kind: "user" as const, id: "usr_owner" };
@@ -38,8 +40,9 @@ beforeAll(async () => {
   api = createApi({ db, store, guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", signIn: { testMode: true } });
   accounts = await seedAccounts(api, db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
+  programId = (await programForBrand(db, seed.brandId))!;
   await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/loyalty`, { active: true });
-  await saveConfig(db, accounts.orgId, { enabled: true, config: DEFAULT_CONFIG }, owner);
+  await saveConfig(db, programId, { enabled: true, config: DEFAULT_CONFIG }, owner);
   await accounts.owner("PUT", `/orders/online/${seed.branchA.id}`, { on: true });
 
   const snap = store.liveSnapshot(seed.branchA.id)!;
@@ -117,7 +120,7 @@ describe("spending a reward at checkout", () => {
     expect(row).toMatchObject({ discount: 5_000, total: quote.subtotal - 5_000, customerId });
     expect(await redemption(held.redemption.id)).toMatchObject({ state: "confirmed", orderId: row!.id });
     expect(await tokensOf(customerId)).toBe(20);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
 
     // The same hold can't pay for a second order.
     const again = await failure(me("POST", "/public/orders", order(200, { redemptionId: held.redemption.id })));
@@ -133,7 +136,7 @@ describe("spending a reward at checkout", () => {
     await accounts.owner("POST", `/orders/${row!.id}/cancel`, {});
     expect((await redemption(held.redemption.id)).state).toBe("reversed");
     expect(await tokensOf(customerId)).toBe(70);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
   });
 
   it("keeps the discount when staff change the order", async () => {

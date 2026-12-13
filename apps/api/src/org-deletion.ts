@@ -12,7 +12,7 @@ const {
   designSchedules, brandMedia, posFiles, posPriceLists, channelPrices,
   coreGroups, coreLocations, coreStaff, coreModuleActivations, coreSettings, coreEvents, coreOrders, coreOrderCounters, coreCustomers, coreCustomerCodes, coreCustomerSessions, coreCustomerDevices,
   dispatchDrivers, dispatchRuns, dispatchDeliveryTasks, dispatchFleetPools, dispatchExceptions,
-  loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, loyaltyRedemptions, loyaltyRewards, loyaltyMemberAchievements, loyaltyAchievements, loyaltyMemberChallenges, loyaltyChallenges, loyaltyNotifications, loyaltyNoticePrefs, loyaltyExperiments,
+  loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, loyaltyRedemptions, loyaltyRewards, loyaltyMemberAchievements, loyaltyAchievements, loyaltyMemberChallenges, loyaltyChallenges, loyaltyNotifications, loyaltyNoticePrefs, loyaltyExperiments, loyaltyPrograms, loyaltyProgramBrands,
 } = schema;
 
 /** How long a scheduled deletion waits before the purge, so it can still be cancelled. */
@@ -102,22 +102,25 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     await wipe("designSchedules", designSchedules, designSchedules.id, any(designSchedules.brandId, brandIds));
     await wipe("brandMedia", brandMedia, brandMedia.id, any(brandMedia.brandId, brandIds));
     await wipe("importJobs", importJobs, importJobs.id, any(importJobs.brandId, brandIds));
-    // Crumb Loyalty: ledgers, lots, guest state and config point at Core customers and orders.
-    await wipe("loyaltyExperiments", loyaltyExperiments, loyaltyExperiments.id, eq(loyaltyExperiments.organizationId, orgId));
-    await wipe("loyaltyNotifications", loyaltyNotifications, loyaltyNotifications.id, eq(loyaltyNotifications.organizationId, orgId));
-    await wipe("loyaltyNoticePrefs", loyaltyNoticePrefs, loyaltyNoticePrefs.customerId, eq(loyaltyNoticePrefs.organizationId, orgId));
-    await wipe("loyaltyRedemptions", loyaltyRedemptions, loyaltyRedemptions.id, eq(loyaltyRedemptions.organizationId, orgId));
-    await wipe("loyaltyRewards", loyaltyRewards, loyaltyRewards.id, eq(loyaltyRewards.organizationId, orgId));
-    await wipe("loyaltyMemberAchievements", loyaltyMemberAchievements, loyaltyMemberAchievements.id, eq(loyaltyMemberAchievements.organizationId, orgId));
-    await wipe("loyaltyAchievements", loyaltyAchievements, loyaltyAchievements.id, eq(loyaltyAchievements.organizationId, orgId));
-    await wipe("loyaltyMemberChallenges", loyaltyMemberChallenges, loyaltyMemberChallenges.id, eq(loyaltyMemberChallenges.organizationId, orgId));
-    await wipe("loyaltyChallenges", loyaltyChallenges, loyaltyChallenges.id, eq(loyaltyChallenges.organizationId, orgId));
-    await wipe("loyaltyXpLedger", loyaltyXpLedger, loyaltyXpLedger.id, eq(loyaltyXpLedger.organizationId, orgId));
-    await wipe("loyaltyTokenLedger", loyaltyTokenLedger, loyaltyTokenLedger.id, eq(loyaltyTokenLedger.organizationId, orgId));
-    await wipe("loyaltyTokenLots", loyaltyTokenLots, loyaltyTokenLots.id, eq(loyaltyTokenLots.organizationId, orgId));
-    await wipe("loyaltyOrders", loyaltyOrders, loyaltyOrders.orderId, eq(loyaltyOrders.organizationId, orgId));
-    await wipe("loyaltyMembers", loyaltyMembers, loyaltyMembers.customerId, eq(loyaltyMembers.organizationId, orgId));
-    await wipe("loyaltyConfigVersions", loyaltyConfigVersions, loyaltyConfigVersions.version, eq(loyaltyConfigVersions.organizationId, orgId));
+    // Crumb Loyalty: ledgers, lots, guest state and config point at Core customers and orders, all by program.
+    const programIds = tx.select({ id: loyaltyPrograms.id }).from(loyaltyPrograms).where(eq(loyaltyPrograms.organizationId, orgId));
+    await wipe("loyaltyExperiments", loyaltyExperiments, loyaltyExperiments.id, inArray(loyaltyExperiments.programId, programIds));
+    await wipe("loyaltyNotifications", loyaltyNotifications, loyaltyNotifications.id, inArray(loyaltyNotifications.programId, programIds));
+    await wipe("loyaltyNoticePrefs", loyaltyNoticePrefs, loyaltyNoticePrefs.customerId, inArray(loyaltyNoticePrefs.programId, programIds));
+    await wipe("loyaltyRedemptions", loyaltyRedemptions, loyaltyRedemptions.id, inArray(loyaltyRedemptions.programId, programIds));
+    await wipe("loyaltyRewards", loyaltyRewards, loyaltyRewards.id, inArray(loyaltyRewards.programId, programIds));
+    await wipe("loyaltyMemberAchievements", loyaltyMemberAchievements, loyaltyMemberAchievements.id, inArray(loyaltyMemberAchievements.programId, programIds));
+    await wipe("loyaltyAchievements", loyaltyAchievements, loyaltyAchievements.id, inArray(loyaltyAchievements.programId, programIds));
+    await wipe("loyaltyMemberChallenges", loyaltyMemberChallenges, loyaltyMemberChallenges.id, inArray(loyaltyMemberChallenges.programId, programIds));
+    await wipe("loyaltyChallenges", loyaltyChallenges, loyaltyChallenges.id, inArray(loyaltyChallenges.programId, programIds));
+    await wipe("loyaltyXpLedger", loyaltyXpLedger, loyaltyXpLedger.id, inArray(loyaltyXpLedger.programId, programIds));
+    await wipe("loyaltyTokenLedger", loyaltyTokenLedger, loyaltyTokenLedger.id, inArray(loyaltyTokenLedger.programId, programIds));
+    await wipe("loyaltyTokenLots", loyaltyTokenLots, loyaltyTokenLots.id, inArray(loyaltyTokenLots.programId, programIds));
+    await wipe("loyaltyOrders", loyaltyOrders, loyaltyOrders.orderId, inArray(loyaltyOrders.programId, programIds));
+    await wipe("loyaltyMembers", loyaltyMembers, loyaltyMembers.customerId, inArray(loyaltyMembers.programId, programIds));
+    await wipe("loyaltyConfigVersions", loyaltyConfigVersions, loyaltyConfigVersions.version, inArray(loyaltyConfigVersions.programId, programIds));
+    await wipe("loyaltyProgramBrands", loyaltyProgramBrands, loyaltyProgramBrands.brandId, inArray(loyaltyProgramBrands.programId, programIds));
+    await wipe("loyaltyPrograms", loyaltyPrograms, loyaltyPrograms.id, eq(loyaltyPrograms.organizationId, orgId));
     // Crumb Dispatch first, since it points at Core orders and staff. Stops and assignments go with
     // their runs, shifts, GPS points, cash ledger and counts and branch links with their drivers, pool members with their pools, all by cascade.
     await wipe("dispatchExceptions", dispatchExceptions, dispatchExceptions.id, eq(dispatchExceptions.organizationId, orgId));

@@ -359,6 +359,9 @@ a.nav-branch { display: flex; align-items: center; gap: 8px; }
 .stats { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 8px; }
 .stats strong { font-size: 1.4rem; display: block; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.loyalty-brand { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-start; text-align: start; }
+.loyalty-brand label { font-weight: 600; margin: 0; }
+.loyalty-brand select { width: auto; min-width: 220px; }
 .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--text-2); }
 .tabs button.on { border-bottom-color: var(--text); color: var(--text); font-weight: 600; }
 /* ----- inbox ----- */

@@ -6,6 +6,7 @@ import { assertTakingOrders } from "./branch-busy";
 import { branchHasZones, quoteDelivery } from "./dispatch-zones";
 import { priced, recordOrder, totalOf, type TakenOrder, type TakenResult } from "./order-entry";
 import { checkoutReward, confirmRedemption } from "./loyalty-rewards";
+import { programForBrand } from "./loyalty-programs";
 import { issueTrackingLink } from "./dispatch-track";
 import type { MenuStore } from "./store";
 
@@ -133,7 +134,7 @@ const SIGN_IN_FOR_REWARD = "Sign in to use a reward";
 async function orderingBranch(db: Db, qr: unknown) {
   if (typeof qr !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(qr)) throw fail(404, NOT_HERE);
   const [row] = await db
-    .select({ branchId: branches.id, organizationId: brands.organizationId, status: organizations.status })
+    .select({ branchId: branches.id, brandId: branches.brandId, organizationId: brands.organizationId, status: organizations.status })
     .from(qrCodes)
     .innerJoin(branches, eq(branches.id, qrCodes.branchId))
     .innerJoin(brands, eq(brands.id, branches.brandId))
@@ -203,7 +204,9 @@ export async function quoteGuestOrder(db: Db, store: MenuStore, quoter: Delivery
     try {
       const guest = await who(branch.organizationId);
       if (!guest) throw fail(401, SIGN_IN_FOR_REWARD);
-      const { discount } = await checkoutReward(db, branch.organizationId, guest.customerId, b.redemptionId, quote.subtotal, now);
+      const programId = await programForBrand(db, branch.brandId);
+      if (!programId) throw fail(404, "Redemption not found");
+      const { discount } = await checkoutReward(db, programId, guest.customerId, b.redemptionId, quote.subtotal, now);
       quote.discount = discount;
       quote.total = totalOf({ subtotal: quote.subtotal, discount, fee: quote.deliveryFee });
     } catch (e) {
@@ -222,6 +225,9 @@ export async function placeGuestOrder(db: Db, store: MenuStore, quoter: Delivery
   const redemptionId = b.redemptionId || null;
   const guest = redemptionId ? await who(branch.organizationId) : null;
   if (redemptionId && !guest) throw fail(401, SIGN_IN_FOR_REWARD);
+  // A reward belongs to the brand's loyalty program, so another brand's reward can't pay here.
+  const programId = redemptionId ? await programForBrand(db, branch.brandId) : null;
+  if (redemptionId && !programId) throw fail(404, "Redemption not found");
   // A reward is the account's, so the order goes on the account's phone (and earns there too).
   if (redemptionId && guest?.phone) taken.customer.phone = guest.phone;
   const digits = (taken.customer.phone.match(/\d/g) ?? []).length;
@@ -246,10 +252,10 @@ export async function placeGuestOrder(db: Db, store: MenuStore, quoter: Delivery
     const t = tx as unknown as Db;
     if (!redemptionId) return recordOrder(t, branch.organizationId, taken, p, actor, now);
     // Checked under the guest's loyalty lock, so the same reward can't pay for two orders.
-    const { discount } = await checkoutReward(t, branch.organizationId, guest!.customerId, redemptionId, p.subtotal, now, { lock: true });
+    const { discount } = await checkoutReward(t, programId!, guest!.customerId, redemptionId, p.subtotal, now, { lock: true });
     p.discount = discount;
     const placed = await recordOrder(t, branch.organizationId, taken, p, actor, now);
-    await confirmRedemption(t, branch.organizationId, redemptionId, { orderId: placed.orderId, customerId: guest!.customerId }, now, actor);
+    await confirmRedemption(t, programId!, redemptionId, { orderId: placed.orderId, customerId: guest!.customerId }, now, actor);
     return placed;
   });
   return { ...result, placedAt: now.toISOString(), trackToken: await guestTrackToken(db, branch.organizationId, result.orderId) };

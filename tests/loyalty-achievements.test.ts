@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { programForBrand } from "../apps/api/src/loyalty-programs";
 import { fileURLToPath } from "node:url";
 import { and, eq } from "drizzle-orm";
 import { DEFAULT_CONFIG, XP_SCALE } from "@crumb/loyalty";
@@ -19,6 +20,7 @@ let db: Db;
 let api: ReturnType<typeof createApi>;
 let accounts: Awaited<ReturnType<typeof seedAccounts>>;
 let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+let programId: string;
 const base = "/public/brands/seekh-mashwy";
 const owner = { kind: "user" as const, id: "usr_owner" };
 const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status: number }) => e.status);
@@ -31,8 +33,9 @@ beforeAll(async () => {
   api = createApi({ db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", signIn: { testMode: true } });
   accounts = await seedAccounts(api, db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
+  programId = (await programForBrand(db, seed.brandId))!;
   await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/loyalty`, { active: true });
-  await saveConfig(db, accounts.orgId, { enabled: true, config: DEFAULT_CONFIG }, owner);
+  await saveConfig(db, programId, { enabled: true, config: DEFAULT_CONFIG }, owner);
 });
 afterAll(() => dbHandle.close());
 
@@ -103,11 +106,11 @@ describe("unlocking", () => {
     expect(Math.floor((await member(customerId)).xpMilli / XP_SCALE)).toBe(530);
     const bonus = await db.select().from(schema.loyaltyXpLedger).where(and(eq(schema.loyaltyXpLedger.customerId, customerId), eq(schema.loyaltyXpLedger.kind, "bonus")));
     expect(bonus.map((b) => b.xpMilli / XP_SCALE).sort()).toEqual([10, 50]);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
     // A second order unlocks nothing twice.
     await ingest(order("01005560002", 200, new Date().toISOString()));
     expect(await unlocks(customerId)).toHaveLength(2);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
 
     const shown = await me<{ achievements: { id: string; unlockedAt: string | null; seen: boolean | null; progress: number }[] }>("GET", `${base}/me/loyalty/achievements`);
     expect(shown.achievements.find((a) => a.id === level2.id)).toMatchObject({ seen: false });
@@ -126,7 +129,7 @@ describe("unlocking", () => {
     await ingest({ ...o, state: "cancelled" });
     expect((await unlocks(customerId)).map((u) => u.achievementId)).toContain(byRule("orders", 1).id);
     expect(Math.floor((await member(customerId)).xpMilli / XP_SCALE)).toBe(50);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
   });
 
   it("shows progress, hides secret ones until unlocked, and leaves drafts and ended ones out", async () => {
@@ -156,20 +159,20 @@ describe("unlocking", () => {
       const has = (await unlocks(customerId)).some((u) => u.achievementId === byRule("streak", 7).id);
       expect(has).toBe(d === 7);
     }
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
   });
 
   it("unlocks the first-reward badge when a redemption is confirmed", async () => {
     await publish(byRule("redemptions", 1));
     const { customerId } = await signIn("01005560006");
     await ingest(order("01005560006", 200, new Date().toISOString()));
-    await tx((t) => adjustMember(t, accounts.orgId, customerId, { tokens: 50, xp: 0, reason: "goodwill", note: "Test" }, owner));
+    await tx((t) => adjustMember(t, programId, customerId, { tokens: 50, xp: 0, reason: "goodwill", note: "Test" }, owner));
     const r = await accounts.owner<{ id: string }>("POST", "/loyalty/rewards", { kind: "discount", name: { en: "EGP 30 off", ar: "خصم 30" }, description: { en: "", ar: "" }, tokens: 30, valueMinor: 3000, costMinor: 3000, status: "published" });
-    const held = await tx((t) => reserveReward(t, accounts.orgId, customerId, r.id, "ach-redeem-0001"));
+    const held = await tx((t) => reserveReward(t, programId, customerId, r.id, "ach-redeem-0001"));
     expect((await unlocks(customerId)).some((u) => u.achievementId === byRule("redemptions", 1).id)).toBe(false);
-    await tx((t) => confirmRedemption(t, accounts.orgId, held.id, {}));
+    await tx((t) => confirmRedemption(t, programId, held.id, {}));
     expect((await unlocks(customerId)).some((u) => u.achievementId === byRule("redemptions", 1).id)).toBe(true);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
   });
 
   it("counts different dishes and branches", async () => {
@@ -190,10 +193,10 @@ describe("unlocking", () => {
   });
 
   it("does nothing while the program is switched off", async () => {
-    await saveConfig(db, accounts.orgId, { enabled: false, config: DEFAULT_CONFIG }, owner);
+    await saveConfig(db, programId, { enabled: false, config: DEFAULT_CONFIG }, owner);
     const { customerId } = await signIn("01005560008");
     await ingest(order("01005560008", 200, new Date().toISOString()));
     expect(await unlocks(customerId)).toHaveLength(0);
-    await saveConfig(db, accounts.orgId, { enabled: true, config: DEFAULT_CONFIG }, owner);
+    await saveConfig(db, programId, { enabled: true, config: DEFAULT_CONFIG }, owner);
   });
 });
