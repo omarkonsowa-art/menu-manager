@@ -131,7 +131,7 @@ async function zoned(db: Db, organizationId: string, input: TakenOrder, p: Price
   return { ...p, fee: q.deliveryFee! };
 }
 
-function orderInput(input: TakenOrder, externalRef: string, p: Priced, placedAt: Date): OrderInput {
+function orderInput(input: TakenOrder, externalRef: string, p: Priced, placedAt: Date, state: OrderInput["state"] = "accepted"): OrderInput {
   const a = input.channel === "delivery" ? input.address! : null;
   const coord = (v: unknown, lim: number) => (typeof v === "number" && Math.abs(v) <= lim ? v : null);
   return {
@@ -139,7 +139,7 @@ function orderInput(input: TakenOrder, externalRef: string, p: Priced, placedAt:
     externalRef,
     branchId: input.branchId,
     channel: input.channel,
-    state: "accepted",
+    state,
     placedAt: placedAt.toISOString(),
     scheduledFor: input.scheduledFor ? new Date(input.scheduledFor).toISOString() : null,
     subtotal: p.subtotal,
@@ -174,11 +174,11 @@ export async function takeOrder(db: Db, store: MenuStore, organizationId: string
 }
 
 /** Numbers and records an order already priced (by priced(), with its delivery fee settled). */
-export async function recordOrder(db: Db, organizationId: string, input: TakenOrder, p: Priced, actor: Actor, now = new Date()): Promise<TakenResult> {
+export async function recordOrder(db: Db, organizationId: string, input: TakenOrder, p: Priced, actor: Actor, now = new Date(), state: OrderInput["state"] = "accepted"): Promise<TakenResult> {
   const day = localParts(now, p.tz).date;
   const n = await nextNumber(db, organizationId, day);
   const number = `${PREFIX[input.source]}-${day.slice(2).replaceAll("-", "")}-${n}`;
-  const result = await ingestOrder(db, organizationId, orderInput(input, number, p, now), actor);
+  const result = await ingestOrder(db, organizationId, orderInput(input, number, p, now, state), actor);
   return { ...result, number, subtotal: p.subtotal, discount: Math.min(p.discount, p.subtotal), deliveryFee: p.fee, total: totalOf(p) };
 }
 
@@ -217,15 +217,29 @@ export async function changeOrder(db: Db, store: MenuStore, organizationId: stri
 export async function cancelOrder(db: Db, organizationId: string, orderId: string, actor: Actor): Promise<void> {
   const o = await takenOrder(db, organizationId, orderId);
   if (o.commercialState === "cancelled") return;
-  if (o.commercialState !== "accepted") throw fail(409, `The order is ${o.commercialState}`);
+  if (o.commercialState !== "accepted" && o.commercialState !== "pending") throw fail(409, `The order is ${o.commercialState}`);
   await assertChangeable(db, orderId, "cancelled");
+  await restate(db, organizationId, o, "cancelled", actor);
+}
+
+/** Accepts an online order that waits for the branch (manual accept); its Dispatch task joins the queue. */
+export async function acceptOrder(db: Db, organizationId: string, orderId: string, actor: Actor): Promise<void> {
+  const o = await takenOrder(db, organizationId, orderId);
+  if (o.commercialState === "accepted") return;
+  if (o.commercialState !== "pending") throw fail(409, `The order is ${o.commercialState}`);
+  await restate(db, organizationId, o, "accepted", actor);
+}
+
+/** Re-records an order as it is with a new commercial state, so events and the Dispatch task follow. */
+async function restate(db: Db, organizationId: string, o: typeof coreOrders.$inferSelect, state: OrderInput["state"], actor: Actor): Promise<void> {
+  const orderId = o.id;
   const view = await getOrder(db, organizationId, orderId);
   await ingestOrder(db, organizationId, {
     source: o.source as CrumbSource,
     externalRef: o.externalRef,
     branchId: o.branchId,
     channel: o.channel,
-    state: "cancelled",
+    state,
     placedAt: o.placedAt.toISOString(),
     scheduledFor: o.scheduledFor?.toISOString() ?? null,
     subtotal: o.subtotal,

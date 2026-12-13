@@ -1054,7 +1054,7 @@ export const coreOrders = core.table(
     /** The order's id in its source, so a re-import updates the same order. */
     externalRef: text("external_ref").notNull(),
     channel: text("channel", { enum: ["delivery", "pickup", "dine_in"] }).notNull(),
-    commercialState: text("commercial_state", { enum: ["accepted", "cancelled", "completed"] }).notNull().default("accepted"),
+    commercialState: text("commercial_state", { enum: ["pending", "accepted", "cancelled", "completed"] }).notNull().default("accepted"),
     customerId: text("customer_id").references(() => coreCustomers.id, { onDelete: "set null" }),
     addressId: text("address_id").references(() => coreAddresses.id, { onDelete: "set null" }),
     subtotal: integer("subtotal").notNull(),

@@ -1,11 +1,14 @@
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { branchTarget, demand } from "../auth/access";
-import { merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
+import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { liveChanges, noteBranches, noteTasks } from "../live";
 import { customerPushAfter } from "../customer-push";
 import { driversOfTasks } from "../dispatch-driver-run";
-import { branchBoard, orderBranchId, prepAction, PREP_ACTIONS, type PrepAction } from "../branch-prep";
+import type { Actor } from "@crumb/core";
+import { branchBoard, manualAccept, orderBranchId, orderTask, prepAction, setManualAccept, PREP_ACTIONS, type PrepAction } from "../branch-prep";
+import { acceptOrder, cancelOrder } from "../order-entry";
+import { audit } from "../audit";
 
 /**
  * The branch's incoming orders (any source, delivery and pickup) and moving them along: start
@@ -52,4 +55,43 @@ export function registerBranchPrepRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (r.taskId) noteTasks([r.taskId]);
     return c.json({ version: r.version });
   });
+
+  /** Branches that accept online orders by hand: the switch, read by the board, set from it. */
+  app.get("/prep/branches/:branchId/accept-mode", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    demand(p, "orders.prepare", await branchTarget(db, p, branchId));
+    return c.json({ manual: await manualAccept(db, orgId, branchId) });
+  });
+
+  app.put("/prep/branches/:branchId/accept-mode", async (c) => {
+    const { p, orgId } = ctx(c);
+    const branchId = c.req.param("branchId");
+    demand(p, "orders.prepare", await branchTarget(db, p, branchId));
+    const b = await c.req.json<{ manual?: unknown }>().catch(() => ({}) as { manual?: unknown });
+    if (typeof b.manual !== "boolean") throw new HTTPException(400, { message: "manual must be true or false" });
+    const before = await manualAccept(db, orgId, branchId);
+    await setManualAccept(db, orgId, branchId, b.manual, p.user.id);
+    await audit(db, { ...actorOf(p), action: "orders.accept_mode.set", entity: "branch", entityId: branchId, branchId, before: { manual: before }, after: { manual: b.manual } });
+    return c.json({ manual: b.manual });
+  });
+
+  /** Accepts or rejects an online order waiting for the branch. Rejecting cancels it and tells the guest. */
+  for (const verb of ["accept", "reject"] as const) {
+    app.post(`/prep/orders/:orderId/${verb}`, async (c) => {
+      const { p, orgId } = ctx(c);
+      const orderId = c.req.param("orderId")!;
+      const branchId = await service(() => orderBranchId(db, orgId, orderId));
+      demand(p, "orders.prepare", await branchTarget(db, p, branchId));
+      const actor: Actor = { kind: "user", id: p.user.id };
+      const b = await c.req.json<{ reason?: unknown }>().catch(() => ({}) as { reason?: unknown });
+      const reason = typeof b.reason === "string" && b.reason.trim() ? b.reason.trim().slice(0, 500) : null;
+      await service(() => (verb === "accept" ? acceptOrder(db, orgId, orderId, actor) : cancelOrder(db, orgId, orderId, actor)));
+      noteBranches([branchId]);
+      const taskId = await orderTask(db, orderId);
+      if (taskId) noteTasks([taskId]);
+      await audit(db, { ...actorOf(p), action: `order.${verb}`, entity: "order", entityId: orderId, branchId, after: verb === "reject" ? { reason } : {} });
+      return c.json({ ok: true });
+    });
+  }
 }

@@ -184,7 +184,14 @@ export async function recommendForTask(db: Db, organizationId: string, taskId: s
 export async function branchBatches(db: Db, organizationId: string, branchId: string, now = new Date()) {
   const r = await rules(db, organizationId, branchId);
   if (r.externalOnly) return { externalOnly: true, proposals: [], unplaced: [] };
-  const waiting = await db.select().from(dispatchDeliveryTasks).where(and(eq(dispatchDeliveryTasks.organizationId, organizationId), eq(dispatchDeliveryTasks.branchId, branchId), eq(dispatchDeliveryTasks.deliveryState, "planning")));
+  const waiting = (
+    await db
+      .select({ task: dispatchDeliveryTasks })
+      .from(dispatchDeliveryTasks)
+      .innerJoin(coreOrders, eq(coreOrders.id, dispatchDeliveryTasks.orderId))
+      // Online orders still waiting for the branch to accept them aren't offered to drivers.
+      .where(and(eq(dispatchDeliveryTasks.organizationId, organizationId), eq(dispatchDeliveryTasks.branchId, branchId), eq(dispatchDeliveryTasks.deliveryState, "planning"), ne(coreOrders.commercialState, "pending")))
+  ).map((r) => r.task);
   // Orders already planned on a draft run aren't free to pair.
   const planned = waiting.length
     ? await db.select({ id: dispatchAssignments.deliveryTaskId }).from(dispatchAssignments).where(and(inArray(dispatchAssignments.deliveryTaskId, waiting.map((t) => t.id)), inArray(dispatchAssignments.state, ["proposed", "soft", "locked", "active"])))
