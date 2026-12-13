@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,6 +8,8 @@ import { useI18n } from "../src/i18n";
 import { count, isOn, textOn, times, useLoyalty } from "../src/loyalty";
 import { LoyaltyCard } from "../src/LoyaltyCard";
 import { liveRedemptions, redeemKey, useMarketplace } from "../src/rewards";
+import { ordered, unseen, useAchievements } from "../src/achievements";
+import { BadgeRow } from "../src/Badges";
 import { useSession } from "../src/session";
 import { Rise } from "../src/motion";
 import { colors, radius } from "../src/theme";
@@ -27,6 +29,12 @@ export default function RewardsScreen() {
   const { token } = useSession();
   const { from } = useLocalSearchParams<{ from?: string }>();
   const market = useMarketplace();
+  const badges = useAchievements();
+  const fresh = unseen(badges.list).map((a) => a.id).join(",");
+  // Looking at the list counts as seeing new badges: Home stops celebrating them.
+  useEffect(() => {
+    if (fresh) badges.markSeen(fresh.split(","));
+  }, [fresh, badges.markSeen]);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const keys = useRef(new Map<string, string>());
@@ -64,6 +72,7 @@ export default function RewardsScreen() {
     }
   };
   const money = (minor: number) => formatMoney(minor, on?.currency ?? "EGP", lang);
+  const dayMonth = (iso: string) => new Date(iso).toLocaleDateString(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { day: "numeric", month: "short", ...(new Date(iso).getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
   const when = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
 
   return (
@@ -96,6 +105,17 @@ export default function RewardsScreen() {
             {rewards.map((r) => (
               <RewardRow key={r.id} r={r} money={money} busy={busy === r.id} onUse={() => void take(r)} />
             ))}
+
+            {badges.list.length > 0 && (
+              <>
+                <Heading style={styles.title}>{t.badges}</Heading>
+                <View>
+                  {ordered(badges.list).map((a) => (
+                    <BadgeRow key={a.id} a={a} when={dayMonth} />
+                  ))}
+                </View>
+              </>
+            )}
 
             <Heading style={styles.title}>{t.ranks}</Heading>
             <View style={styles.ranks}>
