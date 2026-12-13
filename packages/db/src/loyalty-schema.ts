@@ -1,6 +1,6 @@
 import { bigint, boolean, index, integer, jsonb, pgSchema, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import type { AccrualState, LoyaltyConfig, StreakState } from "@crumb/loyalty";
-import { coreCustomers, coreOrders, organizations } from "./schema";
+import { brands, coreCustomers, coreOrders, organizations } from "./schema";
 
 /*
  * Crumb Loyalty's tables (gamified engine, docs/loyalty/README.md): XP and tokens, with their own
@@ -18,13 +18,41 @@ const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull(
 const big = (name: string) => bigint(name, { mode: "number" });
 
 /**
- * Every saved program configuration, numbered per organization. The newest is in force; each
+ * A loyalty program: its own settings, rewards, badges, challenges, experiments and guest balances.
+ * Every brand has one, and a brand earns only in its own (Omar, Dec 2026: brands separate for now).
+ * Several brands can share one program later, so guests earn and spend across them: that is only a
+ * matter of pointing those brands at the same program in program_brands.
+ */
+export const loyaltyPrograms = loyalty.table(
+  "programs",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("programs_org").on(t.organizationId)],
+);
+
+/** Which program each brand earns in. One row per brand; made with the brand's first use of loyalty. */
+export const loyaltyProgramBrands = loyalty.table(
+  "program_brands",
+  {
+    brandId: text("brand_id").primaryKey().references(() => brands.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
+  },
+  (t) => [index("program_brands_program").on(t.programId)],
+);
+
+/**
+ * Every saved program configuration, numbered per program. The newest is in force; each
  * processed order keeps the version it used, so changes never rewrite history (spec 3, 5.3).
  */
 export const loyaltyConfigVersions = loyalty.table(
   "config_versions",
   {
-    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
     version: integer("version").notNull(),
     enabled: boolean("enabled").notNull(),
     config: jsonb("config").$type<LoyaltyConfig>().notNull(),
@@ -35,7 +63,7 @@ export const loyaltyConfigVersions = loyalty.table(
     actorId: text("actor_id").notNull(),
     createdAt: createdAt(),
   },
-  (t) => [primaryKey({ columns: [t.organizationId, t.version] })],
+  (t) => [primaryKey({ columns: [t.programId, t.version] })],
 );
 
 /**
@@ -46,8 +74,8 @@ export const loyaltyConfigVersions = loyalty.table(
 export const loyaltyMembers = loyalty.table(
   "members",
   {
-    customerId: text("customer_id").primaryKey().references(() => coreCustomers.id, { onDelete: "cascade" }),
-    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
     xpMilli: big("xp_milli").notNull().default(0),
     accrual: jsonb("accrual").$type<AccrualState>().notNull(),
     streak: jsonb("streak").$type<StreakState>().notNull(),
@@ -56,7 +84,7 @@ export const loyaltyMembers = loyalty.table(
     joinedAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("members_org").on(t.organizationId)],
+  (t) => [primaryKey({ columns: [t.programId, t.customerId] })],
 );
 
 /**
@@ -67,7 +95,7 @@ export const loyaltyOrders = loyalty.table(
   "orders",
   {
     orderId: text("order_id").primaryKey().references(() => coreOrders.id, { onDelete: "cascade" }),
-    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
     customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
     configVersion: integer("config_version").notNull(),
     placedAt: timestamp("placed_at", { withTimezone: true }).notNull(),
@@ -82,7 +110,7 @@ export const loyaltyOrders = loyalty.table(
     reversedAt: timestamp("reversed_at", { withTimezone: true }),
     processedAt: createdAt(),
   },
-  (t) => [index("orders_customer_time").on(t.customerId, t.placedAt)],
+  (t) => [index("orders_customer_time").on(t.programId, t.customerId, t.placedAt)],
 );
 
 /** Append-only XP ledger (spec 4.4). XP in thousandths; a replay that changes an order's XP adds a correction row. */
@@ -90,7 +118,7 @@ export const loyaltyXpLedger = loyalty.table(
   "xp_ledger",
   {
     id: text("id").primaryKey(),
-    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
     customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
     orderId: text("order_id").references(() => coreOrders.id, { onDelete: "set null" }),
     kind: text("kind", { enum: ["order", "reverse", "recalc", "adjust", "bonus"] }).notNull(),
@@ -102,7 +130,7 @@ export const loyaltyXpLedger = loyalty.table(
     actorId: text("actor_id").notNull(),
     createdAt: createdAt(),
   },
-  (t) => [index("xp_ledger_customer_time").on(t.customerId, t.createdAt)],
+  (t) => [index("xp_ledger_customer_time").on(t.programId, t.customerId, t.createdAt)],
 );
 
 /**
@@ -116,7 +144,7 @@ export const loyaltyTokenLedger = loyalty.table(
   "token_ledger",
   {
     id: text("id").primaryKey(),
-    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
     customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
     orderId: text("order_id").references(() => coreOrders.id, { onDelete: "set null" }),
     kind: text("kind", { enum: ["accrue", "issue", "reverse", "recalc", "redeem", "reserve", "release", "expire", "adjust", "promo"] }).notNull(),
@@ -129,7 +157,7 @@ export const loyaltyTokenLedger = loyalty.table(
     actorId: text("actor_id").notNull(),
     createdAt: createdAt(),
   },
-  (t) => [index("token_ledger_customer_time").on(t.customerId, t.createdAt)],
+  (t) => [index("token_ledger_customer_time").on(t.programId, t.customerId, t.createdAt)],
 );
 
 /** Tokens released together, with their expiry, spent earliest-expiring first (spec 5.6). */
@@ -137,7 +165,7 @@ export const loyaltyTokenLots = loyalty.table(
   "token_lots",
   {
     id: text("id").primaryKey(),
-    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
     customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
     orderId: text("order_id").references(() => coreOrders.id, { onDelete: "set null" }),
     tokens: integer("tokens").notNull(),
@@ -145,7 +173,7 @@ export const loyaltyTokenLots = loyalty.table(
     issuedAt: timestamp("issued_at", { withTimezone: true }).notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
   },
-  (t) => [index("token_lots_customer_expiry").on(t.customerId, t.expiresAt)],
+  (t) => [index("token_lots_customer_expiry").on(t.programId, t.customerId, t.expiresAt)],
 );
 
 /**
@@ -157,7 +185,7 @@ export const loyaltyRewards = loyalty.table(
   "rewards",
   {
     id: text("id").primaryKey(),
-    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
     kind: text("kind", { enum: ["discount", "product", "other"] }).notNull(),
     name: jsonb("name").$type<{ en: string; ar: string }>().notNull(),
     description: jsonb("description").$type<{ en: string; ar: string }>().notNull(),
@@ -181,7 +209,7 @@ export const loyaltyRewards = loyalty.table(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("rewards_org").on(t.organizationId, t.status)],
+  (t) => [index("rewards_program").on(t.programId, t.status)],
 );
 
 /**
@@ -193,7 +221,7 @@ export const loyaltyRedemptions = loyalty.table(
   "redemptions",
   {
     id: text("id").primaryKey(),
-    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
     customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
     rewardId: text("reward_id").references(() => loyaltyRewards.id, { onDelete: "set null" }),
     /** Copied from the reward when reserved, so later edits don't change it. */
@@ -212,7 +240,7 @@ export const loyaltyRedemptions = loyalty.table(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("redemptions_idempotency").on(t.customerId, t.idempotencyKey), index("redemptions_customer_state").on(t.customerId, t.state), index("redemptions_org_code").on(t.organizationId, t.code)],
+  (t) => [uniqueIndex("redemptions_idempotency").on(t.programId, t.customerId, t.idempotencyKey), index("redemptions_customer_state").on(t.programId, t.customerId, t.state), index("redemptions_program_code").on(t.programId, t.code)],
 );
 
 /* ------------------------------------------------------------------ achievements (spec 9) */
@@ -229,7 +257,7 @@ export const loyaltyAchievements = loyalty.table(
   "achievements",
   {
     id: text("id").primaryKey(),
-    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
     name: jsonb("name").$type<{ en: string; ar: string }>().notNull(),
     description: jsonb("description").$type<{ en: string; ar: string }>().notNull(),
     /** A short emoji or icon name the apps draw on the badge. */
@@ -245,7 +273,7 @@ export const loyaltyAchievements = loyalty.table(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("achievements_org").on(t.organizationId, t.status)],
+  (t) => [index("achievements_program").on(t.programId, t.status)],
 );
 
 /** A guest's unlocked achievement, once each (the unique index is the guard against double awards). */
@@ -253,7 +281,7 @@ export const loyaltyMemberAchievements = loyalty.table(
   "member_achievements",
   {
     id: text("id").primaryKey(),
-    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
     customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
     achievementId: text("achievement_id").notNull().references(() => loyaltyAchievements.id, { onDelete: "cascade" }),
     xpAwarded: integer("xp_awarded").notNull().default(0),
@@ -263,7 +291,7 @@ export const loyaltyMemberAchievements = loyalty.table(
     /** When the guest's app first showed the celebration (null until then). */
     seenAt: timestamp("seen_at", { withTimezone: true }),
   },
-  (t) => [uniqueIndex("member_achievements_once").on(t.customerId, t.achievementId), index("member_achievements_customer").on(t.customerId, t.unlockedAt)],
+  (t) => [uniqueIndex("member_achievements_once").on(t.customerId, t.achievementId), index("member_achievements_customer").on(t.programId, t.customerId, t.unlockedAt)],
 );
 
 /* ------------------------------------------------------------------ challenges (spec 9) */
@@ -280,7 +308,7 @@ export const loyaltyChallenges = loyalty.table(
   "challenges",
   {
     id: text("id").primaryKey(),
-    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
     name: jsonb("name").$type<{ en: string; ar: string }>().notNull(),
     description: jsonb("description").$type<{ en: string; ar: string }>().notNull(),
     icon: text("icon").notNull().default("🎯"),
@@ -298,7 +326,7 @@ export const loyaltyChallenges = loyalty.table(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("challenges_org").on(t.organizationId, t.status)],
+  (t) => [index("challenges_program").on(t.programId, t.status)],
 );
 
 /** A guest's completed challenge, once per period (the unique index guards against double awards). */
@@ -306,7 +334,7 @@ export const loyaltyMemberChallenges = loyalty.table(
   "member_challenges",
   {
     id: text("id").primaryKey(),
-    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
     customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
     challengeId: text("challenge_id").notNull().references(() => loyaltyChallenges.id, { onDelete: "cascade" }),
     /** "all" for once-only challenges, else the first business day of the week or month. */
@@ -316,7 +344,7 @@ export const loyaltyMemberChallenges = loyalty.table(
     completedAt: timestamp("completed_at", { withTimezone: true }).notNull().defaultNow(),
     seenAt: timestamp("seen_at", { withTimezone: true }),
   },
-  (t) => [uniqueIndex("member_challenges_once").on(t.customerId, t.challengeId, t.period), index("member_challenges_customer").on(t.customerId, t.completedAt)],
+  (t) => [uniqueIndex("member_challenges_once").on(t.customerId, t.challengeId, t.period), index("member_challenges_customer").on(t.programId, t.customerId, t.completedAt)],
 );
 
 /* ------------------------------------------------------------------ notifications (spec 15) */
@@ -332,7 +360,7 @@ export const loyaltyNotifications = loyalty.table(
   "notifications",
   {
     id: text("id").primaryKey(),
-    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
     customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
     kind: text("kind").$type<LoyaltyNoticeKind>().notNull(),
     title: jsonb("title").$type<{ en: string; ar: string }>().notNull(),
@@ -347,22 +375,26 @@ export const loyaltyNotifications = loyalty.table(
     readAt: timestamp("read_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("notifications_once").on(t.customerId, t.dedupeKey), index("notifications_customer").on(t.customerId, t.createdAt), index("notifications_due").on(t.push, t.sendAfter)],
+  (t) => [uniqueIndex("notifications_once").on(t.programId, t.customerId, t.dedupeKey), index("notifications_customer").on(t.programId, t.customerId, t.createdAt), index("notifications_due").on(t.push, t.sendAfter)],
 );
 
 /**
  * A guest's choices (spec 15): pushes are off until the guest turns them on in the app (consent),
  * kinds they muted, and quiet hours in the program's time zone (minutes after midnight; equal = none).
  */
-export const loyaltyNoticePrefs = loyalty.table("notice_prefs", {
-  customerId: text("customer_id").primaryKey().references(() => coreCustomers.id, { onDelete: "cascade" }),
-  organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
-  push: boolean("push").notNull().default(false),
-  muted: jsonb("muted").$type<LoyaltyNoticeKind[]>().notNull().default([]),
-  quietStart: integer("quiet_start").notNull().default(22 * 60),
-  quietEnd: integer("quiet_end").notNull().default(9 * 60),
-  updatedAt: updatedAt(),
-});
+export const loyaltyNoticePrefs = loyalty.table(
+  "notice_prefs",
+  {
+    customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
+    push: boolean("push").notNull().default(false),
+    muted: jsonb("muted").$type<LoyaltyNoticeKind[]>().notNull().default([]),
+    quietStart: integer("quiet_start").notNull().default(22 * 60),
+    quietEnd: integer("quiet_end").notNull().default(9 * 60),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.programId, t.customerId] })],
+);
 
 /* ------------------------------------------------------------------ experiments (spec Phase 5) */
 
@@ -370,13 +402,13 @@ export const loyaltyNoticePrefs = loyalty.table("notice_prefs", {
  * A/B test of earning settings: a fixed share of guests (picked by a hash of the guest and the
  * experiment, so the same guest always lands in the same group) earn under `config` while it runs;
  * everyone else keeps the live settings. Starting it saves `config` as its own config version, so
- * orders keep the settings they earned under. One running per organization.
+ * orders keep the settings they earned under. One running per program.
  */
 export const loyaltyExperiments = loyalty.table(
   "experiments",
   {
     id: text("id").primaryKey(),
-    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     note: text("note"),
     /** The test group's settings (only the earning parts may differ from the live ones). */
@@ -391,5 +423,5 @@ export const loyaltyExperiments = loyalty.table(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("experiments_org").on(t.organizationId, t.status)],
+  (t) => [index("experiments_program").on(t.programId, t.status)],
 );

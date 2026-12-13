@@ -303,4 +303,5 @@ export const LOYALTY: Dictionary = {
   "Fewer than {n} guests in a group: differences this small are mostly luck. Let it run longer.": "أقل من {n} عميل في إحدى المجموعتين: الفروق بهذا الحجم غالبًا صدفة. اتركها تعمل مدة أطول.",
   "Everyone else": "باقي العملاء",
   "Test group": "مجموعة التجربة",
+  "Each brand has its own settings, rewards and guest balances.": "لكل براند إعداداته ومكافآته وأرصدة عملائه.",
 };

@@ -6,6 +6,7 @@ import { schema } from "@menu/db";
 import { activeModules } from "../accounts";
 import { resolveCustomer, signOutCustomer, startSignIn, updateCustomer, verifySignIn } from "../customer-auth";
 import { loyaltySummary } from "../loyalty";
+import { programForBrand } from "../loyalty-programs";
 import { cancelRedemption, guestRedemptions, guestRewards, reserveReward, settleWallet } from "../loyalty-rewards";
 import { guestAchievements, markAchievementsSeen } from "../loyalty-achievements";
 import { guestChallenges, markChallengesSeen } from "../loyalty-challenges";
@@ -150,25 +151,26 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     });
   });
 
-  app.get("/public/brands/:slug/me/loyalty", (c) =>
-    service(c, undefined, async () => {
-      const orgId = await brandOrg(c);
-      const who = await signedIn(c, orgId);
-      if (!(await activeModules(db, orgId)).includes("loyalty")) throw Object.assign(new Error("Rewards aren't available here yet"), { status: 404 });
-      const [brand] = await db.select({ currency: brands.currency }).from(brands).where(sql`lower(${brands.slug}) = ${c.req.param("slug")}`);
-      await db.transaction((tx) => settleWallet(tx as unknown as Db, orgId, who.customer.id));
-      const summary = await loyaltySummary(db, orgId, who.customer.id);
-      return c.json({ currency: brand?.currency ?? "EGP", ...summary });
-    }),
-  );
-
-  /** The signed-in guest of a brand whose organization runs Crumb Loyalty. */
+  /** The signed-in guest of a brand whose organization runs Crumb Loyalty, and the brand's program. */
   const loyaltyGuest = async (c: Ctx) => {
     const orgId = await brandOrg(c);
     const who = await signedIn(c, orgId);
     if (!(await activeModules(db, orgId)).includes("loyalty")) throw Object.assign(new Error("Rewards aren't available here yet"), { status: 404 });
-    return { orgId, customerId: who.customer.id };
+    const [brand] = await db.select({ id: brands.id, currency: brands.currency }).from(brands).where(sql`lower(${brands.slug}) = ${c.req.param("slug")}`);
+    const programId = brand ? await programForBrand(db, brand.id) : null;
+    if (!programId) throw Object.assign(new Error("Rewards aren't available here yet"), { status: 404 });
+    return { orgId, programId, customerId: who.customer.id, currency: brand?.currency ?? "EGP" };
   };
+
+  app.get("/public/brands/:slug/me/loyalty", (c) =>
+    service(c, undefined, async () => {
+      const g = await loyaltyGuest(c);
+      await db.transaction((tx) => settleWallet(tx as unknown as Db, g.programId, g.customerId));
+      const summary = await loyaltySummary(db, g.programId, g.customerId);
+      return c.json({ currency: g.currency, ...summary });
+    }),
+  );
+
   const shown = (r: Awaited<ReturnType<typeof guestRedemptions>>[number]) => ({
     id: r.id,
     name: r.reward.name,
@@ -185,16 +187,16 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.get("/public/brands/:slug/me/loyalty/rewards", (c) =>
     service(c, undefined, async () => {
       const g = await loyaltyGuest(c);
-      await db.transaction((tx) => settleWallet(tx as unknown as Db, g.orgId, g.customerId));
-      return c.json(await guestRewards(db, g.orgId, g.customerId));
+      await db.transaction((tx) => settleWallet(tx as unknown as Db, g.programId, g.customerId));
+      return c.json(await guestRewards(db, g.programId, g.customerId));
     }),
   );
 
   app.get("/public/brands/:slug/me/loyalty/redemptions", (c) =>
     service(c, undefined, async () => {
       const g = await loyaltyGuest(c);
-      await db.transaction((tx) => settleWallet(tx as unknown as Db, g.orgId, g.customerId));
-      return c.json({ redemptions: (await guestRedemptions(db, g.customerId)).map(shown) });
+      await db.transaction((tx) => settleWallet(tx as unknown as Db, g.programId, g.customerId));
+      return c.json({ redemptions: (await guestRedemptions(db, g.programId, g.customerId)).map(shown) });
     }),
   );
 
@@ -203,7 +205,7 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return service(c, b, async () => {
       const body = b ?? (await json(c));
       const g = await loyaltyGuest(c);
-      const r = await db.transaction((tx) => reserveReward(tx as unknown as Db, g.orgId, g.customerId, String(body.rewardId ?? ""), String(body.idempotencyKey ?? ""), new Date(), { kind: "system", id: "guest-app" }));
+      const r = await db.transaction((tx) => reserveReward(tx as unknown as Db, g.programId, g.customerId, String(body.rewardId ?? ""), String(body.idempotencyKey ?? ""), new Date(), { kind: "system", id: "guest-app" }));
       return c.json({ redemption: shown(r) }, 201);
     });
   });
@@ -211,7 +213,7 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.post("/public/brands/:slug/me/loyalty/redemptions/:id/cancel", (c) =>
     service(c, undefined, async () => {
       const g = await loyaltyGuest(c);
-      const r = await db.transaction((tx) => cancelRedemption(tx as unknown as Db, g.orgId, c.req.param("id"), { customerId: g.customerId, reason: "Guest cancelled" }, new Date(), { kind: "system", id: "guest-app" }));
+      const r = await db.transaction((tx) => cancelRedemption(tx as unknown as Db, g.programId, c.req.param("id"), { customerId: g.customerId, reason: "Guest cancelled" }, new Date(), { kind: "system", id: "guest-app" }));
       return c.json({ redemption: shown(r) });
     }),
   );
@@ -219,7 +221,7 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.get("/public/brands/:slug/me/loyalty/achievements", (c) =>
     service(c, undefined, async () => {
       const g = await loyaltyGuest(c);
-      return c.json({ achievements: await guestAchievements(db, g.orgId, g.customerId) });
+      return c.json({ achievements: await guestAchievements(db, g.programId, g.customerId) });
     }),
   );
 
@@ -229,7 +231,7 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return service(c, b, async () => {
       const g = await loyaltyGuest(c);
       const ids = Array.isArray(b?.ids) ? b.ids.filter((x): x is string => typeof x === "string").slice(0, 100) : [];
-      await markAchievementsSeen(db, g.customerId, ids);
+      await markAchievementsSeen(db, g.programId, g.customerId, ids);
       return c.json({ ok: true });
     });
   });
@@ -237,7 +239,7 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.get("/public/brands/:slug/me/loyalty/challenges", (c) =>
     service(c, undefined, async () => {
       const g = await loyaltyGuest(c);
-      return c.json({ challenges: await guestChallenges(db, g.orgId, g.customerId) });
+      return c.json({ challenges: await guestChallenges(db, g.programId, g.customerId) });
     }),
   );
 
@@ -247,7 +249,7 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return service(c, b, async () => {
       const g = await loyaltyGuest(c);
       const ids = Array.isArray(b?.ids) ? b.ids.filter((x): x is string => typeof x === "string").slice(0, 100) : [];
-      await markChallengesSeen(db, g.customerId, ids);
+      await markChallengesSeen(db, g.programId, g.customerId, ids);
       return c.json({ ok: true });
     });
   });
@@ -255,7 +257,7 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.get("/public/brands/:slug/me/loyalty/notifications", (c) =>
     service(c, undefined, async () => {
       const g = await loyaltyGuest(c);
-      return c.json(await guestNotices(db, g.customerId));
+      return c.json(await guestNotices(db, g.programId, g.customerId));
     }),
   );
 
@@ -265,7 +267,7 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return service(c, b, async () => {
       const g = await loyaltyGuest(c);
       const ids = b?.all === true ? "all" : Array.isArray(b?.ids) ? b.ids.filter((x): x is string => typeof x === "string").slice(0, 100) : [];
-      await readNotices(db, g.customerId, ids);
+      await readNotices(db, g.programId, g.customerId, ids);
       return c.json({ ok: true });
     });
   });
@@ -273,7 +275,7 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
   app.get("/public/brands/:slug/me/loyalty/notification-prefs", (c) =>
     service(c, undefined, async () => {
       const g = await loyaltyGuest(c);
-      return c.json({ prefs: await noticePrefs(db, g.customerId) });
+      return c.json({ prefs: await noticePrefs(db, g.programId, g.customerId) });
     }),
   );
 
@@ -285,8 +287,8 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       // Turning pushes on goes through POST …/push, which brings the phone's token with the consent.
       if (body.push === true) throw Object.assign(new Error("Allow notifications on this phone first"), { status: 400 });
       const { lang: _lang, push, ...rest } = body;
-      if (push === false) await pushOff(db, g.orgId, g.customerId, null);
-      return c.json({ prefs: await saveNoticePrefs(db, g.orgId, g.customerId, rest) });
+      if (push === false) await pushOff(db, g.programId, g.customerId, null);
+      return c.json({ prefs: await saveNoticePrefs(db, g.programId, g.customerId, rest) });
     });
   });
 
@@ -296,7 +298,7 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return service(c, b, async () => {
       const body = b ?? (await json(c));
       const g = await loyaltyGuest(c);
-      return c.json({ prefs: await registerDevice(db, g.orgId, g.customerId, body) });
+      return c.json({ prefs: await registerDevice(db, g.programId, g.customerId, body) });
     });
   });
 
@@ -305,7 +307,7 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return service(c, b, async () => {
       const g = await loyaltyGuest(c);
       const token = typeof b?.token === "string" ? b.token : null;
-      return c.json({ prefs: await pushOff(db, g.orgId, g.customerId, token) });
+      return c.json({ prefs: await pushOff(db, g.programId, g.customerId, token) });
     });
   });
 

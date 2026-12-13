@@ -3,7 +3,7 @@ import { api, get } from "../api";
 import { lang, t, tn } from "../i18n";
 import { useSession } from "../session";
 import { dateTime, money, Notice, useAction } from "../ui";
-import { signed } from "./loyaltyModel";
+import { signed, lp } from "./loyaltyModel";
 import type { CustomerLookup } from "./orderEntry";
 
 interface Redemption {
@@ -156,7 +156,7 @@ function GuestAdjust() {
     const r = await action.run(async () => {
       const l = await get<CustomerLookup>(`/customers/lookup?phone=${encodeURIComponent(phone.trim())}`);
       if (!l.customer) return null;
-      const summary = await get<Summary>(`/customers/${l.customer.id}/loyalty`).catch(() => null);
+      const summary = await get<Summary>(lp(`/customers/${l.customer.id}/loyalty`)).catch(() => null);
       return { ...l.customer, summary };
     });
     if (r) setGuest(r);
@@ -172,7 +172,7 @@ function GuestAdjust() {
     if (!dt && !dx) return action.setError(t("Change the tokens, the XP or both"));
     if (!reason) return action.setError(t("Pick a reason"));
     if (!note.trim()) return action.setError(t("Write a note saying why"));
-    const summary = await action.run(() => api<Summary>("POST", `/customers/${guest.id}/loyalty/adjustments`, { tokens: dt, xp: dx, reason, note: note.trim() }));
+    const summary = await action.run(() => api<Summary>("POST", lp(`/customers/${guest.id}/loyalty/adjustments`), { tokens: dt, xp: dx, reason, note: note.trim() }));
     if (summary) {
       setGuest({ ...guest, summary });
       setTokens("");

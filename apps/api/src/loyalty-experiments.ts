@@ -51,38 +51,38 @@ export function experimentInput(body: Record<string, unknown>, live: LoyaltyConf
   return { name, note, config, shareBp };
 }
 
-const liveOrFail = async (db: Db, organizationId: string) => {
-  const live = await activeConfig(db, organizationId);
+const liveOrFail = async (db: Db, programId: string) => {
+  const live = await activeConfig(db, programId);
   if (!live?.enabled) throw fail(409, "Switch the program on before testing settings");
   return live;
 };
 
-export async function listExperiments(db: Db, organizationId: string): Promise<Experiment[]> {
-  return db.select().from(loyaltyExperiments).where(eq(loyaltyExperiments.organizationId, organizationId)).orderBy(desc(loyaltyExperiments.createdAt));
+export async function listExperiments(db: Db, programId: string): Promise<Experiment[]> {
+  return db.select().from(loyaltyExperiments).where(eq(loyaltyExperiments.programId, programId)).orderBy(desc(loyaltyExperiments.createdAt));
 }
 
-async function one(db: Db, organizationId: string, id: string): Promise<Experiment> {
-  const [x] = await db.select().from(loyaltyExperiments).where(and(eq(loyaltyExperiments.organizationId, organizationId), eq(loyaltyExperiments.id, id)));
+async function one(db: Db, programId: string, id: string): Promise<Experiment> {
+  const [x] = await db.select().from(loyaltyExperiments).where(and(eq(loyaltyExperiments.programId, programId), eq(loyaltyExperiments.id, id)));
   if (!x) throw fail(404, "Experiment not found");
   return x;
 }
 
-export async function createExperiment(db: Db, organizationId: string, body: Record<string, unknown>, now = new Date()): Promise<Experiment> {
-  const live = await liveOrFail(db, organizationId);
+export async function createExperiment(db: Db, programId: string, body: Record<string, unknown>, now = new Date()): Promise<Experiment> {
+  const live = await liveOrFail(db, programId);
   const input = experimentInput(body, live.config);
-  const [x] = await db.insert(loyaltyExperiments).values({ id: newId("loyaltyExperiment"), organizationId, ...input, createdAt: now, updatedAt: now }).returning();
+  const [x] = await db.insert(loyaltyExperiments).values({ id: newId("loyaltyExperiment"), programId, ...input, createdAt: now, updatedAt: now }).returning();
   return x!;
 }
 
 /** A draft can change anything; a running or ended one only its name and note. */
-export async function updateExperiment(db: Db, organizationId: string, id: string, body: Record<string, unknown>, now = new Date()): Promise<Experiment> {
-  const x = await one(db, organizationId, id);
+export async function updateExperiment(db: Db, programId: string, id: string, body: Record<string, unknown>, now = new Date()): Promise<Experiment> {
+  const x = await one(db, programId, id);
   if (x.status !== "draft") {
     const { name, note } = nameAndNote(body);
     const [u] = await db.update(loyaltyExperiments).set({ name, note, updatedAt: now }).where(eq(loyaltyExperiments.id, id)).returning();
     return u!;
   }
-  const live = await liveOrFail(db, organizationId);
+  const live = await liveOrFail(db, programId);
   const input = experimentInput(body, live.config);
   const [u] = await db.update(loyaltyExperiments).set({ ...input, updatedAt: now }).where(eq(loyaltyExperiments.id, id)).returning();
   return u!;
@@ -93,23 +93,23 @@ export async function updateExperiment(db: Db, organizationId: string, id: strin
  * earned under) and from now on its test group earns with them. One experiment runs at a time, and
  * the live settings can't change while it does. Run inside a transaction.
  */
-export async function startExperiment(db: Db, organizationId: string, id: string, actor: Actor, now = new Date()): Promise<Experiment> {
-  const x = await one(db, organizationId, id);
+export async function startExperiment(db: Db, programId: string, id: string, actor: Actor, now = new Date()): Promise<Experiment> {
+  const x = await one(db, programId, id);
   if (x.status !== "draft") throw fail(409, "Only a draft can start");
-  const [running] = await db.select({ id: loyaltyExperiments.id }).from(loyaltyExperiments).where(and(eq(loyaltyExperiments.organizationId, organizationId), eq(loyaltyExperiments.status, "running")));
+  const [running] = await db.select({ id: loyaltyExperiments.id }).from(loyaltyExperiments).where(and(eq(loyaltyExperiments.programId, programId), eq(loyaltyExperiments.status, "running")));
   if (running) throw fail(409, "Another experiment is running. End it first");
-  const live = await liveOrFail(db, organizationId);
+  const live = await liveOrFail(db, programId);
   // The live settings may have changed since the draft was saved.
   if (lockedChanges(live.config, x.config).length) throw fail(409, "The live settings changed since this draft was made. Open it and save it again");
-  const version = await nextConfigVersion(db, organizationId);
-  await db.insert(loyaltyConfigVersions).values({ organizationId, version, enabled: true, config: x.config, note: `Experiment: ${x.name}`, experimentId: x.id, actorKind: actor.kind, actorId: actor.id, createdAt: now });
+  const version = await nextConfigVersion(db, programId);
+  await db.insert(loyaltyConfigVersions).values({ programId, version, enabled: true, config: x.config, note: `Experiment: ${x.name}`, experimentId: x.id, actorKind: actor.kind, actorId: actor.id, createdAt: now });
   const [u] = await db.update(loyaltyExperiments).set({ status: "running", configVersion: version, startedAt: now, updatedAt: now }).where(eq(loyaltyExperiments.id, id)).returning();
   return u!;
 }
 
 /** Ends a running experiment: from now on everyone earns with the live settings. What was earned stays. */
-export async function endExperiment(db: Db, organizationId: string, id: string, now = new Date()): Promise<Experiment> {
-  const x = await one(db, organizationId, id);
+export async function endExperiment(db: Db, programId: string, id: string, now = new Date()): Promise<Experiment> {
+  const x = await one(db, programId, id);
   if (x.status !== "running") throw fail(409, "Only a running experiment can end");
   const [u] = await db.update(loyaltyExperiments).set({ status: "ended", endedAt: now, updatedAt: now }).where(eq(loyaltyExperiments.id, id)).returning();
   return u!;
@@ -135,21 +135,21 @@ export interface GroupResult {
  * same hash that chose their settings. Small groups swing a lot: the answer says how many guests
  * each has so nobody reads too much into a handful.
  */
-export async function experimentResults(db: Db, organizationId: string, id: string, now = new Date()) {
-  const x = await one(db, organizationId, id);
+export async function experimentResults(db: Db, programId: string, id: string, now = new Date()) {
+  const x = await one(db, programId, id);
   if (!x.startedAt) return { experiment: x, control: null, test: null };
   const until = x.endedAt ?? now;
-  const live = await activeConfig(db, organizationId);
+  const live = await activeConfig(db, programId);
   const tokenValue = live?.config.tokenValueMinor ?? 100;
   const rows = await db
     .select({ customerId: loyaltyOrders.customerId, eligible: loyaltyOrders.eligibleMinor, tokens: loyaltyOrders.tokensIssued, pct: loyaltyOrders.multiplierPct })
     .from(loyaltyOrders)
-    .where(and(eq(loyaltyOrders.organizationId, organizationId), isNull(loyaltyOrders.reversedAt), gte(loyaltyOrders.placedAt, x.startedAt), lt(loyaltyOrders.placedAt, until)))
+    .where(and(eq(loyaltyOrders.programId, programId), isNull(loyaltyOrders.reversedAt), gte(loyaltyOrders.placedAt, x.startedAt), lt(loyaltyOrders.placedAt, until)))
     .orderBy(asc(loyaltyOrders.placedAt));
   const reds = await db
     .select({ customerId: loyaltyRedemptions.customerId })
     .from(loyaltyRedemptions)
-    .where(and(eq(loyaltyRedemptions.organizationId, organizationId), inArray(loyaltyRedemptions.state, ["confirmed", "fulfilled"]), gte(loyaltyRedemptions.confirmedAt, x.startedAt), lt(loyaltyRedemptions.confirmedAt, until)));
+    .where(and(eq(loyaltyRedemptions.programId, programId), inArray(loyaltyRedemptions.state, ["confirmed", "fulfilled"]), gte(loyaltyRedemptions.confirmedAt, x.startedAt), lt(loyaltyRedemptions.confirmedAt, until)));
   const empty = () => ({ guests: new Map<string, number>(), orders: 0, eligible: 0, tokens: 0, pct: 0, redemptions: 0 });
   const groups = { control: empty(), test: empty() };
   const groupOf = (c: string) => (inTestGroup(x.id, c, x.shareBp) ? groups.test : groups.control);

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { programForBrand } from "../apps/api/src/loyalty-programs";
 import { fileURLToPath } from "node:url";
 import { and, eq } from "drizzle-orm";
 import { DEFAULT_CONFIG, XP_SCALE } from "@crumb/loyalty";
@@ -19,6 +20,7 @@ let db: Db;
 let api: ReturnType<typeof createApi>;
 let accounts: Awaited<ReturnType<typeof seedAccounts>>;
 let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+let programId: string;
 let section: { id: string; productId: string };
 let otherProduct: string;
 const base = "/public/brands/seekh-mashwy";
@@ -32,8 +34,9 @@ beforeAll(async () => {
   api = createApi({ db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", signIn: { testMode: true } });
   accounts = await seedAccounts(api, db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
+  programId = (await programForBrand(db, seed.brandId))!;
   await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/loyalty`, { active: true });
-  await saveConfig(db, accounts.orgId, { enabled: true, config: DEFAULT_CONFIG }, owner);
+  await saveConfig(db, programId, { enabled: true, config: DEFAULT_CONFIG }, owner);
   const [p] = await db.select({ id: schema.placements.categoryId, productId: schema.placements.productId }).from(schema.placements).limit(1);
   section = p!;
   const inSection = (await db.select({ id: schema.placements.productId }).from(schema.placements).where(eq(schema.placements.categoryId, section.id))).map((r) => r.id);
@@ -124,7 +127,7 @@ describe("challenges", () => {
     expect(await done(customerId, c.id)).toHaveLength(1);
     const bonus = await db.select().from(schema.loyaltyXpLedger).where(and(eq(schema.loyaltyXpLedger.customerId, customerId), eq(schema.loyaltyXpLedger.kind, "bonus")));
     expect(bonus.filter((b) => b.reason?.startsWith("Challenge")).map((b) => b.xpMilli / XP_SCALE)).toEqual([100]);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
   });
 
   it("starts weekly challenges over each Saturday and counts only their branches", async () => {
@@ -144,7 +147,7 @@ describe("challenges", () => {
     expect((await done(customerId, c.id)).map((r) => r.period)).toEqual(["2026-12-05"]);
     for (const d of ["2026-12-12", "2026-12-13", "2026-12-14"]) await ingest(order("01005570002", 100, day(d)));
     expect((await done(customerId, c.id)).map((r) => r.period).sort()).toEqual(["2026-12-05", "2026-12-12"]);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
   });
 
   it("leaves out guests below the level it needs", async () => {
@@ -186,6 +189,6 @@ describe("challenges", () => {
     expect(await done(customerId, c.id)).toHaveLength(1);
     await ingest({ ...o, state: "cancelled" });
     expect(await done(customerId, c.id)).toHaveLength(1);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
   });
 });

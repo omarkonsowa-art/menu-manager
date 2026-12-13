@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { programForBrand } from "../apps/api/src/loyalty-programs";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_CONFIG } from "@crumb/loyalty";
 import type { Db } from "@menu/db";
@@ -17,6 +18,7 @@ let db: Db;
 let api: ReturnType<typeof createApi>;
 let accounts: Awaited<ReturnType<typeof seedAccounts>>;
 let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+let programId: string;
 const base = "/public/brands/seekh-mashwy";
 const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status: number }) => e.status);
 
@@ -27,8 +29,9 @@ beforeAll(async () => {
   api = createApi({ db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", signIn: { testMode: true } });
   accounts = await seedAccounts(api, db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
+  programId = (await programForBrand(db, seed.brandId))!;
   await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/loyalty`, { active: true });
-  await saveConfig(db, accounts.orgId, { enabled: true, config: DEFAULT_CONFIG }, { kind: "user", id: "usr_owner" });
+  await saveConfig(db, programId, { enabled: true, config: DEFAULT_CONFIG }, { kind: "user", id: "usr_owner" });
 });
 afterAll(() => dbHandle.close());
 

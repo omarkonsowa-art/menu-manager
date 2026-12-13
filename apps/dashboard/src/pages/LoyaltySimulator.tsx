@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { LoyaltyConfig, SimulationResult } from "@crumb/loyalty";
+import { lp } from "./loyaltyModel";
 import { api } from "../api";
 import { lang, t } from "../i18n";
 import { money, Notice, useAction } from "../ui";
@@ -32,7 +33,7 @@ export function LoyaltySimulator({ config, problem }: { config: LoyaltyConfig | 
   const action = useAction();
   const run = async () => {
     if (!config) return action.setError(problem);
-    const r = await action.run(() => api<Simulation>("POST", "/loyalty/simulate", { config, days }));
+    const r = await action.run(() => api<Simulation>("POST", lp("/loyalty/simulate"), { config, days }));
     if (r) setResult(r);
   };
 
