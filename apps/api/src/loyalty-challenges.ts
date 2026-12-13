@@ -236,6 +236,10 @@ export async function guestChallenges(db: Db, organizationId: string, customerId
   const level = await levelOf(db, organizationId, customerId);
   const list = (await listChallenges(db, organizationId)).filter((c) => liveAt(c, now) && level >= c.minLevel);
   const mine = await db.select().from(loyaltyMemberChallenges).where(eq(loyaltyMemberChallenges.customerId, customerId));
+  const sectionIds = [...new Set(list.flatMap((c) => c.steps.map((s) => s.categoryId).filter((x): x is string => !!x)))];
+  const sections = new Map(
+    (sectionIds.length ? await db.select({ id: categories.id, en: categories.nameEn, ar: categories.nameAr }).from(categories).where(inArray(categories.id, sectionIds)) : []).map((r) => [r.id, { en: r.en, ar: r.ar }]),
+  );
   const out = [];
   for (const c of list) {
     const p = periodOf(c.period, day);
@@ -247,7 +251,7 @@ export async function guestChallenges(db: Db, organizationId: string, customerId
       description: c.description,
       icon: c.icon,
       period: c.period,
-      steps: c.steps.map((s, i) => ({ kind: s.kind, target: s.target, categoryId: s.categoryId ?? null, progress: m ? s.target : progress[i]! })),
+      steps: c.steps.map((s, i) => ({ kind: s.kind, target: s.target, categoryId: s.categoryId ?? null, category: s.categoryId ? (sections.get(s.categoryId) ?? null) : null, progress: m ? s.target : progress[i]! })),
       xpReward: c.xpReward,
       /** The last business day of this run, or of the challenge (null: no end). */
       endsOn: p.to ?? (c.endsAt ? businessDay(new Date(c.endsAt.getTime() - 1), active.config.timezone, active.config.dayCutoffMinutes) : null),

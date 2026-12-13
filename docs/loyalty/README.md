@@ -155,5 +155,5 @@ Still to come: spending a reserved discount at online checkout, the app's market
 - Completion gives **XP only** (a `bonus` ledger row), never tokens. The run is the one the processed order's business day falls in, so a late-synced order counts toward the week it was placed. A cancelled order keeps the completion; its order XP is still reversed.
 - Checked after every processed order, before achievements (challenge XP can reach a level badge).
 - Staff: `GET/POST /loyalty/challenges`, `PUT /loyalty/challenges/:id` (`loyalty.manage`, audited; branches and sections must belong to the organization).
-- Guests: `GET /public/brands/:slug/me/loyalty/challenges` (steps with progress in the current run, `endsOn`, `completedAt`, `seen`) and `POST .../challenges/seen { ids }`.
+- Guests: `GET /public/brands/:slug/me/loyalty/challenges` (steps with progress in the current run and the section name for section steps, `endsOn`, `completedAt`, `seen`) and `POST .../challenges/seen { ids }`.
 - Tests: `tests/loyalty-challenges.test.ts`.

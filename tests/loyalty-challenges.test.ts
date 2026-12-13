@@ -158,6 +158,7 @@ describe("challenges", () => {
 
   it("shows guests their progress in the current run, and marks completions seen", async () => {
     const c = await make({ name: { en: "Spend 500 this month", ar: "اصرف 500 الشهر ده" }, steps: [{ kind: "spend", target: 50_000 }, { kind: "dishes", target: 2 }], period: "month", xpReward: 40 });
+    const sec = await make({ name: { en: "Try the section", ar: "جرّب القسم" }, steps: [{ kind: "category", target: 99, categoryId: section.id }] });
     const { me } = await signIn("01005570004");
     const products = await db.select({ id: schema.products.id }).from(schema.products).limit(2);
     await ingest(order("01005570004", 300, new Date().toISOString(), { items: [item(products[0]!.id)] }));
@@ -165,6 +166,8 @@ describe("challenges", () => {
     let mine = (await me<{ challenges: Shown[] }>("GET", `${base}/me/loyalty/challenges`)).challenges.find((x) => x.id === c.id)!;
     expect(mine.steps).toEqual([expect.objectContaining({ kind: "spend", target: 50_000, progress: 30_000 }), expect.objectContaining({ kind: "dishes", target: 2, progress: 1 })]);
     expect(mine.completedAt).toBeNull();
+    const named = (await me<{ challenges: (Shown & { steps: { category: { en: string; ar: string } | null }[] })[] }>("GET", `${base}/me/loyalty/challenges`)).challenges.find((x) => x.id === sec.id)!;
+    expect(named.steps[0]!.category).toEqual({ en: expect.any(String), ar: expect.any(String) });
     expect(mine.endsOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     await ingest(order("01005570004", 250, new Date().toISOString(), { items: [item(products[1]!.id)] }));
     mine = (await me<{ challenges: Shown[] }>("GET", `${base}/me/loyalty/challenges`)).challenges.find((x) => x.id === c.id)!;
