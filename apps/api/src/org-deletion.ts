@@ -10,9 +10,9 @@ const {
   branchProducts, branchOptionPrices, qrCodes, placeCodes, publications, importJobs, aiExtractions, auditLog, users, roles, grants, sessions,
   emailTokens, approvalPolicies, approvalRequests, notifications, notificationPreferences, featureSuggestions, supportGrants, scheduledReleases, designVersions,
   designSchedules, brandMedia, posFiles, posPriceLists, channelPrices,
-  coreGroups, coreLocations, coreStaff, coreModuleActivations, coreSettings, coreEvents, coreOrders, coreOrderCounters, coreCustomers, coreCustomerCodes, coreCustomerSessions,
+  coreGroups, coreLocations, coreStaff, coreModuleActivations, coreSettings, coreEvents, coreOrders, coreOrderCounters, coreCustomers, coreCustomerCodes, coreCustomerSessions, coreCustomerDevices,
   dispatchDrivers, dispatchRuns, dispatchDeliveryTasks, dispatchFleetPools, dispatchExceptions,
-  loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, loyaltyRedemptions, loyaltyRewards, loyaltyMemberAchievements, loyaltyAchievements, loyaltyMemberChallenges, loyaltyChallenges,
+  loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, loyaltyRedemptions, loyaltyRewards, loyaltyMemberAchievements, loyaltyAchievements, loyaltyMemberChallenges, loyaltyChallenges, loyaltyNotifications, loyaltyNoticePrefs,
 } = schema;
 
 /** How long a scheduled deletion waits before the purge, so it can still be cancelled. */
@@ -103,6 +103,8 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     await wipe("brandMedia", brandMedia, brandMedia.id, any(brandMedia.brandId, brandIds));
     await wipe("importJobs", importJobs, importJobs.id, any(importJobs.brandId, brandIds));
     // Crumb Loyalty: ledgers, lots, guest state and config point at Core customers and orders.
+    await wipe("loyaltyNotifications", loyaltyNotifications, loyaltyNotifications.id, eq(loyaltyNotifications.organizationId, orgId));
+    await wipe("loyaltyNoticePrefs", loyaltyNoticePrefs, loyaltyNoticePrefs.customerId, eq(loyaltyNoticePrefs.organizationId, orgId));
     await wipe("loyaltyRedemptions", loyaltyRedemptions, loyaltyRedemptions.id, eq(loyaltyRedemptions.organizationId, orgId));
     await wipe("loyaltyRewards", loyaltyRewards, loyaltyRewards.id, eq(loyaltyRewards.organizationId, orgId));
     await wipe("loyaltyMemberAchievements", loyaltyMemberAchievements, loyaltyMemberAchievements.id, eq(loyaltyMemberAchievements.organizationId, orgId));
@@ -128,6 +130,7 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     await wipe("coreOrderCounters", coreOrderCounters, coreOrderCounters.day, eq(coreOrderCounters.organizationId, orgId));
     // Guest app sign-ins and codes, then customers (their addresses go by cascade).
     await wipe("coreCustomerSessions", coreCustomerSessions, coreCustomerSessions.tokenHash, eq(coreCustomerSessions.organizationId, orgId));
+    await wipe("coreCustomerDevices", coreCustomerDevices, coreCustomerDevices.id, eq(coreCustomerDevices.organizationId, orgId));
     await wipe("coreCustomerCodes", coreCustomerCodes, coreCustomerCodes.id, eq(coreCustomerCodes.organizationId, orgId));
     await wipe("coreCustomers", coreCustomers, coreCustomers.id, eq(coreCustomers.organizationId, orgId));
     await wipe("coreStaff", coreStaff, coreStaff.id, eq(coreStaff.organizationId, orgId));

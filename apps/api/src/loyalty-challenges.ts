@@ -3,6 +3,7 @@ import { newId, type Actor } from "@crumb/core";
 import { businessDay, levelFor, wholeXp, XP_SCALE } from "@crumb/loyalty";
 import { schema, type Db } from "@menu/db";
 import { activeConfig, lockMember } from "./loyalty";
+import { notify } from "./loyalty-notify";
 
 const { branches, brands, categories, coreOrders, coreOrderItems, loyaltyChallenges, loyaltyMemberChallenges, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, placements } = schema;
 
@@ -219,6 +220,7 @@ export async function checkChallenges(db: Db, organizationId: string, customerId
       .returning({ id: loyaltyMemberChallenges.id });
     if (!row) continue;
     completed.push(c);
+    await notify(db, organizationId, customerId, "challenge", `challenge:${c.id}:${key}`, { name: c.name, xp: c.xpReward, link: "/rewards", ref: c.id }, now);
     if (c.xpReward > 0) {
       xp += c.xpReward * XP_SCALE;
       await db.insert(loyaltyXpLedger).values({ id: newId("loyaltyEntry"), organizationId, customerId, orderId: null, kind: "bonus", xpMilli: c.xpReward * XP_SCALE, reason: `Challenge: ${c.name.en}`, actorKind: actor.kind, actorId: actor.id, createdAt: now });

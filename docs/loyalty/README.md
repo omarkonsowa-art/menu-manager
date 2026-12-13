@@ -157,3 +157,15 @@ Still to come: spending a reserved discount at online checkout, the app's market
 - Staff: `GET/POST /loyalty/challenges`, `PUT /loyalty/challenges/:id` (`loyalty.manage`, audited; branches and sections must belong to the organization).
 - Guests: `GET /public/brands/:slug/me/loyalty/challenges` (steps with progress in the current run and the section name for section steps, `endsOn`, `completedAt`, `seen`) and `POST .../challenges/seen { ids }`.
 - Tests: `tests/loyalty-challenges.test.ts`.
+
+## Notifications (Phase 4g)
+
+`apps/api/src/loyalty-notify.ts`, tables `loyalty.notifications` and `loyalty.notice_prefs` (loyalty migration 0006), and the Core table `core.customer_devices` (Core migration 0042: a guest's phones and their Expo push tokens, so any module can reach the guest later).
+
+- Kinds: `tokens` (an order released tokens), `level`, `rank` (said instead of the level when an order crosses into a new rank), `badge`, `challenge` and `expiring` (tokens expiring in the next 14 days, from the daily sweep). Each is made once per `dedupeKey`, inside the change that caused it.
+- **Every notice goes to the in-app inbox.** A push goes out only when the guest allowed notifications in the app (`POST .../me/loyalty/push` with the phone's token is the consent; pushes are off until then), hasn't muted that kind, outside their quiet hours (default 22:00 to 09:00 in the program's time zone; a push made in them waits until they end) and within 3 pushes per 24 hours (the rest are marked `capped` and stay in the inbox).
+- No pressure: messages say what happened and what it's worth. There is no "streak at risk" or "you'll lose it" push, and no new-reward fan-out yet.
+- Delivery: pushes due now go out after the request that made them commits (`loyaltyPushes` middleware). Held ones go out from the every-minute timer, which only opens the database when KV (`loyalty-push:next`) says one is due. A token Expo calls `DeviceNotRegistered` is disabled. A guest keeps at most 5 phones.
+- Guests: `GET .../me/loyalty/notifications` (`{ unread, notifications }`, newest 50), `POST .../notifications/read { ids | all: true }`, `GET/PUT .../notification-prefs` (`muted`, `quietStart`, `quietEnd` in minutes after midnight; `push: false` turns pushes off), `POST .../me/loyalty/push { token, platform, lang }` and `POST .../push/off { token? }`.
+- Email, WhatsApp and SMS channels are not built.
+- Tests: `tests/loyalty-notify.test.ts`.

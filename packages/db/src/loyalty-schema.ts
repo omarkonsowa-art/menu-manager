@@ -316,3 +316,48 @@ export const loyaltyMemberChallenges = loyalty.table(
   },
   (t) => [uniqueIndex("member_challenges_once").on(t.customerId, t.challengeId, t.period), index("member_challenges_customer").on(t.customerId, t.completedAt)],
 );
+
+/* ------------------------------------------------------------------ notifications (spec 15) */
+
+export type LoyaltyNoticeKind = "tokens" | "level" | "rank" | "badge" | "challenge" | "expiring";
+
+/**
+ * What the program told a guest, newest first in the app's inbox. Every notice lands here; it also
+ * goes out as a push only when the guest turned pushes on and hasn't muted its kind, outside their
+ * quiet hours (it waits until they end) and within the daily cap. dedupeKey makes each one once.
+ */
+export const loyaltyNotifications = loyalty.table(
+  "notifications",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<LoyaltyNoticeKind>().notNull(),
+    title: jsonb("title").$type<{ en: string; ar: string }>().notNull(),
+    body: jsonb("body").$type<{ en: string; ar: string }>().notNull(),
+    /** For the app: where a tap goes and what it's about. */
+    data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+    dedupeKey: text("dedupe_key").notNull(),
+    /** off: in the inbox only; pending: waiting for sendAfter; sent; capped (daily limit reached); failed. */
+    push: text("push", { enum: ["off", "pending", "sent", "capped", "failed"] }).notNull(),
+    sendAfter: timestamp("send_after", { withTimezone: true }),
+    pushedAt: timestamp("pushed_at", { withTimezone: true }),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("notifications_once").on(t.customerId, t.dedupeKey), index("notifications_customer").on(t.customerId, t.createdAt), index("notifications_due").on(t.push, t.sendAfter)],
+);
+
+/**
+ * A guest's choices (spec 15): pushes are off until the guest turns them on in the app (consent),
+ * kinds they muted, and quiet hours in the program's time zone (minutes after midnight; equal = none).
+ */
+export const loyaltyNoticePrefs = loyalty.table("notice_prefs", {
+  customerId: text("customer_id").primaryKey().references(() => coreCustomers.id, { onDelete: "cascade" }),
+  organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  push: boolean("push").notNull().default(false),
+  muted: jsonb("muted").$type<LoyaltyNoticeKind[]>().notNull().default([]),
+  quietStart: integer("quiet_start").notNull().default(22 * 60),
+  quietEnd: integer("quiet_end").notNull().default(9 * 60),
+  updatedAt: updatedAt(),
+});

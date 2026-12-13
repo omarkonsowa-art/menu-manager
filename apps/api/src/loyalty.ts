@@ -5,6 +5,7 @@ import { schema, type Db } from "@menu/db";
 import { reverseRedemptionsForOrder } from "./loyalty-rewards";
 import { checkAchievements } from "./loyalty-achievements";
 import { checkChallenges } from "./loyalty-challenges";
+import { notify } from "./loyalty-notify";
 
 const { loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, loyaltyRedemptions, coreOrders } = schema;
 
@@ -196,7 +197,7 @@ export async function processLoyaltyOrder(db: Db, orderId: string, now = new Dat
   if (!order?.customerId || order.commercialState === "cancelled") return false;
   const active = await activeConfig(db, order.organizationId);
   if (!active?.enabled) return false;
-  await lockMember(db, order.organizationId, order.customerId);
+  const before = await lockMember(db, order.organizationId, order.customerId);
   const inserted = await db
     .insert(loyaltyOrders)
     .values({
@@ -221,7 +222,22 @@ export async function processLoyaltyOrder(db: Db, orderId: string, now = new Dat
   // Challenges first: their XP can reach a level that unlocks a badge.
   await checkChallenges(db, order.organizationId, order.customerId, { orderId, now, actor });
   await checkAchievements(db, order.organizationId, order.customerId, { orderId, now, actor });
+  await tellAboutOrder(db, active.config, order.organizationId, order.customerId, orderId, wholeXp(before.xpMilli), now);
   return true;
+}
+
+/** Notices after an order: tokens it released, and a new level or rank (a rank says both). */
+async function tellAboutOrder(db: Db, config: LoyaltyConfig, organizationId: string, customerId: string, orderId: string, xpBefore: number, now: Date) {
+  const [[rec], [m]] = await Promise.all([
+    db.select({ tokens: loyaltyOrders.tokensIssued }).from(loyaltyOrders).where(eq(loyaltyOrders.orderId, orderId)),
+    db.select({ xpMilli: loyaltyMembers.xpMilli, tokens: loyaltyMembers.tokens }).from(loyaltyMembers).where(eq(loyaltyMembers.customerId, customerId)),
+  ]);
+  if (rec && rec.tokens > 0) await notify(db, organizationId, customerId, "tokens", `tokens:${orderId}`, { n: rec.tokens, total: Math.max(m?.tokens ?? 0, rec.tokens), link: "/rewards", ref: orderId }, now);
+  if (!m) return;
+  const was = levelFor(config, xpBefore);
+  const is = levelFor(config, wholeXp(m.xpMilli));
+  if (is.rank.key !== was.rank.key && is.level > was.level) await notify(db, organizationId, customerId, "rank", `rank:${is.rank.key}`, { n: is.level, name: is.rank.name, link: "/rewards" }, now);
+  else if (is.level > was.level) await notify(db, organizationId, customerId, "level", `level:${is.level}`, { n: is.level, link: "/rewards" }, now);
 }
 
 /** Takes back what a processed order earned when it's cancelled or refunded in full, and replays the rest. */
