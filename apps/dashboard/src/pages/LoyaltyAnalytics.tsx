@@ -1,3 +1,4 @@
+import { lp } from "./loyaltyModel";
 import { useState } from "react";
 import { get } from "../api";
 import { lang, t } from "../i18n";
@@ -25,7 +26,7 @@ const share = (part: number, whole: number) => (whole ? `${Math.round((part / wh
  */
 export function LoyaltyAnalytics() {
   const [days, setDays] = useState(30);
-  const { data, error } = useLoad(() => get<Analytics>(`/loyalty/analytics?days=${days}`), [days]);
+  const { data, error } = useLoad(() => get<Analytics>(lp(`/loyalty/analytics?days=${days}`)), [days]);
   const ar = lang() === "ar";
   if (error) return <Notice kind="error">{error}</Notice>;
   return (

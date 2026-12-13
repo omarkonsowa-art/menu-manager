@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { programForBrand } from "../apps/api/src/loyalty-programs";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_CONFIG, simulateProgram, type LoyaltyConfig } from "@crumb/loyalty";
 import type { Db } from "@menu/db";
@@ -33,6 +34,7 @@ let dbHandle: Awaited<ReturnType<typeof createLocalDb>>;
 let db: Db;
 let accounts: Awaited<ReturnType<typeof seedAccounts>>;
 let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+let programId: string;
 const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status: number }) => e.status);
 
 beforeAll(async () => {
@@ -42,6 +44,7 @@ beforeAll(async () => {
   const api = createApi({ db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
   accounts = await seedAccounts(api, db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
+  programId = (await programForBrand(db, seed.brandId))!;
   await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/loyalty`, { active: true });
 });
 afterAll(() => dbHandle.close());
@@ -82,7 +85,7 @@ describe("POST /loyalty/simulate", () => {
     expect(first.draft).toMatchObject({ guests: 2, orders: 3, tokensIssued: 90, costBp: 1_000 });
     expect(first.trimmed).toBe(false);
 
-    await saveConfig(db, accounts.orgId, { enabled: true, config: DEFAULT_CONFIG }, { kind: "user", id: "usr_owner" });
+    await saveConfig(db, programId, { enabled: true, config: DEFAULT_CONFIG }, { kind: "user", id: "usr_owner" });
     const second = await accounts.owner<Sim>("POST", "/loyalty/simulate", { config: richer, days: 730 });
     expect(second.draft.orders).toBe(4);
     expect(second.current!.tokensIssued).toBe(84);

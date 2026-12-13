@@ -68,17 +68,17 @@ export function achievementInput(body: Record<string, unknown>): AchievementInpu
   return { name, description, icon, rule: { kind: r.kind as AchievementRule["kind"], target }, xpReward, secret: body.secret === true, status, startsAt, endsAt, sort };
 }
 
-export async function listAchievements(db: Db, organizationId: string): Promise<Achievement[]> {
-  return db.select().from(loyaltyAchievements).where(eq(loyaltyAchievements.organizationId, organizationId)).orderBy(asc(loyaltyAchievements.sort), asc(loyaltyAchievements.createdAt));
+export async function listAchievements(db: Db, programId: string): Promise<Achievement[]> {
+  return db.select().from(loyaltyAchievements).where(eq(loyaltyAchievements.programId, programId)).orderBy(asc(loyaltyAchievements.sort), asc(loyaltyAchievements.createdAt));
 }
 
-export async function createAchievement(db: Db, organizationId: string, input: AchievementInput): Promise<Achievement> {
-  const [row] = await db.insert(loyaltyAchievements).values({ id: newId("loyaltyAchievement"), organizationId, ...input }).returning();
+export async function createAchievement(db: Db, programId: string, input: AchievementInput): Promise<Achievement> {
+  const [row] = await db.insert(loyaltyAchievements).values({ id: newId("loyaltyAchievement"), programId, ...input }).returning();
   return row!;
 }
 
-export async function updateAchievement(db: Db, organizationId: string, id: string, input: AchievementInput): Promise<{ before: Achievement; after: Achievement }> {
-  const [before] = await db.select().from(loyaltyAchievements).where(and(eq(loyaltyAchievements.id, id), eq(loyaltyAchievements.organizationId, organizationId)));
+export async function updateAchievement(db: Db, programId: string, id: string, input: AchievementInput): Promise<{ before: Achievement; after: Achievement }> {
+  const [before] = await db.select().from(loyaltyAchievements).where(and(eq(loyaltyAchievements.id, id), eq(loyaltyAchievements.programId, programId)));
   if (!before) throw fail(404, "Achievement not found");
   const [after] = await db.update(loyaltyAchievements).set({ ...input, updatedAt: new Date() }).where(eq(loyaltyAchievements.id, id)).returning();
   return { before, after: after! };
@@ -101,12 +101,12 @@ export const STARTER_ACHIEVEMENTS: Omit<AchievementInput, "status" | "startsAt" 
 ];
 
 /** Adds the starter set as drafts; skips ones whose rule the program already has. */
-export async function addStarterAchievements(db: Db, organizationId: string): Promise<Achievement[]> {
-  const have = new Set((await listAchievements(db, organizationId)).map((a) => `${a.rule.kind}:${a.rule.target}`));
+export async function addStarterAchievements(db: Db, programId: string): Promise<Achievement[]> {
+  const have = new Set((await listAchievements(db, programId)).map((a) => `${a.rule.kind}:${a.rule.target}`));
   const added: Achievement[] = [];
   for (const s of STARTER_ACHIEVEMENTS) {
     if (have.has(`${s.rule.kind}:${s.rule.target}`)) continue;
-    added.push(await createAchievement(db, organizationId, { ...s, secret: false, status: "draft", startsAt: null, endsAt: null }));
+    added.push(await createAchievement(db, programId, { ...s, secret: false, status: "draft", startsAt: null, endsAt: null }));
   }
   return added;
 }
@@ -116,8 +116,8 @@ export async function addStarterAchievements(db: Db, organizationId: string): Pr
 export type Stats = Record<AchievementRule["kind"], number>;
 
 /** The numbers achievements count, from the guest's processed orders (not reversed), member row and redemptions. */
-export async function statsOf(db: Db, organizationId: string, customerId: string): Promise<Stats> {
-  const live = and(eq(loyaltyOrders.customerId, customerId), isNull(loyaltyOrders.reversedAt));
+export async function statsOf(db: Db, programId: string, customerId: string): Promise<Stats> {
+  const live = and(and(eq(loyaltyOrders.programId, programId), eq(loyaltyOrders.customerId, customerId)), isNull(loyaltyOrders.reversedAt));
   const [orders] = await db
     .select({ n: count(), spend: sql<string>`coalesce(sum(${loyaltyOrders.eligibleMinor}), 0)`, branches: countDistinct(coreOrders.branchId) })
     .from(loyaltyOrders)
@@ -131,9 +131,9 @@ export async function statsOf(db: Db, organizationId: string, customerId: string
   const [redeemed] = await db
     .select({ n: count() })
     .from(loyaltyRedemptions)
-    .where(and(eq(loyaltyRedemptions.customerId, customerId), inArray(loyaltyRedemptions.state, ["confirmed", "fulfilled"])));
-  const [m] = await db.select().from(loyaltyMembers).where(eq(loyaltyMembers.customerId, customerId));
-  const active = await activeConfig(db, organizationId);
+    .where(and(and(eq(loyaltyRedemptions.programId, programId), eq(loyaltyRedemptions.customerId, customerId)), inArray(loyaltyRedemptions.state, ["confirmed", "fulfilled"])));
+  const [m] = await db.select().from(loyaltyMembers).where(and(eq(loyaltyMembers.programId, programId), eq(loyaltyMembers.customerId, customerId)));
+  const active = await activeConfig(db, programId);
   const level = active ? levelFor(active.config, wholeXp(m?.xpMilli ?? 0)).level : 1;
   return {
     orders: Number(orders?.n ?? 0),
@@ -153,47 +153,47 @@ const liveNow = (a: Achievement, now: Date) => a.status === "published" && (!a.s
  * guest's lock (inside the caller's transaction). XP from one unlock can reach a level that
  * unlocks another, so it checks again until nothing new unlocks. Returns what it unlocked.
  */
-export async function checkAchievements(db: Db, organizationId: string, customerId: string, opts: { orderId?: string | null; now?: Date; actor?: Actor } = {}): Promise<Achievement[]> {
+export async function checkAchievements(db: Db, programId: string, customerId: string, opts: { orderId?: string | null; now?: Date; actor?: Actor } = {}): Promise<Achievement[]> {
   const now = opts.now ?? new Date();
   const actor = opts.actor ?? SYSTEM;
-  const active = await activeConfig(db, organizationId);
+  const active = await activeConfig(db, programId);
   if (!active?.enabled) return [];
-  const all = (await listAchievements(db, organizationId)).filter((a) => liveNow(a, now));
+  const all = (await listAchievements(db, programId)).filter((a) => liveNow(a, now));
   if (!all.length) return [];
-  await lockMember(db, organizationId, customerId);
+  await lockMember(db, programId, customerId);
   const unlocked: Achievement[] = [];
   for (let round = 0; round < 5; round++) {
-    const have = new Set((await db.select({ id: loyaltyMemberAchievements.achievementId }).from(loyaltyMemberAchievements).where(eq(loyaltyMemberAchievements.customerId, customerId))).map((r) => r.id));
-    const stats = await statsOf(db, organizationId, customerId);
+    const have = new Set((await db.select({ id: loyaltyMemberAchievements.achievementId }).from(loyaltyMemberAchievements).where(and(eq(loyaltyMemberAchievements.programId, programId), eq(loyaltyMemberAchievements.customerId, customerId)))).map((r) => r.id));
+    const stats = await statsOf(db, programId, customerId);
     const reached = all.filter((a) => !have.has(a.id) && stats[a.rule.kind] >= a.rule.target);
     if (!reached.length) break;
     let xp = 0;
     for (const a of reached) {
       const [row] = await db
         .insert(loyaltyMemberAchievements)
-        .values({ id: newId("loyaltyMemberAchievement"), organizationId, customerId, achievementId: a.id, xpAwarded: a.xpReward, orderId: opts.orderId ?? null, unlockedAt: now })
+        .values({ id: newId("loyaltyMemberAchievement"), programId, customerId, achievementId: a.id, xpAwarded: a.xpReward, orderId: opts.orderId ?? null, unlockedAt: now })
         .onConflictDoNothing()
         .returning({ id: loyaltyMemberAchievements.id });
       if (!row) continue;
       unlocked.push(a);
-      await notify(db, organizationId, customerId, "badge", `badge:${a.id}`, { name: a.name, description: a.description, xp: a.xpReward, link: "/rewards", ref: a.id }, now);
+      await notify(db, programId, customerId, "badge", `badge:${a.id}`, { name: a.name, description: a.description, xp: a.xpReward, link: "/rewards", ref: a.id }, now);
       if (a.xpReward > 0) {
         xp += a.xpReward * XP_SCALE;
-        await db.insert(loyaltyXpLedger).values({ id: newId("loyaltyEntry"), organizationId, customerId, orderId: null, kind: "bonus", xpMilli: a.xpReward * XP_SCALE, reason: `Achievement: ${a.name.en}`, actorKind: actor.kind, actorId: actor.id, createdAt: now });
+        await db.insert(loyaltyXpLedger).values({ id: newId("loyaltyEntry"), programId, customerId, orderId: null, kind: "bonus", xpMilli: a.xpReward * XP_SCALE, reason: `Achievement: ${a.name.en}`, actorKind: actor.kind, actorId: actor.id, createdAt: now });
       }
     }
     if (!xp) break;
-    await db.update(loyaltyMembers).set({ xpMilli: sql`${loyaltyMembers.xpMilli} + ${xp}`, updatedAt: now }).where(eq(loyaltyMembers.customerId, customerId));
+    await db.update(loyaltyMembers).set({ xpMilli: sql`${loyaltyMembers.xpMilli} + ${xp}`, updatedAt: now }).where(and(eq(loyaltyMembers.programId, programId), eq(loyaltyMembers.customerId, customerId)));
   }
   return unlocked;
 }
 
 /** The guest's achievements: unlocked ones with when, and the rest with progress (secret ones hidden until unlocked). */
-export async function guestAchievements(db: Db, organizationId: string, customerId: string, now = new Date()) {
-  const all = await listAchievements(db, organizationId);
-  const mine = await db.select().from(loyaltyMemberAchievements).where(eq(loyaltyMemberAchievements.customerId, customerId));
+export async function guestAchievements(db: Db, programId: string, customerId: string, now = new Date()) {
+  const all = await listAchievements(db, programId);
+  const mine = await db.select().from(loyaltyMemberAchievements).where(and(eq(loyaltyMemberAchievements.programId, programId), eq(loyaltyMemberAchievements.customerId, customerId)));
   const got = new Map(mine.map((m) => [m.achievementId, m]));
-  const stats = await statsOf(db, organizationId, customerId);
+  const stats = await statsOf(db, programId, customerId);
   return all
     .filter((a) => got.has(a.id) || (liveNow(a, now) && !a.secret))
     .map((a) => {
@@ -215,10 +215,10 @@ export async function guestAchievements(db: Db, organizationId: string, customer
 }
 
 /** The app showed the celebration for these unlocks. */
-export async function markAchievementsSeen(db: Db, customerId: string, ids: string[], now = new Date()) {
+export async function markAchievementsSeen(db: Db, programId: string, customerId: string, ids: string[], now = new Date()) {
   if (!ids.length) return;
   await db
     .update(loyaltyMemberAchievements)
     .set({ seenAt: now })
-    .where(and(eq(loyaltyMemberAchievements.customerId, customerId), inArray(loyaltyMemberAchievements.achievementId, ids), isNull(loyaltyMemberAchievements.seenAt)));
+    .where(and(and(eq(loyaltyMemberAchievements.programId, programId), eq(loyaltyMemberAchievements.customerId, customerId)), inArray(loyaltyMemberAchievements.achievementId, ids), isNull(loyaltyMemberAchievements.seenAt)));
 }

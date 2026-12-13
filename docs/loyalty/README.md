@@ -202,3 +202,15 @@ An experiment tries other earning settings on a random share of guests (1% to 50
 - Results per group: guests who ordered, orders, orders and spending per guest, share who came back, tokens given and their cost as a share of spending, average multiplier, rewards taken. Under 100 guests in a group the dashboard warns that differences are mostly luck.
 - Routes (`loyalty.manage`, audited as `loyalty_experiment`): `GET/POST /loyalty/experiments`, `PUT /loyalty/experiments/:id` (a draft; once started only name and note), `POST .../:id/start`, `POST .../:id/end`, `GET .../:id/results`.
 - The dashboard's Loyalty page has an Experiments tab. Tests: `tests/loyalty-experiments.test.ts`.
+
+## Programs per brand (Phase 5d)
+
+Each brand runs its own loyalty program (Omar, Dec 2026: brands separate for now, with a way to combine them later). Tables `loyalty.programs` and `loyalty.program_brands` (loyalty migration 0008); `apps/api/src/loyalty-programs.ts`.
+
+- Everything in `loyalty.*` is keyed by `program_id` instead of the organization: settings versions, guest state, ledgers, lots, rewards, redemptions, badges, challenges, notices, notice choices and experiments. Members are keyed by (program, customer): Core customers stay per organization, so a guest of two brands has two separate balances.
+- An order earns in the program of its branch's brand. A brand's app shows and spends only its own program. A reward from one brand can't pay for an order at another.
+- A program is a group of brands. Every brand gets one on first use, named after it. Combining brands later only means pointing them at the same program in `program_brands`; no screen for that yet.
+- Staff routes take `?program=`, `?brand=` or `?branch=` (default: the first brand's program). `GET /loyalty/programs` lists them. The till finds a reward code in any of the organization's programs. The dashboard's Loyalty page shows a Brand picker when there is more than one brand.
+- Migration 0008 gives every existing brand a program and moves existing loyalty data to the program of each organization's oldest brand.
+- Known limit: push devices are per guest, not per brand app, so with two brand apps on one phone a push can show in both apps (only one app exists today).
+- Tests: `tests/loyalty-programs.test.ts`, `tests/loyalty-programs-migration.test.ts`.

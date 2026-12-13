@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { programForBrand } from "../apps/api/src/loyalty-programs";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { newId } from "@crumb/core";
@@ -17,6 +18,7 @@ const xlsx = fileURLToPath(new URL("./seekh-mashwy-test-prices.xlsx", import.met
 let dbHandle: Awaited<ReturnType<typeof createLocalDb>>;
 let accounts: Awaited<ReturnType<typeof seedAccounts>>;
 let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+let programId: string;
 let driverId: string;
 const pos = { kind: "integration" as const, id: "foodics" };
 const owner = { kind: "user" as const, id: "usr_owner" };
@@ -27,6 +29,7 @@ beforeAll(async () => {
   const api = createApi({ db: dbHandle.db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
   accounts = await seedAccounts(api, dbHandle.db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
+  programId = (await programForBrand(dbHandle.db, seed.brandId))!;
   await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/dispatch`, { active: true });
   const staffId = newId("staff");
   await dbHandle.db.insert(schema.coreStaff).values({ id: staffId, organizationId: accounts.orgId, name: "Ahmed" });
@@ -63,16 +66,16 @@ describe("config versions", () => {
   it("earns nothing before a program is saved and switched on", async () => {
     const { orderId } = await ingest(order("01000000001", 1, 500));
     expect(await recorded(orderId)).toBeUndefined();
-    await saveConfig(dbHandle.db, accounts.orgId, { enabled: false, config: DEFAULT_CONFIG }, owner);
+    await saveConfig(dbHandle.db, programId, { enabled: false, config: DEFAULT_CONFIG }, owner);
     await ingest(order("01000000001", 2, 500));
     expect(await dbHandle.db.select().from(schema.loyaltyOrders)).toHaveLength(0);
   });
 
   it("numbers each saved configuration and refuses a broken one", async () => {
-    const v = await saveConfig(dbHandle.db, accounts.orgId, { enabled: true, config: DEFAULT_CONFIG, note: "Launch" }, owner);
+    const v = await saveConfig(dbHandle.db, programId, { enabled: true, config: DEFAULT_CONFIG, note: "Launch" }, owner);
     expect(v).toMatchObject({ version: 2, enabled: true });
-    await expect(saveConfig(dbHandle.db, accounts.orgId, { enabled: true, config: { ...DEFAULT_CONFIG, levelThresholds: [0, 10, 5] } }, owner)).rejects.toMatchObject({ status: 400 });
-    expect((await activeConfig(dbHandle.db, accounts.orgId))?.version).toBe(2);
+    await expect(saveConfig(dbHandle.db, programId, { enabled: true, config: { ...DEFAULT_CONFIG, levelThresholds: [0, 10, 5] } }, owner)).rejects.toMatchObject({ status: 400 });
+    expect((await activeConfig(dbHandle.db, programId))?.version).toBe(2);
   });
 });
 
@@ -84,7 +87,7 @@ describe("orders earning", () => {
     const [lot] = await dbHandle.db.select().from(schema.loyaltyTokenLots).where(eq(schema.loyaltyTokenLots.customerId, c));
     expect(lot).toMatchObject({ tokens: 35, remaining: 35 });
     expect(lot!.expiresAt!.getTime() - lot!.issuedAt.getTime()).toBeGreaterThan(364 * 86_400_000);
-    expect((await reconcileMember(dbHandle.db, c)).ok).toBe(true);
+    expect((await reconcileMember(dbHandle.db, programId, c)).ok).toBe(true);
   });
 
   it("C: seven days of EGP 470 add up as the spec says, and reconcile", async () => {
@@ -95,7 +98,7 @@ describe("orders earning", () => {
     expect(levelFor(DEFAULT_CONFIG, wholeXp(m.xpMilli)).level).toBe(5);
     expect(m.tokens).toBe(224);
     expect(m.streak).toMatchObject({ days: 7, lastDayPct: 300 });
-    const r = await reconcileMember(dbHandle.db, c);
+    const r = await reconcileMember(dbHandle.db, programId, c);
     expect(r).toMatchObject({ ok: true, ledgerPendingValue: 630 * 10_000, lotTokens: 224 });
   });
 
@@ -124,11 +127,11 @@ describe("orders earning", () => {
 
   it("G: a new reward rate only applies to orders after it; earlier orders keep their version", async () => {
     const before = (await ingest(order("01000000006", 1, 100))).orderId;
-    await saveConfig(dbHandle.db, accounts.orgId, { enabled: true, config: { ...DEFAULT_CONFIG, rewardRateBp: 500 } }, owner);
+    await saveConfig(dbHandle.db, programId, { enabled: true, config: { ...DEFAULT_CONFIG, rewardRateBp: 500 } }, owner);
     const after = (await ingest(order("01000000006", 3, 100))).orderId;
     expect(await recorded(before)).toMatchObject({ configVersion: 2, tokensIssued: 7 });
     expect(await recorded(after)).toMatchObject({ configVersion: 3, tokensIssued: 5 });
-    await saveConfig(dbHandle.db, accounts.orgId, { enabled: true, config: DEFAULT_CONFIG, note: "Back to 7%" }, owner);
+    await saveConfig(dbHandle.db, programId, { enabled: true, config: DEFAULT_CONFIG, note: "Back to 7%" }, owner);
   });
 });
 
@@ -150,7 +153,7 @@ describe("history changes", () => {
     expect(m.tokens).toBe(28);
     const xpRows = await dbHandle.db.select().from(schema.loyaltyXpLedger).where(eq(schema.loyaltyXpLedger.customerId, c));
     expect(xpRows.map((r) => r.kind).sort()).toEqual(["order", "order", "order", "recalc", "reverse"]);
-    expect((await reconcileMember(dbHandle.db, c)).ok).toBe(true);
+    expect((await reconcileMember(dbHandle.db, programId, c)).ok).toBe(true);
   });
 
   it("a late order from an earlier day replays the streak in time order", async () => {
@@ -162,6 +165,6 @@ describe("history changes", () => {
     expect((await recorded(d3))!.multiplierPct).toBe(150);
     const c = await customerOf(d1);
     expect((await member(c)).streak).toMatchObject({ days: 3, freezesUsed: 0 });
-    expect((await reconcileMember(dbHandle.db, c)).ok).toBe(true);
+    expect((await reconcileMember(dbHandle.db, programId, c)).ok).toBe(true);
   });
 });

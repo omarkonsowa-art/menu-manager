@@ -5,7 +5,8 @@
   "workspaces": [
     "packages/*",
     "apps/*",
-    "!apps/guest-app"
+    "!apps/guest-app",
+    "!apps/branch-app"
   ],
   "scripts": {
     "test": "vitest run",

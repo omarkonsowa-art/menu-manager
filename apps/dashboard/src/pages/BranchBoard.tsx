@@ -6,6 +6,8 @@ import { isDispatchHost } from "../hosts";
 import { lang, LangSwitch, locale, nm, t, tr } from "../i18n";
 import { Loading, Notice, useLoad, useStored } from "../ui";
 import { createChime } from "./dispatchAlert";
+import { BusyPanel, BusyPills, PrinterPanel } from "./BoardControls";
+import { crumbBranch, drawTicket, toBase64, type PrinterSetting, type TicketLine } from "./ticketPrint";
 import { arrange, arrivals, canSkipToReady, COLUMN_LABEL, COLUMNS, isLate, isLater, minutesWaiting, nextAction, SOURCE_LABEL, stillCalling, waitingFor, type BoardAnswer, type BoardOrder, type PrepAction } from "./branchBoard";
 
 /** How often the screen asks for new orders while it's showing. */
@@ -66,6 +68,9 @@ export function BranchBoard() {
   const [soundLocked, setSoundLocked] = useState(false);
   const [calling, setCalling] = useState<Set<string>>(() => new Set());
   const [printing, setPrinting] = useState<BoardOrder[]>([]);
+  const [printer, setPrinter] = useStored<PrinterSetting | null>("crumb-board:printer", null);
+  const [panel, setPanel] = useState<"busy" | "printer" | null>(null);
+  const [app] = useState(crumbBranch);
   const seen = useRef<{ branchId: string; ids: Set<string> } | null>(null);
   useScreenOn();
 
@@ -117,15 +122,31 @@ export function BranchBoard() {
     };
   }, [ringing, callingNow.length]);
 
-  // Tickets print once they're on the page.
+  // Inside the Crumb Branch app with a printer set, tickets go straight to the printer. Otherwise
+  // they go through the browser's print dialog once they're on the page.
   useEffect(() => {
     if (!printing.length) return;
+    if (app && printer) {
+      const jobs = printing;
+      setPrinting([]);
+      void (async () => {
+        for (const o of jobs) {
+          try {
+            const bytes = drawTicket(ticketLines(o), printer.paper, lang() === "ar");
+            await app.print({ host: printer.host, port: printer.port, data: toBase64(bytes) });
+          } catch (e) {
+            setFailed(t("Ticket {ref} didn't print: {reason}", { ref: o.number, reason: tr(e instanceof Error ? e.message : String(e)) }));
+          }
+        }
+      })();
+      return;
+    }
     const id = window.setTimeout(() => {
       window.print();
       setPrinting([]);
     }, 100);
     return () => window.clearTimeout(id);
-  }, [printing]);
+  }, [printing, app, printer]);
 
   const turnSoundOn = useCallback(async () => {
     setMuted(false);
@@ -180,6 +201,15 @@ export function BranchBoard() {
         <span className="board-clock num-inline">{clock(now)}</span>
         <span className="spacer" />
         {error && <span className="pill warn">{t("Can't reach Crumb. Trying again…")}</span>}
+        <BusyPills busy={data.busy} />
+        <button className={panel === "busy" ? "primary small-button" : "ghost small-button"} onClick={() => setPanel(panel === "busy" ? null : "busy")}>
+          {t("Busy?")}
+        </button>
+        {app && (
+          <button className={printer ? "ghost small-button" : "primary small-button"} onClick={() => setPanel(panel === "printer" ? null : "printer")}>
+            {printer ? t("Printer") : t("Set up the printer")}
+          </button>
+        )}
         <label className="check board-toggle">
           <input type="checkbox" checked={autoPrint} onChange={(e) => setAutoPrint(e.target.checked)} />
           {t("Print new orders")}
@@ -195,6 +225,9 @@ export function BranchBoard() {
         )}
         <LangSwitch />
       </header>
+
+      {panel === "busy" && <BusyPanel branchId={branchId} busy={data.busy} onChanged={() => void refetch()} onClose={() => setPanel(null)} />}
+      {panel === "printer" && <PrinterPanel printer={printer} onSave={setPrinter} onClose={() => setPanel(null)} />}
 
       {ringing && (
         <div className="board-alert no-print" role="alert">
@@ -284,6 +317,23 @@ function OrderCard({ o, now, calling, busy, onAct, onPrint }: { o: BoardOrder; n
       </footer>
     </article>
   );
+}
+
+/** The kitchen ticket as the Crumb Branch app prints it: the same as Ticket below, drawn as a picture. */
+function ticketLines(o: BoardOrder): TicketLine[] {
+  const lines: TicketLine[] = [
+    { text: o.number, size: 52, bold: true, ltr: true },
+    { text: [t(SOURCE_LABEL[o.source] ?? o.source), t(o.channel === "delivery" ? "Delivery" : "Pickup"), o.scheduledFor ? t("For {time}", { time: clock(o.scheduledFor) }) : clock(o.placedAt)].join(" · "), size: 26 },
+  ];
+  if (o.customer?.name) lines.push({ text: o.customer.name, size: 28, bold: true });
+  lines.push({ text: "", size: 0, rule: true });
+  for (const i of o.items) {
+    lines.push({ text: `${i.quantity}× ${i.name}`, size: 34, bold: true });
+    if (i.options.length) lines.push({ text: optionList(i.options), size: 26 });
+    if (i.notes) lines.push({ text: `** ${i.notes}`, size: 28, bold: true });
+  }
+  if (o.notes) lines.push({ text: "", size: 0, rule: true }, { text: `** ${o.notes}`, size: 28, bold: true });
+  return lines;
 }
 
 /** The kitchen ticket: number, how it goes out, who, and the lines in large type. No prices. */

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { programForBrand } from "../apps/api/src/loyalty-programs";
 import { fileURLToPath } from "node:url";
 import { and, eq } from "drizzle-orm";
 import { DEFAULT_CONFIG, wholeXp } from "@crumb/loyalty";
@@ -19,6 +20,7 @@ let db: Db;
 let api: ReturnType<typeof createApi>;
 let accounts: Awaited<ReturnType<typeof seedAccounts>>;
 let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
+let programId: string;
 const base = "/public/brands/seekh-mashwy";
 const owner = { kind: "user" as const, id: "usr_owner" };
 const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status: number }) => e.status);
@@ -31,8 +33,9 @@ beforeAll(async () => {
   api = createApi({ db, store: memoryStore(), guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local", signIn: { testMode: true } });
   accounts = await seedAccounts(api, db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
+  programId = (await programForBrand(db, seed.brandId))!;
   await accounts.admin("PUT", `/platform/organizations/${accounts.orgId}/modules/loyalty`, { active: true });
-  await saveConfig(db, accounts.orgId, { enabled: true, config: DEFAULT_CONFIG }, owner);
+  await saveConfig(db, programId, { enabled: true, config: DEFAULT_CONFIG }, owner);
 });
 afterAll(() => dbHandle.close());
 
@@ -111,7 +114,7 @@ describe("redeeming", () => {
     expect(after.level).toEqual(before.level);
     expect(after.rank.key).toBe(before.rank.key);
     expect(after.streak).toEqual(before.streak);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
     // A used reward can't be cancelled by the guest.
     expect(await status(me("POST", `${base}/me/loyalty/redemptions/${held.redemption.id}/cancel`))).toBe(409);
   });
@@ -125,7 +128,7 @@ describe("redeeming", () => {
     const results = await Promise.all([1, 2].map((n) => status(me("POST", `${base}/me/loyalty/redemptions`, { rewardId: r.id, idempotencyKey: `race-key-000${n}` }))));
     expect(results.sort()).toEqual([200, 409]);
     expect((await member(customerId)).tokens).toBe(45);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
   });
 
   it("gives tokens back when the guest cancels or checkout runs out of time", async () => {
@@ -140,14 +143,14 @@ describe("redeeming", () => {
     expect((await member(customerId)).tokens).toBe(70);
 
     const now = new Date();
-    const b = await tx((t) => reserveReward(t, accounts.orgId, customerId, r.id, "stale-key-0001", now));
+    const b = await tx((t) => reserveReward(t, programId, customerId, r.id, "stale-key-0001", now));
     expect((await member(customerId)).tokens).toBe(40);
     const later = new Date(now.getTime() + 16 * 60_000);
-    expect((await tx((t) => confirmRedemption(t, accounts.orgId, b.id, {}, later))).state).toBe("expired");
+    expect((await tx((t) => confirmRedemption(t, programId, b.id, {}, later))).state).toBe("expired");
     const [row] = await db.select().from(schema.loyaltyRedemptions).where(eq(schema.loyaltyRedemptions.id, b.id));
     expect(row!.state).toBe("expired");
     expect((await member(customerId)).tokens).toBe(70);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
   });
 
   it("spends the earliest-expiring tokens first, and gives back a reward spent on a cancelled order", async () => {
@@ -157,19 +160,19 @@ describe("redeeming", () => {
     await ingest(order(`+2${phone}`, 1000, t0.toISOString())); // 70 tokens, lot issued "now" by the engine
     const [orderLot] = await db.select().from(schema.loyaltyTokenLots).where(eq(schema.loyaltyTokenLots.customerId, customerId));
     // A goodwill lot issued a year later expires later than the order's lot.
-    await tx((t) => adjustMember(t, accounts.orgId, customerId, { tokens: 20, xp: 0, reason: "goodwill", note: "Late order" }, owner, new Date(orderLot!.issuedAt.getTime() + 30 * 86_400_000)));
+    await tx((t) => adjustMember(t, programId, customerId, { tokens: 20, xp: 0, reason: "goodwill", note: "Late order" }, owner, new Date(orderLot!.issuedAt.getTime() + 30 * 86_400_000)));
     const r = await reward({ tokens: 80, valueMinor: 8000 });
-    const held = await tx((t) => reserveReward(t, accounts.orgId, customerId, r.id, "fefo-key-0001"));
+    const held = await tx((t) => reserveReward(t, programId, customerId, r.id, "fefo-key-0001"));
     expect(held.lots[0]).toEqual({ lotId: orderLot!.id, tokens: 70 });
     expect(held.lots[1]!.tokens).toBe(10);
 
     const { orderId } = await ingest(order(`+2${phone}`, 200, new Date().toISOString(), { externalRef: "RW-PAID-WITH-TOKENS" }));
-    await tx((t) => confirmRedemption(t, accounts.orgId, held.id, { orderId }));
+    await tx((t) => confirmRedemption(t, programId, held.id, { orderId }));
     await ingest({ ...order(`+2${phone}`, 200, new Date().toISOString()), externalRef: "RW-PAID-WITH-TOKENS", state: "cancelled" });
     const [row] = await db.select().from(schema.loyaltyRedemptions).where(eq(schema.loyaltyRedemptions.id, held.id));
     expect(row!.state).toBe("reversed");
     expect((await member(customerId)).tokens).toBe(90);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
   });
 
   it("keeps per-guest limits, levels and stock", async () => {
@@ -184,7 +187,7 @@ describe("redeeming", () => {
     const last = await reward({ tokens: 10, valueMinor: 1000, stock: 1 });
     await me("POST", `${base}/me/loyalty/redemptions`, { rewardId: last.id, idempotencyKey: "stock-key-001" });
     expect(await status(me("POST", `${base}/me/loyalty/redemptions`, { rewardId: last.id, idempotencyKey: "stock-key-002" }))).toBe(404);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
   });
 });
 
@@ -201,7 +204,7 @@ describe("expiry and adjustments", () => {
     expect(m.xpMilli).toBe(xp);
     const rows = await db.select().from(schema.loyaltyTokenLedger).where(and(eq(schema.loyaltyTokenLedger.customerId, customerId), eq(schema.loyaltyTokenLedger.kind, "expire")));
     expect(rows.map((r) => r.tokens)).toEqual([-70]);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
   });
 
   it("corrects tokens and XP only with a reason, and keeps the correction through later replays", async () => {
@@ -218,7 +221,7 @@ describe("expiry and adjustments", () => {
     // A later order replays the guest's history; the correction stays.
     await ingest(order(`+2${phone}`, 200, new Date().toISOString()));
     expect(wholeXp((await member(customerId)).xpMilli)).toBe(1500 + 250);
-    expect((await reconcileMember(db, customerId)).ok).toBe(true);
-    await tx((t) => settleWallet(t, accounts.orgId, customerId));
+    expect((await reconcileMember(db, programId, customerId)).ok).toBe(true);
+    await tx((t) => settleWallet(t, programId, customerId));
   });
 });

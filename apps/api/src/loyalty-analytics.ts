@@ -1,5 +1,6 @@
 import { and, count, countDistinct, desc, eq, gt, gte, inArray, isNull, lt, ne, sql, sum } from "drizzle-orm";
 import { businessDay, levelFor, wholeXp } from "@crumb/loyalty";
+import { programOrders } from "./loyalty-programs";
 import { schema, type Db } from "@menu/db";
 import { activeConfig } from "./loyalty";
 
@@ -13,15 +14,15 @@ export const ANALYTICS_PERIODS = [7, 30, 90, 365] as const;
  * it gives out and what comes back as redemptions, and the liability still in wallets. Read from the
  * ledgers, so it matches the guests' own balances. Money in minor units, tokens whole.
  */
-export async function loyaltyAnalytics(db: Db, organizationId: string, days: number, now = new Date()) {
+export async function loyaltyAnalytics(db: Db, programId: string, days: number, now = new Date()) {
   if (!(ANALYTICS_PERIODS as readonly number[]).includes(days)) throw fail(400, `Pick a period of ${ANALYTICS_PERIODS.join(", ")} days`);
   const from = new Date(now.getTime() - days * 86_400_000);
-  const active = await activeConfig(db, organizationId);
+  const active = await activeConfig(db, programId);
   const tokenValue = active?.config.tokenValueMinor ?? 100;
   const inPeriod = (col: Parameters<typeof gte>[0]) => and(gte(col, from), lt(col, now));
 
   // Orders: loyalty orders (not reversed) next to every order with a guest on it, and all orders.
-  const lo = and(eq(loyaltyOrders.organizationId, organizationId), isNull(loyaltyOrders.reversedAt), inPeriod(loyaltyOrders.placedAt));
+  const lo = and(eq(loyaltyOrders.programId, programId), isNull(loyaltyOrders.reversedAt), inPeriod(loyaltyOrders.placedAt));
   const [orders] = await db
     .select({ n: count(), guests: countDistinct(loyaltyOrders.customerId), eligible: sum(loyaltyOrders.eligibleMinor), pct: sql<string>`avg(${loyaltyOrders.multiplierPct})`, boosted: sql<string>`count(*) filter (where ${loyaltyOrders.multiplierPct} > 100)` })
     .from(loyaltyOrders)
@@ -31,10 +32,10 @@ export async function loyaltyAnalytics(db: Db, organizationId: string, days: num
   const [all] = await db
     .select({ n: count(), withGuest: sql<string>`count(*) filter (where ${coreOrders.customerId} is not null)` })
     .from(coreOrders)
-    .where(and(eq(coreOrders.organizationId, organizationId), ne(coreOrders.commercialState, "cancelled"), inPeriod(coreOrders.placedAt)));
+    .where(and(programOrders(db, programId), ne(coreOrders.commercialState, "cancelled"), inPeriod(coreOrders.placedAt)));
 
   // Members.
-  const members = await db.select({ xpMilli: loyaltyMembers.xpMilli, tokens: loyaltyMembers.tokens, joinedAt: loyaltyMembers.joinedAt, streak: loyaltyMembers.streak }).from(loyaltyMembers).where(eq(loyaltyMembers.organizationId, organizationId));
+  const members = await db.select({ xpMilli: loyaltyMembers.xpMilli, tokens: loyaltyMembers.tokens, joinedAt: loyaltyMembers.joinedAt, streak: loyaltyMembers.streak }).from(loyaltyMembers).where(eq(loyaltyMembers.programId, programId));
   const today = active ? businessDay(now, active.config.timezone, active.config.dayCutoffMinutes) : now.toISOString().slice(0, 10);
   const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   const ranks = new Map((active?.config.ranks ?? []).map((r) => [r.key, 0]));
@@ -55,18 +56,18 @@ export async function loyaltyAnalytics(db: Db, organizationId: string, days: num
   const xpRows = await db
     .select({ kind: loyaltyXpLedger.kind, xp: sum(loyaltyXpLedger.xpMilli) })
     .from(loyaltyXpLedger)
-    .where(and(eq(loyaltyXpLedger.organizationId, organizationId), inPeriod(loyaltyXpLedger.createdAt)))
+    .where(and(eq(loyaltyXpLedger.programId, programId), inPeriod(loyaltyXpLedger.createdAt)))
     .groupBy(loyaltyXpLedger.kind);
   const xpOf = (kinds: string[]) => wholeXp(xpRows.filter((r) => kinds.includes(r.kind)).reduce((n, r) => n + Number(r.xp ?? 0), 0));
   const tokenRows = await db
     .select({ kind: loyaltyTokenLedger.kind, tokens: sum(loyaltyTokenLedger.tokens) })
     .from(loyaltyTokenLedger)
-    .where(and(eq(loyaltyTokenLedger.organizationId, organizationId), inPeriod(loyaltyTokenLedger.createdAt)))
+    .where(and(eq(loyaltyTokenLedger.programId, programId), inPeriod(loyaltyTokenLedger.createdAt)))
     .groupBy(loyaltyTokenLedger.kind);
   const tokensOf = (kinds: string[]) => tokenRows.filter((r) => kinds.includes(r.kind)).reduce((n, r) => n + Number(r.tokens ?? 0), 0);
 
   // Redemptions that went through (confirmed or handed over) in the period.
-  const used = and(eq(loyaltyRedemptions.organizationId, organizationId), inArray(loyaltyRedemptions.state, ["confirmed", "fulfilled"]), inPeriod(loyaltyRedemptions.confirmedAt));
+  const used = and(eq(loyaltyRedemptions.programId, programId), inArray(loyaltyRedemptions.state, ["confirmed", "fulfilled"]), inPeriod(loyaltyRedemptions.confirmedAt));
   const [redeemed] = await db
     .select({ n: count(), tokens: sum(loyaltyRedemptions.tokens), guests: countDistinct(loyaltyRedemptions.customerId), value: sql<string>`sum((${loyaltyRedemptions.reward}->>'valueMinor')::bigint)`, cost: sql<string>`sum((${loyaltyRedemptions.reward}->>'costMinor')::bigint)` })
     .from(loyaltyRedemptions)
@@ -79,8 +80,8 @@ export async function loyaltyAnalytics(db: Db, organizationId: string, days: num
     .orderBy(desc(count()))
     .limit(5);
 
-  const [badges] = await db.select({ n: count() }).from(loyaltyMemberAchievements).where(and(eq(loyaltyMemberAchievements.organizationId, organizationId), inPeriod(loyaltyMemberAchievements.unlockedAt)));
-  const [challenges] = await db.select({ n: count() }).from(loyaltyMemberChallenges).where(and(eq(loyaltyMemberChallenges.organizationId, organizationId), inPeriod(loyaltyMemberChallenges.completedAt)));
+  const [badges] = await db.select({ n: count() }).from(loyaltyMemberAchievements).where(and(eq(loyaltyMemberAchievements.programId, programId), inPeriod(loyaltyMemberAchievements.unlockedAt)));
+  const [challenges] = await db.select({ n: count() }).from(loyaltyMemberChallenges).where(and(eq(loyaltyMemberChallenges.programId, programId), inPeriod(loyaltyMemberChallenges.completedAt)));
 
   const issued = tokensOf(["issue", "recalc", "reverse"]);
   const spent = Number(redeemed?.tokens ?? 0);

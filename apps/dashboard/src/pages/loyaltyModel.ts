@@ -429,3 +429,17 @@ export function challengeFrom(f: ChallengeForm, sort = 0): Record<string, unknow
     sort,
   };
 }
+
+/* ---------------------------------------------------------------- the brand's program */
+
+let program: string | null = null;
+
+/** The loyalty program picked on the Loyalty page (each brand has its own); null = the first brand's. */
+export function setLoyaltyProgram(id: string | null) {
+  program = id;
+}
+
+/** A loyalty API path for the program picked on the Loyalty page. */
+export function lp(path: string): string {
+  return program ? `${path}${path.includes("?") ? "&" : "?"}program=${encodeURIComponent(program)}` : path;
+}

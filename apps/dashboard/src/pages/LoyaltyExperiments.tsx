@@ -3,7 +3,7 @@ import type { LoyaltyConfig } from "@crumb/loyalty";
 import { api, get } from "../api";
 import { t } from "../i18n";
 import { dateTime, Loading, money, Notice, useAction, useLoad } from "../ui";
-import { configFrom, toForm, type FormProblem, type LoyaltyForm } from "./loyaltyModel";
+import { configFrom, toForm, type FormProblem, type LoyaltyForm, lp } from "./loyaltyModel";
 
 interface Experiment {
   id: string;
@@ -57,7 +57,7 @@ export function experimentChanges(live: LoyaltyConfig, c: LoyaltyConfig): string
  * change while it does.
  */
 export function LoyaltyExperiments({ live, problemText }: { live: LoyaltyConfig; problemText: (p: FormProblem) => string }) {
-  const { data, error, reload } = useLoad(() => get<{ experiments: Experiment[] }>("/loyalty/experiments"), []);
+  const { data, error, reload } = useLoad(() => get<{ experiments: Experiment[] }>(lp("/loyalty/experiments")), []);
   const [editing, setEditing] = useState<{ id: string | null; name: string; note: string; share: string; form: LoyaltyForm } | null>(null);
   const [results, setResults] = useState<Record<string, Results>>({});
   const action = useAction();
@@ -73,17 +73,17 @@ export function LoyaltyExperiments({ live, problemText }: { live: LoyaltyConfig;
     if (typeof config === "string") return action.setError(problemText(config));
     const share = Number(editing.share.replace(",", "."));
     const body = { name: editing.name, note: editing.note || null, config, shareBp: Math.round(share * 100) };
-    const ok = await action.run(() => (editing.id ? api("PUT", `/loyalty/experiments/${editing.id}`, body) : api("POST", "/loyalty/experiments", body)));
+    const ok = await action.run(() => (editing.id ? api("PUT", lp(`/loyalty/experiments/${editing.id}`), body) : api("POST", lp("/loyalty/experiments"), body)));
     if (ok) {
       setEditing(null);
       await reload();
     }
   };
   const act = async (x: Experiment, what: "start" | "end") => {
-    if (await action.run(() => api("POST", `/loyalty/experiments/${x.id}/${what}`, {}))) await reload();
+    if (await action.run(() => api("POST", lp(`/loyalty/experiments/${x.id}/${what}`), {}))) await reload();
   };
   const loadResults = async (x: Experiment) => {
-    const r = await action.run(() => get<Results>(`/loyalty/experiments/${x.id}/results`));
+    const r = await action.run(() => get<Results>(lp(`/loyalty/experiments/${x.id}/results`)));
     if (r) setResults({ ...results, [x.id]: r });
   };
   const setForm = (p: Partial<LoyaltyForm>) => editing && setEditing({ ...editing, form: { ...editing.form, ...p } });
