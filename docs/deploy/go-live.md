@@ -35,12 +35,15 @@ Each line needs the named person's say-so. Nothing is switched on by default.
 ## Analytics (only after the privacy notice is final)
 - [ ] Fill in the privacy notice details as guest Worker variables (`PRIVACY_CONTROLLER_EN/_AR`,
       `PRIVACY_EMAIL`, `PRIVACY_PROVIDERS_EN/_AR`); until then the notice shows placeholders.
-- [ ] Analytics service (`apps/analytics/wrangler.toml`, Worker `menu-analytics`): set its Hyperdrive
+Omar switched guest analytics on for production on 13 December 2026, before the lawyer's review.
+The config below is done; the first production deploy after it must use the Deploy workflow's
+`analytics` choice (it creates the queue and the analytics Worker and sets `INGEST_TOKEN`).
+- [x] Analytics service (`apps/analytics/wrangler.toml`, Worker `menu-analytics`): set its Hyperdrive
       id and `INGEST_TOKEN` (same value as the guest's), turn on its `0 * * * *` cron, deploy it.
       Its tables are created on first use by the service, not by `db:migrate`.
-- [ ] Create the `menu-analytics` queue and add the queue and `INGEST` bindings under
+- [x] Create the `menu-analytics` queue and add the queue and `INGEST` bindings under
       `[env.production]` in `apps/guest/wrangler.toml`.
-- [ ] Set `ANALYTICS = "on"` in `apps/guest/wrangler.toml` for production and redeploy the guest menu.
+- [x] Set `ANALYTICS = "on"` in `apps/guest/wrangler.toml` for production and redeploy the guest menu.
 - [ ] Check staff phones are excluded and the first day's figures appear the next morning.
 - [x] Uptime checks (Omar, 10 October 2026): every 30 minutes (5 kept the free database awake) from the API Worker's timer, results on
       the Running costs and reliability page, email to the super admins when a menu fails two checks
