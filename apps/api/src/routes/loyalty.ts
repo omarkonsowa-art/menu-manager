@@ -12,6 +12,7 @@ import { activeConfig, configHistory, loyaltySummary, saveConfig } from "../loya
 import { ADJUST_REASONS, adjustMember, cancelRedemption, confirmRedemption, createReward, fulfillRedemption, listRewards, redemptionByCode, rewardInput, settleWallet, updateReward, type AdjustReason } from "../loyalty-rewards";
 import { achievementInput, addStarterAchievements, createAchievement, listAchievements, updateAchievement } from "../loyalty-achievements";
 import { challengeInput, createChallenge, listChallenges, updateChallenge } from "../loyalty-challenges";
+import { simulateConfig } from "../loyalty-simulate";
 import type { Db } from "@menu/db";
 
 const { coreCustomers } = schema;
@@ -20,6 +21,7 @@ const { coreCustomers } = schema;
  * Crumb Loyalty for staff (needs the loyalty module switched on):
  *   GET /loyalty/config            loyalty.manage → { current, defaults, history }
  *   PUT /loyalty/config            loyalty.manage { enabled, config?, note? } → a new version
+ *   POST /loyalty/simulate         loyalty.manage { config, days? } → what the draft and the live settings give on real orders (nothing saved)
  *   GET /customers/:id/loyalty     customers.view → the guest's summary (same shape as the app's)
  *   GET/POST /loyalty/rewards, PUT /loyalty/rewards/:id               loyalty.manage → the marketplace
  *   GET /loyalty/redemptions/by-code/:code, POST /loyalty/redemptions/:id/{confirm,fulfill,cancel}
@@ -101,6 +103,19 @@ export function registerLoyaltyRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (!canAnywhere(p, capability)) throw new HTTPException(403, { message: `You don't have permission for this (${capability})` });
     return { p, orgId: await orgWithLoyalty(p.user.organizationId!) };
   };
+
+  app.post("/loyalty/simulate", async (c) => {
+    const { orgId } = await need(c, "loyalty.manage");
+    const b = await body(c);
+    const days = b.days === undefined ? 365 : b.days;
+    try {
+      return c.json(await simulateConfig(db, orgId, b.config, days as number));
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      if (status && status >= 400 && status < 500) throw new HTTPException(status as ContentfulStatusCode, { message: (err as Error).message });
+      throw err;
+    }
+  });
 
   app.get("/loyalty/rewards", async (c) => {
     const { orgId } = await need(c, "loyalty.manage");

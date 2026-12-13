@@ -8,6 +8,7 @@ import { LoyaltyBadges } from "./LoyaltyBadges";
 import { LoyaltyChallenges } from "./LoyaltyChallenges";
 import { LoyaltyDesk } from "./LoyaltyDesk";
 import { LoyaltyRewards } from "./LoyaltyRewards";
+import { LoyaltySimulator } from "./LoyaltySimulator";
 import { changedFields, configFrom, times, toForm, type FormProblem, type LoyaltyForm } from "./loyaltyModel";
 
 interface Version {
@@ -196,6 +197,8 @@ function LoyaltySettings() {
           })}
         </p>
       )}
+
+      <LoyaltySimulator config={example} problem={typeof config === "string" ? problem(config) : null} />
 
       <section className="card stack">
         <label>
