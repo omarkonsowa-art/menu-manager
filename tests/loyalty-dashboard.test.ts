@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, configProblems } from "@crumb/loyalty";
-import { badgeFrom, badgeToForm, changedFields, configFrom, emptyBadge, emptyReward, rewardEconomics, rewardFrom, rewardToForm, signed, toForm, type BadgeRow, type RewardRow } from "../apps/dashboard/src/pages/loyaltyModel";
+import { badgeFrom, badgeToForm, challengeFrom, challengeToForm, changedFields, emptyChallenge, configFrom, emptyBadge, emptyReward, rewardEconomics, rewardFrom, rewardToForm, signed, toForm, type BadgeRow, type ChallengeRow, type RewardRow } from "../apps/dashboard/src/pages/loyaltyModel";
 
 /** The Loyalty settings form: typed the way people read the rules, sent the way the API stores them. */
 describe("loyalty settings form", () => {
@@ -107,5 +107,24 @@ describe("badge form", () => {
     const row: BadgeRow = { id: "lac_1", name: { en: "Big", ar: "كبير" }, description: { en: "", ar: "" }, icon: "💎", rule: { kind: "spend", target: 1_250_050 }, xpReward: 500, secret: true, status: "published", startsAt: "2026-11-30T22:00:00.000Z", endsAt: null, sort: 0 };
     expect(badgeToForm(row)).toMatchObject({ kind: "spend", goal: "12500.5", xp: "500", secret: true, starts: "2026-12-01", ends: "" });
     expect(badgeFrom(badgeToForm(row))).toMatchObject({ rule: { kind: "spend", target: 1_250_050 }, secret: true, status: "published" });
+  });
+});
+
+describe("challenge form", () => {
+  const filled = { ...emptyChallenge(), nameEn: "Sweet tooth", nameAr: "بتحب الحلو", steps: [{ kind: "orders" as const, goal: "2", categoryId: "" }, { kind: "category" as const, goal: "1", categoryId: "cat_1" }], xp: "80", period: "week" as const };
+  it("reads steps, and refuses what doesn't read", () => {
+    expect(challengeFrom(filled, 10)).toMatchObject({ steps: [{ kind: "orders", target: 2 }, { kind: "category", target: 1, categoryId: "cat_1" }], period: "week", xpReward: 80, minLevel: 1, branchIds: [], sort: 10 });
+    expect(challengeFrom({ ...filled, nameEn: "" })).toBe("name");
+    expect(challengeFrom({ ...filled, steps: [] })).toBe("steps");
+    expect(challengeFrom({ ...filled, steps: [{ kind: "orders", goal: "0", categoryId: "" }] })).toBe("goal");
+    expect(challengeFrom({ ...filled, steps: [{ kind: "category", goal: "1", categoryId: "" }] })).toBe("section");
+    expect(challengeFrom({ ...filled, minLevel: "0" })).toBe("minLevel");
+    expect(challengeFrom({ ...filled, starts: "2027-01-10", ends: "2027-01-01" })).toBe("dates");
+  });
+  it("round-trips a saved challenge, spending in pounds", () => {
+    const row: ChallengeRow = { id: "lch_1", name: { en: "Big month", ar: "شهر تقيل" }, description: { en: "", ar: "" }, icon: "💰", steps: [{ kind: "spend", target: 150_000 }], branchIds: ["br_1"], period: "month", minLevel: 3, xpReward: 200, status: "published", startsAt: null, endsAt: "2026-12-31T22:00:00.000Z", sort: 0 };
+    const form = challengeToForm(row);
+    expect(form).toMatchObject({ steps: [{ kind: "spend", goal: "1500", categoryId: "" }], minLevel: "3", ends: "2027-01-01", branchIds: ["br_1"] });
+    expect(challengeFrom(form)).toMatchObject({ steps: [{ kind: "spend", target: 150_000 }], branchIds: ["br_1"], minLevel: 3, endsAt: "2027-01-01T00:00:00+02:00" });
   });
 });

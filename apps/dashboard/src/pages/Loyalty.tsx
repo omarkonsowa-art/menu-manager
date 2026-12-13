@@ -5,6 +5,7 @@ import { lang, t } from "../i18n";
 import { useSession } from "../session";
 import { dateTime, Loading, money, Notice, useAction, useLoad } from "../ui";
 import { LoyaltyBadges } from "./LoyaltyBadges";
+import { LoyaltyChallenges } from "./LoyaltyChallenges";
 import { LoyaltyDesk } from "./LoyaltyDesk";
 import { LoyaltyRewards } from "./LoyaltyRewards";
 import { changedFields, configFrom, times, toForm, type FormProblem, type LoyaltyForm } from "./loyaltyModel";
@@ -47,6 +48,7 @@ export function Loyalty() {
     { key: "settings", label: t("Settings"), show: can("loyalty.manage") },
     { key: "rewards", label: t("Rewards"), show: can("loyalty.manage") },
     { key: "badges", label: t("Badges"), show: can("loyalty.manage") },
+    { key: "challenges", label: t("Challenges"), show: can("loyalty.manage") },
     { key: "desk", label: t("Till and corrections"), show: can("loyalty.redeem") || (can("loyalty.adjust") && can("customers.view")) },
   ].filter((x) => x.show);
   const [tab, setTab] = useState(tabs[0]?.key ?? "settings");
@@ -70,6 +72,7 @@ export function Loyalty() {
       {tab === "settings" && can("loyalty.manage") && <LoyaltySettings />}
       {tab === "rewards" && <LoyaltyRewards />}
       {tab === "badges" && <LoyaltyBadges />}
+      {tab === "challenges" && <LoyaltyChallenges />}
       {tab === "desk" && <LoyaltyDesk />}
     </div>
   );
