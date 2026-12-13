@@ -28,6 +28,8 @@ export interface BoardAnswer {
   branch: { id: string; nameEn: string; nameAr: string };
   orders: BoardOrder[];
   truncated: boolean;
+  /** Busy mode now: online orders paused, extra preparation minutes. */
+  busy?: { pausedUntil: string | null; extraMinutes: number; extraUntil: string | null };
 }
 
 export type Column = "new" | "preparing" | "ready" | "done";
