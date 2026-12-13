@@ -29,7 +29,8 @@ export function Branches() {
   const [renaming, setRenaming] = useState<Branch | null>(null);
   const [locationOf, setLocationOf] = useState<Branch | null>(null);
   const [orderingOf, setOrderingOf] = useState<Branch | null>(null);
-  const [done, setDone] = useState<{ text: string; branchId?: string } | null>(null);
+  const [done, setDone] = useState<{ text: string; branchId?: string; pin?: boolean } | null>(null);
+  const pinNext = done?.pin ? brandBranches.find((b) => b.id === done.branchId) : undefined;
 
   return (
     <>
@@ -50,6 +51,14 @@ export function Branches() {
           {done.branchId && (
             <>
               {tx("{check} or {publish}.", { check: <Link to={`/branches/${done.branchId}/menu`}>{t("Check its dishes")}</Link>, publish: <Link to={`/branches/${done.branchId}/publish`}>{t("publish it")}</Link> })}
+            </>
+          )}
+          {pinNext && can("branch.manage") && (
+            <>
+              {" "}
+              <button type="button" className="ghost" onClick={() => setLocationOf(pinNext)}>
+                {t("Pin it on the map")}
+              </button>
             </>
           )}
         </Notice>
@@ -113,7 +122,7 @@ export function Branches() {
           onClose={() => setCloning(false)}
           onDone={async (text, branchId) => {
             setCloning(false);
-            setDone({ text, branchId });
+            setDone({ text, branchId, pin: true });
             await reload();
           }}
         />

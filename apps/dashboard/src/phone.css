@@ -69,7 +69,10 @@
   td > input[type="checkbox"], th > input[type="checkbox"] { width: 28px; height: 28px; }
 
   /* Dialogs and popovers use the whole width and stay inside the screen. */
-  .dialog-backdrop { padding: 12px 8px; align-items: flex-end; }
+  /* Sits at the bottom like a sheet; a dialog taller than the screen (the branch map) still scrolls to its top,
+     which align-items: flex-end would push out of reach. */
+  .dialog-backdrop { padding: 12px 8px; align-items: flex-start; }
+  .dialog-backdrop > .dialog { margin-top: auto; }
   .dialog, .dialog.wide { max-width: none; padding: 16px 14px; border-radius: 16px; }
   .popover-panel { max-width: calc(100vw - 20px); }
   .toast { inset-inline: 10px; bottom: max(12px, env(safe-area-inset-bottom)); max-width: none; }

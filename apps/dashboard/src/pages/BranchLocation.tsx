@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Branch } from "../api";
 import { Notice, useAction } from "../ui";
 import { lang, nm, t, tn } from "../i18n";
-import { PinMap, roundCoord as round, type LatLng } from "./PinMap";
+import { PinMap, roundCoord as round, searchOpenStreetMap, type LatLng } from "./PinMap";
 
 /** What GET /branches/:id/location answers. */
 interface BranchLocation {
@@ -11,7 +11,7 @@ interface BranchLocation {
   lng: number | null;
   /** Other branches pinned at the same site; moving the pin moves them too. */
   sharedWith: number;
-  /** Mapbox public token for drawing the pin, or null (then lat and lng are typed in). */
+  /** Mapbox public token for drawing the pin, or null (then the map is OpenStreetMap's). */
   mapKey: string | null;
 }
 
@@ -28,6 +28,8 @@ export function EditLocation({ branch, onClose, onDone }: { branch: Branch; onCl
   const load = useAction();
   const search = useAction();
   const save = useAction();
+  const [locating, setLocating] = useState(false);
+  const [hereError, setHereError] = useState<string | null>(null);
 
   useEffect(() => {
     load.run(async () => {
@@ -54,11 +56,36 @@ export function EditLocation({ branch, onClose, onDone }: { branch: Branch; onCl
   const find = async () => {
     setSearchNote(null);
     const asked = moves.current;
-    const r = await search.run(() => api<{ result: { lat: number; lng: number; address: string } | null }>("POST", `/branches/${branch.id}/location/search`, { address: address.trim(), language: lang() }));
+    const r = await search.run(async () =>
+      loc?.mapKey
+        ? api<{ result: { lat: number; lng: number; address: string } | null }>("POST", `/branches/${branch.id}/location/search`, { address: address.trim(), language: lang() })
+        : { result: await searchOpenStreetMap(address.trim(), lang()) },
+    );
     if (!r || moves.current !== asked) return;
     if (!r.result) return setSearchNote(t("No match for that address. Place the pin on the map yourself."));
     setPin({ lat: round(r.result.lat), lng: round(r.result.lng) });
     setSearchNote(t("Found {address}. Check the pin is on the branch's door and drag it if not.", { address: r.result.address }));
+  };
+
+  /** The device's own position: handy when standing at the branch with a phone. */
+  const here = () => {
+    setHereError(null);
+    if (!navigator.geolocation) return setHereError(t("This device can't share its location. Place the pin on the map yourself."));
+    setLocating(true);
+    const asked = moves.current;
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        setLocating(false);
+        if (moves.current !== asked) return;
+        setPin({ lat: round(p.coords.latitude), lng: round(p.coords.longitude) });
+        setSearchNote(t("Pinned where this device is. Check the pin is on the branch's door and drag it if not."));
+      },
+      () => {
+        setLocating(false);
+        setHereError(t("This device can't share its location. Place the pin on the map yourself."));
+      },
+      { enableHighAccuracy: true, timeout: 15000 },
+    );
   };
 
   const submit = async (e: FormEvent) => {
@@ -79,16 +106,21 @@ export function EditLocation({ branch, onClose, onDone }: { branch: Branch; onCl
               {t("Address")}
               <div style={{ display: "flex", gap: 8 }}>
                 <input value={address} maxLength={300} onChange={(e) => setAddress(e.target.value)} placeholder="14 Syria St, Roushdy, Alexandria" style={{ flex: 1 }} />
-                {loc.mapKey && (
-                  <button type="button" className="ghost" disabled={search.busy || !address.trim()} onClick={find}>
-                    {t("Find on map")}
-                  </button>
-                )}
+                <button type="button" className="ghost" disabled={search.busy || !address.trim()} onClick={find}>
+                  {t("Find on map")}
+                </button>
               </div>
             </label>
             <Notice kind="error">{search.error}</Notice>
             {searchNote && <p className="muted small">{searchNote}</p>}
-            {loc.mapKey && <PinMap token={loc.mapKey} pin={pin} onPin={setPin} label={t("Map: click to place the branch's pin")} />}
+            <p className="muted small">{t("Tap the map to drop the pin, then drag it onto the branch's door.")}</p>
+            <PinMap token={loc.mapKey} pin={pin} onPin={setPin} label={t("Map: click to place the branch's pin")} />
+            <div>
+              <button type="button" className="ghost" disabled={locating} onClick={here}>
+                {locating ? t("Finding this device…") : t("Use my current location")}
+              </button>
+            </div>
+            <Notice kind="error">{hereError}</Notice>
             <div className="grid-2">
               <label>
                 {t("Latitude")}
