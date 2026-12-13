@@ -10,6 +10,8 @@ import { LoyaltyCard } from "../src/LoyaltyCard";
 import { liveRedemptions, redeemKey, useMarketplace } from "../src/rewards";
 import { ordered, unseen, useAchievements } from "../src/achievements";
 import { BadgeRow } from "../src/Badges";
+import { orderedChallenges, unseenDone, useChallenges } from "../src/challenges";
+import { ChallengeRow } from "../src/Challenges";
 import { useSession } from "../src/session";
 import { Rise } from "../src/motion";
 import { colors, radius } from "../src/theme";
@@ -35,6 +37,11 @@ export default function RewardsScreen() {
   useEffect(() => {
     if (fresh) badges.markSeen(fresh.split(","));
   }, [fresh, badges.markSeen]);
+  const challenges = useChallenges();
+  const finished = unseenDone(challenges.list).map((c) => c.id).join(",");
+  useEffect(() => {
+    if (finished) challenges.markSeen(finished.split(","));
+  }, [finished, challenges.markSeen]);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const keys = useRef(new Map<string, string>());
@@ -105,6 +112,17 @@ export default function RewardsScreen() {
             {rewards.map((r) => (
               <RewardRow key={r.id} r={r} money={money} busy={busy === r.id} onUse={() => void take(r)} />
             ))}
+
+            {challenges.list.length > 0 && (
+              <>
+                <Heading style={styles.title}>{t.challenges}</Heading>
+                <View>
+                  {orderedChallenges(challenges.list).map((c) => (
+                    <ChallengeRow key={c.id} c={c} when={(d) => dayMonth(`${d}T12:00:00Z`)} />
+                  ))}
+                </View>
+              </>
+            )}
 
             {badges.list.length > 0 && (
               <>

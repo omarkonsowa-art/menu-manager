@@ -13,7 +13,10 @@ import { Body, Button, Strong } from "./ui";
  * The moment a badge unlocks, on Home: the newest one big, how much XP it gave, and how many more
  * are new. A box, because it is an alert (fewer cards, 11 Dec). "Nice" or "See badges" marks them seen.
  */
-export function NewBadge({ list, onDone }: { list: GuestAchievement[]; onDone: (ids: string[]) => void }) {
+type Celebrated = Pick<GuestAchievement, "id" | "name" | "description" | "icon" | "xpReward">;
+
+/** Also used for a finished challenge: pass its kicker, the "and N more" line and the link label. */
+export function NewBadge({ list, onDone, kicker, more, seeLabel }: { list: Celebrated[]; onDone: (ids: string[]) => void; kicker?: string; more?: (n: number) => string; seeLabel?: string }) {
   const { t, lang } = useI18n();
   const reduced = useReducedMotion();
   const pop = useRef(new Animated.Value(reduced ? 1 : 0.4)).current;
@@ -25,16 +28,16 @@ export function NewBadge({ list, onDone }: { list: GuestAchievement[]; onDone: (
   if (!first) return null;
   const ids = list.map((a) => a.id);
   return (
-    <View style={styles.box} accessibilityRole="alert" accessibilityLabel={`${t.newBadge}: ${first.name[lang] || first.name.en}`}>
+    <View style={styles.box} accessibilityRole="alert" accessibilityLabel={`${kicker ?? t.newBadge}: ${first.name[lang] || first.name.en}`}>
       <Animated.Text style={[styles.bigIcon, { transform: [{ scale: pop }] }]}>{first.icon}</Animated.Text>
-      <Body style={styles.kicker}>{t.newBadge}</Body>
+      <Body style={styles.kicker}>{kicker ?? t.newBadge}</Body>
       <Strong style={styles.name}>{first.name[lang] || first.name.en}</Strong>
       <Body style={styles.center}>{[first.description[lang] || first.description.en, first.xpReward > 0 ? t.plusXp(count(first.xpReward)) : null].filter(Boolean).join(" · ")}</Body>
-      {list.length > 1 && <Body style={[styles.center, styles.muted]}>{t.moreBadges(list.length - 1)}</Body>}
+      {list.length > 1 && <Body style={[styles.center, styles.muted]}>{(more ?? t.moreBadges)(list.length - 1)}</Body>}
       <View style={styles.actions}>
         <Button label={t.nice} kind="dark" onPress={() => onDone(ids)} style={styles.button} />
         <Button
-          label={t.seeBadges}
+          label={seeLabel ?? t.seeBadges}
           kind="plain"
           onPress={() => {
             onDone(ids);
