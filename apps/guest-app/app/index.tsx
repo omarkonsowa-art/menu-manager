@@ -48,7 +48,8 @@ export default function HomeScreen() {
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <Grain />
         <View style={styles.headRow}>
-          <Image source={LOGO} style={styles.logo} resizeMode="contain" accessibilityLabel="Mabroom" />
+          {/* Account on the leading side, logo on the trailing side: on iPhone the trailing end of the top strip belongs
+              to iOS's (hidden) navigation bar, which swallowed taps on a button there. */}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t.account}
@@ -58,6 +59,7 @@ export default function HomeScreen() {
           >
             <PersonIcon />
           </Pressable>
+          <Image source={LOGO} style={styles.logo} resizeMode="contain" accessibilityLabel="Mabroom" />
         </View>
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
