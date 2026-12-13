@@ -1854,3 +1854,14 @@ kbd { display: inline-block; min-inline-size: 1.4em; padding: 0 5px; font: 600 0
   .order-taken .print-area { border: 0; box-shadow: none; padding: 0; }
 }
 .order-taken .print-area p { margin: 0; }
+
+/* Branch location map (PinMap.tsx, OpenStreetMap): the pin sits on its point, with no Leaflet box around it. */
+.map-pin {
+  background: none;
+  border: 0;
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.35));
+}
+.pin-map {
+  border: 1px solid var(--line, rgb(0 0 0 / 0.12));
+  touch-action: none;
+}
