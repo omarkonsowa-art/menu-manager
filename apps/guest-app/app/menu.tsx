@@ -49,7 +49,7 @@ function Header() {
     <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
       <Grain />
       <View style={styles.headerRow}>
-        <Back light onPress={() => router.replace("/")} />
+        <Back light />
         <Image source={LOGO} style={styles.logo} resizeMode="contain" accessibilityLabel="Mabroom" />
       </View>
     </View>
