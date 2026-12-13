@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "Crumb Branch",
+    "slug": "crumb-branch",
+    "owner": "okonsowa",
+    "version": "0.1.0",
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#f3eee6",
+    "android": {
+      "package": "app.crumblabs.branch",
+      "edgeToEdgeEnabled": true
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.crumblabs.branch",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Crumb Branch prints kitchen tickets to the receipt printer on your branch's network."
+      }
+    },
+    "extra": {
+      "liveUrl": "https://admin.crumblabs.app",
+      "stagingUrl": "https://admin-test.crumblabs.app"
+    }
+  }
+}
