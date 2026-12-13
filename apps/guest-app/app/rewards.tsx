@@ -12,6 +12,7 @@ import { ordered, unseen, useAchievements } from "../src/achievements";
 import { BadgeRow } from "../src/Badges";
 import { orderedChallenges, unseenDone, useChallenges } from "../src/challenges";
 import { ChallengeRow } from "../src/Challenges";
+import { InboxRow } from "../src/InboxRow";
 import { useSession } from "../src/session";
 import { Rise } from "../src/motion";
 import { colors, radius } from "../src/theme";
@@ -90,6 +91,7 @@ export default function RewardsScreen() {
 
         {on && (
           <>
+            <InboxRow />
             <View style={styles.facts}>
               <Fact label={t.bestStreak} value={t.days(on.streak.longest)} />
               <Fact label={t.freezes} value={count(on.streak.freezesLeft)} />

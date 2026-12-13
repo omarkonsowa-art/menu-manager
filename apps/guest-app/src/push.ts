@@ -22,10 +22,12 @@ import { isFinal, type LiveProps } from "./live/props";
 export const native = Platform.OS === "ios" || Platform.OS === "android";
 const ORDER_TASK = "mabroom-order-push";
 
-/** Taps on a notification open the order. */
+/** Taps on a notification open the order, or the inbox for a rewards notice. */
 export function openFromNotifications(): () => void {
   if (!native) return () => undefined;
   const open = (data: unknown) => {
+    // Loyalty notices (loyalty-notify.ts) open the inbox.
+    if ((data as { type?: unknown } | null)?.type === "loyalty") return router.push("/inbox");
     const url = (data as { url?: unknown } | null)?.url;
     const number = typeof url === "string" ? decodeURIComponent(url.replace(/^mabroom:\/\/order\//, "")) : null;
     if (number && number !== url) router.push({ pathname: "/order/[number]", params: { number } });
@@ -35,22 +37,47 @@ export function openFromNotifications(): () => void {
   return () => sub.remove();
 }
 
-/** Asks once (after the guest has just ordered, when it makes sense) and gives the push address, or null. */
-async function expoToken(): Promise<string | null> {
-  if (!native || !Device.isDevice) return null;
+type PushAddress = { token: string } | { problem: "denied" | "unsupported" };
+
+/** Asks the phone for notifications (once; later calls just read the answer) and gives the push address. */
+async function pushAddress(): Promise<PushAddress> {
+  if (!native || !Device.isDevice) return { problem: "unsupported" };
   const projectId = (Constants.easConfig as { projectId?: string } | undefined)?.projectId ?? (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId;
   if (!projectId) {
     console.warn("No EAS project id (run eas init): push notifications are off in this build");
-    return null;
+    return { problem: "unsupported" };
   }
   let { status } = await Notifications.getPermissionsAsync();
   if (status !== "granted") status = (await Notifications.requestPermissionsAsync()).status;
-  if (status !== "granted") return null;
+  if (status !== "granted") return { problem: "denied" };
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("order-live", { name: "Order updates", importance: Notifications.AndroidImportance.DEFAULT });
+    await Notifications.setNotificationChannelAsync("rewards", { name: "Rewards", importance: Notifications.AndroidImportance.DEFAULT });
     await Notifications.registerTaskAsync(ORDER_TASK).catch(() => null);
   }
-  return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+  const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+  await AsyncStorage.setItem(PUSH_TOKEN_KEY, token);
+  return { token };
+}
+
+const PUSH_TOKEN_KEY = "mabroom.pushToken";
+/** This phone's push address, if it ever gave one (to forget it when the guest turns rewards pushes off). */
+export const savedPushToken = () => AsyncStorage.getItem(PUSH_TOKEN_KEY).catch(() => null);
+
+/** For rewards notifications: the push address and platform, or why there is none. Never throws. */
+export async function rewardsPushAddress(): Promise<({ token: string; platform: "ios" | "android" }) | { problem: "denied" | "unsupported" }> {
+  try {
+    const a = await pushAddress();
+    return "token" in a ? { token: a.token, platform: Platform.OS === "ios" ? "ios" : "android" } : a;
+  } catch (e) {
+    console.warn(`Asking for notifications failed: ${(e as Error).message}`);
+    return { problem: "unsupported" };
+  }
+}
+
+async function expoToken(): Promise<string | null> {
+  const a = await pushAddress();
+  return "token" in a ? a.token : null;
 }
 
 const register = (trackToken: string, body: Record<string, unknown>) =>

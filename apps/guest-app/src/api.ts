@@ -288,3 +288,36 @@ export interface GuestChallenge {
 
 export const fetchChallenges = (token: string) => sendJson<{ challenges: GuestChallenge[] }>("GET", accountUrl("/me/loyalty/challenges"), undefined, token);
 export const markChallengesSeen = (token: string, ids: string[]) => sendJson<{ ok: true }>("POST", accountUrl("/me/loyalty/challenges/seen"), { ids }, token);
+
+/* ----- notifications: mirrors guestNotices and noticePrefs in apps/api/src/loyalty-notify.ts ----- */
+
+export type NoticeKind = "tokens" | "level" | "rank" | "badge" | "challenge" | "expiring";
+export interface GuestNotice {
+  id: string;
+  kind: NoticeKind;
+  title: { en: string; ar: string };
+  body: { en: string; ar: string };
+  /** Where a tap goes (link), and what it's about. */
+  data: { kind?: NoticeKind; link?: string; ref?: string };
+  createdAt: string;
+  read: boolean;
+}
+export interface NoticePrefs {
+  /** Pushes on this account: only after the guest allowed them on a phone. */
+  push: boolean;
+  muted: NoticeKind[];
+  /** Minutes after midnight, Cairo time; equal means no quiet hours. */
+  quietStart: number;
+  quietEnd: number;
+}
+
+export const fetchNotices = (token: string) => sendJson<{ unread: number; notifications: GuestNotice[] }>("GET", accountUrl("/me/loyalty/notifications"), undefined, token);
+export const readNotices = (token: string, ids: string[] | "all") => sendJson<{ ok: true }>("POST", accountUrl("/me/loyalty/notifications/read"), ids === "all" ? { all: true } : { ids }, token);
+export const fetchNoticePrefs = (token: string) => sendJson<{ prefs: NoticePrefs }>("GET", accountUrl("/me/loyalty/notification-prefs"), undefined, token);
+export const saveNoticePrefs = (token: string, prefs: Partial<Omit<NoticePrefs, "push">> & { push?: false }, lang: "ar" | "en") =>
+  sendJson<{ prefs: NoticePrefs }>("PUT", accountUrl("/me/loyalty/notification-prefs"), { ...prefs, lang }, token);
+/** The guest allowed notifications on this phone: its push address, which is also their consent. */
+export const allowLoyaltyPush = (token: string, push: { token: string; platform: "ios" | "android"; lang: "ar" | "en" }) =>
+  sendJson<{ prefs: NoticePrefs }>("POST", accountUrl("/me/loyalty/push"), push, token);
+export const stopLoyaltyPush = (token: string, pushToken: string | null, lang: "ar" | "en") =>
+  sendJson<{ prefs: NoticePrefs }>("POST", accountUrl("/me/loyalty/push/off"), { token: pushToken, lang }, token);
