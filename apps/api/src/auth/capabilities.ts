@@ -76,6 +76,7 @@ export const CAPABILITIES = {
   "loyalty.adjust": "Correct a guest's tokens or XP, with a reason",
   // Orders (Crumb Core)
   "orders.take": "Take phone and WhatsApp orders, and change or cancel them",
+  "orders.prepare": "Receive the branch's incoming orders and mark them preparing, ready and handed over",
 } as const;
 
 export type Capability = keyof typeof CAPABILITIES;
@@ -116,7 +117,7 @@ export const STARTER_ROLES: StarterRole[] = [
       "availability.submit", "availability.publish",
       "promotion.edit", "branding.edit", "banner.edit",
       ...APPROVE_ALL, "publish", "menu.rollback", "qr.manage",
-      "analytics.view", "analytics.export", "audit.view",
+      "analytics.view", "analytics.export", "audit.view", "orders.prepare",
     ],
   },
   {
@@ -126,7 +127,7 @@ export const STARTER_ROLES: StarterRole[] = [
     capabilities: [
       "catalog.view", "branch.assign", "branch.price.edit", "menu.arrange",
       "availability.submit", "availability.publish", "approve.availability",
-      "publish", "analytics.view",
+      "publish", "analytics.view", "orders.prepare",
     ],
   },
   {
@@ -139,20 +140,20 @@ export const STARTER_ROLES: StarterRole[] = [
     key: "staff",
     name: "Staff",
     description: "Marks items sold out or back in stock during service.",
-    capabilities: ["availability.submit", "availability.publish"],
+    capabilities: ["availability.submit", "availability.publish", "orders.prepare"],
   },
   {
     key: "dispatcher",
     module: "dispatch",
     name: "Dispatcher",
     description: "Runs live delivery: takes phone and WhatsApp orders, assigns them, builds batches and handles standard exceptions.",
-    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "orders.take", "customers.view"],
+    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "orders.take", "orders.prepare", "customers.view"],
   },
   {
     key: "dispatch_supervisor",
     module: "dispatch",
     name: "Dispatch supervisor",
     description: "Dispatcher rights plus breaking batches, overriding warnings, booking couriers and managing drivers.",
-    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "dispatch.batch.break", "dispatch.warning.override", "dispatch.courier.book", "dispatch.fleet.multi_branch", "dispatch.drivers.manage", "orders.take", "customers.view"],
+    capabilities: ["dispatch.view", "dispatch.assign", "dispatch.batch", "dispatch.batch.break", "dispatch.warning.override", "dispatch.courier.book", "dispatch.fleet.multi_branch", "dispatch.drivers.manage", "orders.take", "orders.prepare", "customers.view"],
   },
 ];

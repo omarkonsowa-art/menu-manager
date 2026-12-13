@@ -279,7 +279,7 @@ describe("roles and permissions", () => {
     const staffToken = (await login("staff@local.test")).token!;
     const me = await client(api, staffToken)<{ capabilities: string[]; grants: { roleName: string }[] }>("GET", "/auth/me");
     expect(me.grants.map((g) => g.roleName)).toEqual(["Staff"]);
-    expect(me.capabilities).toEqual(["availability.submit", "availability.publish"]);
+    expect(me.capabilities).toEqual(["availability.submit", "availability.publish", "orders.prepare"]);
   });
 });
 

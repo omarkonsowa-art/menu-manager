@@ -1088,6 +1088,27 @@ export const coreOrderItems = core.table("order_items", {
 });
 
 /**
+ * How far the branch is with an order that has no Dispatch delivery task (pickup, or delivery while
+ * Dispatch is off): queued → preparing → ready → handed_off. Delivery orders keep this on their
+ * Dispatch task. A row appears on the first change; no row means queued. Until Crumb Kitchen exists.
+ */
+export const coreOrderPrep = core.table(
+  "order_prep",
+  {
+    orderId: text("order_id").primaryKey().references(() => coreOrders.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    branchId: text("branch_id").notNull().references(() => branches.id),
+    state: text("state", { enum: ["queued", "preparing", "ready", "handed_off", "cancelled"] }).notNull().default("queued"),
+    readyAt: timestamp("ready_at", { withTimezone: true }),
+    handedOffAt: timestamp("handed_off_at", { withTimezone: true }),
+    version: integer("version").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("order_prep_branch").on(t.branchId)],
+);
+
+/**
  * Order numbers staff read out and type into the POS: one sequence per organization and local day,
  * shared by every branch and by phone and WhatsApp orders, so a number is never reused within the
  * organization. Taken atomically (insert, or add one, returning the new number).
