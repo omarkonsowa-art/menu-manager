@@ -9,6 +9,7 @@ import { LoyaltyChallenges } from "./LoyaltyChallenges";
 import { LoyaltyDesk } from "./LoyaltyDesk";
 import { LoyaltyRewards } from "./LoyaltyRewards";
 import { LoyaltySimulator } from "./LoyaltySimulator";
+import { LoyaltyAnalytics } from "./LoyaltyAnalytics";
 import { changedFields, configFrom, times, toForm, type FormProblem, type LoyaltyForm } from "./loyaltyModel";
 
 interface Version {
@@ -47,6 +48,7 @@ export function Loyalty() {
   const { can } = useSession();
   const tabs = [
     { key: "settings", label: t("Settings"), show: can("loyalty.manage") },
+    { key: "analytics", label: t("Analytics"), show: can("loyalty.manage") },
     { key: "rewards", label: t("Rewards"), show: can("loyalty.manage") },
     { key: "badges", label: t("Badges"), show: can("loyalty.manage") },
     { key: "challenges", label: t("Challenges"), show: can("loyalty.manage") },
@@ -71,6 +73,7 @@ export function Loyalty() {
         </div>
       )}
       {tab === "settings" && can("loyalty.manage") && <LoyaltySettings />}
+      {tab === "analytics" && <LoyaltyAnalytics />}
       {tab === "rewards" && <LoyaltyRewards />}
       {tab === "badges" && <LoyaltyBadges />}
       {tab === "challenges" && <LoyaltyChallenges />}
