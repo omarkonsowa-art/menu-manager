@@ -5,8 +5,18 @@
  * (tests/branch-app-bridge.test.ts).
  */
 
-/** Runs in the page before it loads. */
-export const BRIDGE_JS = `(function () {
+/** What the device prints on by itself: SUNMI handhelds have a receipt printer built in. */
+export interface BuiltInPrinter {
+  /** Paper width in mm. */
+  paper: 58 | 80;
+}
+
+/**
+ * Runs in the page before it loads. Plain ES5: it must run even in an old WebView, to tell the app
+ * which version it is (the dashboard needs a recent one).
+ */
+export const bridgeJs = (builtIn: BuiltInPrinter | null) => `(function () {
+  if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify({ type: "hello", ua: navigator.userAgent }));
   if (window.crumbBranch) return;
   var next = 0, waiting = {};
   window.__crumbBranchReply = function (id, error) {
@@ -18,6 +28,7 @@ export const BRIDGE_JS = `(function () {
   window.crumbBranch = {
     version: 1,
     platform: "android",
+    builtIn: ${JSON.stringify(builtIn)},
     print: function (job) {
       return new Promise(function (resolve, reject) {
         var id = ++next;
@@ -56,16 +67,30 @@ export function allowedHost(host: unknown): host is string {
 
 const MAX_BYTES = 2 * 1024 * 1024;
 
-export interface PrintRequest {
-  id: number;
-  host: string;
-  port: number;
-  bytes: Uint8Array;
+export type PrintRequest = { id: number; bytes: Uint8Array } & ({ to: "network"; host: string; port: number } | { to: "builtin" });
+
+/** The Chrome version of the WebView, from its user agent; 0 when it can't tell. */
+export function chromeVersion(ua: unknown): number {
+  const m = typeof ua === "string" ? ua.match(/Chrome\/(\d+)\./) : null;
+  return m ? Number(m[1]) : 0;
+}
+
+/** The oldest WebView the dashboard runs in (its build targets browsers from early 2023 on). */
+export const MIN_CHROME = 111;
+
+/** The page's first message: which WebView it runs in. Null for any other message. */
+export function readHello(raw: string): { chrome: number } | null {
+  try {
+    const msg = JSON.parse(raw) as { type?: unknown; ua?: unknown };
+    return msg && msg.type === "hello" ? { chrome: chromeVersion(msg.ua) } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Reads a message from the page. Throws with a message staff can act on; `id` is kept for the answer. */
 export function readPrint(raw: string): PrintRequest {
-  let msg: { id?: unknown; type?: unknown; job?: { host?: unknown; port?: unknown; data?: unknown } };
+  let msg: { id?: unknown; type?: unknown; job?: { target?: unknown; host?: unknown; port?: unknown; data?: unknown } };
   try {
     msg = JSON.parse(raw);
   } catch {
@@ -74,13 +99,14 @@ export function readPrint(raw: string): PrintRequest {
   const id = typeof msg.id === "number" ? msg.id : null;
   const bad = (message: string) => Object.assign(new Error(message), { id });
   if (id === null || msg.type !== "print" || !msg.job || typeof msg.job !== "object") throw bad("Send a print job");
+  const builtin = msg.job.target === "builtin";
   const port = msg.job.port === undefined ? 9100 : msg.job.port;
-  if (!allowedHost(msg.job.host)) throw bad("The printer must be on this branch's network (an address like 192.168.1.50)");
-  if (typeof port !== "number" || !Number.isInteger(port) || port < 9100 || port > 9109) throw bad("The printer port must be 9100 to 9109");
+  if (!builtin && !allowedHost(msg.job.host)) throw bad("The printer must be on this branch's network (an address like 192.168.1.50)");
+  if (!builtin && (typeof port !== "number" || !Number.isInteger(port) || port < 9100 || port > 9109)) throw bad("The printer port must be 9100 to 9109");
   if (typeof msg.job.data !== "string" || !msg.job.data) throw bad("The print job is empty");
   const bin = atob(msg.job.data);
   if (!bin.length || bin.length > MAX_BYTES) throw bad("The print job is empty or too large");
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return { id, host: msg.job.host, port, bytes };
+  return builtin ? { id, to: "builtin", bytes } : { id, to: "network", host: msg.job.host as string, port: port as number, bytes };
 }

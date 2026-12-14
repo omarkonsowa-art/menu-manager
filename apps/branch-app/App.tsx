@@ -7,8 +7,39 @@ import { StatusBar } from "expo-status-bar";
 import { useKeepAwake } from "expo-keep-awake";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
-import { BRIDGE_JS, isOwn, readPrint, replyJs } from "./src/bridge";
+import { bridgeJs, isOwn, MIN_CHROME, readHello, readPrint, replyJs, type BuiltInPrinter } from "./src/bridge";
 import { writeTo } from "./src/printer";
+import { SunmiPrinter } from "./modules/crumb-sunmi-printer";
+
+/** Base64 for the built-in printer's service. */
+function toBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** SUNMI's printer service answers a moment after the app starts; wait for it this long before showing the page. */
+const BUILTIN_WAIT_MS = 2000;
+
+/** The built-in printer, once SUNMI's printer service has answered; null on devices without one. */
+function useBuiltInPrinter(): BuiltInPrinter | null | undefined {
+  const [found, setFound] = useState<BuiltInPrinter | null | undefined>(SunmiPrinter ? undefined : null);
+  useEffect(() => {
+    if (!SunmiPrinter) return;
+    const started = Date.now();
+    const id = setInterval(() => {
+      if (SunmiPrinter!.isAvailable()) {
+        clearInterval(id);
+        setFound({ paper: SunmiPrinter!.paperWidth() === 80 ? 80 : 58 });
+      } else if (Date.now() - started > BUILTIN_WAIT_MS) {
+        clearInterval(id);
+        setFound(null);
+      }
+    }, 200);
+    return () => clearInterval(id);
+  }, []);
+  return found;
+}
 
 const extra = (Constants.expoConfig?.extra ?? {}) as { liveUrl?: string; stagingUrl?: string };
 const LIVE = extra.liveUrl ?? "https://admin.crumblabs.app";
@@ -29,6 +60,8 @@ export default function App() {
   const web = useRef<WebViewHandle>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
+  const builtIn = useBuiltInPrinter();
+  const [chrome, setChrome] = useState(0);
 
   useEffect(() => {
     void AsyncStorage.getItem(URL_KEY).then((saved) => setUrl(saved === STAGING ? STAGING : LIVE));
@@ -43,10 +76,18 @@ export default function App() {
   const onMessage = useCallback(async (e: WebViewMessageEvent) => {
     const answer = (id: number | null, error: string | null) => id !== null && web.current?.injectJavaScript(replyJs(id, error));
     if (!isOwn(e.nativeEvent.url)) return;
+    const hello = readHello(e.nativeEvent.data);
+    if (hello) {
+      setChrome(hello.chrome);
+      return;
+    }
     try {
       const job = readPrint(e.nativeEvent.data);
       try {
-        await writeTo(job.host, job.port, job.bytes);
+        if (job.to === "builtin") {
+          if (!SunmiPrinter) throw new Error("This device has no built-in printer");
+          await SunmiPrinter.printRaw(toBase64(job.bytes));
+        } else await writeTo(job.host, job.port, job.bytes);
         answer(job.id, null);
       } catch (err) {
         answer(job.id, (err as Error).message);
@@ -60,13 +101,24 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar hidden />
       <SafeAreaView style={styles.fill} edges={["left", "right"]}>
-        {url ? (
+        {chrome > 0 && chrome < MIN_CHROME ? (
+          <View style={[styles.fill, styles.old]}>
+            <Text style={styles.title}>This device's web view is too old</Text>
+            <Text style={styles.oldText}>
+              Crumb needs Android System WebView {MIN_CHROME} or newer; this device has {chrome}. Update "Android System WebView" from the device's app store
+              (on SUNMI: the SUNMI App Store), then open Crumb Branch again.
+            </Text>
+            <Text style={styles.oldText} >
+              نظام العرض في هذا الجهاز قديم. حدّث "Android System WebView" من متجر تطبيقات الجهاز (في SUNMI: متجر SUNMI) ثم افتح Crumb Branch مرة أخرى.
+            </Text>
+          </View>
+        ) : url && builtIn !== undefined ? (
           <WebView
             key={url}
             ref={web}
             source={{ uri: url }}
             style={styles.fill}
-            injectedJavaScriptBeforeContentLoaded={BRIDGE_JS}
+            injectedJavaScriptBeforeContentLoaded={bridgeJs(builtIn)}
             onMessage={(e) => void onMessage(e)}
             mediaPlaybackRequiresUserAction={false}
             domStorageEnabled
@@ -89,6 +141,9 @@ export default function App() {
           <View style={styles.sheet}>
             <Text style={styles.title}>Crumb Branch</Text>
             <Text style={styles.muted}>{url === STAGING ? "Staging" : "Live"}</Text>
+            <Text style={styles.muted}>
+              {builtIn ? `Built-in printer, ${builtIn.paper} mm` : "No built-in printer"} · WebView {chrome || "?"}
+            </Text>
             <Choice label="Use live (admin.crumblabs.app)" onPress={() => use(LIVE)} />
             <Choice label="Use staging (admin-test)" onPress={() => use(STAGING)} />
             <Choice label="Reload" onPress={() => { setMenu(false); web.current?.reload(); }} />
@@ -116,5 +171,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 18, fontWeight: "700", color: "#211c18" },
   muted: { color: "#6a6057", marginBottom: 8 },
   choice: { paddingVertical: 14, paddingHorizontal: 12, borderRadius: 8, backgroundColor: "#e9e2d7" },
+  old: { padding: 24, gap: 16, justifyContent: "center" },
+  oldText: { fontSize: 16, lineHeight: 24, color: "#211c18" },
   choiceText: { fontSize: 16, color: "#211c18" },
 });
