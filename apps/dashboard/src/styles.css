@@ -1904,6 +1904,11 @@ kbd { display: inline-block; min-inline-size: 1.4em; padding: 0 5px; font: 600 0
 .board-go { flex: 1; min-height: 52px; font-size: 1.1rem; }
 .board-card-foot .ghost { min-height: 44px; }
 .board-print { display: none; }
+.board-pills { display: contents; }
+.board-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 6px 8px; background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; }
+.board-tab { min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 4px; border-radius: 8px; background: transparent; border: 1px solid transparent; font-weight: 600; color: var(--text-2); padding: 0 4px; }
+.board-tab.active { background: var(--pill); border-color: var(--line); color: var(--text); }
+.board-cols.board-cols-one { grid-template-columns: 1fr; padding: 8px; scroll-snap-type: none; }
 .board-reject { display: flex; flex-direction: column; gap: 8px; }
 .board-reject input { width: 100%; }
 .board-panel { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
@@ -1915,6 +1920,21 @@ kbd { display: inline-block; min-inline-size: 1.4em; padding: 0 5px; font: 600 0
 @media (max-width: 760px) {
   .board-cols { grid-template-columns: repeat(4, 82vw); scroll-snap-type: x mandatory; }
   .board-col { scroll-snap-align: start; }
+}
+@media (max-width: 600px) {
+  .board-bar { position: static; padding: 6px 8px; gap: 6px; }
+  .board-title { font-size: 0.95rem; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .board-bar .spacer { display: none; }
+  .board-pills { order: 10; flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; }
+  .board-pills:empty { display: none; }
+  .board-bar > .pill { order: 11; }
+  .board-more { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .board-clock { display: none; }
+  .board-alert { font-size: 1rem; padding: 10px 12px; }
+  .board-card { padding: 10px; }
+  .board-items { font-size: 1.15rem; }
+  .board-go { min-height: 56px; font-size: 1.15rem; }
+  .board-panel { padding: 10px; }
 }
 @media print {
   .board .no-print { display: none !important; }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { locale, t, tr } from "../i18n";
 import { Notice } from "../ui";
-import { crumbBranch, drawTicket, printerHostOk, toBase64, type PrinterSetting } from "./ticketPrint";
+import { crumbBranch, drawTicket, printerHostOk, sendTicket, type PrinterSetting, type TicketLine, type TicketTarget } from "./ticketPrint";
 
 /** Busy mode as the board answer carries it (apps/api/src/branch-busy.ts). */
 export interface BranchBusy {
@@ -84,7 +84,7 @@ export function BusyPanel({ branchId, busy, onChanged, onClose }: { branchId: st
 }
 
 /** Where this device's tickets go, when the board runs inside the Crumb Branch app. */
-export function PrinterPanel({ printer, onSave, onClose }: { printer: PrinterSetting | null; onSave: (p: PrinterSetting | null) => void; onClose: () => void }) {
+export function PrinterPanel({ printer, builtIn, onSave, onClose }: { printer: PrinterSetting | null; builtIn: { paper: 58 | 80 } | null; onSave: (p: PrinterSetting | null) => void; onClose: () => void }) {
   const [host, setHost] = useState(printer?.host ?? "");
   const [port, setPort] = useState(String(printer?.port ?? 9100));
   const [paper, setPaper] = useState<PrinterSetting["paper"]>(printer?.paper ?? 80);
@@ -101,31 +101,34 @@ export function PrinterPanel({ printer, onSave, onClose }: { printer: PrinterSet
     }
     return { host: host.trim(), port: p, paper };
   };
-  const test = async () => {
-    const s = read();
+  const test = async (to: TicketTarget) => {
     const app = crumbBranch();
-    if (!s || !app) return;
+    if (!app) return;
     setNote(null);
     try {
-      const bytes = drawTicket(
-        [
-          { text: "Crumb", size: 44, bold: true, ltr: true },
-          { text: t("Test ticket"), size: 30 },
-          { text: "", size: 0, rule: true },
-          { text: t("If you can read this, the printer is ready."), size: 26 },
-          { text: "١٢٣ 123", size: 26 },
-        ],
-        s.paper,
-        document.documentElement.dir === "rtl",
-      );
-      await app.print({ host: s.host, port: s.port, data: toBase64(bytes) });
+      await sendTicket(app, to, drawTicket(TEST_TICKET(), to.paper, document.documentElement.dir === "rtl"));
       setNote({ kind: "ok", text: t("Sent to the printer.") });
     } catch (e) {
       setNote({ kind: "error", text: t("The ticket didn't print: {reason}", { reason: tr(e instanceof Error ? e.message : String(e)) }) });
     }
   };
+  const testNetwork = () => {
+    const s = read();
+    if (s) void test({ kind: "network", host: s.host, port: s.port, paper: s.paper });
+  };
   return (
     <section className="board-panel no-print" aria-label={t("Printer")}>
+      {builtIn && (
+        <>
+          <p>{printer ? t("This device has its own printer. Tickets go to the network printer below while one is set.") : t("Tickets print on this device's own printer.")}</p>
+          <div className="board-panel-row">
+            <button className="ghost" onClick={() => void test({ kind: "builtin", paper: builtIn.paper })}>
+              {t("Print a test here")}
+            </button>
+          </div>
+          <strong>{t("Or use a printer on the network")}</strong>
+        </>
+      )}
       <div className="board-panel-row">
         <label className="board-field">
           {t("Printer address")}
@@ -158,7 +161,7 @@ export function PrinterPanel({ printer, onSave, onClose }: { printer: PrinterSet
         >
           {t("Save")}
         </button>
-        <button className="ghost" onClick={() => void test()}>
+        <button className="ghost" onClick={testNetwork}>
           {t("Print a test")}
         </button>
         {printer && (
@@ -173,3 +176,12 @@ export function PrinterPanel({ printer, onSave, onClose }: { printer: PrinterSet
     </section>
   );
 }
+
+/** A short ticket to check the printer, with Arabic so joined letters show. */
+const TEST_TICKET = (): TicketLine[] => [
+  { text: "Crumb", size: 44, bold: true, ltr: true },
+  { text: t("Test ticket"), size: 30 },
+  { text: "", size: 0, rule: true },
+  { text: t("If you can read this, the printer is ready."), size: 26 },
+  { text: "١٢٣ 123", size: 26 },
+];
