@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.crumblabs'
+version = '0.1.0'
+
+android {
+  namespace "app.crumblabs.sunmiprinter"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}
+
+dependencies {
+  // SUNMI's client for the built-in printer service (Maven Central).
+  implementation 'com.sunmi:printerlibrary:1.0.24'
+}
