@@ -10,7 +10,7 @@ import { checkoutReward, confirmRedemption } from "./loyalty-rewards";
 import { programForBrand } from "./loyalty-programs";
 import { issueTrackingLink } from "./dispatch-track";
 import { newId } from "./ids";
-import type { PaymentsConfig } from "./payments";
+import { PAY_METHODS, type PayMethod, type PaymentsConfig } from "./payments";
 import type { MenuStore } from "./store";
 
 const { qrCodes, branches, brands, organizations, coreSettings, coreOrders, coreCustomers, corePayments, dispatchDeliveryTasks } = schema;
@@ -105,6 +105,8 @@ export interface GuestOrder {
   redemptionId?: string | null;
   /** cash (on delivery or at pickup, the default) or online (card, wallet or Apple Pay before the order goes in). */
   payment?: "cash" | "online";
+  /** How the guest pays online, from the quote's payMethods (card when left out). */
+  method?: PayMethod;
   /** Where the guest comes back after paying online: the web menu (default) or the app (mabroom://payment). */
   returnTo?: "web" | "app";
 }
@@ -131,6 +133,8 @@ export interface GuestQuote {
   rewardMessage?: string;
   /** true when the guest may pay online here (a payment provider is set up); left out when cash only. */
   payOnline?: boolean;
+  /** The ways to pay online, in the order to list them (card, apple_pay, valu, wallet). */
+  payMethods?: PayMethod[];
 }
 
 /** Orders one phone may place in RECENT_MINUTES before it has to wait (bots, double taps, pranks). */
@@ -312,6 +316,7 @@ export interface GuestCheckout {
 }
 
 const NO_ONLINE = "Online payment isn't available here. Choose cash";
+const NO_METHOD = "This way to pay isn't available here. Choose another";
 
 /**
  * Starts paying online for a guest's order: prices it like placeGuestOrder, keeps it with the payment
@@ -319,6 +324,8 @@ const NO_ONLINE = "Online payment isn't available here. Choose cash";
  */
 export async function startGuestPayment(db: Db, store: MenuStore, quoter: DeliveryQuoter, payments: PaymentsConfig | undefined, guestBaseUrl: string, b: GuestOrder, now = new Date(), who: GuestLookup = nobody): Promise<GuestCheckout> {
   if (!payments) throw fail(400, NO_ONLINE);
+  const method: PayMethod = b.method ?? "card";
+  if (!PAY_METHODS.includes(method) || !payments.provider.methods.includes(method)) throw fail(400, NO_METHOD);
   const { branch, taken, redemptionId, guest, programId, p, key } = await prepareGuestOrder(db, store, quoter, b, now, who);
   taken.paymentType = "online";
   // The reward is checked now and taken for good once paid (its hold is long enough for a checkout).
@@ -338,6 +345,7 @@ export async function startGuestPayment(db: Db, store: MenuStore, quoter: Delive
   try {
     const checkout = await payments.provider.createCheckout({
       paymentId: id,
+      method,
       amount: total,
       currency: "EGP",
       customer: { name: taken.customer.name ?? "Guest", phone: taken.customer.phone },
@@ -477,6 +485,7 @@ const AR: Record<string, string> = {
   "You've just placed several orders. Please wait a few minutes, or call the restaurant.": "لقد أرسلت عدة طلبات للتو. انتظر بضع دقائق أو اتصل بالمطعم.",
   [SIGN_IN_FOR_REWARD]: "سجّل الدخول لاستخدام المكافأة",
   [NO_ONLINE]: "الدفع أونلاين غير متاح هنا. اختر الدفع كاش",
+  [NO_METHOD]: "طريقة الدفع هذه غير متاحة هنا. اختر طريقة أخرى",
   "There's nothing to pay online for this order. Choose cash": "لا يوجد مبلغ للدفع أونلاين لهذا الطلب. اختر الدفع كاش",
   "Online payment isn't available right now. Choose cash or try again": "الدفع أونلاين غير متاح الآن. اختر الدفع كاش أو حاول مرة أخرى",
   "Payment not found": "لم نجد هذا الدفع",

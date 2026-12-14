@@ -50,7 +50,7 @@ export function registerPublicOrderRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const b = await guestBody(c);
     const quote = await service(b.lang, () => quoteGuestOrder(db, store, quoter, b, new Date(), guestOf(c)));
     // payOnline only when it's offered, so older checkouts see the same answer as before.
-    return c.json(deps.payments ? { ...quote, payOnline: true } : quote);
+    return c.json(deps.payments ? { ...quote, payOnline: true, payMethods: deps.payments.provider.methods } : quote);
   });
 
   app.post("/public/orders", async (c) => {

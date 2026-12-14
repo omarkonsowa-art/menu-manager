@@ -7,16 +7,25 @@
  * thing that marks a payment paid. The guest's return to the menu only reads the result.
  *
  * Providers:
- *  - paymob: Paymob Egypt (Intention API + Unified Checkout, HMAC-SHA512 callbacks). Secrets, set with
+ *  - paymob: Paymob Egypt (Intention API, HMAC-SHA512 callbacks). Secrets, set with
  *    `wrangler secret put`: PAYMOB_SECRET_KEY, PAYMOB_PUBLIC_KEY, PAYMOB_HMAC_SECRET, and
- *    PAYMOB_INTEGRATION_IDS (comma-separated: card, wallet, Apple Pay). Paymob's test-mode keys and
- *    integration ids work the same way and charge nothing.
+ *    PAYMOB_INTEGRATION_IDS: the account's integration id for each way to pay the guest may pick,
+ *    as method:id pairs, e.g. "card:123,apple_pay:456,valu:789,wallet:321" (a bare id means card).
+ *    Only the methods listed are offered. Paymob's test-mode keys and ids work the same way, free.
  *  - test: a page of our own with Pay and Decline buttons. Free, staging only (PAYMENTS_TEST_MODE=on,
  *    never on a production address).
  * Neither configured: online payment is off and guests pay cash as before.
  */
 
+/** The ways to pay online a guest can pick in our checkout. */
+export const PAY_METHODS = ["card", "apple_pay", "valu", "wallet"] as const;
+export type PayMethod = (typeof PAY_METHODS)[number];
+/** Paid in our own checkout with the provider's embedded fields; the others go through its page. */
+export const EMBEDDED_METHODS: readonly PayMethod[] = ["card", "apple_pay"];
+
 export interface CheckoutRequest {
+  /** What the guest picked; the provider offers only that. */
+  method: PayMethod;
   /** Our payment id: sent as the provider's merchant reference, so callbacks find the payment even without providerRef. */
   paymentId: string;
   /** Minor units (piastres). */
@@ -58,6 +67,8 @@ export interface PaymentEvent {
 
 export interface PaymentProvider {
   readonly name: string;
+  /** The ways to pay this provider is set up for, in the order the checkout lists them. */
+  readonly methods: readonly PayMethod[];
   createCheckout(req: CheckoutRequest): Promise<Checkout>;
   /** The callback's event, or null when its signature doesn't check out (never trust it then). */
   verifyCallback(request: Request): Promise<PaymentEvent | null>;
@@ -77,6 +88,8 @@ const fail = (status: number, message: string) => Object.assign(new Error(messag
 export function testProvider(apiBaseUrl: string): PaymentProvider {
   return {
     name: "test",
+    // Every method, so staging can try the whole list; the test page stands in for each.
+    methods: PAY_METHODS,
     async createCheckout(req) {
       return { providerRef: req.paymentId, checkoutUrl: `${apiBaseUrl.replace(/\/$/, "")}/api/public/payments/test/${encodeURIComponent(req.paymentId)}` };
     },
@@ -93,7 +106,8 @@ export interface PaymobConfig {
   secretKey: string;
   publicKey: string;
   hmacSecret: string;
-  integrationIds: number[];
+  /** The integration ids behind each way to pay. */
+  integrations: Partial<Record<PayMethod, number[]>>;
   /** Defaults to Paymob Egypt. */
   baseUrl?: string;
   fetch?: typeof fetch;
@@ -158,12 +172,15 @@ export function paymobProvider(cfg: PaymobConfig): PaymentProvider {
   const doFetch = cfg.fetch ?? fetch;
   return {
     name: "paymob",
+    methods: PAY_METHODS.filter((m) => cfg.integrations[m]?.length),
     async createCheckout(req) {
+      const ids = cfg.integrations[req.method];
+      if (!ids?.length) throw fail(400, "This way to pay isn't available here. Choose another");
       const [first, ...rest] = req.customer.name.trim().split(/\s+/);
       const body = {
         amount: req.amount,
         currency: req.currency,
-        payment_methods: cfg.integrationIds,
+        payment_methods: ids,
         items: req.items.map((i) => ({ name: i.name.slice(0, 50), amount: i.amount, quantity: i.quantity })),
         // Paymob asks for these; a food order has no email or postal address, so NA stands in.
         billing_data: { first_name: first || "Guest", last_name: rest.join(" ") || "NA", phone_number: req.customer.phone, email: "NA", country: "EG", city: "NA", street: "NA", building: "NA", floor: "NA", apartment: "NA" },
@@ -180,7 +197,7 @@ export function paymobProvider(cfg: PaymobConfig): PaymentProvider {
       return {
         providerRef: String(json.intention_order_id ?? json.id ?? req.paymentId),
         checkoutUrl: `${base}/unifiedcheckout/?publicKey=${encodeURIComponent(cfg.publicKey)}&clientSecret=${encodeURIComponent(json.client_secret)}`,
-        embed: { provider: "paymob", publicKey: cfg.publicKey, clientSecret: json.client_secret },
+        ...(EMBEDDED_METHODS.includes(req.method) ? { embed: { provider: "paymob", publicKey: cfg.publicKey, clientSecret: json.client_secret } } : {}),
       };
     },
     async verifyCallback(request) {
@@ -223,12 +240,22 @@ export interface PaymentsEnv {
  * apiBaseUrl is the dashboard's address, which forwards /api/* to this Worker.
  */
 export function paymentsFromEnv(env: PaymentsEnv, apiBaseUrl: string, testMode: boolean): PaymentsConfig | undefined {
-  const ids = (env.PAYMOB_INTEGRATION_IDS ?? "")
-    .split(",")
-    .map((s) => Number(s.trim()))
-    .filter((n) => Number.isInteger(n) && n > 0);
-  if (env.PAYMOB_SECRET_KEY && env.PAYMOB_PUBLIC_KEY && env.PAYMOB_HMAC_SECRET && ids.length) {
-    return { apiBaseUrl, provider: paymobProvider({ secretKey: env.PAYMOB_SECRET_KEY, publicKey: env.PAYMOB_PUBLIC_KEY, hmacSecret: env.PAYMOB_HMAC_SECRET, integrationIds: ids, baseUrl: env.PAYMOB_BASE_URL }) };
+  const integrations = parseIntegrations(env.PAYMOB_INTEGRATION_IDS ?? "");
+  if (env.PAYMOB_SECRET_KEY && env.PAYMOB_PUBLIC_KEY && env.PAYMOB_HMAC_SECRET && Object.keys(integrations).length) {
+    return { apiBaseUrl, provider: paymobProvider({ secretKey: env.PAYMOB_SECRET_KEY, publicKey: env.PAYMOB_PUBLIC_KEY, hmacSecret: env.PAYMOB_HMAC_SECRET, integrations, baseUrl: env.PAYMOB_BASE_URL }) };
   }
   return testMode ? { apiBaseUrl, provider: testProvider(apiBaseUrl) } : undefined;
+}
+
+/** "card:123,apple_pay:456,789" → { card: [123, 789], apple_pay: [456] }. Unknown methods are dropped. */
+export function parseIntegrations(text: string): Partial<Record<PayMethod, number[]>> {
+  const out: Partial<Record<PayMethod, number[]>> = {};
+  for (const part of text.split(",")) {
+    const [a, b] = part.includes(":") ? part.split(":") : ["card", part];
+    const method = a!.trim() as PayMethod;
+    const id = Number(b?.trim());
+    if (!PAY_METHODS.includes(method) || !Number.isInteger(id) || id <= 0) continue;
+    (out[method] ??= []).push(id);
+  }
+  return out;
 }
