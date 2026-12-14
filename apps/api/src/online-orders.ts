@@ -2,6 +2,7 @@ import { and, count, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Actor } from "@crumb/core";
 import { schema, type Db } from "@menu/db";
 import { phoneKey } from "./orders";
+import { manualAccept } from "./branch-prep";
 import { assertTakingOrders } from "./branch-busy";
 import { branchHasZones, quoteDelivery } from "./dispatch-zones";
 import { priced, recordOrder, totalOf, type TakenOrder, type TakenResult } from "./order-entry";
@@ -250,11 +251,13 @@ export async function placeGuestOrder(db: Db, store: MenuStore, quoter: Delivery
       .where(and(eq(coreOrders.organizationId, branch.organizationId), eq(coreOrders.source, "crumb_online"), eq(coreCustomers.phoneKey, key), gt(coreOrders.placedAt, new Date(now.getTime() - RECENT_MINUTES * 60_000))));
     if ((recent?.n ?? 0) >= RECENT_LIMIT) throw fail(429, "You've just placed several orders. Please wait a few minutes, or call the restaurant.");
     const t = tx as unknown as Db;
-    if (!redemptionId) return recordOrder(t, branch.organizationId, taken, p, actor, now);
+    // A branch that accepts online orders by hand gets them waiting (pending) until someone does.
+    const state = (await manualAccept(t, branch.organizationId, branch.branchId)) ? "pending" : "accepted";
+    if (!redemptionId) return recordOrder(t, branch.organizationId, taken, p, actor, now, state);
     // Checked under the guest's loyalty lock, so the same reward can't pay for two orders.
     const { discount } = await checkoutReward(t, programId!, guest!.customerId, redemptionId, p.subtotal, now, { lock: true });
     p.discount = discount;
-    const placed = await recordOrder(t, branch.organizationId, taken, p, actor, now);
+    const placed = await recordOrder(t, branch.organizationId, taken, p, actor, now, state);
     await confirmRedemption(t, programId!, redemptionId, { orderId: placed.orderId, customerId: guest!.customerId }, now, actor);
     return placed;
   });

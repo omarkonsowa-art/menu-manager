@@ -99,7 +99,8 @@ export interface Order {
   /** The order's id in the source system, so re-imports update rather than duplicate. */
   externalRef: string | null;
   channel: OrderChannel;
-  commercialState: "accepted" | "cancelled" | "completed";
+  /** pending: waiting for the branch to accept it (branches that accept online orders by hand). */
+  commercialState: "pending" | "accepted" | "cancelled" | "completed";
   customerId: string | null;
   addressId: string | null;
   /** Minor units (piastres for EGP), like every price in Crumb. */

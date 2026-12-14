@@ -16,7 +16,7 @@ export interface OrderInput {
   externalRef: string;
   branchId: string;
   channel: OrderChannel;
-  state: "accepted" | "cancelled" | "completed";
+  state: "pending" | "accepted" | "cancelled" | "completed";
   placedAt: string;
   /** When the customer wants it, for an order placed ahead. Leave out for as soon as possible. */
   scheduledFor?: string | null;

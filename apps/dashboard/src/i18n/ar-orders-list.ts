@@ -3,6 +3,7 @@ import type { Dictionary } from "./phrase";
 /** The staff orders list in the Dispatcher Console (DispatchOrders.tsx, ordersList.ts). */
 export const ORDERS_LIST: Dictionary = {
   "Open|orders": "مفتوحة",
+  "Waiting to be accepted": "في انتظار القبول",
   "Delivered": "تم التوصيل",
   "Delivery failed": "تعذّر التوصيل",
   "Online|order-source": "أونلاين",

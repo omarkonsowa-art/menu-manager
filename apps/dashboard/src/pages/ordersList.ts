@@ -10,7 +10,7 @@ export interface ListedOrder {
   number: string;
   source: string;
   channel: "delivery" | "pickup" | "dine_in" | string;
-  state: "accepted" | "cancelled" | "completed";
+  state: "pending" | "accepted" | "cancelled" | "completed";
   total: number;
   paymentType: string | null;
   placedAt: string;
@@ -39,6 +39,7 @@ export const today = (now = new Date()) => `${now.getFullYear()}-${String(now.ge
 /** Where an order is, in a few words staff know: the delivery's step, or the order's own state. */
 export function progress(o: ListedOrder): string {
   if (o.state === "cancelled") return "Cancelled";
+  if (o.state === "pending") return "Waiting to be accepted";
   const d = o.delivery?.deliveryState;
   if (d) return DELIVERY_PROGRESS[d] ?? d;
   if (o.state === "completed") return "Completed";
@@ -69,7 +70,7 @@ export const SOURCE_LABEL: Record<string, string> = { phone: "Phone|order-source
 export type OrderFilter = "all" | "open" | "delivery" | "cancelled";
 
 /** Open: not cancelled and not finished (delivered, or completed without a delivery). */
-export const isOpen = (o: ListedOrder) => o.state === "accepted" && !["delivered", "failed", "cancelled"].includes(o.delivery?.deliveryState ?? "");
+export const isOpen = (o: ListedOrder) => (o.state === "accepted" || o.state === "pending") && !["delivered", "failed", "cancelled"].includes(o.delivery?.deliveryState ?? "");
 
 /** The orders a filter and a search keep: number, customer name, phone digits or address. */
 export function filterOrders(orders: ListedOrder[], filter: OrderFilter, search: string): ListedOrder[] {

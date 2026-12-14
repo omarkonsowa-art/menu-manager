@@ -3,7 +3,28 @@ import { KITCHEN, TransitionError, transition, type KitchenState } from "@crumb/
 import { schema, type Db } from "@menu/db";
 import { kitchenAction } from "./dispatch";
 
-const { coreOrders, coreOrderItems, coreOrderPrep, coreCustomers, coreAddresses, dispatchDeliveryTasks, branches } = schema;
+const { coreOrders, coreOrderItems, coreOrderPrep, coreCustomers, coreAddresses, coreSettings, dispatchDeliveryTasks, branches } = schema;
+
+/**
+ * Core branch setting: online orders wait for the branch to accept them (true), or are accepted as
+ * they come in (off, the default). Staff orders are always accepted: staff took them.
+ */
+export const MANUAL_ACCEPT_SETTING = "orders.accept_manual";
+
+export async function manualAccept(db: Db, organizationId: string, branchId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ value: coreSettings.value })
+    .from(coreSettings)
+    .where(and(eq(coreSettings.organizationId, organizationId), eq(coreSettings.key, MANUAL_ACCEPT_SETTING), eq(coreSettings.level, "branch"), eq(coreSettings.scopeId, branchId)));
+  return row?.value === true;
+}
+
+export async function setManualAccept(db: Db, organizationId: string, branchId: string, manual: boolean, actorId: string): Promise<void> {
+  await db
+    .insert(coreSettings)
+    .values({ organizationId, key: MANUAL_ACCEPT_SETTING, level: "branch", scopeId: branchId, value: manual, updatedBy: actorId })
+    .onConflictDoUpdate({ target: [coreSettings.key, coreSettings.level, coreSettings.scopeId], set: { value: manual, updatedBy: actorId, updatedAt: new Date() } });
+}
 
 const fail = (status: 400 | 404 | 409, message: string) => Object.assign(new Error(message), { status });
 
@@ -28,7 +49,7 @@ export interface BoardOrder {
   number: string;
   source: string;
   channel: string;
-  /** Commercial state (Core): accepted, cancelled or completed. */
+  /** Commercial state (Core): pending (waiting for the branch to accept), accepted, cancelled or completed. */
   state: string;
   placedAt: string;
   scheduledFor: string | null;
@@ -45,7 +66,7 @@ export interface BoardOrder {
 }
 
 /** A branch's orders of the last service hours (and ones scheduled from then on), newest first, with their lines. */
-export async function branchBoard(db: Db, organizationId: string, branchId: string, now = new Date()): Promise<{ branch: { id: string; nameEn: string; nameAr: string }; orders: BoardOrder[]; truncated: boolean }> {
+export async function branchBoard(db: Db, organizationId: string, branchId: string, now = new Date()): Promise<{ branch: { id: string; nameEn: string; nameAr: string }; manualAccept: boolean; orders: BoardOrder[]; truncated: boolean }> {
   const [branch] = await db.select({ id: branches.id, nameEn: branches.nameEn, nameAr: branches.nameAr }).from(branches).where(eq(branches.id, branchId));
   if (!branch) throw fail(404, "Branch not found");
   const since = new Date(now.getTime() - BOARD_HOURS * 3_600_000);
@@ -76,6 +97,7 @@ export async function branchBoard(db: Db, organizationId: string, branchId: stri
   const prepOf = new Map(preps.map((p) => [p.orderId, p]));
   return {
     branch,
+    manualAccept: await manualAccept(db, organizationId, branchId),
     orders: kept.map(({ order: o, customerName, area }) => {
       const task = taskOf.get(o.id);
       const prep = prepOf.get(o.id);
@@ -110,6 +132,12 @@ function branchState(commercialState: string, stored: KitchenState | undefined):
   return stored ?? "queued";
 }
 
+/** The order's branch and its Dispatch task, for the permission check and live updates around a change. */
+export async function orderTask(db: Db, orderId: string): Promise<string | null> {
+  const [task] = await db.select({ id: dispatchDeliveryTasks.id }).from(dispatchDeliveryTasks).where(eq(dispatchDeliveryTasks.orderId, orderId));
+  return task?.id ?? null;
+}
+
 /** The order's branch, for the permission check before a change. */
 export async function orderBranchId(db: Db, organizationId: string, orderId: string): Promise<string> {
   const [o] = await db.select({ branchId: coreOrders.branchId }).from(coreOrders).where(and(eq(coreOrders.id, orderId), eq(coreOrders.organizationId, organizationId)));
@@ -126,6 +154,7 @@ export async function orderBranchId(db: Db, organizationId: string, orderId: str
 export async function prepAction(db: Db, organizationId: string, orderId: string, action: PrepAction, expectedVersion: number): Promise<{ version: number; taskId: string | null }> {
   const [o] = await db.select().from(coreOrders).where(and(eq(coreOrders.id, orderId), eq(coreOrders.organizationId, organizationId)));
   if (!o) throw fail(404, "Order not found");
+  if (o.commercialState === "pending") throw fail(409, "Accept the order first");
   const [task] = await db.select({ id: dispatchDeliveryTasks.id }).from(dispatchDeliveryTasks).where(eq(dispatchDeliveryTasks.orderId, orderId));
   if (task) {
     if (action === "HAND_OFF") throw fail(409, "The driver takes this order over when they pick it up");

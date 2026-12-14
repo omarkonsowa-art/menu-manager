@@ -272,6 +272,13 @@ async function taskOf(tx: Tx, organizationId: string, taskId: string) {
   return t;
 }
 
+/** Online orders still waiting for the branch to accept them (manual accept) aren't the drivers' yet. */
+async function assertAccepted(tx: Tx, orderIds: string[]) {
+  if (!orderIds.length) return;
+  const [waiting] = await tx.select({ ref: coreOrders.externalRef }).from(coreOrders).where(and(inArray(coreOrders.id, orderIds), eq(coreOrders.commercialState, "pending")));
+  if (waiting) throw fail(409, `Order ${waiting.ref} is waiting for the branch to accept it`);
+}
+
 /** Saves a task change only if nobody changed the task since the caller read it. */
 async function saveTask(tx: Tx, taskId: string, expectedVersion: number, set: Partial<typeof dispatchDeliveryTasks.$inferInsert>) {
   const done = await tx
@@ -326,6 +333,7 @@ export async function createRun(db: Db, organizationId: string, input: { driverI
     if (tasks.reduce((n, t) => n + t.capacityUnits, 0) > driver.capacityUnits) throw fail(409, "These orders are more than the driver can carry");
     await assertInternalFleet(tx as Tx, organizationId, tasks.map((t) => t.branchId));
     await guardProtection(tx as Tx, organizationId, driver, tasks.map((t) => t.branchId), input.overrideProtection);
+    await assertAccepted(tx as Tx, tasks.map((t) => t.orderId));
 
     const runId = newId("run");
     await tx.insert(dispatchRuns).values({ id: runId, organizationId, driverId: driver.id, createdBy: actor.id });
@@ -482,7 +490,8 @@ export async function openTasks(db: Db, organizationId: string, branchId: string
     .select({ task: dispatchDeliveryTasks, order: { id: coreOrders.id, externalRef: coreOrders.externalRef, source: coreOrders.source, total: coreOrders.total, placedAt: coreOrders.placedAt, scheduledFor: coreOrders.scheduledFor, addressId: coreOrders.addressId } })
     .from(dispatchDeliveryTasks)
     .innerJoin(coreOrders, eq(coreOrders.id, dispatchDeliveryTasks.orderId))
-    .where(and(eq(dispatchDeliveryTasks.organizationId, organizationId), eq(dispatchDeliveryTasks.branchId, branchId), inArray(dispatchDeliveryTasks.deliveryState, ["planning", "assigned", "at_pickup", "picked_up", "at_customer"])))
+    // An online order waiting for the branch to accept it joins the queue once accepted.
+    .where(and(eq(dispatchDeliveryTasks.organizationId, organizationId), eq(dispatchDeliveryTasks.branchId, branchId), inArray(dispatchDeliveryTasks.deliveryState, ["planning", "assigned", "at_pickup", "picked_up", "at_customer"]), ne(coreOrders.commercialState, "pending")))
     .orderBy(asc(coreOrders.placedAt));
   return rows.map((r) => {
     const t = r.task;
@@ -537,6 +546,7 @@ async function placeTask(tx: Tx, organizationId: string, run: typeof dispatchRun
   if (carried.reduce((n, r) => n + r.task.capacityUnits, 0) + task.capacityUnits > driver.capacityUnits) throw fail(409, "That's more than the driver can carry");
   await assertInternalFleet(tx, organizationId, [task.branchId]);
   await guardProtection(tx, organizationId, driver, [task.branchId], overrideProtection);
+  await assertAccepted(tx, [task.orderId]);
 
   const stops = await tx.select().from(dispatchStops).where(eq(dispatchStops.runId, run.id)).orderBy(asc(dispatchStops.sequence));
   const order = stops.map((s) => s.id);
