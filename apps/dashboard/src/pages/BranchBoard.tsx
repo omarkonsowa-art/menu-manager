@@ -7,8 +7,8 @@ import { lang, LangSwitch, locale, nm, t, tr } from "../i18n";
 import { Loading, Notice, useLoad, useStored } from "../ui";
 import { createChime } from "./dispatchAlert";
 import { BusyPanel, BusyPills, PrinterPanel } from "./BoardControls";
-import { crumbBranch, drawTicket, toBase64, type PrinterSetting, type TicketLine } from "./ticketPrint";
-import { arrange, arrivals, canSkipToReady, isPending, printsOnArrival, COLUMN_LABEL, COLUMNS, isLate, isLater, minutesWaiting, nextAction, SOURCE_LABEL, stillCalling, waitingFor, type BoardAnswer, type BoardOrder, type PrepAction } from "./branchBoard";
+import { crumbBranch, drawTicket, sendTicket, ticketTarget, type PrinterSetting, type TicketLine } from "./ticketPrint";
+import { arrange, arrivals, canSkipToReady, isPending, printsOnArrival, COLUMN_LABEL, COLUMNS, isLate, isLater, minutesWaiting, nextAction, SOURCE_LABEL, stillCalling, waitingFor, type BoardAnswer, type BoardOrder, type Column, type PrepAction } from "./branchBoard";
 
 /** How often the screen asks for new orders while it's showing. */
 const POLL_MS = 8_000;
@@ -17,6 +17,20 @@ const REPEAT_MS = 20_000;
 
 const clock = (iso: string | Date) => new Date(iso).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
 const optionList = (options: string[]) => options.join(lang() === "ar" ? "، " : ", ");
+
+/** A phone-sized screen (a SUNMI handheld held upright): one column at a time, picked with tabs. */
+const NARROW = "(max-width: 600px)";
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => typeof matchMedia === "function" && matchMedia(NARROW).matches);
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const q = matchMedia(NARROW);
+    const on = () => setNarrow(q.matches);
+    q.addEventListener("change", on);
+    return () => q.removeEventListener("change", on);
+  }, []);
+  return narrow;
+}
 
 /** Keeps a tablet's screen on while the board is open. Some browsers only allow it after a tap. */
 function useScreenOn() {
@@ -69,8 +83,10 @@ export function BranchBoard() {
   const [calling, setCalling] = useState<Set<string>>(() => new Set());
   const [printing, setPrinting] = useState<BoardOrder[]>([]);
   const [printer, setPrinter] = useStored<PrinterSetting | null>("crumb-board:printer", null);
-  const [panel, setPanel] = useState<"busy" | "printer" | null>(null);
+  const [panel, setPanel] = useState<"busy" | "printer" | "more" | null>(null);
   const [app] = useState(crumbBranch);
+  const narrow = useNarrow();
+  const [shown, setShown] = useState<Column>("new");
   const seen = useRef<{ branchId: string; ids: Set<string> } | null>(null);
   useScreenOn();
 
@@ -97,6 +113,7 @@ export function BranchBoard() {
     if (!known) setCalling(new Set());
     if (!fresh.length) return;
     setCalling((prev) => new Set([...prev, ...fresh.map((o) => o.id)]));
+    setShown("new");
     if (!muted) setSoundLocked(!chime.play() && chime.supported);
     const print = fresh.filter(printsOnArrival);
     if (autoPrint && print.length) setPrinting((prev) => [...prev, ...print]);
@@ -128,14 +145,14 @@ export function BranchBoard() {
   // they go through the browser's print dialog once they're on the page.
   useEffect(() => {
     if (!printing.length) return;
-    if (app && printer) {
+    const to = ticketTarget(app, printer);
+    if (app && to) {
       const jobs = printing;
       setPrinting([]);
       void (async () => {
         for (const o of jobs) {
           try {
-            const bytes = drawTicket(ticketLines(o), printer.paper, lang() === "ar");
-            await app.print({ host: printer.host, port: printer.port, data: toBase64(bytes) });
+            await sendTicket(app, to, drawTicket(ticketLines(o), to.paper, lang() === "ar"));
           } catch (e) {
             setFailed(t("Ticket {ref} didn't print: {reason}", { ref: o.number, reason: tr(e instanceof Error ? e.message : String(e)) }));
           }
@@ -226,6 +243,28 @@ export function BranchBoard() {
     );
   if (!data) return <main className="page"><Loading /></main>;
 
+  // The bar's controls; on a handheld they fold into Settings so the orders get the screen.
+  const settings = (
+    <>
+      <button className={panel === "busy" ? "primary small-button" : "ghost small-button"} onClick={() => setPanel(panel === "busy" ? null : "busy")}>
+        {t("Busy?")}
+      </button>
+      {app && (
+        <button className={printer || app.builtIn ? "ghost small-button" : "primary small-button"} onClick={() => setPanel(panel === "printer" ? null : "printer")}>
+          {printer || app.builtIn ? t("Printer") : t("Set up the printer")}
+        </button>
+      )}
+      <label className="check board-toggle" title={t("When on, online orders wait here until someone taps Accept. When off, they're accepted as they come in.")}>
+        <input type="checkbox" checked={!!data.manualAccept} disabled={savingMode} onChange={(e) => void setManual(e.target.checked)} />
+        {t("Accept online orders by hand")}
+      </label>
+      <label className="check board-toggle">
+        <input type="checkbox" checked={autoPrint} onChange={(e) => setAutoPrint(e.target.checked)} />
+        {t("Print new orders")}
+      </label>
+    </>
+  );
+
   return (
     <div className="board">
       <header className="board-bar no-print">
@@ -238,23 +277,16 @@ export function BranchBoard() {
         <span className="board-clock num-inline">{clock(now)}</span>
         <span className="spacer" />
         {error && <span className="pill warn">{t("Can't reach Crumb. Trying again…")}</span>}
-        <BusyPills busy={data.busy} />
-        <button className={panel === "busy" ? "primary small-button" : "ghost small-button"} onClick={() => setPanel(panel === "busy" ? null : "busy")}>
-          {t("Busy?")}
-        </button>
-        {app && (
-          <button className={printer ? "ghost small-button" : "primary small-button"} onClick={() => setPanel(panel === "printer" ? null : "printer")}>
-            {printer ? t("Printer") : t("Set up the printer")}
+        <span className="board-pills">
+          <BusyPills busy={data.busy} />
+        </span>
+        {narrow ? (
+          <button className={panel === "more" ? "primary small-button" : "ghost small-button"} aria-expanded={panel === "more"} onClick={() => setPanel(panel === "more" ? null : "more")}>
+            {t("Settings")}
           </button>
+        ) : (
+          settings
         )}
-        <label className="check board-toggle" title={t("When on, online orders wait here until someone taps Accept. When off, they're accepted as they come in.")}>
-          <input type="checkbox" checked={!!data.manualAccept} disabled={savingMode} onChange={(e) => void setManual(e.target.checked)} />
-          {t("Accept online orders by hand")}
-        </label>
-        <label className="check board-toggle">
-          <input type="checkbox" checked={autoPrint} onChange={(e) => setAutoPrint(e.target.checked)} />
-          {t("Print new orders")}
-        </label>
         {muted || soundLocked ? (
           <button className="primary small-button" onClick={() => void turnSoundOn()}>
             {t("Turn sound on")}
@@ -264,11 +296,17 @@ export function BranchBoard() {
             {t("Sound on")}
           </button>
         )}
-        <LangSwitch />
+        {!narrow && <LangSwitch />}
       </header>
+      {narrow && panel === "more" && (
+        <section className="board-panel board-more no-print" aria-label={t("Settings")}>
+          {settings}
+          <LangSwitch />
+        </section>
+      )}
 
       {panel === "busy" && <BusyPanel branchId={branchId} busy={data.busy} onChanged={() => void refetch()} onClose={() => setPanel(null)} />}
-      {panel === "printer" && <PrinterPanel printer={printer} onSave={setPrinter} onClose={() => setPanel(null)} />}
+      {panel === "printer" && <PrinterPanel printer={printer} builtIn={app?.builtIn ?? null} onSave={setPrinter} onClose={() => setPanel(null)} />}
 
       {ringing && (
         <div className="board-alert no-print" role="alert">
@@ -285,10 +323,19 @@ export function BranchBoard() {
       )}
       {data.truncated && <p className="muted small no-print">{t("Showing the latest 200 orders.")}</p>}
 
-      <div className="board-cols no-print">
-        {COLUMNS.map((c) => (
+      {narrow && (
+        <nav className="board-tabs no-print" aria-label={t("Incoming orders")}>
+          {COLUMNS.map((c) => (
+            <button key={c} className={c === shown ? "board-tab active" : "board-tab"} aria-pressed={c === shown} onClick={() => setShown(c)}>
+              {t(COLUMN_LABEL[c])} <span className="board-count num-inline">{columns[c].length}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+      <div className={narrow ? "board-cols board-cols-one no-print" : "board-cols no-print"}>
+        {COLUMNS.filter((c) => !narrow || c === shown).map((c) => (
           <section key={c} className={`board-col board-col-${c}`} aria-label={t(COLUMN_LABEL[c])}>
-            <h2 className="board-col-title">
+            <h2 className={narrow ? "board-col-title sr-only" : "board-col-title"}>
               {t(COLUMN_LABEL[c])} <span className="board-count num-inline">{columns[c].length}</span>
             </h2>
             {columns[c].length === 0 && <p className="muted small">{t(c === "new" ? "No new orders." : "Nothing here.")}</p>}

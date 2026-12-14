@@ -55,4 +55,8 @@ export const BOARD: Dictionary = {
   "Keep it": "لا، اتركه",
   "Accept": "قبول",
   "Reject": "رفض",
+  "This device has its own printer. Tickets go to the network printer below while one is set.": "هذا الجهاز به طابعة خاصة. تُطبع التذاكر على طابعة الشبكة بالأسفل طالما هي مضبوطة.",
+  "Tickets print on this device's own printer.": "تُطبع التذاكر على طابعة هذا الجهاز.",
+  "Print a test here": "اطبع تجربة هنا",
+  "Or use a printer on the network": "أو استخدم طابعة على الشبكة",
 };

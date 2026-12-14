@@ -11,7 +11,25 @@
 export interface CrumbBranch {
   version: number;
   platform: string;
-  print(job: { host: string; port?: number; data: string }): Promise<void>;
+  /** A receipt printer built into the device (SUNMI handhelds), or null/absent. */
+  builtIn?: { paper: 58 | 80 } | null;
+  print(job: { host: string; port?: number; data: string } | { target: "builtin"; data: string }): Promise<void>;
+}
+
+/** Where tickets go: the printer set on this device, else the device's own built-in printer, else nowhere (print dialog). */
+export type TicketTarget = { kind: "network"; host: string; port: number; paper: PrinterSetting["paper"] } | { kind: "builtin"; paper: PrinterSetting["paper"] };
+
+export function ticketTarget(app: CrumbBranch | null, printer: PrinterSetting | null): TicketTarget | null {
+  if (!app) return null;
+  if (printer) return { kind: "network", host: printer.host, port: printer.port, paper: printer.paper };
+  if (app.builtIn) return { kind: "builtin", paper: app.builtIn.paper === 80 ? 80 : 58 };
+  return null;
+}
+
+/** Sends a drawn ticket to its target. */
+export function sendTicket(app: CrumbBranch, to: TicketTarget, bytes: Uint8Array): Promise<void> {
+  const data = toBase64(bytes);
+  return to.kind === "builtin" ? app.print({ target: "builtin", data }) : app.print({ host: to.host, port: to.port, data });
 }
 
 /** The Crumb Branch app around this page, or null in a plain browser (tickets then go through the print dialog). */

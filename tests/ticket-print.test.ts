@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { printerHostOk, rasterEscPos, toBase64, wrap } from "../apps/dashboard/src/pages/ticketPrint";
+import { printerHostOk, rasterEscPos, sendTicket, ticketTarget, toBase64, wrap, type CrumbBranch } from "../apps/dashboard/src/pages/ticketPrint";
 
 /** Kitchen tickets for the Crumb Branch app: a picture in ESC/POS, so Arabic prints right. */
 describe("ticket printing", () => {
@@ -41,5 +41,19 @@ describe("ticket printing", () => {
 
   it("base64s the bytes for the app", () => {
     expect(toBase64(Uint8Array.from([0x1b, 0x40]))).toBe("G0A=");
+  });
+
+  it("prints on a SUNMI handheld's own printer unless a network printer is set", async () => {
+    const jobs: unknown[] = [];
+    const app: CrumbBranch = { version: 1, platform: "android", builtIn: { paper: 58 }, print: async (j) => void jobs.push(j) };
+    const plain: CrumbBranch = { ...app, builtIn: null };
+    const lan = { host: "192.168.1.50", port: 9100, paper: 80 as const };
+    expect(ticketTarget(null, lan)).toBeNull();
+    expect(ticketTarget(plain, null)).toBeNull();
+    expect(ticketTarget(app, null)).toEqual({ kind: "builtin", paper: 58 });
+    expect(ticketTarget(app, lan)).toEqual({ kind: "network", ...lan });
+    await sendTicket(app, { kind: "builtin", paper: 58 }, Uint8Array.from([0x1b, 0x40]));
+    await sendTicket(app, { kind: "network", ...lan }, Uint8Array.from([0x1b, 0x40]));
+    expect(jobs).toEqual([{ target: "builtin", data: "G0A=" }, { host: "192.168.1.50", port: 9100, data: "G0A=" }]);
   });
 });
