@@ -38,7 +38,7 @@ beforeAll(async () => {
     intentions.push({ url, body: JSON.parse(String(init.body)), auth: new Headers(init.headers).get("authorization") });
     return Response.json({ id: "pi_test_1", client_secret: `egy_csk_test_${intentions.length}`, intention_order_id: 900000 + intentions.length }, { status: 201 });
   }) as unknown as typeof fetch;
-  paymobApi = createApi({ ...base, payments: { apiBaseUrl: "http://app.local", provider: paymobProvider({ secretKey: "sk_test", publicKey: "egy_pk_test", hmacSecret: HMAC, integrations: { card: [111], apple_pay: [222], valu: [333] }, fetch: fakeFetch }) } });
+  paymobApi = createApi({ ...base, payments: { apiBaseUrl: "http://app.local", provider: paymobProvider({ secretKey: "sk_test", publicKey: "egy_pk_test", hmacSecret: HMAC, integrations: { card: [111], apple_pay: [222], wallet: [333] }, fetch: fakeFetch }) } });
   const accounts = await seedAccounts(cashApi, dbHandle.db, mailer);
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
   await accounts.owner("PUT", `/orders/online/${seed.branchA.id}`, { on: true });
@@ -69,8 +69,8 @@ describe("Paying online with the test checkout", () => {
   });
 
   it("is offered only when a provider is set up", async () => {
-    expect(await guest<{ payOnline: boolean; payMethods: string[] }>("POST", "/public/orders/quote", order())).toMatchObject({ payOnline: true, payMethods: ["card", "apple_pay", "valu", "wallet"] });
-    expect((await client(paymobApi)<{ payMethods: string[] }>("POST", "/public/orders/quote", order())).payMethods).toEqual(["card", "apple_pay", "valu"]);
+    expect(await guest<{ payOnline: boolean; payMethods: string[] }>("POST", "/public/orders/quote", order())).toMatchObject({ payOnline: true, payMethods: ["card", "apple_pay", "wallet"] });
+    expect((await client(paymobApi)<{ payMethods: string[] }>("POST", "/public/orders/quote", order())).payMethods).toEqual(["card", "apple_pay", "wallet"]);
     expect((await client(cashApi)<{ payOnline?: boolean }>("POST", "/public/orders/quote", order())).payOnline).toBeUndefined();
     expect(await status(client(cashApi)("POST", "/public/orders", order()))).toBe(400);
   });
@@ -188,14 +188,14 @@ describe("Paying online with Paymob", () => {
     expect(c.embed).toEqual({ provider: "paymob", publicKey: "egy_pk_test", clientSecret: `egy_csk_test_${intentions.length}` });
   });
 
-  it("offers only the way the guest picked, embedded for card and Apple Pay, on Paymob's page for valU", async () => {
+  it("offers only the way the guest picked, embedded for card and Apple Pay, on Paymob's page for wallets", async () => {
     await guest<Checkout>("POST", "/public/orders", order({ method: "apple_pay" }));
     expect(intentions.at(-1)!.body.payment_methods).toEqual([222]);
-    const valu = await guest<Checkout>("POST", "/public/orders", order({ method: "valu" }));
+    const wallet = await guest<Checkout>("POST", "/public/orders", order({ method: "wallet" }));
     expect(intentions.at(-1)!.body.payment_methods).toEqual([333]);
-    expect(valu.embed).toBeUndefined();
-    expect(valu.checkoutUrl).toContain("/unifiedcheckout/");
-    expect(await status(guest("POST", "/public/orders", order({ method: "wallet" })))).toBe(400);
+    expect(wallet.embed).toBeUndefined();
+    expect(wallet.checkoutUrl).toContain("/unifiedcheckout/");
+    expect(await status(guest("POST", "/public/orders", order({ method: "valu" })))).toBe(400);
     expect(await status(guest("POST", "/public/orders", order({ method: "bitcoin" })))).toBe(400);
   });
 
@@ -232,10 +232,10 @@ describe("Paying online with Paymob", () => {
   });
 
   it("is on only once every Paymob secret is set, and the test page only on staging", () => {
-    const full = { PAYMOB_SECRET_KEY: "s", PAYMOB_PUBLIC_KEY: "p", PAYMOB_HMAC_SECRET: "h", PAYMOB_INTEGRATION_IDS: "card:1, apple_pay:2,valu:3, 4, cash:9" };
+    const full = { PAYMOB_SECRET_KEY: "s", PAYMOB_PUBLIC_KEY: "p", PAYMOB_HMAC_SECRET: "h", PAYMOB_INTEGRATION_IDS: "card:1, apple_pay:2,wallet:3, 4, valu:9" };
     expect(paymentsFromEnv(full, "https://admin.x", false)?.provider.name).toBe("paymob");
-    expect(paymentsFromEnv(full, "https://admin.x", false)?.provider.methods).toEqual(["card", "apple_pay", "valu"]);
-    expect(parseIntegrations(full.PAYMOB_INTEGRATION_IDS)).toEqual({ card: [1, 4], apple_pay: [2], valu: [3] });
+    expect(paymentsFromEnv(full, "https://admin.x", false)?.provider.methods).toEqual(["card", "apple_pay", "wallet"]);
+    expect(parseIntegrations(full.PAYMOB_INTEGRATION_IDS)).toEqual({ card: [1, 4], apple_pay: [2], wallet: [3] });
     expect(paymentsFromEnv({ ...full, PAYMOB_INTEGRATION_IDS: "" }, "https://admin.x", false)).toBeUndefined();
     expect(paymentsFromEnv({}, "https://admin.x", true)?.provider.name).toBe("test");
   });

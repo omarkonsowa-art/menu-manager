@@ -10,7 +10,7 @@
  *  - paymob: Paymob Egypt (Intention API, HMAC-SHA512 callbacks). Secrets, set with
  *    `wrangler secret put`: PAYMOB_SECRET_KEY, PAYMOB_PUBLIC_KEY, PAYMOB_HMAC_SECRET, and
  *    PAYMOB_INTEGRATION_IDS: the account's integration id for each way to pay the guest may pick,
- *    as method:id pairs, e.g. "card:123,apple_pay:456,valu:789,wallet:321" (a bare id means card).
+ *    as method:id pairs, e.g. "card:123,apple_pay:456,wallet:321" (a bare id means card).
  *    Only the methods listed are offered. Paymob's test-mode keys and ids work the same way, free.
  *  - test: a page of our own with Pay and Decline buttons. Free, staging only (PAYMENTS_TEST_MODE=on,
  *    never on a production address).
@@ -18,7 +18,7 @@
  */
 
 /** The ways to pay online a guest can pick in our checkout. */
-export const PAY_METHODS = ["card", "apple_pay", "valu", "wallet"] as const;
+export const PAY_METHODS = ["card", "apple_pay", "wallet"] as const;
 export type PayMethod = (typeof PAY_METHODS)[number];
 /** Paid in our own checkout with the provider's embedded fields; the others go through its page. */
 export const EMBEDDED_METHODS: readonly PayMethod[] = ["card", "apple_pay"];

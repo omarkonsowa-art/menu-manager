@@ -133,7 +133,7 @@ export interface GuestQuote {
   rewardMessage?: string;
   /** true when the guest may pay online here (a payment provider is set up); left out when cash only. */
   payOnline?: boolean;
-  /** The ways to pay online, in the order to list them (card, apple_pay, valu, wallet). */
+  /** The ways to pay online, in the order to list them (card, apple_pay, wallet). */
   payMethods?: PayMethod[];
 }
 
