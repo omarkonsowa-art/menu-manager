@@ -7,9 +7,9 @@ import { useReady } from "../src/store";
 import { colors, radius } from "../src/theme";
 import { Body, Button } from "../src/ui";
 
-/** After ordering: the number to quote on the phone, how to pay, and the way to follow it live. */
+/** After ordering: the number to quote on the phone, how to pay (or that it's paid), and the way to follow it live. */
 export default function DoneScreen() {
-  const { number, total, channel } = useLocalSearchParams<{ number: string; total: string; channel: string }>();
+  const { number, total, channel, paid } = useLocalSearchParams<{ number: string; total: string; channel: string; paid?: string }>();
   const store = useReady();
   const { t, lang, font, rtl } = useI18n();
   const insets = useSafeAreaInsets();
@@ -23,7 +23,7 @@ export default function DoneScreen() {
         <Text style={[styles.number, { fontFamily: font.heading }]} selectable>{number}</Text>
       </View>
       <View style={styles.info}>
-        <Body style={styles.center}>{channel === "pickup" ? t.paidPickup(amount) : t.paidCash(amount)}</Body>
+        <Body style={styles.center}>{paid === "1" ? t.paidOnline(amount) : channel === "pickup" ? t.paidPickup(amount) : t.paidCash(amount)}</Body>
         <Body style={[styles.center, styles.muted]}>{t.willCall}</Body>
       </View>
       <View style={styles.button}>
