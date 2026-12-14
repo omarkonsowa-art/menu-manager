@@ -65,8 +65,10 @@ export interface GuestOrderBody {
   notes?: string | null;
   /** A discount reward the signed-in guest is holding, spent on this order. */
   redemptionId?: string | null;
-  /** online: the guest pays on the provider's page first, and the order goes in once paid. */
+  /** online: the guest pays first (card, Apple Pay or wallet), and the order goes in once paid. */
   payment?: "cash" | "online";
+  /** How the guest pays online, one of the quote's payMethods. */
+  method?: PayMethod;
   /** Where the payment page sends the guest back: mabroom://payment for the app. */
   returnTo?: "app" | "web";
 }
@@ -84,7 +86,11 @@ export interface Quote {
   rewardMessage?: string;
   /** The branch takes online payment (card, wallet, Apple Pay). Older servers leave it out. */
   payOnline?: boolean;
+  /** The ways to pay online that are set up, in the order to list them. */
+  payMethods?: PayMethod[];
 }
+
+export type PayMethod = "card" | "apple_pay" | "wallet";
 
 /** POST /order with payment online: nothing is ordered until the guest pays on checkoutUrl. */
 export interface PaymentStarted {
@@ -131,7 +137,7 @@ async function post<T>(path: string, body: unknown, token?: string | null): Prom
 /** Through the guest worker, like the web checkout: it checks the branch takes orders and limits each connection. */
 export const quoteOrder = (token: string, body: GuestOrderBody, session?: string | null) => post<Quote>(`/m/${encodeURIComponent(token)}/order/quote`, body, session);
 export const placeOrder = (token: string, body: GuestOrderBody, session?: string | null) => post<Placed>(`/m/${encodeURIComponent(token)}/order`, body, session);
-export const startPayment = (token: string, body: GuestOrderBody, session?: string | null) => post<PaymentStarted>(`/m/${encodeURIComponent(token)}/order`, { ...body, payment: "online", returnTo: "app" }, session);
+export const startPayment = (token: string, body: GuestOrderBody, method: PayMethod, session?: string | null) => post<PaymentStarted>(`/m/${encodeURIComponent(token)}/order`, { ...body, payment: "online", method, returnTo: "app" }, session);
 export const fetchPayment = (id: string, lang: "ar" | "en") => getJson<PaymentState>(`${config.apiBaseUrl}/public/payments/${encodeURIComponent(id)}?lang=${lang}`);
 
 /* ----- live tracking: GET /api/track/:token, mirrors TrackingView in apps/api/src/dispatch-track.ts ----- */
