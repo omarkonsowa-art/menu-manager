@@ -47,11 +47,17 @@ const S = {
     paidPickup: (v: string) => `Pay ${v} when you collect it.`,
     done: "Done",
     online: "Pay online",
-    onlineHow: "Card, wallet or Apple Pay, on a secure payment page.",
+    onlineHow: "Card or Apple Pay. Your card details go straight to Paymob, our payment partner.",
     toPay: "Continue to payment",
     checking: "Checking your payment…",
     payFailed: "The payment didn't go through, so no order was sent. Try again or pay cash.",
     payWait: "Your bank hasn't confirmed the payment yet. Don't pay again: check in a moment.",
+    cardTitle: "Pay by card or Apple Pay",
+    cardName: "Name on card",
+    cardNumber: "Card number",
+    cardExpiry: "MM/YY",
+    cardCvv: "CVV",
+    payNow: (v: string) => `Pay ${v}`,
     checkAgain: "Check again",
     retry: "Back to checkout",
     paidOnline: (v: string) => `Paid ${v} online.`,
@@ -92,11 +98,17 @@ const S = {
     paidPickup: (v: string) => `ادفع ${v} عند الاستلام من المطعم.`,
     done: "تم",
     online: "ادفع أونلاين",
-    onlineHow: "بطاقة أو محفظة أو Apple Pay، في صفحة دفع آمنة.",
+    onlineHow: "بطاقة أو Apple Pay. بيانات بطاقتك تذهب مباشرة إلى Paymob، شريك الدفع لدينا.",
     toPay: "متابعة الدفع",
     checking: "جارٍ التأكد من الدفع…",
     payFailed: "لم يتم الدفع، لذلك لم يُرسل الطلب. حاول مرة أخرى أو ادفع نقدًا.",
     payWait: "البنك لم يؤكد الدفع بعد. لا تدفع مرة أخرى، وتحقّق بعد قليل.",
+    cardTitle: "ادفع بالبطاقة أو Apple Pay",
+    cardName: "الاسم على البطاقة",
+    cardNumber: "رقم البطاقة",
+    cardExpiry: "شهر/سنة",
+    cardCvv: "رمز الأمان",
+    payNow: (v: string) => `ادفع ${v}`,
     checkAgain: "تحقّق مرة أخرى",
     retry: "العودة إلى الطلب",
     paidOnline: (v: string) => `تم دفع ${v} أونلاين.`,
@@ -158,6 +170,30 @@ interface PaymentState {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Paymob's embedded card and Apple Pay fields (Pixel), pinned, loaded only when a guest pays online. */
+const PIXEL_SRC = "https://cdn.jsdelivr.net/npm/paymob-pixel@1.2.10/main.js";
+type PixelOptions = Record<string, unknown>;
+declare global {
+  interface Window {
+    Pixel?: new (o: PixelOptions) => unknown;
+  }
+}
+let pixelScript: Promise<void> | null = null;
+const loadPixel = () =>
+  (pixelScript ??= new Promise<void>((ok, no) => {
+    const el = document.head.appendChild(document.createElement("script"));
+    el.type = "module";
+    el.onload = () => ok();
+    el.onerror = () => {
+      pixelScript = null;
+      no(new Error("pixel"));
+    };
+    el.src = PIXEL_SRC;
+  }));
+
+/** Theme colours of the menu page, so Paymob's fields look like ours. */
+const cssVar = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+
 /** The lines that can be ordered now, with what they cost here (the API prices them again). */
 export function orderable(data: MenuData, lines: OrderLine[], at = new Date()) {
   const off = offNow(data, at);
@@ -203,6 +239,50 @@ function showDone(ctx: CheckoutContext, number: string, note: string) {
   done.addEventListener("click", (ev) => {
     if ((ev.target as Element).closest("[data-close]")) ctx.close();
   });
+}
+
+/**
+ * Paying inside our own checkout: Paymob's fields (card, Apple Pay) drawn in our sheet, in our colours
+ * and language. Card details go only into Paymob's fields. When Paymob says it's done (or the bank's
+ * check sends the guest away and back), the payment's outcome is read from our API as usual.
+ * If the fields can't load, the guest goes to Paymob's page instead, so the order isn't lost.
+ */
+async function payHere(ctx: CheckoutContext, pay: { paymentId: string; checkoutUrl: string; total: number; embed: { publicKey: string; clientSecret: string } }) {
+  const s = S[ctx.lang];
+  const rtl = ctx.lang === "ar";
+  const el = ctx.sheet(`<div class="grab"></div>
+<div class="sheet-head"><h2>${s.cardTitle}</h2><button type="button" class="x" data-close aria-label="${s.back}">✕</button></div>
+<div class="co"><div class="sum"><div class="tot"><span>${s.total}</span><span>${esc(money(pay.total, ctx.data, ctx.lang))}</span></div></div>
+<p class="note">${s.onlineHow}</p><div id="paymob-pixel" style="margin-top:12px;min-height:220px"></div></div>`);
+  el.addEventListener("click", (ev) => {
+    if ((ev.target as Element).closest("[data-close]")) ctx.back();
+  });
+  try {
+    await loadPixel();
+    if (!window.Pixel) throw new Error("pixel");
+    new window.Pixel({
+      publicKey: pay.embed.publicKey,
+      clientSecret: pay.embed.clientSecret,
+      paymentMethods: ["card", "apple-pay"],
+      elementId: "paymob-pixel",
+      afterPaymentComplete: () => void paymentReturn(ctx, pay.paymentId),
+      customStyle: {
+        Direction: rtl ? "rtl" : "ltr",
+        Color_Primary: cssVar("--gold-fill", "#C9A23F"),
+        Text_Color_For_Payment_Button: cssVar("--ink", "#1A1A1A"),
+        Color_Container: cssVar("--surface", "#FFFFFF"),
+        Color_Border_Input_Fields: cssVar("--line", "#DDDDDD"),
+        Text_Color_For_Label: cssVar("--muted", "#666666"),
+        Text_Color_For_Input_Fields: cssVar("--ink", "#1A1A1A"),
+        Radius_Border: "10",
+        Font_Size_Input_Fields: "16",
+        Placeholder_Text: { holderName: s.cardName, cardNumber: s.cardNumber, expiryDate: s.cardExpiry, securityCode: s.cardCvv },
+        Button_Text: { payBtn: s.payNow(money(pay.total, ctx.data, ctx.lang)) },
+      },
+    });
+  } catch {
+    location.assign(pay.checkoutUrl);
+  }
 }
 
 /**
@@ -391,15 +471,18 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
     send.disabled = true;
     send.textContent = s.sending;
     saveContact({ name: field("name"), phone: field("phone"), ...(channel === "delivery" ? { address: field("address"), area: field("area") } : { address: contact.address, area: contact.area }) });
-    const r = await post<{ number: string; total: number; checkoutUrl?: string }>(`/m/${ctx.token}/order`, body());
+    const r = await post<{ number: string; total: number; paymentId?: string; checkoutUrl?: string; embed?: { provider: string; publicKey: string; clientSecret: string } }>(`/m/${ctx.token}/order`, body());
     if (!r.ok) {
       sending = false;
       send.disabled = false;
       send.textContent = paying === "online" ? s.toPay : s.place;
       return err(r.error ?? s.failed);
     }
-    // Paying online: off to the payment page. The Order stays until the payment is confirmed.
-    if (r.data.checkoutUrl) return location.assign(r.data.checkoutUrl);
+    // Paying online: in our own checkout with Paymob's fields, or on the payment page where there are
+    // none (the test page on staging). The Order stays until the payment is confirmed.
+    const { paymentId, checkoutUrl, embed } = r.data;
+    if (paymentId && checkoutUrl && embed?.provider === "paymob") return void payHere(ctx, { paymentId, checkoutUrl, total: r.data.total, embed });
+    if (checkoutUrl) return location.assign(checkoutUrl);
     ctx.placed();
     const total = fmt(r.data.total);
     showDone(ctx, r.data.number, channel === "pickup" ? s.paidPickup(total) : s.paid(total));
