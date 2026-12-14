@@ -40,6 +40,9 @@ PUBLISH_FAILURE_TEST = "on"
 # Guest app phone sign-in without a paid SMS provider: the code comes back in the answer and the app
 # shows it. Staging only (the API also refuses it on production).
 PHONE_SIGN_IN_TEST_MODE = "on"
+# Online payment without Paymob: a test page of our own with Pay and Decline, no money moves. Once
+# Paymob's test secrets are set they take over. Staging only (the API also refuses it on production).
+PAYMENTS_TEST_MODE = "on"
 
 # Crumb Dispatch live updates (apps/dispatch-live): deploy it before this Worker.
 [[env.staging.services]]
