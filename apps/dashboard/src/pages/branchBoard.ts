@@ -28,6 +28,8 @@ export interface BoardAnswer {
   branch: { id: string; nameEn: string; nameAr: string };
   orders: BoardOrder[];
   truncated: boolean;
+  /** Online orders wait for staff to accept them (otherwise they're accepted as they come in). */
+  manualAccept?: boolean;
   /** Busy mode now: online orders paused, extra preparation minutes. */
   busy?: { pausedUntil: string | null; extraMinutes: number; extraUntil: string | null };
 }
@@ -97,6 +99,12 @@ export function nextAction(o: BoardOrder): { action: PrepAction; label: string }
   }
 }
 
+/** An online order waiting for the branch to accept or reject it (manual accept is on). */
+export const isPending = (o: BoardOrder) => o.state === "pending";
+
+/** Orders that need someone: waiting to be accepted, or accepted and not started. */
+const wantsAttention = (o: BoardOrder) => isPending(o) || (o.state === "accepted" && o.prep.state === "queued");
+
 /** Skipping a step: an order still queued can go straight to ready. */
 export const canSkipToReady = (o: BoardOrder) => o.state === "accepted" && o.prep.state === "queued";
 
@@ -132,12 +140,15 @@ export function isLate(o: BoardOrder, now: Date): boolean {
 export function arrivals(seen: ReadonlySet<string> | null, orders: BoardOrder[]): { seen: Set<string>; fresh: BoardOrder[] } {
   const ids = new Set(orders.map((o) => o.id));
   if (!seen) return { seen: ids, fresh: [] };
-  const fresh = orders.filter((o) => !seen.has(o.id) && o.state === "accepted" && o.prep.state === "queued");
+  const fresh = orders.filter((o) => !seen.has(o.id) && wantsAttention(o));
   return { seen: new Set([...seen, ...ids]), fresh };
 }
 
 /** Orders still calling for attention: new ones nobody has tapped, that are still waiting to start. */
-export const stillCalling = (calling: ReadonlySet<string>, orders: BoardOrder[]) => orders.filter((o) => calling.has(o.id) && o.state === "accepted" && o.prep.state === "queued");
+export const stillCalling = (calling: ReadonlySet<string>, orders: BoardOrder[]) => orders.filter((o) => calling.has(o.id) && wantsAttention(o));
+
+/** New arrivals whose kitchen ticket prints now: accepted ones. A pending order prints when it's accepted. */
+export const printsOnArrival = (o: BoardOrder) => o.state === "accepted";
 
 export const SOURCE_LABEL: Record<string, string> = { crumb_online: "Online|order-source", phone: "Phone|order-source", whatsapp: "WhatsApp" };
 export const COLUMN_LABEL: Record<Column, string> = { new: "New|board", preparing: "Preparing", ready: "Ready", done: "Done|board" };

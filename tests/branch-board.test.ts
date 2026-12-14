@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrange, arrivals, columnOf, isLate, isLater, nextAction, stillCalling, waitingFor, type BoardOrder } from "../apps/dashboard/src/pages/branchBoard";
+import { arrange, arrivals, columnOf, isPending, printsOnArrival, isLate, isLater, nextAction, stillCalling, waitingFor, type BoardOrder } from "../apps/dashboard/src/pages/branchBoard";
 import { AR } from "../apps/dashboard/src/i18n/ar";
 
 /** The branch's incoming orders screen: columns, the next tap, and which orders ring. */
@@ -99,5 +99,20 @@ describe("new orders", () => {
   it("stops calling once someone starts the order", () => {
     const calling = new Set(["1", "2"]);
     expect(stillCalling(calling, [order("1"), order("2", {}, { state: "preparing" })]).map((o) => o.id)).toEqual(["1"]);
+  });
+
+  it("rings for an order waiting to be accepted until someone accepts or rejects it, and prints it only once accepted", () => {
+    const first = arrivals(null, []);
+    const pending = order("5", { state: "pending" });
+    const { fresh } = arrivals(first.seen, [pending]);
+    expect(fresh.map((o) => o.id)).toEqual(["5"]);
+    expect(isPending(pending)).toBe(true);
+    expect(printsOnArrival(pending)).toBe(false);
+    expect(printsOnArrival(order("6"))).toBe(true);
+    expect(columnOf(pending, now)).toBe("new");
+    expect(nextAction(pending)).toBeNull();
+    const calling = new Set(["5"]);
+    expect(stillCalling(calling, [pending]).map((o) => o.id)).toEqual(["5"]);
+    expect(stillCalling(calling, [order("5", { state: "cancelled" })])).toEqual([]);
   });
 });
