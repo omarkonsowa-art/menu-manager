@@ -18,6 +18,8 @@ export interface CheckoutContext {
   close(): void;
   /** The order went through: empty the guest's Order. */
   placed(): void;
+  /** Set when the guest comes back from paying online (?payment=…): show how the payment went. */
+  payment?: string;
 }
 
 declare global {

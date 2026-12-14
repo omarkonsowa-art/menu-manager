@@ -749,8 +749,8 @@ function openOrder(confirming = false, again = false) {
 }
 /** The checkout script loads the first time a guest taps checkout, never with the page. */
 let checkoutScript: Promise<unknown> | null = null;
-function openCheckout(b: HTMLButtonElement) {
-  b.disabled = true;
+function openCheckout(b?: HTMLButtonElement, payment?: string) {
+  if (b) b.disabled = true;
   checkoutScript ??= new Promise((ok, no) => {
     const s = document.head.appendChild(document.createElement("script"));
     s.onload = ok;
@@ -772,10 +772,17 @@ function openCheckout(b: HTMLButtonElement) {
           saveOrder();
           markSaved();
         },
+        payment,
       }),
     // Offline: the guest can tap again.
-    () => (b.disabled = !!(checkoutScript = null)),
+    () => b && (b.disabled = !!(checkoutScript = null)),
   );
+}
+// Back from paying online: the checkout says how it went (and empties the Order once paid).
+const paid = new URLSearchParams(location.search).get("payment");
+if (paid && meta.checkout) {
+  history.replaceState(null, "", location.pathname);
+  withData(() => openCheckout(undefined, paid));
 }
 const emptyHTML = () => `<div class="empty"><strong>${t().emptyOrder}</strong>${t().emptyOrderHint}</div>`;
 const calm = () => reduced() || !Element.prototype.animate;

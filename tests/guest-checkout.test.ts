@@ -20,6 +20,7 @@ let plain: Awaited<ReturnType<typeof startGuest>>;
 let dbHandle: Awaited<ReturnType<typeof createLocalDb>>;
 let seed: Awaited<ReturnType<typeof seedSeekhMashwy>>;
 const seen: { url: string; body: Record<string, unknown>; ip: string | null }[] = [];
+const paymentAsks: string[] = [];
 
 const page = async (token: string, lang = "en") => (await guest.mf.dispatchFetch(`http://menu.local/m/${token}`, { headers: { "accept-language": lang } })).text();
 const meta = (html: string) => JSON.parse(html.match(/<script type="application\/json" id="menu-meta">([^<]+)<\/script>/)![1]!) as { checkout?: [string, string, string] };
@@ -32,6 +33,11 @@ beforeAll(async () => {
     ordering: {
       limit: 3,
       api: async (req) => {
+        const path = new URL(req.url).pathname;
+        if (path.startsWith("/api/public/payments/")) {
+          paymentAsks.push(req.url);
+          return Response.json({ state: "paid", total: 1000, order: { number: "O-261214-7", total: 1000 } });
+        }
         seen.push({ url: req.url, body: (await req.json()) as Record<string, unknown>, ip: req.headers.get("x-guest-ip") });
         return new URL(req.url).pathname.endsWith("/quote")
           ? Response.json({ subtotal: 1000, deliveryFee: 0, total: 1000, deliverable: true })
@@ -99,6 +105,25 @@ describe("guest checkout", () => {
     expect(seen.map((s) => new URL(s.url).pathname)).toEqual(["/api/public/orders/quote", "/api/public/orders"]);
     expect(seen[1]!.body).toEqual({ ...sample, qr: seed.branchA.qrToken });
     expect(seen[1]!.ip).toBe("203.0.113.9");
+  });
+
+  it("asks the API how an online payment went, by the payment's id only", async () => {
+    const r = await guest.mf.dispatchFetch(`http://menu.local/m/${seed.branchA.qrToken}/payment/pay_abcdefgh2345?lang=en`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(await r.json()).toMatchObject({ state: "paid", order: { number: "O-261214-7" } });
+    expect(paymentAsks).toEqual(["https://api/api/public/payments/pay_abcdefgh2345?lang=en"]);
+    expect((await guest.mf.dispatchFetch(`http://menu.local/m/${seed.branchA.qrToken}/payment/..%2Forders`)).status).toBe(404);
+    expect((await plain.mf.dispatchFetch("http://menu.local/m/tok-x/payment/pay_abcdefgh2345")).status).toBe(503);
+  });
+
+  it("lists the ways to pay, with card and Apple Pay in Paymob's embedded fields, in the checkout script", async () => {
+    const [src] = meta(await page(seed.branchA.qrToken)).checkout!;
+    const js = await (await guest.mf.dispatchFetch(`http://menu.local${src}`)).text();
+    expect(js).toContain("Credit or debit card");
+    expect(js).toContain("Vodafone Cash");
+    expect(js).toContain("ادفع أونلاين");
+    expect(js).toContain("paymob-pixel@1.2.10");
   });
 
   it("refuses a body that isn't a JSON object", async () => {

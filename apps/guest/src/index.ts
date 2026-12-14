@@ -291,6 +291,19 @@ async function forwardOrder(c: { env: Env; req: { param(k: "token"): string; raw
 app.post("/m/:token/order", (c) => forwardOrder(c, "order"));
 app.post("/m/:token/order/quote", (c) => forwardOrder(c, "quote"));
 
+/**
+ * A guest back from paying online (or waiting on it): asks the API whether the payment went through
+ * and, if so, which order it became. The payment id is the key; it never names another menu's order.
+ */
+app.get("/m/:token/payment/:id", async (c) => {
+  const id = c.req.param("id");
+  const json = (body: unknown, status: number) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+  if (!/^pay_[a-z0-9]{8,32}$/.test(id)) return json({ error: "Not found" }, 404);
+  if (!c.env.API) return json({ error: "Not available" }, 503);
+  const res = await c.env.API.fetch(`https://api/api/public/payments/${id}?lang=${c.req.query("lang") === "en" ? "en" : "ar"}`);
+  return new Response(res.body, { status: res.status, headers: { "Content-Type": res.headers.get("content-type") ?? "application/json", "Cache-Control": "no-store" } });
+});
+
 // Polled by open menus every 30 seconds to notice a new publication. KV only, never cached.
 app.get("/m/:token/live", async (c) => {
   c.header("Cache-Control", "no-store");

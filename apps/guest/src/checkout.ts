@@ -5,7 +5,9 @@ import type { CheckoutContext } from "./checkout-types";
 /*
  * Guest checkout (Crumb Delivery), loaded only when a guest taps "Order for delivery" on a branch
  * that takes online orders. It sends the Order to /m/<token>/order; the API prices every line from
- * the live menu again and answers with the order number staff type into the POS.
+ * the live menu again and answers with the order number staff type into the POS. Where the branch
+ * takes online payment, the guest may pay by card, wallet or Apple Pay on the provider's page instead:
+ * the order goes in once the payment is confirmed, and the guest comes back to ?payment=<id>.
  */
 
 const S = {
@@ -44,6 +46,24 @@ const S = {
     paid: (v: string) => `Pay ${v} in cash when it arrives.`,
     paidPickup: (v: string) => `Pay ${v} when you collect it.`,
     done: "Done",
+    online: "Pay online",
+    onlineHow: "Your card details go straight to Paymob, our payment partner.",
+    methods: "Payment method",
+    card: "Credit or debit card",
+    wallet: "Mobile wallet",
+    walletHow: "Vodafone Cash and other wallets, on Paymob's page.",
+    toPay: "Continue to payment",
+    checking: "Checking your payment…",
+    payFailed: "The payment didn't go through, so no order was sent. Try again or pay cash.",
+    payWait: "Your bank hasn't confirmed the payment yet. Don't pay again: check in a moment.",
+    cardName: "Name on card",
+    cardNumber: "Card number",
+    cardExpiry: "MM/YY",
+    cardCvv: "CVV",
+    payNow: (v: string) => `Pay ${v}`,
+    checkAgain: "Check again",
+    retry: "Back to checkout",
+    paidOnline: (v: string) => `Paid ${v} online.`,
   },
   ar: {
     title: "إتمام الطلب",
@@ -80,6 +100,24 @@ const S = {
     paid: (v: string) => `ادفع ${v} نقدًا عند الاستلام.`,
     paidPickup: (v: string) => `ادفع ${v} عند الاستلام من المطعم.`,
     done: "تم",
+    online: "ادفع أونلاين",
+    onlineHow: "بيانات بطاقتك تذهب مباشرة إلى Paymob، شريك الدفع لدينا.",
+    methods: "طريقة الدفع",
+    card: "بطاقة ائتمان أو خصم",
+    wallet: "محفظة موبايل",
+    walletHow: "فودافون كاش وباقي المحافظ، من صفحة Paymob.",
+    toPay: "متابعة الدفع",
+    checking: "جارٍ التأكد من الدفع…",
+    payFailed: "لم يتم الدفع، لذلك لم يُرسل الطلب. حاول مرة أخرى أو ادفع نقدًا.",
+    payWait: "البنك لم يؤكد الدفع بعد. لا تدفع مرة أخرى، وتحقّق بعد قليل.",
+    cardName: "الاسم على البطاقة",
+    cardNumber: "رقم البطاقة",
+    cardExpiry: "شهر/سنة",
+    cardCvv: "رمز الأمان",
+    payNow: (v: string) => `ادفع ${v}`,
+    checkAgain: "تحقّق مرة أخرى",
+    retry: "العودة إلى الطلب",
+    paidOnline: (v: string) => `تم دفع ${v} أونلاين.`,
   },
 } as const;
 
@@ -99,6 +137,14 @@ const CSS = `.co label{display:block;margin:12px 0 0;font-size:13px;color:var(--
 .co .err{color:#B3261E;margin:10px 0 0;font-size:14px}
 .co .note{color:var(--muted);font-size:13px;margin:8px 0 0}
 .co .send{width:100%;margin-top:14px}
+.co .pms{margin-top:10px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface)}
+.co .pms button{display:flex;align-items:center;gap:12px;width:100%;padding:15px 14px;border:0;background:transparent;color:var(--ink);font:inherit;font-weight:600;text-align:start}
+.co .pms button+button{border-top:1px solid var(--line)}
+.co .pms i{font-style:normal;width:36px;text-align:center}
+.co .pms span{flex:1}
+.co .pms b{width:20px;height:20px;border-radius:50%;border:2px solid var(--muted);box-sizing:border-box}
+.co .pms [aria-checked=true] b{border:6px solid var(--ink)}
+.co .apay{background:#000;color:#fff;border:0;border-radius:12px;font-size:20px;font-weight:600}
 .co .done{text-align:center;padding:12px 0 8px}
 .co .num{font-size:40px;font-weight:800;letter-spacing:.02em;margin:6px 0 10px;direction:ltr;user-select:all}`;
 
@@ -125,7 +171,45 @@ interface Quote {
   total: number;
   deliverable: boolean;
   message?: string;
+  /** The branch takes online payment (card, wallet, Apple Pay). */
+  payOnline?: boolean;
+  /** The ways to pay online that are set up, in list order. */
+  payMethods?: PayMethod[];
 }
+
+/** GET /m/<token>/payment/<id>: how an online payment went, and the order once paid. */
+interface PaymentState {
+  state: "pending" | "paid" | "failed" | "refunded";
+  total: number;
+  order: { number: string; total: number } | null;
+}
+
+type PayMethod = "card" | "apple_pay" | "wallet";
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Paymob's embedded card and Apple Pay fields (Pixel), pinned, loaded only when a guest pays online. */
+const PIXEL_SRC = "https://cdn.jsdelivr.net/npm/paymob-pixel@1.2.10/main.js";
+type PixelOptions = Record<string, unknown>;
+declare global {
+  interface Window {
+    Pixel?: new (o: PixelOptions) => unknown;
+  }
+}
+let pixelScript: Promise<void> | null = null;
+const loadPixel = () =>
+  (pixelScript ??= new Promise<void>((ok, no) => {
+    const el = document.head.appendChild(document.createElement("script"));
+    el.type = "module";
+    el.onload = () => ok();
+    el.onerror = () => {
+      pixelScript = null;
+      no(new Error("pixel"));
+    };
+    el.src = PIXEL_SRC;
+  }));
+
+/** Theme colours of the menu page, so Paymob's fields look like ours. */
+const cssVar = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
 /** The lines that can be ordered now, with what they cost here (the API prices them again). */
 export function orderable(data: MenuData, lines: OrderLine[], at = new Date()) {
@@ -159,7 +243,104 @@ async function post<T>(url: string, body: unknown): Promise<{ ok: true; data: T 
   }
 }
 
+/** The order number screen, for cash and paid-online orders alike. */
+function showDone(ctx: CheckoutContext, number: string, note: string) {
+  const s = S[ctx.lang];
+  const done = ctx.sheet(`<div class="grab"></div>
+<div class="sheet-head"><h2>${s.thanks}</h2><button type="button" class="x" data-close aria-label="${s.done}">✕</button></div>
+<div class="co done"><p>${s.number}</p><div class="num">${esc(number)}</div>
+<p>${esc(pick(ctx.data.brand.name, ctx.lang))}</p>
+<p class="note">${esc(note)}</p>
+<p class="note">${s.keep}</p>
+<button type="button" class="primary send" data-close>${s.done}</button></div>`);
+  done.addEventListener("click", (ev) => {
+    if ((ev.target as Element).closest("[data-close]")) ctx.close();
+  });
+}
+
+/**
+ * Paying inside our own checkout: Paymob's fields (card, Apple Pay) drawn in our sheet, in our colours
+ * and language. Card details go only into Paymob's fields. When Paymob says it's done (or the bank's
+ * check sends the guest away and back), the payment's outcome is read from our API as usual.
+ * If the fields can't load, the guest goes to Paymob's page instead, so the order isn't lost.
+ */
+async function payHere(ctx: CheckoutContext, pay: { paymentId: string; checkoutUrl: string; total: number; method: PayMethod; embed: { publicKey: string; clientSecret: string } }) {
+  const s = S[ctx.lang];
+  const rtl = ctx.lang === "ar";
+  const el = ctx.sheet(`<div class="grab"></div>
+<div class="sheet-head"><h2>${pay.method === "apple_pay" ? "Apple Pay" : s.card}</h2><button type="button" class="x" data-close aria-label="${s.back}">✕</button></div>
+<div class="co"><div class="sum"><div class="tot"><span>${s.total}</span><span>${esc(money(pay.total, ctx.data, ctx.lang))}</span></div></div>
+<p class="note">${s.onlineHow}</p><div id="paymob-pixel" style="margin-top:12px;min-height:220px"></div></div>`);
+  el.addEventListener("click", (ev) => {
+    if ((ev.target as Element).closest("[data-close]")) ctx.back();
+  });
+  try {
+    await loadPixel();
+    if (!window.Pixel) throw new Error("pixel");
+    new window.Pixel({
+      publicKey: pay.embed.publicKey,
+      clientSecret: pay.embed.clientSecret,
+      paymentMethods: [pay.method === "apple_pay" ? "apple-pay" : "card"],
+      elementId: "paymob-pixel",
+      afterPaymentComplete: () => void paymentReturn(ctx, pay.paymentId),
+      customStyle: {
+        Direction: rtl ? "rtl" : "ltr",
+        Color_Primary: cssVar("--gold-fill", "#C9A23F"),
+        Text_Color_For_Payment_Button: cssVar("--ink", "#1A1A1A"),
+        Color_Container: cssVar("--surface", "#FFFFFF"),
+        Color_Border_Input_Fields: cssVar("--line", "#DDDDDD"),
+        Text_Color_For_Label: cssVar("--muted", "#666666"),
+        Text_Color_For_Input_Fields: cssVar("--ink", "#1A1A1A"),
+        Radius_Border: "10",
+        Font_Size_Input_Fields: "16",
+        Placeholder_Text: { holderName: s.cardName, cardNumber: s.cardNumber, expiryDate: s.cardExpiry, securityCode: s.cardCvv },
+        Button_Text: { payBtn: s.payNow(money(pay.total, ctx.data, ctx.lang)) },
+      },
+    });
+  } catch {
+    location.assign(pay.checkoutUrl);
+  }
+}
+
+/**
+ * Back from the payment page: the provider tells the API (not this page) whether the money came, so
+ * ask for a little while. Paid: the order went in, so show its number and empty the Order. Failed:
+ * nothing was ordered; the Order is still there to try again.
+ */
+async function paymentReturn(ctx: CheckoutContext, id: string) {
+  const s = S[ctx.lang];
+  if (!document.getElementById("co-css")) document.head.insertAdjacentHTML("beforeend", `<style id="co-css">${CSS}</style>`);
+  const wait = (text: string, button?: string) => {
+    const el = ctx.sheet(`<div class="grab"></div>
+<div class="sheet-head"><h2>${s.pay}</h2><button type="button" class="x" data-close aria-label="${s.back}">✕</button></div>
+<div class="co done"><p>${esc(text)}</p>${button ? `<button type="button" class="primary send" data-again>${button}</button>` : ""}</div>`);
+    el.addEventListener("click", (ev) => {
+      const t = ev.target as Element;
+      if (t.closest("[data-close]")) ctx.close();
+      else if (t.closest("[data-again]")) button === s.retry ? checkout({ ...ctx, payment: undefined }) : void paymentReturn(ctx, id);
+    });
+  };
+  wait(s.checking);
+  for (let i = 0; i < 20; i++) {
+    let r: PaymentState | null = null;
+    try {
+      const res = await fetch(`/m/${ctx.token}/payment/${encodeURIComponent(id)}?lang=${ctx.lang}`, { cache: "no-store", credentials: "omit" });
+      r = res.ok ? ((await res.json()) as PaymentState) : null;
+    } catch {
+      /* offline for a moment: ask again */
+    }
+    if (r?.state === "paid" && r.order) {
+      ctx.placed();
+      return showDone(ctx, r.order.number, s.paidOnline(money(r.order.total, ctx.data, ctx.lang)));
+    }
+    if (r?.state === "failed" || r?.state === "refunded") return wait(s.payFailed, s.retry);
+    await sleep(i < 5 ? 1500 : 3000);
+  }
+  wait(s.payWait, s.checkAgain);
+}
+
 function checkout(ctx: CheckoutContext) {
+  if (ctx.payment) return void paymentReturn(ctx, ctx.payment);
   const lang: Locale = ctx.lang;
   const s = S[lang];
   const fmt = (v: number) => money(v, ctx.data, lang);
@@ -171,6 +352,10 @@ function checkout(ctx: CheckoutContext) {
   let pin: { lat: number; lng: number } | null = null;
   let quote: Quote | null = null;
   let sending = false;
+  let paying: "cash" | PayMethod = "cash";
+  // Apple Pay only where the browser has it (Safari on Apple devices).
+  const applePay = typeof (window as { ApplePaySession?: unknown }).ApplePaySession !== "undefined";
+  const label = (m: "cash" | PayMethod) => (m === "cash" ? (channel === "pickup" ? s.cashPickup : s.cash) : m === "card" ? s.card : m === "wallet" ? s.wallet : "Apple Pay");
 
   const lines = ok
     .map(({ line, product, amount }) => {
@@ -197,6 +382,8 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
 <div class="tot"><span>${s.total}</span><span data-tot>${esc(fmt(subtotal))}</span></div>
 <div><span>${s.pay}</span><span data-pay>${s.cash}</span></div>
 </div>
+<div data-pmwrap hidden><p class="note">${s.methods}</p><div class="pms" role="radiogroup" data-pms></div></div>
+<p class="note" data-how hidden></p>
 <p class="err" data-err role="alert" hidden></p>
 <button type="submit" class="primary send" data-send${ok.length ? "" : " disabled"}>${s.place}</button>
 </form>`);
@@ -219,6 +406,7 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
     items: orderItems(ok),
     notes: field("notes") || null,
     paymentType: "cash",
+    ...(paying !== "cash" ? { payment: "online", method: paying, returnTo: "web" } : {}),
   });
 
   const showTotals = () => {
@@ -227,7 +415,21 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
     $("[data-fee]").textContent = fee == null ? s.feeLater : fmt(fee);
     $("[data-sub]").textContent = fmt(quote?.subtotal ?? subtotal);
     $("[data-tot]").textContent = fmt(quote ? quote.total : subtotal + (fee ?? 0));
-    $("[data-pay]").textContent = channel === "pickup" ? s.cashPickup : s.cash;
+    const cashText = channel === "pickup" ? s.cashPickup : s.cash;
+    // Online payment only where the branch has it (Omar's reference: one list, a round button each).
+    const methods = quote?.payOnline ? (quote.payMethods ?? ["card"]).filter((m) => m !== "apple_pay" || applePay) : [];
+    if (paying !== "cash" && !methods.includes(paying)) paying = "cash";
+    $("[data-pay]").textContent = methods.length ? label(paying) : cashText;
+    $("[data-pmwrap]").hidden = !methods.length;
+    $("[data-pms]").innerHTML = (["cash", ...methods] as ("cash" | PayMethod)[])
+      .map((m) => `<button type="button" role="radio" data-pm="${m}" aria-checked="${m === paying}"><i>${m === "cash" ? "💵" : m === "card" ? "💳" : m === "wallet" ? "📱" : "\uF8FF"}</i><span>${esc(label(m))}</span><b></b></button>`)
+      .join("");
+    const how = $("[data-how]");
+    how.hidden = paying === "cash";
+    how.textContent = paying === "wallet" ? s.walletHow : s.onlineHow;
+    const send = $<HTMLButtonElement>("[data-send]");
+    send.classList.toggle("apay", paying === "apple_pay");
+    if (!sending) send.textContent = paying === "apple_pay" ? "\uF8FFPay" : paying !== "cash" ? s.toPay : s.place;
   };
   let asked = 0;
   const askQuote = async () => {
@@ -248,6 +450,10 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
     const b = (e.target as Element).closest<HTMLButtonElement>("button");
     if (!b) return;
     if (b.hasAttribute("data-close")) return ctx.back();
+    if (b.dataset.pm && !sending) {
+      paying = b.dataset.pm as typeof paying;
+      showTotals();
+    }
     if (b.dataset.ch && b.dataset.ch !== channel && !sending) {
       channel = b.dataset.ch as typeof channel;
       for (const x of sheet.querySelectorAll<HTMLButtonElement>("[data-ch]")) x.setAttribute("aria-pressed", String(x.dataset.ch === channel));
@@ -290,25 +496,21 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
     send.disabled = true;
     send.textContent = s.sending;
     saveContact({ name: field("name"), phone: field("phone"), ...(channel === "delivery" ? { address: field("address"), area: field("area") } : { address: contact.address, area: contact.area }) });
-    const r = await post<{ number: string; total: number }>(`/m/${ctx.token}/order`, body());
+    const r = await post<{ number: string; total: number; paymentId?: string; checkoutUrl?: string; embed?: { provider: string; publicKey: string; clientSecret: string } }>(`/m/${ctx.token}/order`, body());
     if (!r.ok) {
       sending = false;
       send.disabled = false;
-      send.textContent = s.place;
+      send.textContent = paying === "apple_pay" ? "\uF8FFPay" : paying !== "cash" ? s.toPay : s.place;
       return err(r.error ?? s.failed);
     }
+    // Paying online: in our own checkout with Paymob's fields, or on the payment page where there are
+    // none (the test page on staging). The Order stays until the payment is confirmed.
+    const { paymentId, checkoutUrl, embed } = r.data;
+    if (paymentId && checkoutUrl && embed?.provider === "paymob" && paying !== "cash") return void payHere(ctx, { paymentId, checkoutUrl, total: r.data.total, method: paying, embed });
+    if (checkoutUrl) return location.assign(checkoutUrl);
     ctx.placed();
     const total = fmt(r.data.total);
-    const done = ctx.sheet(`<div class="grab"></div>
-<div class="sheet-head"><h2>${s.thanks}</h2><button type="button" class="x" data-close aria-label="${s.done}">✕</button></div>
-<div class="co done"><p>${s.number}</p><div class="num">${esc(r.data.number)}</div>
-<p>${esc(pick(ctx.data.brand.name, lang))}</p>
-<p class="note">${esc(channel === "pickup" ? s.paidPickup(total) : s.paid(total))}</p>
-<p class="note">${s.keep}</p>
-<button type="button" class="primary send" data-close>${s.done}</button></div>`);
-    done.addEventListener("click", (ev) => {
-      if ((ev.target as Element).closest("[data-close]")) ctx.close();
-    });
+    showDone(ctx, r.data.number, channel === "pickup" ? s.paidPickup(total) : s.paid(total));
   });
 
   void askQuote();
