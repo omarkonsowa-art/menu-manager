@@ -1072,6 +1072,47 @@ export const coreOrders = core.table(
   (t) => [uniqueIndex("orders_org_source_ref").on(t.organizationId, t.source, t.externalRef), index("orders_branch_time").on(t.branchId, t.placedAt)],
 );
 
+/**
+ * A guest paying online (card, wallet, Apple Pay) through a payment provider (Paymob, or "test" on
+ * staging). The order isn't recorded until the provider confirms the money: until then the priced
+ * order waits here (draft), so the kitchen, the branch board and Dispatch never see an unpaid order.
+ * Once paid, orderId points at the order, recorded with payment type online (no cash to collect).
+ * Money in minor units.
+ */
+export const corePayments = core.table(
+  "payments",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id),
+    branchId: text("branch_id").notNull().references(() => branches.id),
+    /** The order, once the payment is confirmed and the order recorded. */
+    orderId: text("order_id").references(() => coreOrders.id, { onDelete: "set null" }),
+    provider: text("provider").notNull(),
+    state: text("state", { enum: ["pending", "paid", "failed", "refunded"] }).notNull().default("pending"),
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull().default("EGP"),
+    /** The provider's reference for this checkout (Paymob's order id), to match its callbacks. */
+    providerRef: text("provider_ref"),
+    /** The provider's transaction id once paid, for refunds and reconciling settlements. */
+    transactionRef: text("transaction_ref"),
+    /** How it was paid, as the provider says (card, wallet, apple_pay), for reports. */
+    method: text("method"),
+    /** Guest's phone (phoneKey), to limit how many checkouts one phone opens. */
+    phoneKey: text("phone_key"),
+    /** The priced order to record once paid (online-orders.ts PaymentDraft). */
+    draft: jsonb("draft").notNull(),
+    failureReason: text("failure_reason"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("payments_provider_ref").on(t.provider, t.providerRef),
+    index("payments_org_phone_time").on(t.organizationId, t.phoneKey, t.createdAt),
+    index("payments_order").on(t.orderId),
+  ],
+);
+
 export const coreOrderItems = core.table("order_items", {
   id: id(),
   orderId: text("order_id").notNull().references(() => coreOrders.id, { onDelete: "cascade" }),

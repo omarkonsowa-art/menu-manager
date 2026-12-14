@@ -17,6 +17,7 @@ import { stagingFlagOn, testModeOn } from "./dispatch-test-data";
 import { liveUpdatesFrom } from "./live";
 import { codeSenderFromEnv } from "./code-senders";
 import { pushConfigFromEnv, pushSender } from "./customer-push";
+import { paymentsFromEnv } from "./payments";
 import { runUptimeCheck, UPTIME_EVERY_MINUTES } from "./uptime";
 import type { MenuStore } from "./store";
 
@@ -29,6 +30,7 @@ import type { MenuStore } from "./store";
  * Guest app pushes (customer-push.ts): optional EXPO_ACCESS_TOKEN; for iOS Live Activities APNS_TEAM_ID,
  * APNS_KEY_ID and APNS_PRIVATE_KEY (the .p8 text), with APNS_BUNDLE_ID (default com.mabroom.guest) and
  * APNS_ENV=sandbox for development builds.
+ * Online payments (payments.ts): PAYMOB_SECRET_KEY, PAYMOB_PUBLIC_KEY, PAYMOB_HMAC_SECRET and PAYMOB_INTEGRATION_IDS.
  */
 export interface Env {
   HYPERDRIVE: Hyperdrive;
@@ -51,6 +53,8 @@ export interface Env {
   PUBLISH_FAILURE_TEST?: string;
   /** "on" turns on guest app phone sign-in test mode: codes come back in the answer, nothing is sent (staging only). */
   PHONE_SIGN_IN_TEST_MODE?: string;
+  /** "on" turns on the free test checkout for online payments while Paymob isn't set up (staging only). */
+  PAYMENTS_TEST_MODE?: string;
   /** Crumb Dispatch live updates (apps/dispatch-live), a service binding. */
   DISPATCH_LIVE?: Fetcher;
   [key: string]: unknown;
@@ -94,6 +98,8 @@ export default {
         live: env.DISPATCH_LIVE ? liveUpdatesFrom(env.DISPATCH_LIVE) : undefined,
         push: pushSender(pushConfigFromEnv(strings(env))),
         dispatchTestMode: testModeOn(env),
+        // Paymob once its secrets are set; else the free test checkout on staging (PAYMENTS_TEST_MODE=on); else cash only.
+        payments: paymentsFromEnv(strings(env), env.APP_BASE_URL, stagingFlagOn(env.PAYMENTS_TEST_MODE, env.APP_BASE_URL)),
         publishFailureTest: stagingFlagOn(env.PUBLISH_FAILURE_TEST, env.APP_BASE_URL),
         // WhatsApp first, SMS Misr as the fallback; each is on only once its secrets are set.
         // Neither set: staging test mode, or 503 on production.

@@ -12,6 +12,7 @@ import type { DispatchMaps } from "./dispatch-maps";
 import type { LiveUpdates } from "./live";
 import type { SignInConfig } from "./customer-auth";
 import type { PushSender } from "./customer-push";
+import type { PaymentsConfig } from "./payments";
 
 export interface ApiDeps {
   db: Db;
@@ -40,6 +41,8 @@ export interface ApiDeps {
   live?: LiveUpdates;
   /** Push notifications and Live Activities for guests following an order (customer-push.ts). Missing: none are sent. */
   push?: PushSender;
+  /** Guests paying online (payments.ts): Paymob, or the free test page on staging. Missing: cash only. */
+  payments?: PaymentsConfig;
   /** Delivery fee and area for online orders. Missing: delivery zones decide (zonesQuoter); tests pass their own. */
   deliveryQuoter?: DeliveryQuoter;
   /**

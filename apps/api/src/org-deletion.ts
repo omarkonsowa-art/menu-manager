@@ -10,7 +10,7 @@ const {
   branchProducts, branchOptionPrices, qrCodes, placeCodes, publications, importJobs, aiExtractions, auditLog, users, roles, grants, sessions,
   emailTokens, approvalPolicies, approvalRequests, notifications, notificationPreferences, featureSuggestions, supportGrants, scheduledReleases, designVersions,
   designSchedules, brandMedia, posFiles, posPriceLists, channelPrices,
-  coreGroups, coreLocations, coreStaff, coreModuleActivations, coreSettings, coreEvents, coreOrders, coreOrderCounters, coreCustomers, coreCustomerCodes, coreCustomerSessions, coreCustomerDevices,
+  coreGroups, coreLocations, coreStaff, coreModuleActivations, coreSettings, coreEvents, coreOrders, coreOrderCounters, corePayments, coreCustomers, coreCustomerCodes, coreCustomerSessions, coreCustomerDevices,
   dispatchDrivers, dispatchRuns, dispatchDeliveryTasks, dispatchFleetPools, dispatchExceptions,
   loyaltyConfigVersions, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, loyaltyRedemptions, loyaltyRewards, loyaltyMemberAchievements, loyaltyAchievements, loyaltyMemberChallenges, loyaltyChallenges, loyaltyNotifications, loyaltyNoticePrefs, loyaltyExperiments, loyaltyPrograms, loyaltyProgramBrands,
 } = schema;
@@ -130,6 +130,8 @@ async function purge(db: Db, store: MenuStore, orgId: string, now: Date): Promis
     await wipe("dispatchDrivers", dispatchDrivers, dispatchDrivers.id, eq(dispatchDrivers.organizationId, orgId));
     // Crumb Core (staff branch links, branch locations and brand groups go with their rows by cascade).
     // Orders first (their items go by cascade), then customers (their addresses go by cascade).
+    // Online payments point at branches and orders.
+    await wipe("corePayments", corePayments, corePayments.id, eq(corePayments.organizationId, orgId));
     await wipe("coreOrders", coreOrders, coreOrders.id, eq(coreOrders.organizationId, orgId));
     await wipe("coreOrderCounters", coreOrderCounters, coreOrderCounters.day, eq(coreOrderCounters.organizationId, orgId));
     // Guest app sign-ins and codes, then customers (their addresses go by cascade).
