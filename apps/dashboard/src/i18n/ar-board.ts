@@ -47,4 +47,12 @@ export const BOARD: Dictionary = {
   "Save": "حفظ",
   "Print a test": "اطبع تجربة",
   "Forget this printer": "انسَ هذه الطابعة",
+  "When on, online orders wait here until someone taps Accept. When off, they're accepted as they come in.": "عند التشغيل، تنتظر الطلبات أونلاين هنا حتى يضغط أحد قبول. وعند الإيقاف، تُقبل فور وصولها.",
+  "Accept online orders by hand": "اقبل الطلبات أونلاين يدويًا",
+  "Why? (kept in the order's history)": "السبب؟ (يُحفظ في سجل الطلب)",
+  "Out of an item, closing soon…": "صنف خلص، الفرع هيقفل قريب…",
+  "Reject order": "ارفض الطلب",
+  "Keep it": "لا، اتركه",
+  "Accept": "قبول",
+  "Reject": "رفض",
 };

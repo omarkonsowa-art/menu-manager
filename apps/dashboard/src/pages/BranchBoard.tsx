@@ -8,7 +8,7 @@ import { Loading, Notice, useLoad, useStored } from "../ui";
 import { createChime } from "./dispatchAlert";
 import { BusyPanel, BusyPills, PrinterPanel } from "./BoardControls";
 import { crumbBranch, drawTicket, toBase64, type PrinterSetting, type TicketLine } from "./ticketPrint";
-import { arrange, arrivals, canSkipToReady, COLUMN_LABEL, COLUMNS, isLate, isLater, minutesWaiting, nextAction, SOURCE_LABEL, stillCalling, waitingFor, type BoardAnswer, type BoardOrder, type PrepAction } from "./branchBoard";
+import { arrange, arrivals, canSkipToReady, isPending, printsOnArrival, COLUMN_LABEL, COLUMNS, isLate, isLater, minutesWaiting, nextAction, SOURCE_LABEL, stillCalling, waitingFor, type BoardAnswer, type BoardOrder, type PrepAction } from "./branchBoard";
 
 /** How often the screen asks for new orders while it's showing. */
 const POLL_MS = 8_000;
@@ -98,12 +98,14 @@ export function BranchBoard() {
     if (!fresh.length) return;
     setCalling((prev) => new Set([...prev, ...fresh.map((o) => o.id)]));
     if (!muted) setSoundLocked(!chime.play() && chime.supported);
-    if (autoPrint) setPrinting((prev) => [...prev, ...fresh]);
+    const print = fresh.filter(printsOnArrival);
+    if (autoPrint && print.length) setPrinting((prev) => [...prev, ...print]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, branchId]);
 
   const orders = data?.branch.id === branchId ? data.orders : [];
-  const callingNow = stillCalling(calling, orders);
+  // Orders waiting to be accepted call until someone answers them, even ones there before the screen opened.
+  const callingNow = [...stillCalling(calling, orders), ...orders.filter((o) => isPending(o) && !calling.has(o.id))];
   const ringing = callingNow.length > 0;
 
   // An order nobody has started keeps calling.
@@ -173,6 +175,41 @@ export function BranchBoard() {
     }
   };
 
+  // Manual accept: Accept prints the kitchen ticket; Reject cancels the order and the guest is told.
+  const respond = async (o: BoardOrder, verb: "accept" | "reject", reason?: string) => {
+    setBusy(o.id);
+    setFailed(null);
+    setCalling((prev) => {
+      const next = new Set(prev);
+      next.delete(o.id);
+      return next;
+    });
+    try {
+      await api("POST", `/prep/orders/${encodeURIComponent(o.id)}/${verb}`, verb === "reject" ? { reason: reason ?? "" } : {});
+      if (verb === "accept" && autoPrint) setPrinting((prev) => [...prev, { ...o, state: "accepted" }]);
+      await refetch();
+    } catch (e) {
+      setFailed(tr(e instanceof Error ? e.message : String(e)));
+      void refetch();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const [savingMode, setSavingMode] = useState(false);
+  const setManual = async (manual: boolean) => {
+    setSavingMode(true);
+    setFailed(null);
+    try {
+      await api("PUT", `/prep/branches/${encodeURIComponent(branchId)}/accept-mode`, { manual });
+      await refetch();
+    } catch (e) {
+      setFailed(tr(e instanceof Error ? e.message : String(e)));
+    } finally {
+      setSavingMode(false);
+    }
+  };
+
   const columns = useMemo(() => arrange(orders, now), [orders, now]);
 
   if (!can("orders.prepare"))
@@ -210,6 +247,10 @@ export function BranchBoard() {
             {printer ? t("Printer") : t("Set up the printer")}
           </button>
         )}
+        <label className="check board-toggle" title={t("When on, online orders wait here until someone taps Accept. When off, they're accepted as they come in.")}>
+          <input type="checkbox" checked={!!data.manualAccept} disabled={savingMode} onChange={(e) => void setManual(e.target.checked)} />
+          {t("Accept online orders by hand")}
+        </label>
         <label className="check board-toggle">
           <input type="checkbox" checked={autoPrint} onChange={(e) => setAutoPrint(e.target.checked)} />
           {t("Print new orders")}
@@ -252,7 +293,7 @@ export function BranchBoard() {
             </h2>
             {columns[c].length === 0 && <p className="muted small">{t(c === "new" ? "No new orders." : "Nothing here.")}</p>}
             {columns[c].map((o) => (
-              <OrderCard key={o.id} o={o} now={now} calling={calling.has(o.id)} busy={busy === o.id} onAct={(a) => void act(o, a)} onPrint={() => setPrinting([o])} />
+              <OrderCard key={o.id} o={o} now={now} calling={calling.has(o.id) || isPending(o)} busy={busy === o.id} onAct={(a) => void act(o, a)} onRespond={(v, r) => void respond(o, v, r)} onPrint={() => setPrinting([o])} />
             ))}
           </section>
         ))}
@@ -267,7 +308,10 @@ export function BranchBoard() {
   );
 }
 
-function OrderCard({ o, now, calling, busy, onAct, onPrint }: { o: BoardOrder; now: Date; calling: boolean; busy: boolean; onAct: (a: PrepAction) => void; onPrint: () => void }) {
+function OrderCard({ o, now, calling, busy, onAct, onRespond, onPrint }: { o: BoardOrder; now: Date; calling: boolean; busy: boolean; onAct: (a: PrepAction) => void; onRespond: (verb: "accept" | "reject", reason?: string) => void; onPrint: () => void }) {
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const pending = isPending(o);
   const next = nextAction(o);
   const cancelled = o.state === "cancelled" || o.prep.state === "cancelled";
   const later = isLater(o, now);
@@ -281,6 +325,7 @@ function OrderCard({ o, now, calling, busy, onAct, onPrint }: { o: BoardOrder; n
         </span>
         <span className="pill">{t(SOURCE_LABEL[o.source] ?? o.source)}</span>
         <span className="pill">{t(o.channel === "delivery" ? "Delivery" : "Pickup")}</span>
+        {pending && <span className="pill warn">{t("Waiting to be accepted")}</span>}
         <span className="spacer" />
         <span className={`board-time num-inline ${late ? "warn" : ""}`}>{o.scheduledFor ? t("For {time}", { time: clock(o.scheduledFor) }) : t("{n} min", { n: minutesWaiting(o, now) })}</span>
       </header>
@@ -300,6 +345,33 @@ function OrderCard({ o, now, calling, busy, onAct, onPrint }: { o: BoardOrder; n
       {o.notes && <p className="board-note">{o.notes}</p>}
       {cancelled && <p className="pill warn">{t("Cancelled")}</p>}
       {waiting && <p className="muted small">{t(waiting)}</p>}
+      {pending && rejecting && (
+        <div className="board-reject">
+          <label className="board-field">
+            {t("Why? (kept in the order's history)")}
+            <input value={reason} maxLength={500} placeholder={t("Out of an item, closing soon…")} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          <div className="board-card-foot">
+            <button className="danger" disabled={busy} onClick={() => onRespond("reject", reason)}>
+              {t("Reject order")}
+            </button>
+            <button className="ghost" disabled={busy} onClick={() => setRejecting(false)}>
+              {t("Keep it")}
+            </button>
+          </div>
+        </div>
+      )}
+      {pending && !rejecting && (
+        <footer className="board-card-foot">
+          <button className="primary board-go" disabled={busy} onClick={() => onRespond("accept")}>
+            {t("Accept")}
+          </button>
+          <button className="ghost" disabled={busy} onClick={() => setRejecting(true)}>
+            {t("Reject")}
+          </button>
+        </footer>
+      )}
+      {!pending && (
       <footer className="board-card-foot">
         {next && (
           <button className="primary board-go" disabled={busy} onClick={() => onAct(next.action)}>
@@ -315,6 +387,7 @@ function OrderCard({ o, now, calling, busy, onAct, onPrint }: { o: BoardOrder; n
           {t("Print")}
         </button>
       </footer>
+      )}
     </article>
   );
 }
