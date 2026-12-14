@@ -33,8 +33,14 @@ export interface CheckoutRequest {
 export interface Checkout {
   /** The provider's reference for this checkout, matched against its callbacks. */
   providerRef: string;
-  /** The hosted page the guest opens to pay. */
+  /** The hosted page the guest opens to pay (also the fallback, and the way for wallets). */
   checkoutUrl: string;
+  /**
+   * For paying inside our own checkout instead (Paymob Pixel on the web, Paymob's native SDK in the
+   * app): the public key and this checkout's one-time secret. Card details go into the provider's own
+   * fields, never through Crumb. Missing for the test provider.
+   */
+  embed?: { provider: string; publicKey: string; clientSecret: string };
 }
 
 /** What a verified callback says. */
@@ -174,6 +180,7 @@ export function paymobProvider(cfg: PaymobConfig): PaymentProvider {
       return {
         providerRef: String(json.intention_order_id ?? json.id ?? req.paymentId),
         checkoutUrl: `${base}/unifiedcheckout/?publicKey=${encodeURIComponent(cfg.publicKey)}&clientSecret=${encodeURIComponent(json.client_secret)}`,
+        embed: { provider: "paymob", publicKey: cfg.publicKey, clientSecret: json.client_secret },
       };
     },
     async verifyCallback(request) {

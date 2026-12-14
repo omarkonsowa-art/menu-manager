@@ -303,6 +303,8 @@ export interface GuestCheckout {
   paymentId: string;
   /** The provider's hosted page the guest opens to pay. */
   checkoutUrl: string;
+  /** To pay inside our own checkout (Paymob Pixel or native SDK) rather than on checkoutUrl. */
+  embed?: { provider: string; publicKey: string; clientSecret: string };
   subtotal: number;
   discount: number;
   deliveryFee: number;
@@ -349,7 +351,7 @@ export async function startGuestPayment(db: Db, store: MenuStore, quoter: Delive
       notifyUrl: `${payments.apiBaseUrl.replace(/\/$/, "")}/api/public/payments/${payments.provider.name}/callback`,
     });
     await db.update(corePayments).set({ providerRef: checkout.providerRef, updatedAt: new Date() }).where(eq(corePayments.id, id));
-    return { paymentId: id, checkoutUrl: checkout.checkoutUrl, subtotal: p.subtotal, discount: Math.min(p.discount, p.subtotal), deliveryFee: p.fee, total };
+    return { paymentId: id, checkoutUrl: checkout.checkoutUrl, ...(checkout.embed ? { embed: checkout.embed } : {}), subtotal: p.subtotal, discount: Math.min(p.discount, p.subtotal), deliveryFee: p.fee, total };
   } catch (e) {
     await db.update(corePayments).set({ state: "failed", failureReason: "Checkout couldn't be opened", updatedAt: new Date() }).where(eq(corePayments.id, id));
     throw e;

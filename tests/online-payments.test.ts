@@ -22,7 +22,7 @@ let cashApi: ReturnType<typeof createApi>;
 let dish: { product: SnapshotProduct; picks: string[] };
 const intentions: { url: string; body: Record<string, unknown>; auth: string | null }[] = [];
 
-type Checkout = { paymentId: string; checkoutUrl: string; subtotal: number; deliveryFee: number; total: number };
+type Checkout = { paymentId: string; checkoutUrl: string; embed?: { provider: string; publicKey: string; clientSecret: string }; subtotal: number; deliveryFee: number; total: number };
 type Status = { state: string; total: number; order: { number: string; total: number; trackToken: string | null } | null };
 
 const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status: number }) => e.status);
@@ -80,6 +80,7 @@ describe("Paying online with the test checkout", () => {
     expect(res.status).toBe(202);
     const c = (await res.json()) as Checkout;
     expect(c.checkoutUrl).toBe(`http://app.local/api/public/payments/test/${c.paymentId}`);
+    expect(c.embed).toBeUndefined();
     expect(c.total).toBeGreaterThan(0);
     expect(await onlineOrders()).toBe(before);
     expect(await guest<Status>("GET", `/public/payments/${c.paymentId}`)).toMatchObject({ state: "pending", total: c.total, order: null });
@@ -182,6 +183,8 @@ describe("Paying online with Paymob", () => {
     expect(sent.body).toMatchObject({ amount: c.total, currency: "EGP", payment_methods: [111, 222], special_reference: c.paymentId, notification_url: "http://app.local/api/public/payments/paymob/callback" });
     expect((sent.body.items as { amount: number; quantity: number }[]).reduce((n, i) => n + i.amount * i.quantity, 0)).toBe(c.total);
     expect(c.checkoutUrl).toBe(`https://accept.paymob.com/unifiedcheckout/?publicKey=egy_pk_test&clientSecret=egy_csk_test_${intentions.length}`);
+    // Our own checkout embeds Paymob's fields with these instead of sending the guest away.
+    expect(c.embed).toEqual({ provider: "paymob", publicKey: "egy_pk_test", clientSecret: `egy_csk_test_${intentions.length}` });
   });
 
   it("records the order when Paymob's signed callback says paid, and ignores forged ones", async () => {
