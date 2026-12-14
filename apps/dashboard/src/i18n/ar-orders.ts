@@ -42,6 +42,7 @@ export const ORDERS: Dictionary = {
   "Delivery fee": "رسوم التوصيل",
   "Payment": "الدفع",
   "Card on delivery": "بطاقة عند الاستلام",
+  "Paid online": "مدفوع أونلاين",
   "When|order-time": "الموعد",
   "As soon as possible instead": "في أقرب وقت بدلًا من ذلك",
   "Empty means as soon as possible": "اتركه فارغًا ليكون في أقرب وقت",
@@ -78,4 +79,5 @@ export const ORDERS: Dictionary = {
   "Free from {amount}": "مجاني من {amount}",
   "This address is outside the branch's delivery zones": "هذا العنوان خارج مناطق توصيل الفرع",
   "The minimum order here is {min}. Add {short} more.": "الحد الأدنى للطلب هنا {min}. أضف {short}.",
+  "This order was paid online, so its total can't change. Take a new order for anything extra": "هذا الطلب مدفوع أونلاين، لذلك لا يمكن تغيير إجماليه. سجّل طلبًا جديدًا لأي إضافة",
 };

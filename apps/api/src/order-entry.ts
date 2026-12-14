@@ -35,7 +35,8 @@ export interface TakenOrder {
    * the zone's minimum is refused.
    */
   deliveryFee?: number;
-  paymentType?: "cash" | "card";
+  /** online: paid before the order was recorded (guest orders only, payments.ts). */
+  paymentType?: "cash" | "card" | "online";
   notes?: string | null;
   /** Leave out for as soon as possible. */
   scheduledFor?: string | null;
@@ -67,7 +68,7 @@ const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v
 export async function priced(store: MenuStore, input: TakenOrder, now: Date) {
   if (!(CRUMB_SOURCES as readonly string[]).includes(input.source)) throw fail(400, `source must be one of ${TAKEN_SOURCES.join(", ")}`);
   if (input.channel !== "delivery" && input.channel !== "pickup") throw fail(400, "channel must be delivery or pickup");
-  if (input.paymentType != null && input.paymentType !== "cash" && input.paymentType !== "card") throw fail(400, "paymentType must be cash or card");
+  if (input.paymentType != null && input.paymentType !== "cash" && input.paymentType !== "card" && !(input.paymentType === "online" && input.source === "crumb_online")) throw fail(400, "paymentType must be cash or card");
   if (!text(input.customer?.phone, 40)) throw fail(400, "Add the customer's phone number");
   if (input.channel === "delivery" && !text(input.address?.text, 500)) throw fail(400, "Add the delivery address");
   const fee = input.channel === "delivery" ? (input.deliveryFee ?? 0) : 0;
@@ -209,6 +210,11 @@ export async function changeOrder(db: Db, store: MenuStore, organizationId: stri
   const p = await zoned(db, organizationId, full, await priced(store, full, now));
   // A reward the guest already spent on this order stays applied (capped at the new food total).
   p.discount = Math.min(o.discount, p.subtotal);
+  // Paid online: it stays paid, and the guest was charged this total, so it can't change here.
+  if (o.paymentType === "online") {
+    full.paymentType = "online";
+    if (totalOf(p) !== o.total) throw fail(409, "This order was paid online, so its total can't change. Take a new order for anything extra");
+  }
   const result = await ingestOrder(db, organizationId, orderInput(full, o.externalRef, p, o.placedAt), actor);
   return { ...result, number: o.externalRef, subtotal: p.subtotal, discount: p.discount, deliveryFee: p.fee, total: totalOf(p) };
 }

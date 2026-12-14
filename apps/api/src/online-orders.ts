@@ -5,18 +5,21 @@ import { phoneKey } from "./orders";
 import { manualAccept } from "./branch-prep";
 import { assertTakingOrders } from "./branch-busy";
 import { branchHasZones, quoteDelivery } from "./dispatch-zones";
-import { priced, recordOrder, totalOf, type TakenOrder, type TakenResult } from "./order-entry";
+import { priced, recordOrder, totalOf, type Priced, type TakenOrder, type TakenResult } from "./order-entry";
 import { checkoutReward, confirmRedemption } from "./loyalty-rewards";
 import { programForBrand } from "./loyalty-programs";
 import { issueTrackingLink } from "./dispatch-track";
+import { newId } from "./ids";
+import type { PaymentsConfig } from "./payments";
 import type { MenuStore } from "./store";
 
-const { qrCodes, branches, brands, organizations, coreSettings, coreOrders, coreCustomers, dispatchDeliveryTasks } = schema;
+const { qrCodes, branches, brands, organizations, coreSettings, coreOrders, coreCustomers, corePayments, dispatchDeliveryTasks } = schema;
 
 /**
  * Online orders (source crumb_online): guests order from the branch menu, reached through the guest
  * menu worker. Priced from the branch's live menu exactly like staff-taken orders, numbered O-…,
- * cash on delivery, and sent to the Dispatch queue when Dispatch is on.
+ * and sent to the Dispatch queue when Dispatch is on. Cash on delivery, or paid online first
+ * (payments.ts): then the order is only recorded once the payment provider confirms the money.
  */
 
 const fail = (status: number, message: string) => Object.assign(new Error(message), { status });
@@ -100,6 +103,10 @@ export interface GuestOrder {
   notes?: string | null;
   /** A loyalty reward the signed-in guest reserved (POST /me/loyalty/rewards/:id/redeem), spent as a discount. */
   redemptionId?: string | null;
+  /** cash (on delivery or at pickup, the default) or online (card, wallet or Apple Pay before the order goes in). */
+  payment?: "cash" | "online";
+  /** Where the guest comes back after paying online: the web menu (default) or the app (mabroom://payment). */
+  returnTo?: "web" | "app";
 }
 
 /** The app's signed-in guest (Authorization: Bearer), when there is one. Needed to spend a reward. */
@@ -122,11 +129,16 @@ export interface GuestQuote {
   message?: string;
   /** Why the reward sent can't be used on this order (it still can be placed without it). */
   rewardMessage?: string;
+  /** true when the guest may pay online here (a payment provider is set up); left out when cash only. */
+  payOnline?: boolean;
 }
 
 /** Orders one phone may place in RECENT_MINUTES before it has to wait (bots, double taps, pranks). */
 const RECENT_LIMIT = 3;
 const RECENT_MINUTES = 15;
+/** Online checkouts one phone may open in RECENT_MINUTES (a declined card is retried, so a few more than orders). */
+const RECENT_CHECKOUTS = 6;
+const TOO_MANY = "You've just placed several orders. Please wait a few minutes, or call the restaurant.";
 
 const NOT_HERE = "Online ordering isn't available for this menu";
 const SIGN_IN_FOR_REWARD = "Sign in to use a reward";
@@ -219,8 +231,8 @@ export async function quoteGuestOrder(db: Db, store: MenuStore, quoter: Delivery
   return quote;
 }
 
-/** Places a guest's online order. Same pricing as the quote; refused if the address can't be served. */
-export async function placeGuestOrder(db: Db, store: MenuStore, quoter: DeliveryQuoter, b: GuestOrder, now = new Date(), who: GuestLookup = nobody): Promise<TakenResult & { placedAt: string; trackToken: string | null }> {
+/** Checks a guest's order and prices it, delivery fee included; refused if the address can't be served. */
+async function prepareGuestOrder(db: Db, store: MenuStore, quoter: DeliveryQuoter, b: GuestOrder, now: Date, who: GuestLookup) {
   const branch = await orderingBranch(db, b?.qr);
   const taken = toTaken(branch.branchId, b);
   const redemptionId = b.redemptionId || null;
@@ -238,8 +250,16 @@ export async function placeGuestOrder(db: Db, store: MenuStore, quoter: Delivery
 
   const { p, quote } = await quoted(db, store, quoter, branch.organizationId, taken, now);
   if (!quote.deliverable) throw fail(422, quote.message ?? "Sorry, we can't deliver this order");
-  const actor: Actor = { kind: "integration", id: "crumb_online" };
   const key = phoneKey(taken.customer.phone) ?? taken.customer.phone;
+  return { branch, taken, redemptionId, guest, programId, p, key };
+}
+
+const ONLINE_ACTOR: Actor = { kind: "integration", id: "crumb_online" };
+
+/** Places a guest's cash order. Same pricing as the quote; refused if the address can't be served. */
+export async function placeGuestOrder(db: Db, store: MenuStore, quoter: DeliveryQuoter, b: GuestOrder, now = new Date(), who: GuestLookup = nobody): Promise<TakenResult & { placedAt: string; trackToken: string | null }> {
+  const { branch, taken, redemptionId, guest, programId, p, key } = await prepareGuestOrder(db, store, quoter, b, now, who);
+  const actor = ONLINE_ACTOR;
   // One phone's orders go one at a time (a lock held to the end of the transaction), so the count
   // below can't be read by two orders at once and let both through.
   const result = await db.transaction(async (tx) => {
@@ -249,7 +269,7 @@ export async function placeGuestOrder(db: Db, store: MenuStore, quoter: Delivery
       .from(coreOrders)
       .innerJoin(coreCustomers, eq(coreCustomers.id, coreOrders.customerId))
       .where(and(eq(coreOrders.organizationId, branch.organizationId), eq(coreOrders.source, "crumb_online"), eq(coreCustomers.phoneKey, key), gt(coreOrders.placedAt, new Date(now.getTime() - RECENT_MINUTES * 60_000))));
-    if ((recent?.n ?? 0) >= RECENT_LIMIT) throw fail(429, "You've just placed several orders. Please wait a few minutes, or call the restaurant.");
+    if ((recent?.n ?? 0) >= RECENT_LIMIT) throw fail(429, TOO_MANY);
     const t = tx as unknown as Db;
     // A branch that accepts online orders by hand gets them waiting (pending) until someone does.
     const state = (await manualAccept(t, branch.organizationId, branch.branchId)) ? "pending" : "accepted";
@@ -262,6 +282,163 @@ export async function placeGuestOrder(db: Db, store: MenuStore, quoter: Delivery
     return placed;
   });
   return { ...result, placedAt: now.toISOString(), trackToken: await guestTrackToken(db, branch.organizationId, result.orderId) };
+}
+
+/* ---------------------------------------------------------------- paying online */
+
+/** The priced order a payment waits with (core.payments.draft), recorded as it is once paid. */
+export interface PaymentDraft {
+  taken: TakenOrder;
+  p: Priced;
+  redemptionId: string | null;
+  programId: string | null;
+  customerId: string | null;
+  /** Where the guest comes back to after the checkout. */
+  returnUrl: string;
+  /** Issued once the order is recorded, for the guest's live tracking (GET /public/payments/:id). */
+  trackToken?: string | null;
+}
+
+export interface GuestCheckout {
+  paymentId: string;
+  /** The provider's hosted page the guest opens to pay. */
+  checkoutUrl: string;
+  subtotal: number;
+  discount: number;
+  deliveryFee: number;
+  total: number;
+}
+
+const NO_ONLINE = "Online payment isn't available here. Choose cash";
+
+/**
+ * Starts paying online for a guest's order: prices it like placeGuestOrder, keeps it with the payment
+ * and opens the provider's checkout. Nothing reaches the branch until settlePayment hears it was paid.
+ */
+export async function startGuestPayment(db: Db, store: MenuStore, quoter: DeliveryQuoter, payments: PaymentsConfig | undefined, guestBaseUrl: string, b: GuestOrder, now = new Date(), who: GuestLookup = nobody): Promise<GuestCheckout> {
+  if (!payments) throw fail(400, NO_ONLINE);
+  const { branch, taken, redemptionId, guest, programId, p, key } = await prepareGuestOrder(db, store, quoter, b, now, who);
+  taken.paymentType = "online";
+  // The reward is checked now and taken for good once paid (its hold is long enough for a checkout).
+  if (redemptionId) p.discount = (await checkoutReward(db, programId!, guest!.customerId, redemptionId, p.subtotal, now)).discount;
+  const total = totalOf(p);
+  if (total <= 0) throw fail(400, "There's nothing to pay online for this order. Choose cash");
+  const [recent] = await db
+    .select({ n: count() })
+    .from(corePayments)
+    .where(and(eq(corePayments.organizationId, branch.organizationId), eq(corePayments.phoneKey, key), gt(corePayments.createdAt, new Date(now.getTime() - RECENT_MINUTES * 60_000))));
+  if ((recent?.n ?? 0) >= RECENT_CHECKOUTS) throw fail(429, TOO_MANY);
+
+  const id = newId("pay");
+  const returnUrl = b.returnTo === "app" ? `mabroom://payment?id=${id}` : `${guestBaseUrl.replace(/\/$/, "")}/m/${encodeURIComponent(String(b.qr))}?payment=${id}`;
+  const draft: PaymentDraft = { taken, p, redemptionId, programId, customerId: guest?.customerId ?? null, returnUrl };
+  await db.insert(corePayments).values({ id, organizationId: branch.organizationId, branchId: branch.branchId, provider: payments.provider.name, amount: total, currency: "EGP", phoneKey: key, draft, createdAt: now, updatedAt: now });
+  try {
+    const checkout = await payments.provider.createCheckout({
+      paymentId: id,
+      amount: total,
+      currency: "EGP",
+      customer: { name: taken.customer.name ?? "Guest", phone: taken.customer.phone },
+      // Lines as charged; the delivery fee and any reward are lines too, so they add up to the total.
+      items: [
+        ...p.items.map((l) => ({ name: l.name, amount: l.unitPrice, quantity: l.quantity })),
+        ...(p.fee ? [{ name: "Delivery", amount: p.fee, quantity: 1 }] : []),
+        ...(Math.min(p.discount, p.subtotal) ? [{ name: "Reward", amount: -Math.min(p.discount, p.subtotal), quantity: 1 }] : []),
+      ],
+      returnUrl,
+      notifyUrl: `${payments.apiBaseUrl.replace(/\/$/, "")}/api/public/payments/${payments.provider.name}/callback`,
+    });
+    await db.update(corePayments).set({ providerRef: checkout.providerRef, updatedAt: new Date() }).where(eq(corePayments.id, id));
+    return { paymentId: id, checkoutUrl: checkout.checkoutUrl, subtotal: p.subtotal, discount: Math.min(p.discount, p.subtotal), deliveryFee: p.fee, total };
+  } catch (e) {
+    await db.update(corePayments).set({ state: "failed", failureReason: "Checkout couldn't be opened", updatedAt: new Date() }).where(eq(corePayments.id, id));
+    throw e;
+  }
+}
+
+export interface PaymentResult {
+  outcome: "paid" | "failed" | "pending";
+  amount: number;
+  currency: string;
+  transactionRef?: string | null;
+  method?: string | null;
+  reason?: string | null;
+}
+
+type PaymentRow = typeof corePayments.$inferSelect;
+
+/**
+ * Records what the provider said about a payment. Paid: the order is recorded (once, however often the
+ * provider repeats itself), with payment type online, so Dispatch has nothing to collect. Failed: the
+ * guest can try again from the menu; nothing reached the branch. A paid amount that differs from the
+ * order's is never accepted: it is kept as failed with the reason, for staff to refund.
+ */
+export async function settlePayment(db: Db, find: { id?: string | null; provider: string; providerRef?: string | null }, r: PaymentResult, now = new Date()): Promise<PaymentRow | null> {
+  const where = find.id ? and(eq(corePayments.id, find.id), eq(corePayments.provider, find.provider)) : find.providerRef ? and(eq(corePayments.provider, find.provider), eq(corePayments.providerRef, find.providerRef)) : null;
+  if (!where) return null;
+  const settled = await db.transaction(async (tx) => {
+    const t = tx as unknown as Db;
+    const [pay] = await t.select().from(corePayments).where(where).for("update");
+    if (!pay || pay.state === "paid" || pay.state === "refunded" || r.outcome === "pending") return pay ?? null;
+    const extra = { transactionRef: r.transactionRef ?? pay.transactionRef, method: r.method ?? pay.method, updatedAt: now };
+    if (r.outcome === "failed") {
+      const [row] = await t.update(corePayments).set({ ...extra, state: "failed", failureReason: r.reason?.slice(0, 300) || "Declined" }).where(eq(corePayments.id, pay.id)).returning();
+      return row!;
+    }
+    if (r.amount !== pay.amount || r.currency.toUpperCase() !== pay.currency) {
+      console.error(`Payment ${pay.id}: paid ${r.amount} ${r.currency}, expected ${pay.amount} ${pay.currency}`);
+      const [row] = await t.update(corePayments).set({ ...extra, state: "failed", failureReason: `Paid ${r.amount} ${r.currency}, expected ${pay.amount} ${pay.currency}: refund it` }).where(eq(corePayments.id, pay.id)).returning();
+      return row!;
+    }
+    const draft = pay.draft as PaymentDraft;
+    const state = (await manualAccept(t, pay.organizationId, pay.branchId)) ? "pending" : "accepted";
+    const placed = await recordOrder(t, pay.organizationId, draft.taken, draft.p, ONLINE_ACTOR, now, state);
+    if (draft.redemptionId && draft.programId && draft.customerId) {
+      // Timed as when the guest started paying, so a slow checkout doesn't lose the reward they paid with.
+      try {
+        await confirmRedemption(t, draft.programId, draft.redemptionId, { orderId: placed.orderId, customerId: draft.customerId }, pay.createdAt, ONLINE_ACTOR);
+      } catch (e) {
+        console.error(`Payment ${pay.id}: reward ${draft.redemptionId} not confirmed: ${(e as Error).message}`);
+      }
+    }
+    const [row] = await t.update(corePayments).set({ ...extra, state: "paid", paidAt: now, orderId: placed.orderId }).where(eq(corePayments.id, pay.id)).returning();
+    return row!;
+  });
+  if (settled?.state === "paid" && settled.orderId && (settled.draft as PaymentDraft).trackToken === undefined) {
+    const trackToken = await guestTrackToken(db, settled.organizationId, settled.orderId);
+    const draft = { ...(settled.draft as PaymentDraft), trackToken };
+    await db.update(corePayments).set({ draft }).where(eq(corePayments.id, settled.id));
+    return { ...settled, draft };
+  }
+  return settled;
+}
+
+export interface GuestPaymentStatus {
+  state: "pending" | "paid" | "failed" | "refunded";
+  total: number;
+  /** Once paid: the order, as POST /public/orders answers for a cash order. */
+  order: { number: string; subtotal: number; discount: number; deliveryFee: number; total: number; placedAt: string; trackToken: string | null } | null;
+}
+
+/** What the guest sees on coming back from the checkout. The payment id is the key (random, from POST /public/payments). */
+export async function guestPaymentStatus(db: Db, id: string): Promise<GuestPaymentStatus> {
+  if (!/^pay_[a-z0-9]{8,32}$/.test(id)) throw fail(404, "Payment not found");
+  const [pay] = await db.select().from(corePayments).where(eq(corePayments.id, id));
+  if (!pay) throw fail(404, "Payment not found");
+  const [o] = pay.orderId ? await db.select().from(coreOrders).where(eq(coreOrders.id, pay.orderId)) : [];
+  return {
+    state: pay.state,
+    total: pay.amount,
+    order: o ? { number: o.externalRef, subtotal: o.subtotal, discount: o.discount, deliveryFee: o.deliveryFee, total: o.total, placedAt: o.placedAt.toISOString(), trackToken: (pay.draft as PaymentDraft).trackToken ?? null } : null,
+  };
+}
+
+/** The test provider's page: settles a test payment as paid or declined, as the guest picks. */
+export async function settleTestPayment(db: Db, id: string, paid: boolean, now = new Date()): Promise<{ row: PaymentRow; returnUrl: string } | null> {
+  const [pay] = await db.select().from(corePayments).where(and(eq(corePayments.id, id), eq(corePayments.provider, "test")));
+  if (!pay) return null;
+  const row = await settlePayment(db, { id, provider: "test" }, paid ? { outcome: "paid", amount: pay.amount, currency: pay.currency, method: "test", transactionRef: `test_${id}` } : { outcome: "failed", amount: 0, currency: pay.currency, reason: "Declined on the test page" }, now);
+  return row ? { row, returnUrl: (pay.draft as PaymentDraft).returnUrl } : null;
 }
 
 /**
@@ -297,6 +474,10 @@ const AR: Record<string, string> = {
   "Sorry, we can't deliver this order": "عذرًا، لا يمكننا توصيل هذا الطلب",
   "You've just placed several orders. Please wait a few minutes, or call the restaurant.": "لقد أرسلت عدة طلبات للتو. انتظر بضع دقائق أو اتصل بالمطعم.",
   [SIGN_IN_FOR_REWARD]: "سجّل الدخول لاستخدام المكافأة",
+  [NO_ONLINE]: "الدفع أونلاين غير متاح هنا. اختر الدفع كاش",
+  "There's nothing to pay online for this order. Choose cash": "لا يوجد مبلغ للدفع أونلاين لهذا الطلب. اختر الدفع كاش",
+  "Online payment isn't available right now. Choose cash or try again": "الدفع أونلاين غير متاح الآن. اختر الدفع كاش أو حاول مرة أخرى",
+  "Payment not found": "لم نجد هذا الدفع",
   "Redemption not found": "لم نجد هذه المكافأة",
   "Rewards aren't available here yet": "المكافآت غير متاحة هنا بعد",
   "Your reward hold ran out. Choose the reward again": "انتهت مدة حجز المكافأة. اخترها مرة أخرى",

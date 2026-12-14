@@ -83,7 +83,7 @@ export function OrderSlip({ order }: { order: TakenOrder }) {
         <dt className="strong">{t("Total")}</dt>
         <dd className="strong">{money(order.total)}</dd>
         <dt>{t("Payment")}</dt>
-        <dd>{t(order.paymentType === "card" ? "Card on delivery" : "Cash on delivery")}</dd>
+        <dd>{t(order.paymentType === "online" ? "Paid online" : order.paymentType === "card" ? "Card on delivery" : "Cash on delivery")}</dd>
       </dl>
       {order.notes && <p className="small">{order.notes}</p>}
     </section>

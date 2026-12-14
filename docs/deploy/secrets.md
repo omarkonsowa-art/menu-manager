@@ -17,6 +17,7 @@ the value. Staging and production get different values.
 | `GOOGLE_MAPS_API_KEY` | API | Optional. Google key restricted to the **Geocoding API**, used for address search only when `MAPS_GEOCODER` is `google` (or there is no Mapbox token) | Omar, in Google Cloud > APIs & Services > Credentials (billing must be on) | Mapbox answers address search |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | API | Guest app sign-in codes by WhatsApp: a Meta system-user token with `whatsapp_business_messaging`, and the sending number's id. The **authentication** template (copy-code button, Arabic `ar` and English `en`) is named by `WHATSAPP_CODE_TEMPLATE` (default `sign_in_code`) | Omar, in Meta Business Manager > WhatsApp Manager | No WhatsApp codes: SMS only, or test mode / 503 |
 | `SMSMISR_USERNAME`, `SMSMISR_PASSWORD`, `SMSMISR_SENDER`, `SMSMISR_TEMPLATE` | API | Guest app sign-in codes by SMS (the fallback when WhatsApp fails): SMS Misr API user, its sender id and OTP template token. `SMSMISR_ENV = "2"` uses their test environment | Omar, in the SMS Misr portal | No SMS codes: WhatsApp only, or test mode / 503 |
+| `PAYMOB_SECRET_KEY`, `PAYMOB_PUBLIC_KEY`, `PAYMOB_HMAC_SECRET`, `PAYMOB_INTEGRATION_IDS` | API | Guests paying online (apps/api/src/payments.ts): Paymob's secret key, public key and HMAC secret, and the integration ids to offer at checkout, comma-separated (card, wallet...). Use Paymob's **test mode** keys and ids on staging: nothing is charged. In Paymob, set the transaction processed callback to `https://<dashboard host>/api/public/payments/paymob/callback` | Omar, in the Paymob dashboard > Settings / Developers | Online payment is off (cash only), or the free test checkout when `PAYMENTS_TEST_MODE` is `on` on staging |
 
 ## Worker settings (not secret, in `wrangler.toml` under `[env.*.vars]`)
 
@@ -26,6 +27,7 @@ the value. Staging and production get different values.
 | `GUEST_BASE_URL` | API | `https://menu.crumblabs.app` (QR links) |
 | `EMAIL_FROM` | API | `Menu Manager <no-reply@crumblabs.app>` |
 | `MENUS_SERVED_DATASET` | API | `menus_served` (`menus_served_staging` on staging): the dataset the cost page reads |
+| `PAYMENTS_TEST_MODE` | API | Staging only: `on` offers online payment with a test page of our own (Pay or Decline, no money) while Paymob isn't set up. Ignored on production addresses |
 | `MAPS_GEOCODER` | API | Optional: `google` to search addresses with Google instead of Mapbox (needs `GOOGLE_MAPS_API_KEY`). Unset means Mapbox |
 | `IMPORT_AI_*` | API | Optional AI import limits (model, prices, $1 per job, $20 per organization a month, 3 jobs per branch a month) and `IMPORT_AI_USD_PER_CREDIT` (default $0.01: restaurants see AI use in credits, never dollars); defaults in `apps/api/src/ai-import.ts` |
 
