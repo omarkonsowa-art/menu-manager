@@ -6,7 +6,8 @@
     "packages/*",
     "apps/*",
     "!apps/guest-app",
-    "!apps/branch-app"
+    "!apps/branch-app",
+    "!apps/branch-desktop"
   ],
   "scripts": {
     "test": "vitest run",
