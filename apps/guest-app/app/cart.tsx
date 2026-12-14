@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { formatMoney } from "@menu/core";
-import { cancelRedemption, placeOrder, quoteOrder, type GuestOrderBody, type Quote } from "../src/api";
+import { cancelRedemption, fetchPayment, placeOrder, quoteOrder, startPayment, type GuestOrderBody, type PayMethod, type PaymentState, type Quote } from "../src/api";
 import { affordableDiscounts, heldDiscount, useMarketplace } from "../src/rewards";
 import { count } from "../src/loyalty";
 import { useI18n } from "../src/i18n";
@@ -12,12 +13,26 @@ import { useSession } from "../src/session";
 import { useReady } from "../src/store";
 import { addressText } from "../src/where";
 import { followOrder } from "../src/push";
-import { colors } from "../src/theme";
+import { colors, radius } from "../src/theme";
 import { Receipt } from "../src/receipt";
 import { priceLines } from "../src/store";
 import { Back, Body, Button, Field, Heading, Strong, ui } from "../src/ui";
 
 const CONTACT_KEY = "contact";
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * After the payment page closes: the provider tells the server (not the app) whether the money came,
+ * so ask for a little while. Null when it's still unknown (no connection, or the bank is slow).
+ */
+async function paymentOutcome(id: string, lang: "ar" | "en"): Promise<PaymentState | null> {
+  for (let i = 0; i < 15; i++) {
+    const r = await fetchPayment(id, lang).catch(() => null);
+    if (r && r.state !== "pending") return r;
+    await sleep(i < 5 ? 1500 : 3000);
+  }
+  return null;
+}
 
 /**
  * The order and checkout on one page (Omar, 10 Dec): View order opens it, the guest reads the order
@@ -36,6 +51,7 @@ export default function OrderScreen() {
   const [quoting, setQuoting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [paying, setPaying] = useState<"cash" | PayMethod>("cash");
   const asked = useRef(0);
 
   const { customer: account, token: session } = useSession();
@@ -110,6 +126,7 @@ export default function OrderScreen() {
     if (missing) return setProblem(missing);
     setSending(true);
     setProblem(null);
+    if (online) return void payOnline();
     const r = await placeOrder(branch.token, body(true), session);
     setSending(false);
     if (!r.ok) {
@@ -117,25 +134,52 @@ export default function OrderScreen() {
       if (reward) market.reload();
       return setProblem(r.error ?? t.failed);
     }
+    await finish(r.data, false);
+  };
+
+  /** The order is in (placed cash, or paid online): keep it, empty the cart, and say so. */
+  const finish = async (o: { number: string; total: number; placedAt: string; trackToken?: string | null }, paid: boolean) => {
     await AsyncStorage.setItem(CONTACT_KEY, JSON.stringify({ name: name.trim(), phone: phone.trim() }));
     store.recordOrder({
-      number: r.data.number,
-      total: r.data.total,
+      number: o.number,
+      total: o.total,
       channel,
-      placedAt: r.data.placedAt,
+      placedAt: o.placedAt,
       branchId: branch.id,
       branchName: branch.name,
       currency: snap.brand.currency,
       lines,
       names: lines.map((l) => snap.products[l.pid]?.name ?? { en: "", ar: "" }),
-      trackToken: r.data.trackToken ?? null,
+      trackToken: o.trackToken ?? null,
     });
     store.clear();
     // Ask for notifications now (the guest just ordered, so the reason is plain) and start the live banner.
-    if (r.data.trackToken)
-      void followOrder(r.data.trackToken, { number: r.data.number, status: "confirmed", title: t.status.confirmed, body: `${t.number} ${r.data.number}`, step: 0, steps: 5, etaEarliest: null, etaLatest: null, driver: null, pin: null, rtl: lang === "ar" }, lang);
+    if (o.trackToken)
+      void followOrder(o.trackToken, { number: o.number, status: "confirmed", title: t.status.confirmed, body: `${t.number} ${o.number}`, step: 0, steps: 5, etaEarliest: null, etaLatest: null, driver: null, pin: null, rtl: lang === "ar" }, lang);
     router.dismissAll();
-    router.replace({ pathname: "/done", params: { number: r.data.number, total: String(r.data.total), channel } });
+    router.replace({ pathname: "/done", params: { number: o.number, total: String(o.total), channel, ...(paid ? { paid: "1" } : {}) } });
+  };
+
+  /**
+   * Card, wallet or Apple Pay: the provider's page opens in the system browser sheet (Apple Pay works
+   * there, unlike in a web view) and comes back to mabroom://payment. The cart stays until it's paid.
+   */
+  const payOnline = async () => {
+    const r = await startPayment(branch.token, body(true), paying as PayMethod, session);
+    if (!r.ok) {
+      setSending(false);
+      if (reward) market.reload();
+      return setProblem(r.error ?? t.failed);
+    }
+    await WebBrowser.openAuthSessionAsync(r.data.checkoutUrl, "mabroom://payment").catch(() => null);
+    setProblem(t.checkingPay);
+    const outcome = await paymentOutcome(r.data.paymentId, lang);
+    setSending(false);
+    if (outcome?.state === "paid" && outcome.order) {
+      setProblem(null);
+      return finish(outcome.order, true);
+    }
+    setProblem(outcome ? t.payFailed : t.payWait);
   };
 
   const amounts = priceLines(snap, lines);
@@ -148,6 +192,11 @@ export default function OrderScreen() {
   const fee = channel === "pickup" ? 0 : quote?.deliveryFee;
   const total = quote?.total ?? store.subtotal + (fee ?? 0);
   const blocked = sending || !lines.length || (quote != null && !quote.deliverable);
+  // Online payment only where the server offers it; cash otherwise, as before.
+  // Online payment only where the server offers that method (Apple Pay only on iPhone); cash otherwise.
+  const methods = (quote?.payOnline ? (quote.payMethods ?? ["card"]) : []).filter((m) => m !== "apple_pay" || Platform.OS === "ios");
+  const online = paying !== "cash" && methods.includes(paying);
+  const methodLabel: Record<PayMethod, string> = { card: t.payCard, apple_pay: t.payApple, wallet: t.payWallet };
   const discount = reward && quote && !quote.rewardMessage ? (quote.discount ?? 0) : 0;
   const spendable = !reward && !held ? affordableDiscounts(market.rewards) : [];
   const tokens = market.rewards?.enabled ? market.rewards.tokens : 0;
@@ -193,7 +242,7 @@ export default function OrderScreen() {
             changeLabel: t.change,
             onChange: () => router.push("/start"),
           }}
-          footer={`${channel === "pickup" ? t.cashPickup : t.cash} · ${t.receiptThanks}`}
+          footer={`${online ? methodLabel[paying as PayMethod] : channel === "pickup" ? t.cashPickup : t.cash} · ${t.receiptThanks}`}
         />
 
         {/* Just the receipt and where it goes (Omar, 11 Dec): name and phone come from the account.
@@ -221,10 +270,46 @@ export default function OrderScreen() {
           </Pressable>
         )}
 
+        {/* Payment method (Omar's reference, 14 Dec): one list with a round button per way to pay. */}
+        {methods.length > 0 && (
+          <View style={{ gap: 8, marginTop: 8 }}>
+            <Strong>{t.payMethods}</Strong>
+            <View style={styles.methods}>
+              {(["cash", ...methods] as ("cash" | PayMethod)[]).map((m, i) => (
+                <Pressable
+                  key={m}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: paying === m }}
+                  onPress={() => !sending && setPaying(m)}
+                  style={[styles.method, i > 0 && styles.methodLine]}
+                >
+                  <View style={styles.methodIcon}>
+                    <Body style={styles.methodGlyph}>{m === "cash" ? "💵" : m === "card" ? "💳" : m === "apple_pay" ? "" : "📱"}</Body>
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Strong>{m === "cash" ? (channel === "pickup" ? t.cashPickup : t.cash) : methodLabel[m]}</Strong>
+                    {m === "wallet" && paying === "wallet" ? <Body style={styles.muted}>{t.payWalletHow}</Body> : null}
+                  </View>
+                  <View style={[styles.radio, paying === m && styles.radioOn]}>{paying === m && <View style={styles.radioDot} />}</View>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
+
         {problem && <Body style={styles.warn}>{problem}</Body>}
         {/* At the end, so the guest scrolls past the whole order before placing it. */}
         <View style={[styles.end, { paddingBottom: insets.bottom + 12 }]}>
-          {sending ? <ActivityIndicator color={colors.forest} style={{ minHeight: 54 }} /> : <Button label={t.place} trailing={money(total)} onPress={() => void place()} disabled={blocked} />}
+          {sending ? (
+            <ActivityIndicator color={colors.forest} style={{ minHeight: 54 }} />
+          ) : online && paying === "apple_pay" ? (
+            // Apple Pay picked: the black Apple Pay button, as Apple asks.
+            <Pressable accessibilityRole="button" accessibilityLabel={`${t.payWith} Apple Pay`} onPress={() => void place()} disabled={blocked} style={[styles.applePay, blocked && { opacity: 0.4 }]}>
+              <Body style={styles.applePayText}>{"\uF8FF"}Pay</Body>
+            </Pressable>
+          ) : (
+            <Button label={online ? t.toPay : t.place} trailing={money(total)} onPress={() => void place()} disabled={blocked} />
+          )}
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -242,4 +327,14 @@ const styles = StyleSheet.create({
   end: { marginTop: 18 },
   rewardRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
   link: { color: colors.forest, fontSize: 14, textDecorationLine: "underline" },
+  methods: { backgroundColor: colors.card, borderRadius: radius.card, borderWidth: 1, borderColor: colors.line, overflow: "hidden" },
+  method: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 16 },
+  methodLine: { borderTopWidth: 1, borderTopColor: colors.line },
+  methodIcon: { width: 40, height: 28, borderRadius: 6, backgroundColor: colors.cream, alignItems: "center", justifyContent: "center" },
+  methodGlyph: { fontSize: 16 },
+  radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: colors.muted, alignItems: "center", justifyContent: "center" },
+  radioOn: { borderColor: colors.forest },
+  radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.forest },
+  applePay: { minHeight: 54, borderRadius: radius.pill, backgroundColor: "#000", alignItems: "center", justifyContent: "center" },
+  applePayText: { color: "#fff", fontSize: 22, fontWeight: "600" },
 });
