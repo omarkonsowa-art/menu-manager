@@ -64,7 +64,10 @@
     "extra": {
       "brandSlug": "mabroom",
       "guestBaseUrl": "https://menu-test.crumblabs.app",
-      "apiBaseUrl": "https://admin-test.crumblabs.app/api"
+      "apiBaseUrl": "https://admin-test.crumblabs.app/api",
+      "eas": {
+        "projectId": "c693b6ca-9f7e-48d7-a2e1-d9981cfb62e0"
+      }
     },
     "locales": {
       "ar": "./locales/ar.json"
