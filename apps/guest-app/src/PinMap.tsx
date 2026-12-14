@@ -1,47 +1,58 @@
 import { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
-import MapView, { type Region } from "react-native-maps";
+import Mapbox, { Camera, LocationPuck, MapView } from "@rnmapbox/maps";
+import { config } from "./config";
 import type { Point } from "./location";
 import { colors, radius } from "./theme";
 
+// Mapbox on both phones, like the dashboard. The public token comes from the EAS variable
+// MAPBOX_PUBLIC_TOKEN (app.config.js); without it the map stays blank and "Use my location" still works.
+if (config.mapboxToken) void Mapbox.setAccessToken(config.mapboxToken);
+
 /** Cairo, for a guest who hasn't shared a location yet. */
 const CAIRO: Point = { lat: 30.0444, lng: 31.2357 };
-const CLOSE = { latitudeDelta: 0.004, longitudeDelta: 0.004 };
-const FAR = { latitudeDelta: 0.08, longitudeDelta: 0.08 };
+const CLOSE = 16.5;
+const FAR = 12;
 
 /**
  * The map on "new address": the pin stays in the middle and the guest moves the map under it, the
  * way delivery apps do. Every move the guest makes sets the pin; "Use my location" moves the map.
  */
 export function PinMap({ pin, onPin }: { pin: Point | null; onPin: (p: Point) => void }) {
-  const map = useRef<MapView>(null);
+  const camera = useRef<Camera>(null);
   const shown = useRef<Point | null>(null);
+  // Set when the guest touches the map, so only their own moves set the pin, never the map
+  // settling on the opening view or flying to "Use my location".
+  const touched = useRef(false);
   useEffect(() => {
     if (!pin || (shown.current && Math.abs(shown.current.lat - pin.lat) < 1e-6 && Math.abs(shown.current.lng - pin.lng) < 1e-6)) return;
     shown.current = pin;
-    map.current?.animateToRegion({ latitude: pin.lat, longitude: pin.lng, ...CLOSE }, 350);
+    camera.current?.setCamera({ centerCoordinate: [pin.lng, pin.lat], zoomLevel: CLOSE, animationDuration: 350, animationMode: "easeTo" });
   }, [pin]);
 
   const start = pin ?? CAIRO;
   return (
-    <View style={styles.wrap}>
+    <View style={styles.wrap} onTouchStart={() => (touched.current = true)}>
       <MapView
-        ref={map}
         style={StyleSheet.absoluteFill}
-        initialRegion={{ latitude: start.lat, longitude: start.lng, ...(pin ? CLOSE : FAR) }}
-        onRegionChangeComplete={(r: Region, details?: { isGesture?: boolean }) => {
-          // Only the guest's own moves set the pin, never the map settling on the opening view.
-          if (details?.isGesture === false || (!details && !shown.current && !pin)) return;
-          const p = { lat: r.latitude, lng: r.longitude };
+        styleURL={Mapbox.StyleURL.Street}
+        onMapIdle={(state) => {
+          if (!touched.current) return;
+          touched.current = false;
+          const [lng, lat] = state.properties.center;
+          if (lat === undefined || lng === undefined) return;
+          const p = { lat, lng };
           shown.current = p;
           onPin(p);
         }}
-        showsUserLocation
-        showsMyLocationButton={false}
-        toolbarEnabled={false}
         rotateEnabled={false}
         pitchEnabled={false}
-      />
+        scaleBarEnabled={false}
+        compassEnabled={false}
+      >
+        <Camera ref={camera} defaultSettings={{ centerCoordinate: [start.lng, start.lat], zoomLevel: pin ? CLOSE : FAR }} />
+        <LocationPuck />
+      </MapView>
       <View pointerEvents="none" style={styles.center}>
         <View style={styles.pin}>
           <View style={styles.head}>

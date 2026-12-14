@@ -18,6 +18,7 @@
     "@expo/ui": "~58.1.1",
     "@menu/core": "file:../../packages/core",
     "@react-native-async-storage/async-storage": "2.2.0",
+    "@rnmapbox/maps": "10.3.19",
     "expo": "~58.1.2",
     "expo-constants": "~58.0.16",
     "expo-device": "~58.0.5",
@@ -38,7 +39,6 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
-    "react-native-maps": "1.29.11",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.31.0",
     "react-native-web": "~0.21.4"
