@@ -5,7 +5,9 @@ import type { CheckoutContext } from "./checkout-types";
 /*
  * Guest checkout (Crumb Delivery), loaded only when a guest taps "Order for delivery" on a branch
  * that takes online orders. It sends the Order to /m/<token>/order; the API prices every line from
- * the live menu again and answers with the order number staff type into the POS.
+ * the live menu again and answers with the order number staff type into the POS. Where the branch
+ * takes online payment, the guest may pay by card, wallet or Apple Pay on the provider's page instead:
+ * the order goes in once the payment is confirmed, and the guest comes back to ?payment=<id>.
  */
 
 const S = {
@@ -44,6 +46,15 @@ const S = {
     paid: (v: string) => `Pay ${v} in cash when it arrives.`,
     paidPickup: (v: string) => `Pay ${v} when you collect it.`,
     done: "Done",
+    online: "Pay online",
+    onlineHow: "Card, wallet or Apple Pay, on a secure payment page.",
+    toPay: "Continue to payment",
+    checking: "Checking your payment…",
+    payFailed: "The payment didn't go through, so no order was sent. Try again or pay cash.",
+    payWait: "Your bank hasn't confirmed the payment yet. Don't pay again: check in a moment.",
+    checkAgain: "Check again",
+    retry: "Back to checkout",
+    paidOnline: (v: string) => `Paid ${v} online.`,
   },
   ar: {
     title: "إتمام الطلب",
@@ -80,6 +91,15 @@ const S = {
     paid: (v: string) => `ادفع ${v} نقدًا عند الاستلام.`,
     paidPickup: (v: string) => `ادفع ${v} عند الاستلام من المطعم.`,
     done: "تم",
+    online: "ادفع أونلاين",
+    onlineHow: "بطاقة أو محفظة أو Apple Pay، في صفحة دفع آمنة.",
+    toPay: "متابعة الدفع",
+    checking: "جارٍ التأكد من الدفع…",
+    payFailed: "لم يتم الدفع، لذلك لم يُرسل الطلب. حاول مرة أخرى أو ادفع نقدًا.",
+    payWait: "البنك لم يؤكد الدفع بعد. لا تدفع مرة أخرى، وتحقّق بعد قليل.",
+    checkAgain: "تحقّق مرة أخرى",
+    retry: "العودة إلى الطلب",
+    paidOnline: (v: string) => `تم دفع ${v} أونلاين.`,
   },
 } as const;
 
@@ -125,7 +145,18 @@ interface Quote {
   total: number;
   deliverable: boolean;
   message?: string;
+  /** The branch takes online payment (card, wallet, Apple Pay). */
+  payOnline?: boolean;
 }
+
+/** GET /m/<token>/payment/<id>: how an online payment went, and the order once paid. */
+interface PaymentState {
+  state: "pending" | "paid" | "failed" | "refunded";
+  total: number;
+  order: { number: string; total: number } | null;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The lines that can be ordered now, with what they cost here (the API prices them again). */
 export function orderable(data: MenuData, lines: OrderLine[], at = new Date()) {
@@ -159,7 +190,60 @@ async function post<T>(url: string, body: unknown): Promise<{ ok: true; data: T 
   }
 }
 
+/** The order number screen, for cash and paid-online orders alike. */
+function showDone(ctx: CheckoutContext, number: string, note: string) {
+  const s = S[ctx.lang];
+  const done = ctx.sheet(`<div class="grab"></div>
+<div class="sheet-head"><h2>${s.thanks}</h2><button type="button" class="x" data-close aria-label="${s.done}">✕</button></div>
+<div class="co done"><p>${s.number}</p><div class="num">${esc(number)}</div>
+<p>${esc(pick(ctx.data.brand.name, ctx.lang))}</p>
+<p class="note">${esc(note)}</p>
+<p class="note">${s.keep}</p>
+<button type="button" class="primary send" data-close>${s.done}</button></div>`);
+  done.addEventListener("click", (ev) => {
+    if ((ev.target as Element).closest("[data-close]")) ctx.close();
+  });
+}
+
+/**
+ * Back from the payment page: the provider tells the API (not this page) whether the money came, so
+ * ask for a little while. Paid: the order went in, so show its number and empty the Order. Failed:
+ * nothing was ordered; the Order is still there to try again.
+ */
+async function paymentReturn(ctx: CheckoutContext, id: string) {
+  const s = S[ctx.lang];
+  if (!document.getElementById("co-css")) document.head.insertAdjacentHTML("beforeend", `<style id="co-css">${CSS}</style>`);
+  const wait = (text: string, button?: string) => {
+    const el = ctx.sheet(`<div class="grab"></div>
+<div class="sheet-head"><h2>${s.pay}</h2><button type="button" class="x" data-close aria-label="${s.back}">✕</button></div>
+<div class="co done"><p>${esc(text)}</p>${button ? `<button type="button" class="primary send" data-again>${button}</button>` : ""}</div>`);
+    el.addEventListener("click", (ev) => {
+      const t = ev.target as Element;
+      if (t.closest("[data-close]")) ctx.close();
+      else if (t.closest("[data-again]")) button === s.retry ? checkout({ ...ctx, payment: undefined }) : void paymentReturn(ctx, id);
+    });
+  };
+  wait(s.checking);
+  for (let i = 0; i < 20; i++) {
+    let r: PaymentState | null = null;
+    try {
+      const res = await fetch(`/m/${ctx.token}/payment/${encodeURIComponent(id)}?lang=${ctx.lang}`, { cache: "no-store", credentials: "omit" });
+      r = res.ok ? ((await res.json()) as PaymentState) : null;
+    } catch {
+      /* offline for a moment: ask again */
+    }
+    if (r?.state === "paid" && r.order) {
+      ctx.placed();
+      return showDone(ctx, r.order.number, s.paidOnline(money(r.order.total, ctx.data, ctx.lang)));
+    }
+    if (r?.state === "failed" || r?.state === "refunded") return wait(s.payFailed, s.retry);
+    await sleep(i < 5 ? 1500 : 3000);
+  }
+  wait(s.payWait, s.checkAgain);
+}
+
 function checkout(ctx: CheckoutContext) {
+  if (ctx.payment) return void paymentReturn(ctx, ctx.payment);
   const lang: Locale = ctx.lang;
   const s = S[lang];
   const fmt = (v: number) => money(v, ctx.data, lang);
@@ -171,6 +255,7 @@ function checkout(ctx: CheckoutContext) {
   let pin: { lat: number; lng: number } | null = null;
   let quote: Quote | null = null;
   let sending = false;
+  let paying: "cash" | "online" = "cash";
 
   const lines = ok
     .map(({ line, product, amount }) => {
@@ -196,6 +281,8 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
 <div data-feerow><span>${s.fee}</span><span data-fee>${s.feeLater}</span></div>
 <div class="tot"><span>${s.total}</span><span data-tot>${esc(fmt(subtotal))}</span></div>
 <div><span>${s.pay}</span><span data-pay>${s.cash}</span></div>
+<div class="seg" role="group" data-pms hidden><button type="button" data-pm="cash" aria-pressed="true" data-cashlabel>${s.cash}</button><button type="button" data-pm="online" aria-pressed="false">${s.online}</button></div>
+<p class="note" data-how hidden>${s.onlineHow}</p>
 </div>
 <p class="err" data-err role="alert" hidden></p>
 <button type="submit" class="primary send" data-send${ok.length ? "" : " disabled"}>${s.place}</button>
@@ -219,6 +306,7 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
     items: orderItems(ok),
     notes: field("notes") || null,
     paymentType: "cash",
+    ...(paying === "online" ? { payment: "online", returnTo: "web" } : {}),
   });
 
   const showTotals = () => {
@@ -227,7 +315,16 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
     $("[data-fee]").textContent = fee == null ? s.feeLater : fmt(fee);
     $("[data-sub]").textContent = fmt(quote?.subtotal ?? subtotal);
     $("[data-tot]").textContent = fmt(quote ? quote.total : subtotal + (fee ?? 0));
-    $("[data-pay]").textContent = channel === "pickup" ? s.cashPickup : s.cash;
+    const cashText = channel === "pickup" ? s.cashPickup : s.cash;
+    // Online payment is offered only where the branch has it; the choice then replaces the plain line.
+    const can = !!quote?.payOnline;
+    if (!can) paying = "cash";
+    $("[data-pay]").textContent = can ? "" : cashText;
+    $("[data-pms]").hidden = !can;
+    $("[data-how]").hidden = paying !== "online";
+    $("[data-cashlabel]").textContent = cashText;
+    for (const x of sheet.querySelectorAll<HTMLButtonElement>("[data-pm]")) x.setAttribute("aria-pressed", String(x.dataset.pm === paying));
+    if (!sending) $("[data-send]").textContent = paying === "online" ? s.toPay : s.place;
   };
   let asked = 0;
   const askQuote = async () => {
@@ -248,6 +345,10 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
     const b = (e.target as Element).closest<HTMLButtonElement>("button");
     if (!b) return;
     if (b.hasAttribute("data-close")) return ctx.back();
+    if (b.dataset.pm && !sending) {
+      paying = b.dataset.pm as typeof paying;
+      showTotals();
+    }
     if (b.dataset.ch && b.dataset.ch !== channel && !sending) {
       channel = b.dataset.ch as typeof channel;
       for (const x of sheet.querySelectorAll<HTMLButtonElement>("[data-ch]")) x.setAttribute("aria-pressed", String(x.dataset.ch === channel));
@@ -290,25 +391,18 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
     send.disabled = true;
     send.textContent = s.sending;
     saveContact({ name: field("name"), phone: field("phone"), ...(channel === "delivery" ? { address: field("address"), area: field("area") } : { address: contact.address, area: contact.area }) });
-    const r = await post<{ number: string; total: number }>(`/m/${ctx.token}/order`, body());
+    const r = await post<{ number: string; total: number; checkoutUrl?: string }>(`/m/${ctx.token}/order`, body());
     if (!r.ok) {
       sending = false;
       send.disabled = false;
-      send.textContent = s.place;
+      send.textContent = paying === "online" ? s.toPay : s.place;
       return err(r.error ?? s.failed);
     }
+    // Paying online: off to the payment page. The Order stays until the payment is confirmed.
+    if (r.data.checkoutUrl) return location.assign(r.data.checkoutUrl);
     ctx.placed();
     const total = fmt(r.data.total);
-    const done = ctx.sheet(`<div class="grab"></div>
-<div class="sheet-head"><h2>${s.thanks}</h2><button type="button" class="x" data-close aria-label="${s.done}">✕</button></div>
-<div class="co done"><p>${s.number}</p><div class="num">${esc(r.data.number)}</div>
-<p>${esc(pick(ctx.data.brand.name, lang))}</p>
-<p class="note">${esc(channel === "pickup" ? s.paidPickup(total) : s.paid(total))}</p>
-<p class="note">${s.keep}</p>
-<button type="button" class="primary send" data-close>${s.done}</button></div>`);
-    done.addEventListener("click", (ev) => {
-      if ((ev.target as Element).closest("[data-close]")) ctx.close();
-    });
+    showDone(ctx, r.data.number, channel === "pickup" ? s.paidPickup(total) : s.paid(total));
   });
 
   void askQuote();
