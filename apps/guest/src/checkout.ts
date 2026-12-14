@@ -47,12 +47,15 @@ const S = {
     paidPickup: (v: string) => `Pay ${v} when you collect it.`,
     done: "Done",
     online: "Pay online",
-    onlineHow: "Card or Apple Pay. Your card details go straight to Paymob, our payment partner.",
+    onlineHow: "Your card details go straight to Paymob, our payment partner.",
+    methods: "Payment method",
+    card: "Credit or debit card",
+    wallet: "Mobile wallet",
+    walletHow: "Vodafone Cash and other wallets, on Paymob's page.",
     toPay: "Continue to payment",
     checking: "Checking your payment…",
     payFailed: "The payment didn't go through, so no order was sent. Try again or pay cash.",
     payWait: "Your bank hasn't confirmed the payment yet. Don't pay again: check in a moment.",
-    cardTitle: "Pay by card or Apple Pay",
     cardName: "Name on card",
     cardNumber: "Card number",
     cardExpiry: "MM/YY",
@@ -98,12 +101,15 @@ const S = {
     paidPickup: (v: string) => `ادفع ${v} عند الاستلام من المطعم.`,
     done: "تم",
     online: "ادفع أونلاين",
-    onlineHow: "بطاقة أو Apple Pay. بيانات بطاقتك تذهب مباشرة إلى Paymob، شريك الدفع لدينا.",
+    onlineHow: "بيانات بطاقتك تذهب مباشرة إلى Paymob، شريك الدفع لدينا.",
+    methods: "طريقة الدفع",
+    card: "بطاقة ائتمان أو خصم",
+    wallet: "محفظة موبايل",
+    walletHow: "فودافون كاش وباقي المحافظ، من صفحة Paymob.",
     toPay: "متابعة الدفع",
     checking: "جارٍ التأكد من الدفع…",
     payFailed: "لم يتم الدفع، لذلك لم يُرسل الطلب. حاول مرة أخرى أو ادفع نقدًا.",
     payWait: "البنك لم يؤكد الدفع بعد. لا تدفع مرة أخرى، وتحقّق بعد قليل.",
-    cardTitle: "ادفع بالبطاقة أو Apple Pay",
     cardName: "الاسم على البطاقة",
     cardNumber: "رقم البطاقة",
     cardExpiry: "شهر/سنة",
@@ -131,6 +137,14 @@ const CSS = `.co label{display:block;margin:12px 0 0;font-size:13px;color:var(--
 .co .err{color:#B3261E;margin:10px 0 0;font-size:14px}
 .co .note{color:var(--muted);font-size:13px;margin:8px 0 0}
 .co .send{width:100%;margin-top:14px}
+.co .pms{margin-top:10px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface)}
+.co .pms button{display:flex;align-items:center;gap:12px;width:100%;padding:15px 14px;border:0;background:transparent;color:var(--ink);font:inherit;font-weight:600;text-align:start}
+.co .pms button+button{border-top:1px solid var(--line)}
+.co .pms i{font-style:normal;width:36px;text-align:center}
+.co .pms span{flex:1}
+.co .pms b{width:20px;height:20px;border-radius:50%;border:2px solid var(--muted);box-sizing:border-box}
+.co .pms [aria-checked=true] b{border:6px solid var(--ink)}
+.co .apay{background:#000;color:#fff;border:0;border-radius:12px;font-size:20px;font-weight:600}
 .co .done{text-align:center;padding:12px 0 8px}
 .co .num{font-size:40px;font-weight:800;letter-spacing:.02em;margin:6px 0 10px;direction:ltr;user-select:all}`;
 
@@ -159,6 +173,8 @@ interface Quote {
   message?: string;
   /** The branch takes online payment (card, wallet, Apple Pay). */
   payOnline?: boolean;
+  /** The ways to pay online that are set up, in list order. */
+  payMethods?: PayMethod[];
 }
 
 /** GET /m/<token>/payment/<id>: how an online payment went, and the order once paid. */
@@ -168,6 +184,7 @@ interface PaymentState {
   order: { number: string; total: number } | null;
 }
 
+type PayMethod = "card" | "apple_pay" | "wallet";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Paymob's embedded card and Apple Pay fields (Pixel), pinned, loaded only when a guest pays online. */
@@ -247,11 +264,11 @@ function showDone(ctx: CheckoutContext, number: string, note: string) {
  * check sends the guest away and back), the payment's outcome is read from our API as usual.
  * If the fields can't load, the guest goes to Paymob's page instead, so the order isn't lost.
  */
-async function payHere(ctx: CheckoutContext, pay: { paymentId: string; checkoutUrl: string; total: number; embed: { publicKey: string; clientSecret: string } }) {
+async function payHere(ctx: CheckoutContext, pay: { paymentId: string; checkoutUrl: string; total: number; method: PayMethod; embed: { publicKey: string; clientSecret: string } }) {
   const s = S[ctx.lang];
   const rtl = ctx.lang === "ar";
   const el = ctx.sheet(`<div class="grab"></div>
-<div class="sheet-head"><h2>${s.cardTitle}</h2><button type="button" class="x" data-close aria-label="${s.back}">✕</button></div>
+<div class="sheet-head"><h2>${pay.method === "apple_pay" ? "Apple Pay" : s.card}</h2><button type="button" class="x" data-close aria-label="${s.back}">✕</button></div>
 <div class="co"><div class="sum"><div class="tot"><span>${s.total}</span><span>${esc(money(pay.total, ctx.data, ctx.lang))}</span></div></div>
 <p class="note">${s.onlineHow}</p><div id="paymob-pixel" style="margin-top:12px;min-height:220px"></div></div>`);
   el.addEventListener("click", (ev) => {
@@ -263,7 +280,7 @@ async function payHere(ctx: CheckoutContext, pay: { paymentId: string; checkoutU
     new window.Pixel({
       publicKey: pay.embed.publicKey,
       clientSecret: pay.embed.clientSecret,
-      paymentMethods: ["card", "apple-pay"],
+      paymentMethods: [pay.method === "apple_pay" ? "apple-pay" : "card"],
       elementId: "paymob-pixel",
       afterPaymentComplete: () => void paymentReturn(ctx, pay.paymentId),
       customStyle: {
@@ -335,7 +352,10 @@ function checkout(ctx: CheckoutContext) {
   let pin: { lat: number; lng: number } | null = null;
   let quote: Quote | null = null;
   let sending = false;
-  let paying: "cash" | "online" = "cash";
+  let paying: "cash" | PayMethod = "cash";
+  // Apple Pay only where the browser has it (Safari on Apple devices).
+  const applePay = typeof (window as { ApplePaySession?: unknown }).ApplePaySession !== "undefined";
+  const label = (m: "cash" | PayMethod) => (m === "cash" ? (channel === "pickup" ? s.cashPickup : s.cash) : m === "card" ? s.card : m === "wallet" ? s.wallet : "Apple Pay");
 
   const lines = ok
     .map(({ line, product, amount }) => {
@@ -361,9 +381,9 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
 <div data-feerow><span>${s.fee}</span><span data-fee>${s.feeLater}</span></div>
 <div class="tot"><span>${s.total}</span><span data-tot>${esc(fmt(subtotal))}</span></div>
 <div><span>${s.pay}</span><span data-pay>${s.cash}</span></div>
-<div class="seg" role="group" data-pms hidden><button type="button" data-pm="cash" aria-pressed="true" data-cashlabel>${s.cash}</button><button type="button" data-pm="online" aria-pressed="false">${s.online}</button></div>
-<p class="note" data-how hidden>${s.onlineHow}</p>
 </div>
+<div data-pmwrap hidden><p class="note">${s.methods}</p><div class="pms" role="radiogroup" data-pms></div></div>
+<p class="note" data-how hidden></p>
 <p class="err" data-err role="alert" hidden></p>
 <button type="submit" class="primary send" data-send${ok.length ? "" : " disabled"}>${s.place}</button>
 </form>`);
@@ -386,7 +406,7 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
     items: orderItems(ok),
     notes: field("notes") || null,
     paymentType: "cash",
-    ...(paying === "online" ? { payment: "online", returnTo: "web" } : {}),
+    ...(paying !== "cash" ? { payment: "online", method: paying, returnTo: "web" } : {}),
   });
 
   const showTotals = () => {
@@ -396,15 +416,20 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
     $("[data-sub]").textContent = fmt(quote?.subtotal ?? subtotal);
     $("[data-tot]").textContent = fmt(quote ? quote.total : subtotal + (fee ?? 0));
     const cashText = channel === "pickup" ? s.cashPickup : s.cash;
-    // Online payment is offered only where the branch has it; the choice then replaces the plain line.
-    const can = !!quote?.payOnline;
-    if (!can) paying = "cash";
-    $("[data-pay]").textContent = can ? "" : cashText;
-    $("[data-pms]").hidden = !can;
-    $("[data-how]").hidden = paying !== "online";
-    $("[data-cashlabel]").textContent = cashText;
-    for (const x of sheet.querySelectorAll<HTMLButtonElement>("[data-pm]")) x.setAttribute("aria-pressed", String(x.dataset.pm === paying));
-    if (!sending) $("[data-send]").textContent = paying === "online" ? s.toPay : s.place;
+    // Online payment only where the branch has it (Omar's reference: one list, a round button each).
+    const methods = quote?.payOnline ? (quote.payMethods ?? ["card"]).filter((m) => m !== "apple_pay" || applePay) : [];
+    if (paying !== "cash" && !methods.includes(paying)) paying = "cash";
+    $("[data-pay]").textContent = methods.length ? label(paying) : cashText;
+    $("[data-pmwrap]").hidden = !methods.length;
+    $("[data-pms]").innerHTML = (["cash", ...methods] as ("cash" | PayMethod)[])
+      .map((m) => `<button type="button" role="radio" data-pm="${m}" aria-checked="${m === paying}"><i>${m === "cash" ? "💵" : m === "card" ? "💳" : m === "wallet" ? "📱" : "\uF8FF"}</i><span>${esc(label(m))}</span><b></b></button>`)
+      .join("");
+    const how = $("[data-how]");
+    how.hidden = paying === "cash";
+    how.textContent = paying === "wallet" ? s.walletHow : s.onlineHow;
+    const send = $<HTMLButtonElement>("[data-send]");
+    send.classList.toggle("apay", paying === "apple_pay");
+    if (!sending) send.textContent = paying === "apple_pay" ? "\uF8FFPay" : paying !== "cash" ? s.toPay : s.place;
   };
   let asked = 0;
   const askQuote = async () => {
@@ -475,13 +500,13 @@ ${left ? `<p class="note">${s.left(left)}</p>` : ""}
     if (!r.ok) {
       sending = false;
       send.disabled = false;
-      send.textContent = paying === "online" ? s.toPay : s.place;
+      send.textContent = paying === "apple_pay" ? "\uF8FFPay" : paying !== "cash" ? s.toPay : s.place;
       return err(r.error ?? s.failed);
     }
     // Paying online: in our own checkout with Paymob's fields, or on the payment page where there are
     // none (the test page on staging). The Order stays until the payment is confirmed.
     const { paymentId, checkoutUrl, embed } = r.data;
-    if (paymentId && checkoutUrl && embed?.provider === "paymob") return void payHere(ctx, { paymentId, checkoutUrl, total: r.data.total, embed });
+    if (paymentId && checkoutUrl && embed?.provider === "paymob" && paying !== "cash") return void payHere(ctx, { paymentId, checkoutUrl, total: r.data.total, method: paying, embed });
     if (checkoutUrl) return location.assign(checkoutUrl);
     ctx.placed();
     const total = fmt(r.data.total);

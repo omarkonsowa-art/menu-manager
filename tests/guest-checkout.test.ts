@@ -117,10 +117,11 @@ describe("guest checkout", () => {
     expect((await plain.mf.dispatchFetch("http://menu.local/m/tok-x/payment/pay_abcdefgh2345")).status).toBe(503);
   });
 
-  it("offers card or Apple Pay in Paymob's embedded fields, in the checkout script", async () => {
+  it("lists the ways to pay, with card and Apple Pay in Paymob's embedded fields, in the checkout script", async () => {
     const [src] = meta(await page(seed.branchA.qrToken)).checkout!;
     const js = await (await guest.mf.dispatchFetch(`http://menu.local${src}`)).text();
-    expect(js).toContain("Card or Apple Pay");
+    expect(js).toContain("Credit or debit card");
+    expect(js).toContain("Vodafone Cash");
     expect(js).toContain("ادفع أونلاين");
     expect(js).toContain("paymob-pixel@1.2.10");
   });
