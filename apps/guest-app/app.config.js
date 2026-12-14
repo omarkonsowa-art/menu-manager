@@ -1,10 +1,10 @@
 /**
- * app.json plus the map: react-native-maps uses Apple Maps on iOS (no key) and Google Maps on
- * Android, which needs a Maps SDK key. Set GOOGLE_MAPS_ANDROID_KEY as an EAS environment variable
- * (never in this repo); without it the Android map shows blank and the pin still works from
- * "Use my location".
+ * app.json plus the map: @rnmapbox/maps on iOS and Android (the dashboard uses Mapbox too). Set
+ * MAPBOX_PUBLIC_TOKEN (a pk... public token) as an EAS environment variable, never in this repo;
+ * without it the map shows blank and the pin still works from "Use my location".
  */
 module.exports = ({ config }) => ({
   ...config,
-  plugins: [...(config.plugins ?? []), ["react-native-maps", { androidGoogleMapsApiKey: process.env.GOOGLE_MAPS_ANDROID_KEY }]],
+  extra: { ...(config.extra ?? {}), mapboxToken: process.env.MAPBOX_PUBLIC_TOKEN },
+  plugins: [...(config.plugins ?? []), ["@rnmapbox/maps", { RNMapboxMapsImpl: "mapbox" }]],
 });
