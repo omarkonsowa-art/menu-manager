@@ -62,9 +62,8 @@ export function useOpened(): boolean {
 
 /**
  * The opening screen, after Omar's reference (15 Dec): grain on forest, the brush logo, the tagline
- * and "Firing up the grill…", with a hand-drawn fire low along the bottom. The fire creeps up while
- * the app loads; once it is ready the flames climb and engulf the whole page, and the screen fades
- * from the fire into Home.
+ * and "Firing up the grill…". A hand-drawn fire comes up from the very bottom and burns low while the
+ * app loads; once it is ready the fire rises up the page and the next screen shows up behind it.
  */
 export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean }) {
   const { t, font } = useI18n();
@@ -81,7 +80,7 @@ export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean 
       stamp.setValue(1);
       words.setValue(1);
       firing.setValue(1);
-      rise.setValue(0.1);
+      rise.setValue(0.3);
       setShown(true);
       return;
     }
@@ -90,11 +89,11 @@ export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean 
       Animated.spring(stamp, { toValue: 1, friction: 5, tension: 120, useNativeDriver: true }),
       Animated.timing(words, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
     ]).start(() => setShown(true));
-    // While loading, the fire creeps up from the bottom edge towards the words.
-    Animated.timing(rise, { toValue: 0.22, duration: 3500, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+    // The fire comes up from the bottom edge and keeps creeping while the app loads.
+    Animated.timing(rise, { toValue: 0.3, duration: 2600, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [reduced]);
 
-  // Ready: the flames climb and engulf the page, then the fire fades into Home.
+  // Ready: the fire rises up the page and the next screen shows up behind it.
   useEffect(() => {
     if (!shown || !ready) return;
     if (reduced) {
@@ -102,11 +101,7 @@ export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean 
       return;
     }
     rise.stopAnimation(() => {
-      Animated.sequence([
-        Animated.timing(rise, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-        Animated.delay(220),
-        Animated.timing(out, { toValue: 0, duration: 380, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-      ]).start(onDone);
+      Animated.timing(rise, { toValue: 1, duration: 2000, easing: Easing.inOut(Easing.quad), useNativeDriver: true }).start(onDone);
     });
   }, [shown, ready, reduced, rise, out, onDone]);
 
@@ -116,23 +111,26 @@ export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean 
   const liftFiring = firing.interpolate({ inputRange: [0, 1], outputRange: [10, 0] });
 
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, styles.opening, { opacity: out }]} accessibilityLabel="Mabroom">
-      <Grain live opacity={0.45} />
-      <Animated.Image source={LOGO} style={[styles.logo, { opacity: stamp, transform: [{ scale }, { rotate }] }]} resizeMode="contain" />
-      <View style={{ alignItems: "center", gap: 6 }}>
-        <Animated.Text style={[styles.tagline, { fontFamily: "IBMPlexSansArabic_700Bold", opacity: words, transform: [{ translateY: lift }] }]}>تزعلك الدنيا يرضيك واحد مبروم</Animated.Text>
-        <Animated.Text style={[styles.firing, { fontFamily: font.heading, opacity: firing, transform: [{ translateY: liftFiring }] }]}>{t.firingUp}</Animated.Text>
-      </View>
-      <FireRise rise={rise} still={reduced} />
-      <View style={styles.checker}>
-        {[0, 1].map((row) => (
-          <View key={row} style={styles.checkerRow}>
-            {Array.from({ length: 64 }, (_, i) => (
-              <View key={i} style={[styles.square, { backgroundColor: (i + row) % 2 ? colors.orange : colors.forest }]} />
+    <Animated.View style={[StyleSheet.absoluteFill, styles.openingRoot, { opacity: out }]} accessibilityLabel="Mabroom">
+      <FireRise rise={rise} still={reduced}>
+        <View style={[StyleSheet.absoluteFill, styles.opening]}>
+          <Grain live opacity={0.45} />
+          <Animated.Image source={LOGO} style={[styles.logo, { opacity: stamp, transform: [{ scale }, { rotate }] }]} resizeMode="contain" />
+          <View style={{ alignItems: "center", gap: 6 }}>
+            <Animated.Text style={[styles.tagline, { fontFamily: "IBMPlexSansArabic_700Bold", opacity: words, transform: [{ translateY: lift }] }]}>تزعلك الدنيا يرضيك واحد مبروم</Animated.Text>
+            <Animated.Text style={[styles.firing, { fontFamily: font.heading, opacity: firing, transform: [{ translateY: liftFiring }] }]}>{t.firingUp}</Animated.Text>
+          </View>
+          <View style={styles.checker}>
+            {[0, 1].map((row) => (
+              <View key={row} style={styles.checkerRow}>
+                {Array.from({ length: 64 }, (_, i) => (
+                  <View key={i} style={[styles.square, { backgroundColor: (i + row) % 2 ? colors.orange : colors.forest }]} />
+                ))}
+              </View>
             ))}
           </View>
-        ))}
-      </View>
+        </View>
+      </FireRise>
     </Animated.View>
   );
 }
@@ -249,6 +247,7 @@ export function Progress({ step, of, failed }: { step: number; of: number; faile
 }
 
 const styles = StyleSheet.create({
+  openingRoot: { zIndex: 100 },
   opening: { backgroundColor: colors.forest, alignItems: "center", justifyContent: "center", gap: 18, zIndex: 100 },
   logo: { width: 220, height: 140, marginTop: -60 },
   tagline: { color: colors.sunshine, fontSize: 16, writingDirection: "rtl" },

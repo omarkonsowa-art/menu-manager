@@ -1,24 +1,22 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Animated, Easing, StyleSheet, useWindowDimensions, View } from "react-native";
 
 /*
- * The opening fire, after Omar's reference (15 Dec): hand-drawn orange and yellow flames with a
- * dry-brush texture rise from the bottom of the screen. Low while the app loads, then they climb to
- * engulf the whole page, which is the hand-off to Home.
+ * The opening fire, after Omar's reference (15 Dec): hand-drawn orange flames with yellow tongues and
+ * a brush texture. They come up from the very bottom of the screen and stay low while the app loads.
+ * Then they rise up the page (they grow upwards, nothing zooms): a band of fire travels to the top,
+ * and the next screen shows up right behind the bottom of the fire, as if the fire burned the
+ * loading page away.
  *
- * Two layers (a deep-orange back, an orange and yellow front), each drawn twice and swapped every
- * 130 ms like stop-motion so the flames "boil", with a sway and a flicker. Under each drawing a block
- * of the same colour runs down past the screen, so a risen fire covers everything.
+ * The drawing is made twice and the two are swapped every 130 ms like stop-motion, so it "boils".
  */
 
-const BACK = [require("../assets/fire-back0.png"), require("../assets/fire-back1.png")];
-const FRONT = [require("../assets/fire-front0.png"), require("../assets/fire-front1.png")];
-/** The drawings are 1170 × 1300. */
-const RATIO = 1300 / 1170;
-const DEEP = "#D64614";
-const ORANGE = "#F06018";
+const DRAWINGS = [require("../assets/fire-0.png"), require("../assets/fire-1.png")];
+/** The drawings are 1170 × 1500. */
+const RATIO = 1500 / 1170;
+const ORANGE = "#F0621A";
 
-function Boil({ sources, width, height, still }: { sources: number[]; width: number; height: number; still: boolean }) {
+function Boil({ width, height, still }: { width: number; height: number; still: boolean }) {
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (still) return;
@@ -28,7 +26,7 @@ function Boil({ sources, width, height, still }: { sources: number[]; width: num
   }, [still, v]);
   return (
     <View style={{ width, height }}>
-      {sources.map((src, i) => (
+      {DRAWINGS.map((src, i) => (
         <Animated.Image
           key={i}
           source={src}
@@ -40,26 +38,7 @@ function Boil({ sources, width, height, still }: { sources: number[]; width: num
   );
 }
 
-function Sparks({ width, still }: { width: number; still: boolean }) {
-  const sparks = useMemo(
-    () => [
-      { x: 0.12, d: 0 },
-      { x: 0.3, d: 500 },
-      { x: 0.55, d: 250 },
-      { x: 0.72, d: 800 },
-      { x: 0.88, d: 350 },
-    ],
-    [],
-  );
-  return (
-    <>
-      {sparks.map((s, i) => (
-        <Spark key={i} left={s.x * width} delay={s.d} still={still} tilt={i % 2 ? 18 : -14} />
-      ))}
-    </>
-  );
-}
-
+/** Short yellow strokes flying up off the flames, like the reference. */
 function Spark({ left, delay, still, tilt }: { left: number; delay: number; still: boolean; tilt: number }) {
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -76,26 +55,29 @@ function Spark({ left, delay, still, tilt }: { left: number; delay: number; stil
     <Animated.View
       style={{
         position: "absolute",
-        top: -10,
+        top: 40,
         left,
         width: 4,
-        height: 16,
+        height: 18,
         borderRadius: 2,
-        backgroundColor: "#FCB628",
+        backgroundColor: "#F7B42A",
         opacity: v.interpolate({ inputRange: [0, 0.15, 0.7, 1], outputRange: [0, 1, 0.9, 0] }),
-        transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, -70] }) }, { rotate: `${tilt}deg` }],
+        transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, -80] }) }, { rotate: `${tilt}deg` }],
       }}
     />
   );
 }
 
 /**
- * The fire, its height set by `rise`: 0 is a low fire along the bottom edge, 0.3 reaches the words,
- * 1 has engulfed the whole page (the drawings grow until their flames fill it).
+ * The loading page (`children`) with the fire over it. `rise`: 0 is no fire (below the bottom edge),
+ * 0.3 a low fire along the bottom, 1 the fire has passed the top and the page is gone.
  */
-export function FireRise({ rise, still = false }: { rise: Animated.Value; still?: boolean }) {
+export function FireRise({ rise, still = false, children }: { rise: Animated.Value; still?: boolean; children: ReactNode }) {
   const { width, height: screen } = useWindowDimensions();
-  const h = width * RATIO;
+  const w = width + 24;
+  const h = w * RATIO;
+  // Solid fire under the drawing: the band that wipes the page.
+  const band = screen * 0.45;
   const sway = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (still) return;
@@ -109,33 +91,27 @@ export function FireRise({ rise, still = false }: { rise: Animated.Value; still?
     return () => loop.stop();
   }, [still, sway]);
 
-  // Where the top of each drawing sits: low, only its tips showing, up to its whole height showing
-  // at the bottom of the screen, while it grows (from its base) until its flames fill the page.
-  const top = (low: number) => rise.interpolate({ inputRange: [0, 1], outputRange: [screen - h * low, screen - h] });
-  const grow = (big: number) => rise.interpolate({ inputRange: [0, 0.3, 1], outputRange: [1, 1.05, big] });
-  const layer = (sources: number[], color: string, low: number, big: number, dir: number, sparks: boolean) => (
-    <Animated.View
-      pointerEvents="none"
-      style={{
-        position: "absolute",
-        left: -12,
-        width: width + 24,
-        transformOrigin: "bottom",
-        transform: [{ translateY: top(low) }, { translateX: sway.interpolate({ inputRange: [0, 1], outputRange: [-6 * dir, 6 * dir] }) }],
-      }}
-    >
-      <Animated.View style={{ transformOrigin: "bottom", transform: [{ scale: grow(big) }, { scaleY: sway.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.03] }) }] }}>
-        {sparks && <Sparks width={width} still={still} />}
-        <Boil sources={sources} width={width + 24} height={h} still={still} />
-      </Animated.View>
-      <View style={{ height: screen + 40, marginTop: -2, backgroundColor: color }} />
-    </Animated.View>
-  );
+  // The top of the fire: below the screen, then low (a third of the drawing showing), then past the top.
+  const y = rise.interpolate({ inputRange: [0, 0.3, 1], outputRange: [screen + 30, screen - h * 0.5, -(h + band)] });
+  // The page is cut off at the bottom of the fire, so the next screen shows up right behind it.
+  const cut = y.interpolate({ inputRange: [-(h + band), screen - (h + band)], outputRange: [-screen, 0], extrapolate: "clamp" });
+  const back = Animated.multiply(cut, -1);
+  const sparks = useMemo(() => [0.1, 0.28, 0.5, 0.7, 0.9].map((x, i) => ({ left: x * width, delay: i * 230, tilt: i % 2 ? 16 : -14 })), [width]);
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {layer(BACK, DEEP, 0.6, (screen * 2.1) / h, 1, true)}
-      {layer(FRONT, ORANGE, 0.58, (screen * 1.7) / h, -1, false)}
+      <Animated.View style={[StyleSheet.absoluteFill, { overflow: "hidden", transform: [{ translateY: cut }] }]}>
+        <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateY: back }] }]}>{children}</Animated.View>
+      </Animated.View>
+      <Animated.View style={{ position: "absolute", top: 0, left: -12, width: w, transform: [{ translateY: y }] }}>
+        {sparks.map((s, i) => (
+          <Spark key={i} left={s.left} delay={s.delay} tilt={s.tilt} still={still} />
+        ))}
+        <Animated.View style={{ transform: [{ translateX: sway.interpolate({ inputRange: [0, 1], outputRange: [-5, 5] }) }] }}>
+          <Boil width={w} height={h} still={still} />
+        </Animated.View>
+        <View style={{ height: band, marginTop: -2, backgroundColor: ORANGE }} />
+      </Animated.View>
     </View>
   );
 }
