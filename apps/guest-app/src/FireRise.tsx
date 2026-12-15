@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import { Animated, Easing, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Animated, Easing, Image, StyleSheet, useWindowDimensions, View } from "react-native";
 
 /*
  * The opening fire, from Omar's two reference panels (15 Dec), used as the drawings themselves: the
@@ -63,48 +63,72 @@ function Spark({ left, bottom, delay, still, tilt }: { left: number; bottom: num
 
 /**
  * The loading page (`children`) with the fire. `rise`: 0 no fire, 0.3 the low fire is up along the
- * bottom, 1 the tall fire has passed the top and the page is gone.
+ * bottom, 1 the fire has passed the top and the page is gone. It is one piece: the low fire grows
+ * into the tall one as it rises, the body below it is more of the same drawing stacked so each copy's
+ * flames lick up over the one above (no flat colour, no seam), and it ends in the tall drawing
+ * mirrored, so the trailing edge is ragged flames.
  */
 export function FireRise({ rise, still = false, children }: { rise: Animated.Value; still?: boolean; children: ReactNode }) {
   const { width, height: screen } = useWindowDimensions();
   const w = width + 16;
   const lowH = w * LOW_RATIO;
   const tallH = w * TALL_RATIO;
-  const solid = screen * 0.2;
+  const step = tallH * 0.35;
+  const copies = Math.max(2, Math.ceil(screen / step));
+  const mid = copies * step;
   const sway = useLoop(still, 650);
   const flicker = useLoop(still, 420);
 
-  // The low fire comes up from below the bottom edge.
-  const lowY = rise.interpolate({ inputRange: [0, 0.3, 1], outputRange: [lowH, 0, 0], extrapolate: "clamp" });
-  // The tall fire's top: below the screen until loading is done, then up past the top of the screen.
-  const travel = 2 * tallH + solid;
-  const y = rise.interpolate({ inputRange: [0, 0.3, 1], outputRange: [screen + 20, screen + 20, -travel] });
-  // The page is cut off where the ragged trailing edge starts to open up, so the next screen shows
-  // through the gaps between the downward flames and then fully behind them.
-  const edge = tallH + solid + 4;
+  // The band's top. Loading: the low fire comes up from below to sit along the bottom edge. Then the
+  // whole band travels up past the top of the screen.
+  const travel = 2 * tallH + mid;
+  // While loading only the low fire is on screen: it sits on the band's top part, above where the
+  // stacked copies start, so the copies come into view only once the band rises.
+  const peek = tallH * 0.3;
+  const y = rise.interpolate({ inputRange: [0, 0.3, 1], outputRange: [screen - peek + lowH, screen - peek, -travel - 20] });
+  // As it starts to rise, the low fire grows into the tall fire (upwards from the same base).
+  const grow = rise.interpolate({ inputRange: [0.3, 0.42], outputRange: [0.7, 1], extrapolate: "clamp" });
+  const tallOp = rise.interpolate({ inputRange: [0.3, 0.36], outputRange: [0, 1], extrapolate: "clamp" });
+  const lowOp = rise.interpolate({ inputRange: [0.32, 0.42], outputRange: [1, 0], extrapolate: "clamp" });
+  const stretch = Animated.multiply(grow, flicker.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.03] }));
+  // The page is cut off just inside the trailing flames, so the next screen shows through the gaps
+  // between the downward flames and then fully behind them.
+  const edge = tallH + mid + tallH * 0.1;
   const cut = y.interpolate({ inputRange: [-edge, screen - edge], outputRange: [-screen, 0], extrapolate: "clamp" });
   const back = Animated.multiply(cut, -1);
   const sparks = useMemo(() => [0.08, 0.3, 0.52, 0.74, 0.92].map((x, i) => ({ left: x * width, delay: i * 260, tilt: i % 2 ? 16 : -14 })), [width]);
-  const lick = { transformOrigin: "bottom" as const, transform: [{ translateX: sway.interpolate({ inputRange: [0, 1], outputRange: [-4, 4] }) }, { scaleY: flicker.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.03] }) }] };
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <Animated.View style={[StyleSheet.absoluteFill, { overflow: "hidden", transform: [{ translateY: cut }] }]}>
-        <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateY: back }] }]}>
-          {children}
-          <Animated.View style={{ position: "absolute", left: -8, bottom: 0, width: w, height: lowH, transform: [{ translateY: lowY }] }}>
-            <Animated.Image source={LOW} resizeMode="stretch" style={[{ width: w, height: lowH }, lick]} />
-            {sparks.map((s, i) => (
-              <Spark key={i} left={s.left} bottom={lowH * 0.7} delay={s.delay} tilt={s.tilt} still={still} />
-            ))}
-          </Animated.View>
-        </Animated.View>
+        <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateY: back }] }]}>{children}</Animated.View>
       </Animated.View>
-      <Animated.View style={{ position: "absolute", top: 0, left: -8, width: w, transform: [{ translateY: y }] }}>
-        <Animated.Image source={TALL} resizeMode="stretch" style={[{ width: w, height: tallH }, lick]} />
-        <View style={{ height: solid, marginTop: -2, backgroundColor: ORANGE }} />
-        {/* The trailing edge: the same fire upside down, so it ends in uneven flames. */}
-        <Animated.Image source={TALL} resizeMode="stretch" style={{ width: w, height: tallH, marginTop: -2, transform: [{ rotate: "180deg" }] }} />
+      <Animated.View
+        style={{ position: "absolute", top: 0, left: -8, width: w, transform: [{ translateY: y }, { translateX: sway.interpolate({ inputRange: [0, 1], outputRange: [-4, 4] }) }] }}
+      >
+        {/* Behind the small gaps in the dense part, so the page cut never shows. */}
+        <View style={{ position: "absolute", left: 0, width: w, top: tallH, height: mid + tallH * 0.3, backgroundColor: ORANGE }} />
+        <View style={{ width: w, height: tallH }}>
+          <Animated.Image source={TALL} resizeMode="stretch" style={{ position: "absolute", bottom: 0, width: w, height: tallH, opacity: tallOp, transformOrigin: "bottom", transform: [{ scaleY: stretch }] }} />
+          <Animated.Image
+            source={LOW}
+            resizeMode="stretch"
+            style={{ position: "absolute", top: peek - lowH, width: w, height: lowH, opacity: lowOp, transformOrigin: "bottom", transform: [{ scaleY: flicker.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.03] }) }] }}
+          />
+          {sparks.map((s, i) => (
+            <Spark key={i} left={s.left} bottom={tallH - peek + lowH * 0.7} delay={s.delay} tilt={s.tilt} still={still} />
+          ))}
+        </View>
+        {Array.from({ length: copies }, (_, i) => (
+          <Animated.Image
+            key={i}
+            source={TALL}
+            resizeMode="stretch"
+            style={{ position: "absolute", left: 0, top: step * (i + 1), width: w, height: tallH, transform: i < copies - 1 && i % 2 === 0 ? [{ scaleX: -1 }] : [] }}
+          />
+        ))}
+        {/* The trailing edge: the drawing mirrored, so the fire ends in uneven downward flames. */}
+        <Image source={TALL} resizeMode="stretch" style={{ position: "absolute", left: 0, top: tallH + mid, width: w, height: tallH, transform: [{ scaleY: -1 }] }} />
       </Animated.View>
     </View>
   );

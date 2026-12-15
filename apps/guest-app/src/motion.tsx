@@ -101,7 +101,7 @@ export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean 
       return;
     }
     rise.stopAnimation(() => {
-      Animated.timing(rise, { toValue: 1, duration: 2400, easing: Easing.inOut(Easing.quad), useNativeDriver: true }).start(onDone);
+      Animated.timing(rise, { toValue: 1, duration: 2800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }).start(onDone);
     });
   }, [shown, ready, reduced, rise, out, onDone]);
 
