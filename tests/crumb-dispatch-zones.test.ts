@@ -163,6 +163,14 @@ describe("delivery zones over HTTP", () => {
     expect(await status(dispatcher("PUT", `/dispatch/zones/${nearId}`, { ...near, version: 2 }))).toBe(403);
     await accounts.owner("PUT", `/dispatch/zones/${nearId}`, { ...near, version: 2, active: false });
     expect((await quote(dispatcher, `branchId=${seed.branchA.id}&lat=${sidiGaber.lat}&lng=${sidiGaber.lng}`)).deliveryFee).toBe(3000);
+    // Dispatchers open and close zones on the day, but can't change their setup.
+    const closed = await dispatcher<{ active: boolean; version: number }>("POST", `/dispatch/zones/${nearId}/active`, { active: true });
+    expect(closed.active).toBe(true);
+    expect((await quote(dispatcher, `branchId=${seed.branchA.id}&lat=${sidiGaber.lat}&lng=${sidiGaber.lng}`)).deliveryFee).toBe(1500);
+    expect(await status(dispatcher("POST", `/dispatch/zones/${nearId}/active`, { active: "no" }))).toBe(400);
+    expect(await status(accounts.owner("PUT", `/dispatch/zones/${nearId}`, { ...near, version: 3 }))).toBe(409);
+    const [opened] = await dbHandle.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "dispatch.zone.open"));
+    expect(opened).toBeDefined();
     await accounts.owner("DELETE", `/dispatch/zones/${nearId}`);
     expect(await status(accounts.owner("PUT", `/dispatch/zones/${nearId}`, { ...near, version: 3 }))).toBe(404);
   });

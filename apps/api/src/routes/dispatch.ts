@@ -12,7 +12,7 @@ import { branchExceptions, exceptionAction, exceptionSubject, getException, open
 import { branchBatches, recommendForTask, runSequence } from "../dispatch-recommend";
 import { assertGroup, branchSettings, createPool, getPool, listPools, protectionWarning, putSetting, updatePool, type PoolInput } from "../dispatch-fleet";
 import { searchOrders } from "../dispatch-search";
-import { brandBranchIds, createZone, deleteZone, getZone, listZones, quoteDelivery, updateZone, type ZoneInput, type ZoneRow } from "../dispatch-zones";
+import { brandBranchIds, createZone, deleteZone, getZone, listZones, quoteDelivery, setZoneActive, updateZone, type ZoneInput, type ZoneRow } from "../dispatch-zones";
 import { branchSetup } from "../dispatch-setup";
 import { driverDays } from "../dispatch-stats";
 import { snapshotTravel } from "../dispatch-travel";
@@ -768,6 +768,22 @@ export function registerDispatchRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const b = await body<ZoneInput & { version: number }>(c);
     const zone = await service(() => updateZone(db, orgId, zoneId, b, version(b.version)));
     await audit(db, { ...actorOf(p), action: "dispatch.zone.update", entity: "delivery_zone", entityId: zoneId, branchId: before.branchId, before, after: zone });
+    return c.json(zoneVersion(zone));
+  });
+
+  /**
+   * Opens or closes a zone from the Dispatcher Console: { active }. A dispatcher's call on the day
+   * (dispatch.assign), unlike setting zones up, which is fleet policy in the dashboard.
+   */
+  app.post("/dispatch/zones/:zoneId/active", async (c) => {
+    const { p, orgId } = ctx(c);
+    const zoneId = c.req.param("zoneId");
+    const before = await service(() => getZone(db, orgId, zoneId));
+    await demandOn(p, "dispatch.assign", [before.branchId]);
+    const b = await body<{ active: boolean }>(c);
+    if (typeof b.active !== "boolean") throw new HTTPException(400, { message: "active must be true or false" });
+    const zone = await service(() => setZoneActive(db, orgId, zoneId, b.active!));
+    await audit(db, { ...actorOf(p), action: b.active ? "dispatch.zone.open" : "dispatch.zone.close", entity: "delivery_zone", entityId: zoneId, branchId: before.branchId, before: { active: before.active }, after: { active: zone.active } });
     return c.json(zoneVersion(zone));
   });
 
