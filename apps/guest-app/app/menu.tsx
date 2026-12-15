@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FlatList, Image, Pressable, SectionList, StyleSheet, Text, View, type ListViewToken as ViewToken } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatMoney, menuAt, photoSrc, priceAt, type MenuSnapshot, type SnapshotProduct } from "@menu/core";
 import { absolute } from "../src/api";
@@ -70,37 +70,68 @@ function Dishes({ snap }: { snap: MenuSnapshot }) {
     [snap, now, lang],
   );
 
+  // The section tabs stay pinned above the list (Omar, 15 Dec) and follow the scroll: the tab of the
+  // section at the top of the list lights up. A tap scrolls there; the follow pauses until it lands.
+  const jumping = useRef(0);
   const jump = (i: number) => {
     setActive(i);
-    list.current?.scrollToLocation({ sectionIndex: i, itemIndex: 0, viewOffset: 56 });
+    jumping.current = Date.now() + 700;
+    list.current?.scrollToLocation({ sectionIndex: i, itemIndex: 0, viewOffset: 8 });
   };
+  const keys = useMemo(() => new Map(sections.map((s, i) => [s.key, i])), [sections]);
+  const onViewable = useRef((_: { viewableItems: ViewToken[] }) => {});
+  onViewable.current = ({ viewableItems }) => {
+    if (Date.now() < jumping.current) return;
+    const top = viewableItems.find((v) => v.section);
+    const i = top ? keys.get((top.section as { key: string }).key) : undefined;
+    if (i != null) setActive(i);
+  };
+  const viewable = useCallback((info: { viewableItems: ViewToken[] }) => onViewable.current(info), []);
 
   return (
-    <SectionList
-      ref={list}
-      sections={sections}
-      keyExtractor={(p) => p.id}
-      stickySectionHeadersEnabled={false}
-      contentContainerStyle={styles.list}
-      ListHeaderComponent={<Chips titles={sections.map((s) => s.title)} active={active} onPick={jump} />}
-      renderSectionHeader={({ section }) => <Heading style={styles.heading}>{section.title}</Heading>}
-      renderItem={({ item }) => <DishCard p={item} currency={snap.brand.currency} now={now} tz={tz} />}
-      onScrollToIndexFailed={() => {}}
-      initialNumToRender={8}
-    />
+    <View style={styles.menu}>
+      <Chips titles={sections.map((s) => s.title)} active={active} onPick={jump} />
+      <SectionList
+        ref={list}
+        sections={sections}
+        keyExtractor={(p) => p.id}
+        stickySectionHeadersEnabled={false}
+        contentContainerStyle={styles.list}
+        renderSectionHeader={({ section }) => <Heading style={styles.heading}>{section.title}</Heading>}
+        renderItem={({ item }) => <DishCard p={item} currency={snap.brand.currency} now={now} tz={tz} />}
+        onViewableItemsChanged={viewable}
+        viewabilityConfig={{ itemVisiblePercentThreshold: 60 }}
+        onScrollToIndexFailed={() => {}}
+        initialNumToRender={8}
+      />
+    </View>
   );
 }
 
+/** The pinned section tabs. The strip scrolls itself so the lit tab is always in view. */
 function Chips({ titles, active, onPick }: { titles: string[]; active: number; onPick: (i: number) => void }) {
   const { font } = useI18n();
+  const strip = useRef<FlatList<string>>(null);
+  useEffect(() => {
+    if (titles.length) strip.current?.scrollToIndex({ index: active, viewPosition: 0.5, animated: true });
+  }, [active, titles.length]);
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-      {titles.map((title, i) => (
-        <Pressable key={title + i} accessibilityRole="tab" accessibilityState={{ selected: i === active }} onPress={() => onPick(i)} style={[styles.chip, i === active && styles.chipOn]}>
-          <Text style={[styles.chipText, { fontFamily: font.bodyBold }, i === active && styles.chipTextOn]}>{title}</Text>
-        </Pressable>
-      ))}
-    </ScrollView>
+    <View style={styles.tabs}>
+      <FlatList
+        ref={strip}
+        horizontal
+        data={titles}
+        keyExtractor={(title, i) => title + i}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chips}
+        onScrollToIndexFailed={() => {}}
+        renderItem={({ item: title, index: i }) => (
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: i === active }} onPress={() => onPick(i)} style={[styles.chip, i === active && styles.chipOn]}>
+            <Text style={[styles.chipText, { fontFamily: font.bodyBold }, i === active && styles.chipTextOn]}>{title}</Text>
+          </Pressable>
+        )}
+      />
+    </View>
   );
 }
 
@@ -146,10 +177,12 @@ const styles = StyleSheet.create({
   logo: { width: 84, height: 44 },
   headerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   upper: { textTransform: "uppercase" },
-  list: { padding: 16, paddingBottom: 120 },
+  menu: { flex: 1 },
+  list: { paddingHorizontal: 16, paddingBottom: 120 },
+  tabs: { backgroundColor: colors.cream, borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 10 },
   pressed: { transform: [{ scale: 0.99 }] },
   cartBar: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12 },
-  chips: { gap: 8, paddingBottom: 4 },
+  chips: { gap: 8, paddingHorizontal: 16 },
   chip: { borderRadius: radius.pill, paddingHorizontal: 16, paddingVertical: 8 },
   chipOn: { backgroundColor: colors.forest },
   chipText: { color: colors.ink, fontSize: 14 },
