@@ -13,7 +13,7 @@ import { useSession } from "../src/session";
 import { useReady } from "../src/store";
 import { addressText } from "../src/where";
 import { followOrder } from "../src/push";
-import { payWithPaymob } from "../src/paymob";
+import { hasEmbeddedPaymob, PaymobCardView, payWithPaymob, type PaymobKeys } from "../src/paymob";
 import { colors, radius } from "../src/theme";
 import { Receipt } from "../src/receipt";
 import { priceLines } from "../src/store";
@@ -53,6 +53,8 @@ export default function OrderScreen() {
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [paying, setPaying] = useState<"cash" | PayMethod>("cash");
+  /** A card payment started with Paymob's fields showing on this page (builds that have them). */
+  const [cardPay, setCardPay] = useState<{ paymentId: string; keys: PaymobKeys } | null>(null);
   const asked = useRef(0);
 
   const { customer: account, token: session } = useSession();
@@ -115,6 +117,8 @@ export default function OrderScreen() {
   useEffect(() => {
     void ask();
   }, [ask]);
+  // A changed order or way to pay makes the started payment stale; the guest presses Pay again.
+  useEffect(() => setCardPay(null), [ask, paying]);
 
   if (!store) return null;
   const { snap, branch } = store.ready;
@@ -162,8 +166,8 @@ export default function OrderScreen() {
   };
 
   /**
-   * Card and Apple Pay: Paymob's native checkout (src/paymob.ts) over the app, Apple Pay in Apple's own
-   * sheet. Wallets, and builds without the SDK (Expo Go), use the provider's page in the system browser
+   * Card: Paymob's card fields right on this page where the build has its embedded view, else its card
+   * screen over the app. Apple Pay: Paymob's native checkout (src/paymob.ts), in Apple's own sheet. Wallets, and builds without the SDK (Expo Go), use the provider's page in the system browser
    * sheet, which comes back to mabroom://payment. Either way the server decides whether it's paid, and
    * the cart stays until it is.
    */
@@ -175,6 +179,11 @@ export default function OrderScreen() {
       return setProblem(r.error ?? t.failed);
     }
     const embed = r.data.embed?.provider === "paymob" ? r.data.embed : null;
+    if (embed && paying === "card" && hasEmbeddedPaymob) {
+      // Card: Paymob's fields open here on the page, with their own Pay button (onCard below).
+      setSending(false);
+      return setCardPay({ paymentId: r.data.paymentId, keys: embed });
+    }
     const sdk = embed ? await payWithPaymob(embed, snap.brand.name[lang] || snap.brand.name.en).catch(() => null) : null;
     if (sdk === "cancelled" || sdk === "fail") {
       // Closed or declined in Paymob's screen: nothing was taken, so the guest can simply try again.
@@ -182,13 +191,28 @@ export default function OrderScreen() {
       return setProblem(sdk === "fail" ? t.payFailed : null);
     }
     if (sdk == null) await WebBrowser.openAuthSessionAsync(r.data.checkoutUrl, "mabroom://payment").catch(() => null);
+    await settle(r.data.paymentId);
+  };
+
+  /** Paymob's answer from the fields on the page. A decline keeps the fields, so the guest can try another card. */
+  const onCard = (o: "success" | "fail" | "cancelled" | "pending") => {
+    if (!cardPay) return;
+    if (o === "fail") return setProblem(t.payFailed);
+    if (o === "cancelled") return setProblem(null);
+    setSending(true);
+    void settle(cardPay.paymentId);
+  };
+
+  /** Asks our server whether the payment went through; it alone decides, and the cart stays until it's paid. */
+  const settle = async (paymentId: string) => {
     setProblem(t.checkingPay);
-    const outcome = await paymentOutcome(r.data.paymentId, lang);
+    const outcome = await paymentOutcome(paymentId, lang);
     setSending(false);
     if (outcome?.state === "paid" && outcome.order) {
       setProblem(null);
       return finish(outcome.order, true);
     }
+    setCardPay(null);
     setProblem(outcome ? t.payFailed : t.payWait);
   };
 
@@ -312,6 +336,8 @@ export default function OrderScreen() {
         <View style={[styles.end, { paddingBottom: insets.bottom + 12 }]}>
           {sending ? (
             <ActivityIndicator color={colors.forest} style={{ minHeight: 54 }} />
+          ) : cardPay && online && paying === "card" ? (
+            <PaymobCardView keys={cardPay.keys} onOutcome={onCard} />
           ) : online && paying === "apple_pay" ? (
             // Apple Pay picked: the black Apple Pay button, as Apple asks.
             <Pressable accessibilityRole="button" accessibilityLabel={`${t.payWith} Apple Pay`} onPress={() => void place()} disabled={blocked} style={[styles.applePay, blocked && { opacity: 0.4 }]}>
