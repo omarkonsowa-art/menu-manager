@@ -5,6 +5,7 @@ import { branchTarget, demand } from "../auth/access";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { guestArabic, guestPaymentStatus, zonesQuoter, onlineOrdering, placeGuestOrder, quoteGuestOrder, setOnlineOrdering, settlePayment, settleTestPayment, startGuestPayment, type GuestLookup, type GuestOrder } from "../online-orders";
 import { resolveCustomer } from "../customer-auth";
+import { saveCard } from "../saved-cards";
 import { schema } from "@menu/db";
 import { and, eq } from "drizzle-orm";
 
@@ -38,11 +39,11 @@ export function registerPublicOrderRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     return b;
   };
 
-  /** The app's signed-in guest (the guest worker passes Authorization on), looked up only when a reward is spent. */
+  /** The app's signed-in guest (the guest worker passes Authorization on), looked up for rewards and online payments. */
   const guestOf = (c: Ctx): GuestLookup => async (organizationId) => {
     const token = c.req.header("authorization")?.match(/^Bearer (.+)$/i)?.[1] ?? null;
     const who = await resolveCustomer(db, organizationId, token);
-    return who ? { customerId: who.customer.id, phone: who.customer.phone } : null;
+    return who ? { customerId: who.customer.id, phone: who.customer.phone, email: who.customer.email ?? null } : null;
   };
 
   app.post("/public/orders/quote", async (c) => {
@@ -89,6 +90,11 @@ export function registerPublicOrderRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const event = await provider.verifyCallback(c.req.raw);
     if (!event) return c.json({ error: "Bad signature" }, 401);
     if (event === "ack") return c.json({ ok: true });
+    if ("kind" in event) {
+      // A saved card: kept on the guest's account when they were signed in.
+      const cardId = await saveCard(db, provider.name, event);
+      return c.json({ ok: true, saved: cardId != null });
+    }
     const row = await settlePayment(db, { id: event.paymentId, provider: provider.name, providerRef: event.providerRef }, event);
     if (!row) console.error(`Payment callback for unknown ${provider.name} ref ${event.providerRef} / ${event.paymentId}`);
     // 200 either way, or the provider keeps retrying a payment we will never know.
