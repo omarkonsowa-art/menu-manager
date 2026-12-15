@@ -96,6 +96,8 @@ export type PayMethod = "card" | "apple_pay" | "wallet";
 export interface PaymentStarted {
   paymentId: string;
   checkoutUrl: string;
+  /** Card and Apple Pay: the keys for Paymob's own checkout (its native SDK in the app). */
+  embed?: { provider: string; publicKey: string; clientSecret: string };
   total: number;
 }
 
