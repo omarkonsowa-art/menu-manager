@@ -62,8 +62,8 @@ export function useOpened(): boolean {
 
 /**
  * The opening screen, after Omar's reference (15 Dec): grain on forest, the brush logo, the tagline
- * and "Firing up the grill…". A hand-drawn fire comes up from the very bottom and burns low while the
- * app loads; once it is ready the fire rises up the page and the next screen shows up behind it.
+ * and "Firing up the grill…". The low fire comes up from the very bottom and burns while the app
+ * loads; once it is ready the tall fire rises up the page and the next screen shows up behind it.
  */
 export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean }) {
   const { t, font } = useI18n();
@@ -90,7 +90,7 @@ export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean 
       Animated.timing(words, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
     ]).start(() => setShown(true));
     // The fire comes up from the bottom edge and keeps creeping while the app loads.
-    Animated.timing(rise, { toValue: 0.3, duration: 2600, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    Animated.timing(rise, { toValue: 0.3, duration: 1400, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [reduced]);
 
   // Ready: the fire rises up the page and the next screen shows up behind it.
@@ -101,7 +101,7 @@ export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean 
       return;
     }
     rise.stopAnimation(() => {
-      Animated.timing(rise, { toValue: 1, duration: 2000, easing: Easing.inOut(Easing.quad), useNativeDriver: true }).start(onDone);
+      Animated.timing(rise, { toValue: 1, duration: 2400, easing: Easing.inOut(Easing.quad), useNativeDriver: true }).start(onDone);
     });
   }, [shown, ready, reduced, rise, out, onDone]);
 
@@ -248,7 +248,7 @@ export function Progress({ step, of, failed }: { step: number; of: number; faile
 
 const styles = StyleSheet.create({
   openingRoot: { zIndex: 100 },
-  opening: { backgroundColor: colors.forest, alignItems: "center", justifyContent: "center", gap: 18, zIndex: 100 },
+  opening: { backgroundColor: colors.forest, alignItems: "center", justifyContent: "center", gap: 18 },
   logo: { width: 220, height: 140, marginTop: -60 },
   tagline: { color: colors.sunshine, fontSize: 16, writingDirection: "rtl" },
   firing: { color: colors.cream, fontSize: 18 },
