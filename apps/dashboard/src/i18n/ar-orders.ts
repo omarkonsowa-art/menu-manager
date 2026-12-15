@@ -80,4 +80,18 @@ export const ORDERS: Dictionary = {
   "This address is outside the branch's delivery zones": "هذا العنوان خارج مناطق توصيل الفرع",
   "The minimum order here is {min}. Add {short} more.": "الحد الأدنى للطلب هنا {min}. أضف {short}.",
   "This order was paid online, so its total can't change. Take a new order for anything extra": "هذا الطلب مدفوع أونلاين، لذلك لا يمكن تغيير إجماليه. سجّل طلبًا جديدًا لأي إضافة",
+  // Online payment and refunds (RefundPanel)
+  "Online payment": "الدفع أونلاين",
+  Refunded: "تم رده",
+  "Not paid": "لم يُدفع",
+  Card: "بطاقة",
+  "Apple Pay": "Apple Pay",
+  "Mobile wallet": "محفظة موبايل",
+  "Test payment": "دفع تجريبي",
+  "Refunded {amount}": "تم رد {amount}",
+  "{amount} is on its way back to the guest. Banks take a few days to show it.": "جارٍ رد {amount} للضيف. يستغرق ظهوره في البنك بضعة أيام.",
+  Refund: "رد المبلغ",
+  "Amount to refund ({max} at most)": "المبلغ المطلوب رده ({max} كحد أقصى)",
+  "Missing item, order cancelled…": "صنف ناقص، طلب ملغي…",
+  "Refund {amount}": "رد {amount}",
 };

@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { Loading, Notice, useLoad } from "../ui";
 import { canChange, type OrderToEdit } from "./orderEntry";
 import { OrderSlip, type TakenOrder } from "./OrderSlip";
+import { RefundPanel } from "./RefundPanel";
 
 /** One order's slip, to reprint for the kitchen or driver, with a way to change it while it still can be. */
 export function DispatchOrderSlip() {
@@ -16,6 +17,7 @@ export function DispatchOrderSlip() {
   return (
     <div className="stack order-taken">
       <OrderSlip order={order} />
+      {order.paymentType === "online" && <RefundPanel orderId={order.id} />}
       <div className="row-end inline no-print">
         <Link className="button ghost" to={`/branches/${branchId}/orders`}>
           {t("Back to orders")}
