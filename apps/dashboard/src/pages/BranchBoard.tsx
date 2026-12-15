@@ -7,6 +7,7 @@ import { lang, LangSwitch, locale, nm, t, tr } from "../i18n";
 import { Loading, Notice, useLoad, useStored } from "../ui";
 import { createChime } from "./dispatchAlert";
 import { BusyPanel, BusyPills, PrinterPanel } from "./BoardControls";
+import { RefundPanel } from "./RefundPanel";
 import { crumbBranch, drawTicket, sendTicket, ticketTarget, type PrinterSetting, type TicketLine } from "./ticketPrint";
 import { arrange, arrivals, canSkipToReady, isPending, printsOnArrival, COLUMN_LABEL, COLUMNS, isLate, isLater, minutesWaiting, nextAction, SOURCE_LABEL, stillCalling, waitingFor, type BoardAnswer, type BoardOrder, type Column, type PrepAction } from "./branchBoard";
 
@@ -340,7 +341,7 @@ export function BranchBoard() {
             </h2>
             {columns[c].length === 0 && <p className="muted small">{t(c === "new" ? "No new orders." : "Nothing here.")}</p>}
             {columns[c].map((o) => (
-              <OrderCard key={o.id} o={o} now={now} calling={calling.has(o.id) || isPending(o)} busy={busy === o.id} onAct={(a) => void act(o, a)} onRespond={(v, r) => void respond(o, v, r)} onPrint={() => setPrinting([o])} />
+              <OrderCard key={o.id} o={o} now={now} calling={calling.has(o.id) || isPending(o)} busy={busy === o.id} onAct={(a) => void act(o, a)} onRespond={(v, r) => void respond(o, v, r)} onPrint={() => setPrinting([o])} canRefund={o.paymentType === "online" && can("orders.refund")} />
             ))}
           </section>
         ))}
@@ -355,8 +356,10 @@ export function BranchBoard() {
   );
 }
 
-function OrderCard({ o, now, calling, busy, onAct, onRespond, onPrint }: { o: BoardOrder; now: Date; calling: boolean; busy: boolean; onAct: (a: PrepAction) => void; onRespond: (verb: "accept" | "reject", reason?: string) => void; onPrint: () => void }) {
+function OrderCard({ o, now, calling, busy, onAct, onRespond, onPrint, canRefund }: { o: BoardOrder; now: Date; calling: boolean; busy: boolean; onAct: (a: PrepAction) => void; onRespond: (verb: "accept" | "reject", reason?: string) => void; onPrint: () => void; canRefund: boolean }) {
   const [rejecting, setRejecting] = useState(false);
+  // Paid online: the payment and its Refund button, opened on demand (orders.refund only).
+  const [showPay, setShowPay] = useState(false);
   const [reason, setReason] = useState("");
   const pending = isPending(o);
   const next = nextAction(o);
@@ -433,8 +436,14 @@ function OrderCard({ o, now, calling, busy, onAct, onRespond, onPrint }: { o: Bo
         <button className="ghost small-button" onClick={onPrint}>
           {t("Print")}
         </button>
+        {canRefund && (
+          <button className={showPay ? "primary small-button" : "ghost small-button"} aria-expanded={showPay} onClick={() => setShowPay(!showPay)}>
+            {t("Payment")}
+          </button>
+        )}
       </footer>
       )}
+      {showPay && <RefundPanel orderId={o.id} />}
     </article>
   );
 }

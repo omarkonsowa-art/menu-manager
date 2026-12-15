@@ -102,4 +102,12 @@ export const SERVER: Dictionary = {
   "Temporary support access was opened for your organization.": "تم فتح وصول مؤقت للدعم لمؤسستك.",
   "Organization deletion scheduled": "تمت جدولة حذف المؤسسة",
   "The platform scheduled your organization, and all its data, for permanent deletion.": "جدولت المنصة حذف مؤسستك وكل بياناتها نهائيًا.",
+  // Refunds (POST /orders/:id/refund)
+  "This order wasn't paid online": "هذا الطلب لم يُدفع أونلاين",
+  "This order was already refunded in full": "تم رد مبلغ هذا الطلب بالكامل من قبل",
+  "This payment can't be refunded": "لا يمكن رد هذا المبلغ",
+  "Online payments aren't set up here, so it can't be refunded from Crumb": "الدفع أونلاين غير مُعد هنا، لذلك لا يمكن الرد من Crumb",
+  "The payment has no transaction to refund. Refund it in the provider's dashboard": "لا توجد عملية دفع لردها. رد المبلغ من لوحة مزود الدفع",
+  "Enter the amount to refund": "اكتب المبلغ المطلوب رده",
+  "That's more than is left to refund": "هذا أكثر من المتبقي للرد",
 };
