@@ -62,7 +62,7 @@ export default function HomeScreen() {
           <Image source={LOGO} style={styles.logo} resizeMode="contain" accessibilityLabel="Mabroom" />
         </View>
       </View>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: insets.bottom + 112 }}>
 
         <View style={styles.body}>
           {active.map((o, i) => (
@@ -94,9 +94,6 @@ export default function HomeScreen() {
             </Rise>
           )}
 
-          <Rise delay={200}>
-            <Button label={t.startOrder} onPress={() => router.push("/start")} style={styles.start} />
-          </Rise>
 
           {last && (
             <Rise delay={260} style={styles.section}>
@@ -112,6 +109,12 @@ export default function HomeScreen() {
           )}
         </View>
       </ScrollView>
+      {/* Start order stays pinned to the bottom (Omar, 15 Dec). */}
+      <View style={[styles.startBar, { paddingBottom: insets.bottom + 12 }]}>
+        <Rise delay={200}>
+          <Button label={t.startOrder} onPress={() => router.push("/start")} style={styles.start} />
+        </Rise>
+      </View>
     </View>
   );
 }
@@ -262,6 +265,7 @@ const styles = StyleSheet.create({
   tag: { backgroundColor: colors.sunshine, color: colors.ink, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3, overflow: "hidden", fontSize: 12 },
   muted: { color: colors.muted, fontSize: 13 },
   start: { minHeight: 64 },
+  startBar: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12 },
   section: { gap: 10 },
   sectionTitle: { fontSize: 22 },
   carousel: { gap: 10 },

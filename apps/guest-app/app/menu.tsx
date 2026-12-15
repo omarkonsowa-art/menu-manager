@@ -34,7 +34,7 @@ export default function MenuScreen() {
       {menu.state === "ready" && store.count > 0 && (
         <View style={[styles.cartBar, { paddingBottom: insets.bottom + 12 }]}>
           <Pop value={store.count}>
-            <Button kind="dark" label={`${t.viewOrder} · ${store.count}`} trailing={formatMoney(store.subtotal, menu.snap.brand.currency, lang)} onPress={() => router.push("/cart")} />
+            <Button kind="dark" label={t.viewOrder} trailing={formatMoney(store.subtotal, menu.snap.brand.currency, lang)} onPress={() => router.push("/cart")} />
           </Pop>
         </View>
       )}
@@ -175,7 +175,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   header: { backgroundColor: colors.forest, paddingHorizontal: 16, paddingBottom: 8, overflow: "hidden" },
   logo: { width: 84, height: 44 },
-  headerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  headerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   upper: { textTransform: "uppercase" },
   menu: { flex: 1 },
   list: { paddingHorizontal: 16, paddingBottom: 120 },
