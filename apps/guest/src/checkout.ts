@@ -60,6 +60,14 @@ const S = {
     cardNumber: "Card number",
     cardExpiry: "MM/YY",
     cardCvv: "CVV",
+    cardLabel: "Card details",
+    cardSaved: "Saved cards",
+    needNumber: "Enter the card number",
+    badNumber: "That card number isn't right",
+    needExpiry: "Enter the expiry date",
+    badExpiry: "That expiry date isn't right",
+    needCvv: "Enter the CVV",
+    needCardName: "Enter the name on the card",
     payNow: (v: string) => `Pay ${v}`,
     checkAgain: "Check again",
     retry: "Back to checkout",
@@ -114,6 +122,14 @@ const S = {
     cardNumber: "رقم البطاقة",
     cardExpiry: "شهر/سنة",
     cardCvv: "رمز الأمان",
+    cardLabel: "بيانات البطاقة",
+    cardSaved: "البطاقات المحفوظة",
+    needNumber: "اكتب رقم البطاقة",
+    badNumber: "رقم البطاقة غير صحيح",
+    needExpiry: "اكتب تاريخ الانتهاء",
+    badExpiry: "تاريخ الانتهاء غير صحيح",
+    needCvv: "اكتب رمز الأمان",
+    needCardName: "اكتب الاسم على البطاقة",
     payNow: (v: string) => `ادفع ${v}`,
     checkAgain: "تحقّق مرة أخرى",
     retry: "العودة إلى الطلب",
@@ -188,7 +204,10 @@ type PayMethod = "card" | "apple_pay" | "wallet";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Paymob's embedded card and Apple Pay fields (Pixel), pinned, loaded only when a guest pays online. */
-const PIXEL_SRC = "https://cdn.jsdelivr.net/npm/paymob-pixel@1.2.10/main.js";
+const PIXEL_BASE = "https://cdn.jsdelivr.net/npm/paymob-pixel@1.2.10";
+const PIXEL_SRC = `${PIXEL_BASE}/main.js`;
+/** The stylesheets Paymob's docs load with Pixel; without them its fields render unstyled. */
+const PIXEL_CSS = [`${PIXEL_BASE}/styles.css`, `${PIXEL_BASE}/main.css`];
 type PixelOptions = Record<string, unknown>;
 declare global {
   interface Window {
@@ -198,6 +217,11 @@ declare global {
 let pixelScript: Promise<void> | null = null;
 const loadPixel = () =>
   (pixelScript ??= new Promise<void>((ok, no) => {
+    for (const href of PIXEL_CSS) {
+      const css = document.head.appendChild(document.createElement("link"));
+      css.rel = "stylesheet";
+      css.href = href;
+    }
     const el = document.head.appendChild(document.createElement("script"));
     el.type = "module";
     el.onload = () => ok();
@@ -293,7 +317,14 @@ async function payHere(ctx: CheckoutContext, pay: { paymentId: string; checkoutU
         Text_Color_For_Input_Fields: cssVar("--ink", "#1A1A1A"),
         Radius_Border: "10",
         Font_Size_Input_Fields: "16",
+        Label_Text: { cardLabel: s.cardLabel, savedCardsLabel: s.cardSaved },
         Placeholder_Text: { holderName: s.cardName, cardNumber: s.cardNumber, expiryDate: s.cardExpiry, securityCode: s.cardCvv },
+        Error_Text: {
+          cardNumber: { required: s.needNumber, invalid: s.badNumber },
+          expiryDate: { required: s.needExpiry, invalid: s.badExpiry },
+          securityCode: s.needCvv,
+          holderName: s.needCardName,
+        },
         Button_Text: { payBtn: s.payNow(money(pay.total, ctx.data, ctx.lang)) },
       },
     });

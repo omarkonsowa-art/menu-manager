@@ -44,6 +44,11 @@ export interface Env {
   API?: Fetcher;
   /** Orders per guest IP (Cloudflare rate limiting binding). Absent locally: no limit. */
   ORDER_LIMIT?: RateLimit;
+  /**
+   * Apple Pay on the web (Paymob's Pixel): the file Apple asks this domain to serve to verify it,
+   * "apple-developer-merchantid-domain-association", pasted whole. Unset: 404, no Apple Pay.
+   */
+  APPLE_PAY_DOMAIN_ASSOCIATION?: string;
 }
 
 const analyticsOn = (env: Env) => env.ANALYTICS === "on";
@@ -136,6 +141,14 @@ app.use("*", async (c, next) => {
 });
 
 app.get("/healthz", (c) => c.text("ok"));
+
+// Apple's check that this domain may show Apple Pay (Apple Developer > Merchant ID > Merchant Domains).
+app.get("/.well-known/apple-developer-merchantid-domain-association", (c) => {
+  const file = c.env.APPLE_PAY_DOMAIN_ASSOCIATION?.trim();
+  if (!file) return c.text("Not found", 404);
+  c.header("Cache-Control", "public, max-age=3600");
+  return c.text(file);
+});
 
 // Registered before /m/:token so it isn't read as a QR token. The page asks for it with ?v=<hash>
 // (CHECKOUT_SRC), so a new version is a new address and each one can be kept for a year.

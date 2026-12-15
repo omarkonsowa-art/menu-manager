@@ -28,6 +28,7 @@ the value. Staging and production get different values.
 | `EMAIL_FROM` | API | `Menu Manager <no-reply@crumblabs.app>` |
 | `MENUS_SERVED_DATASET` | API | `menus_served` (`menus_served_staging` on staging): the dataset the cost page reads |
 | `PAYMENTS_TEST_MODE` | API | Staging only: `on` offers online payment with a test page of our own (Pay or Decline, no money) while Paymob isn't set up. Ignored on production addresses |
+| `APPLE_PAY_DOMAIN_ASSOCIATION` | Guest | Apple Pay on the web menu (Paymob Pixel): the whole text of Apple's `apple-developer-merchantid-domain-association` file (Apple Developer > Merchant IDs > your ID > Merchant Domains > Add Domain > Download), served at `/.well-known/apple-developer-merchantid-domain-association` so Apple can verify the domain. One per guest worker (menu.crumblabs.app, menu-test.crumblabs.app) | Omar, from the Apple Developer account | 404 there; Apple Pay can't be verified for the domain |
 | `MAPS_GEOCODER` | API | Optional: `google` to search addresses with Google instead of Mapbox (needs `GOOGLE_MAPS_API_KEY`). Unset means Mapbox |
 | `IMPORT_AI_*` | API | Optional AI import limits (model, prices, $1 per job, $20 per organization a month, 3 jobs per branch a month) and `IMPORT_AI_USD_PER_CREDIT` (default $0.01: restaurants see AI use in credits, never dollars); defaults in `apps/api/src/ai-import.ts` |
 

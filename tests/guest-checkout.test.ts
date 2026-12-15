@@ -45,7 +45,7 @@ beforeAll(async () => {
       },
     },
   });
-  plain = await startGuest();
+  plain = await startGuest({ vars: { APPLE_PAY_DOMAIN_ASSOCIATION: "7b2270737044223a2231\n" } });
   dbHandle = await createLocalDb();
   const mailer = new MemoryMailer();
   const api = createApi({ db: dbHandle.db, store: guest.store, guestBaseUrl: "http://menu.local", mailer, appBaseUrl: "http://app.local" });
@@ -92,6 +92,14 @@ describe("guest checkout", () => {
     const js = await r.text();
     expect(js).toContain("menuCheckout");
     expect(js).toContain("Cash on delivery");
+  });
+
+  it("serves Apple's domain check file for Apple Pay only once it's set", async () => {
+    const path = "/.well-known/apple-developer-merchantid-domain-association";
+    const r = await plain.mf.dispatchFetch(`http://menu.local${path}`);
+    expect(r.status).toBe(200);
+    expect(await r.text()).toBe("7b2270737044223a2231");
+    expect((await guest.mf.dispatchFetch(`http://menu.local${path}`)).status).toBe(404);
   });
 
   it("forwards orders and quotes to the API with the menu's token and the guest's IP", async () => {
