@@ -22,6 +22,8 @@ const CORE_CAPABILITIES = new Set([
   "orders.take",
   // Receiving and preparing them at the branch, whatever the source.
   "orders.prepare",
+  // Giving back money paid online (Owners only to start; others get it from an Owner).
+  "orders.refund",
 ]);
 
 const PREFIXED: CrumbModule[] = ["dispatch", "pack", "pos", "stock", "kitchen", "care", "service", "reputation", "control", "intelligence", "loyalty"];

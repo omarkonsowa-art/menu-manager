@@ -10,7 +10,8 @@ import { checkoutReward, confirmRedemption } from "./loyalty-rewards";
 import { programForBrand } from "./loyalty-programs";
 import { issueTrackingLink } from "./dispatch-track";
 import { newId } from "./ids";
-import { PAY_METHODS, type PayMethod, type PaymentsConfig } from "./payments";
+import { PAY_METHODS, type PayMethod, type PaymentProvider, type PaymentsConfig } from "./payments";
+import { cardToken, cardUsed } from "./saved-cards";
 import type { MenuStore } from "./store";
 
 const { qrCodes, branches, brands, organizations, coreSettings, coreOrders, coreCustomers, corePayments, dispatchDeliveryTasks } = schema;
@@ -107,16 +108,19 @@ export interface GuestOrder {
   payment?: "cash" | "online";
   /** How the guest pays online, from the quote's payMethods (card when left out). */
   method?: PayMethod;
+  /** Card: one of the signed-in guest's saved cards (GET /me/cards), to pay with it without typing it. */
+  cardId?: string | null;
   /** Where the guest comes back after paying online: the web menu (default) or the app (mabroom://payment). */
   returnTo?: "web" | "app";
 }
 
-/** The app's signed-in guest (Authorization: Bearer), when there is one. Needed to spend a reward. */
+/** The app's signed-in guest (Authorization: Bearer), when there is one. Needed to spend a reward or keep a card. */
 export interface SignedInGuest {
   customerId: string;
   phone: string | null;
+  email?: string | null;
 }
-/** Finds the signed-in guest within the menu's organization (only asked when a reward is sent). */
+/** Finds the signed-in guest within the menu's organization (asked for rewards and online payments). */
 export type GuestLookup = (organizationId: string) => Promise<SignedInGuest | null>;
 const nobody: GuestLookup = async () => null;
 
@@ -297,6 +301,8 @@ export interface PaymentDraft {
   redemptionId: string | null;
   programId: string | null;
   customerId: string | null;
+  /** The saved card the guest paid with, marked as last used once paid. */
+  cardId?: string | null;
   /** Where the guest comes back to after the checkout. */
   returnUrl: string;
   /** Issued once the order is recorded, for the guest's live tracking (GET /public/payments/:id). */
@@ -326,8 +332,13 @@ export async function startGuestPayment(db: Db, store: MenuStore, quoter: Delive
   if (!payments) throw fail(400, NO_ONLINE);
   const method: PayMethod = b.method ?? "card";
   if (!PAY_METHODS.includes(method) || !payments.provider.methods.includes(method)) throw fail(400, NO_METHOD);
-  const { branch, taken, redemptionId, guest, programId, p, key } = await prepareGuestOrder(db, store, quoter, b, now, who);
+  const { branch, taken, redemptionId, guest: forReward, programId, p, key } = await prepareGuestOrder(db, store, quoter, b, now, who);
   taken.paymentType = "online";
+  // Signed in: the payment is the account's, so a card saved in it is kept for them.
+  const guest = forReward ?? (await who(branch.organizationId));
+  const cardId = method === "card" && typeof b.cardId === "string" && b.cardId ? b.cardId : null;
+  if (cardId && !guest) throw fail(401, "Sign in again");
+  const tokens = cardId ? [await cardToken(db, guest!.customerId, payments.provider.name, cardId)] : [];
   // The reward is checked now and taken for good once paid (its hold is long enough for a checkout).
   if (redemptionId) p.discount = (await checkoutReward(db, programId!, guest!.customerId, redemptionId, p.subtotal, now)).discount;
   const total = totalOf(p);
@@ -340,7 +351,7 @@ export async function startGuestPayment(db: Db, store: MenuStore, quoter: Delive
 
   const id = newId("pay");
   const returnUrl = b.returnTo === "app" ? `mabroom://payment?id=${id}` : `${guestBaseUrl.replace(/\/$/, "")}/m/${encodeURIComponent(String(b.qr))}?payment=${id}`;
-  const draft: PaymentDraft = { taken, p, redemptionId, programId, customerId: guest?.customerId ?? null, returnUrl };
+  const draft: PaymentDraft = { taken, p, redemptionId, programId, customerId: guest?.customerId ?? null, cardId, returnUrl };
   await db.insert(corePayments).values({ id, organizationId: branch.organizationId, branchId: branch.branchId, provider: payments.provider.name, amount: total, currency: "EGP", phoneKey: key, draft, createdAt: now, updatedAt: now });
   try {
     const checkout = await payments.provider.createCheckout({
@@ -348,7 +359,10 @@ export async function startGuestPayment(db: Db, store: MenuStore, quoter: Delive
       method,
       amount: total,
       currency: "EGP",
-      customer: { name: taken.customer.name ?? "Guest", phone: taken.customer.phone },
+      // The provider ties saved cards to the email: each account gets its own (theirs, else ours with
+      // their id), so no guest is ever shown another's card. No account: no card is kept anyway.
+      customer: { name: taken.customer.name ?? "Guest", phone: taken.customer.phone, email: guest ? guest.email || `no-reply+${guest.customerId}@crumblabs.app` : null },
+      ...(tokens.length ? { cardTokens: tokens } : {}),
       // Lines as charged; the delivery fee and any reward are lines too, so they add up to the total.
       items: [
         ...p.items.map((l) => ({ name: l.name, amount: l.unitPrice, quantity: l.quantity })),
@@ -367,7 +381,7 @@ export async function startGuestPayment(db: Db, store: MenuStore, quoter: Delive
 }
 
 export interface PaymentResult {
-  outcome: "paid" | "failed" | "pending";
+  outcome: "paid" | "failed" | "pending" | "refunded";
   amount: number;
   currency: string;
   transactionRef?: string | null;
@@ -389,6 +403,7 @@ export async function settlePayment(db: Db, find: { id?: string | null; provider
   const settled = await db.transaction(async (tx) => {
     const t = tx as unknown as Db;
     const [pay] = await t.select().from(corePayments).where(where).for("update");
+    if (pay && r.outcome === "refunded") return recordRefund(t, pay, { ref: r.transactionRef ?? `${pay.id}_${now.getTime()}`, amount: r.amount, by: null, reason: null }, now);
     if (!pay || pay.state === "paid" || pay.state === "refunded" || r.outcome === "pending") return pay ?? null;
     const extra = { transactionRef: r.transactionRef ?? pay.transactionRef, method: r.method ?? pay.method, updatedAt: now };
     if (r.outcome === "failed") {
@@ -415,12 +430,87 @@ export async function settlePayment(db: Db, find: { id?: string | null; provider
     return row!;
   });
   if (settled?.state === "paid" && settled.orderId && (settled.draft as PaymentDraft).trackToken === undefined) {
+    const cardId = (settled.draft as PaymentDraft).cardId;
+    if (cardId) await cardUsed(db, cardId, now).catch((e) => console.error(`Card ${cardId}: last use not kept: ${(e as Error).message}`));
     const trackToken = await guestTrackToken(db, settled.organizationId, settled.orderId);
     const draft = { ...(settled.draft as PaymentDraft), trackToken };
     await db.update(corePayments).set({ draft }).where(eq(corePayments.id, settled.id));
     return { ...settled, draft };
   }
   return settled;
+}
+
+/**
+ * Adds a refund to a paid payment, once per provider refund (callbacks repeat). Refunded in full: the
+ * payment's state turns refunded. The order itself stays as it is: cancelling it is a separate step.
+ */
+async function recordRefund(t: Db, pay: PaymentRow, f: { ref: string; amount: number; by: string | null; reason: string | null }, now: Date): Promise<PaymentRow> {
+  if (pay.state !== "paid" && pay.state !== "refunded") return pay;
+  if (pay.refunds.some((x) => x.ref === f.ref)) return pay;
+  const refunded = Math.min(pay.amount, pay.refunded + Math.max(0, f.amount));
+  const refunds = [...pay.refunds, { ref: f.ref, amount: f.amount, at: now.toISOString(), by: f.by, reason: f.reason }];
+  const [row] = await t
+    .update(corePayments)
+    .set({ refunded, refunds, state: refunded >= pay.amount ? "refunded" : pay.state, updatedAt: now })
+    .where(eq(corePayments.id, pay.id))
+    .returning();
+  return row!;
+}
+
+/** An order's online payment, for staff (the order screen and the branch board). */
+export interface OrderPayment {
+  id: string;
+  provider: string;
+  method: string | null;
+  state: "pending" | "paid" | "failed" | "refunded";
+  amount: number;
+  refunded: number;
+  currency: string;
+  paidAt: string | null;
+  refunds: { amount: number; at: string; reason: string | null }[];
+}
+
+const asOrderPayment = (p: PaymentRow): OrderPayment => ({
+  id: p.id,
+  provider: p.provider,
+  method: p.method,
+  state: p.state,
+  amount: p.amount,
+  refunded: p.refunded,
+  currency: p.currency,
+  paidAt: p.paidAt?.toISOString() ?? null,
+  refunds: p.refunds.map((x) => ({ amount: x.amount, at: x.at, reason: x.reason })),
+});
+
+/** The online payment behind an order, or null when it was paid otherwise (cash, POS). */
+export async function orderPayment(db: Db, organizationId: string, orderId: string): Promise<OrderPayment | null> {
+  const [pay] = await db.select().from(corePayments).where(and(eq(corePayments.organizationId, organizationId), eq(corePayments.orderId, orderId)));
+  return pay ? asOrderPayment(pay) : null;
+}
+
+/**
+ * Staff give money back for an order paid online (orders.refund): all of what's left by default, or
+ * part of it. The provider refunds first; only then is it written down, so a refund that failed at
+ * the provider is never shown as given back.
+ */
+export async function refundOrder(db: Db, provider: PaymentProvider | undefined, organizationId: string, orderId: string, b: { amount?: unknown; reason?: unknown }, userId: string, now = new Date()): Promise<OrderPayment> {
+  const [pay] = await db.select().from(corePayments).where(and(eq(corePayments.organizationId, organizationId), eq(corePayments.orderId, orderId)));
+  if (!pay) throw fail(404, "This order wasn't paid online");
+  if (pay.state !== "paid") throw fail(409, pay.state === "refunded" ? "This order was already refunded in full" : "This payment can't be refunded");
+  if (!provider || provider.name !== pay.provider) throw fail(409, "Online payments aren't set up here, so it can't be refunded from Crumb");
+  if (!pay.transactionRef) throw fail(409, "The payment has no transaction to refund. Refund it in the provider's dashboard");
+  const left = pay.amount - pay.refunded;
+  const amount = b.amount == null ? left : Number(b.amount);
+  if (!Number.isInteger(amount) || amount <= 0) throw fail(400, "Enter the amount to refund");
+  if (amount > left) throw fail(400, "That's more than is left to refund");
+  const reason = typeof b.reason === "string" && b.reason.trim() ? b.reason.trim().slice(0, 300) : null;
+  const done = await provider.refund(pay.transactionRef, amount);
+  const row = await db.transaction(async (tx) => {
+    const t = tx as unknown as Db;
+    const [fresh] = await t.select().from(corePayments).where(eq(corePayments.id, pay.id)).for("update");
+    return recordRefund(t, fresh!, { ref: done.ref, amount: done.amount, by: userId, reason }, now);
+  });
+  return asOrderPayment(row);
 }
 
 export interface GuestPaymentStatus {
@@ -471,6 +561,8 @@ const AR: Record<string, string> = {
   [NOT_HERE]: "الطلب أونلاين غير متاح لهذا المنيو",
   "Send the order": "تعذّر قراءة الطلب",
   "Send a JSON body": "تعذّر قراءة الطلب",
+  "Sign in again": "سجّل دخول تاني",
+  "Card not found": "الكارت ده مش محفوظ. اختار كارت تاني أو ادفع بكارت جديد",
   "Choose delivery or pickup": "اختر توصيل أو استلام",
   "Enter a phone number we can call": "اكتب رقم موبايل نقدر نتصل بيه",
   "Enter your name": "اكتب اسمك",

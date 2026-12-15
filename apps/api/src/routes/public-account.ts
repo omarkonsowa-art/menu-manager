@@ -6,6 +6,7 @@ import { schema } from "@menu/db";
 import { activeModules } from "../accounts";
 import { resolveCustomer, signOutCustomer, startSignIn, updateCustomer, verifySignIn } from "../customer-auth";
 import { loyaltySummary } from "../loyalty";
+import { guestCards, removeCard } from "../saved-cards";
 import { programForBrand } from "../loyalty-programs";
 import { cancelRedemption, guestRedemptions, guestRewards, reserveReward, settleWallet } from "../loyalty-rewards";
 import { guestAchievements, markAchievementsSeen } from "../loyalty-achievements";
@@ -47,6 +48,7 @@ const AR: Record<string, string> = {
   "Quiet hours are minutes after midnight, 0 to 1439": "اختار ساعات الهدوء تاني",
   "Redemption not found": "المكافأة دي مش موجودة",
   "This reward was already used": "المكافأة دي اتستخدمت خلاص",
+  "Card not found": "الكارت ده مش محفوظ",
 };
 
 /**
@@ -67,6 +69,8 @@ const AR: Record<string, string> = {
  *   GET  /public/brands/:slug/me/loyalty/notification-prefs              → { push, muted, quietStart, quietEnd }; PUT the same to change them
  *   POST /public/brands/:slug/me/loyalty/push      { token, platform, lang } → pushes on (consent) for this phone
  *   POST /public/brands/:slug/me/loyalty/push/off  { token? }               → pushes off; the inbox carries on
+ *   GET    /public/brands/:slug/me/cards                                 → { cards } saved for online payment, last used first
+ *   DELETE /public/brands/:slug/me/cards/:id                             → takes one off the account
  * The app sends the token as Authorization: Bearer. Every answer is no-store.
  */
 export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
@@ -150,6 +154,23 @@ export function registerPublicAccountRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       return c.json({ customer: await updateCustomer(db, who.customer.id, body) });
     });
   });
+
+  /** Cards kept by the payment provider for this guest (none while online payment is off). */
+  app.get("/public/brands/:slug/me/cards", (c) =>
+    service(c, undefined, async () => {
+      const who = await signedIn(c, await brandOrg(c));
+      const provider = deps.payments?.provider.name;
+      return c.json({ cards: provider ? await guestCards(db, who.customer.id, provider) : [] });
+    }),
+  );
+
+  app.delete("/public/brands/:slug/me/cards/:id", (c) =>
+    service(c, undefined, async () => {
+      const who = await signedIn(c, await brandOrg(c));
+      await removeCard(db, who.customer.id, c.req.param("id"));
+      return c.json({ ok: true });
+    }),
+  );
 
   /** The signed-in guest of a brand whose organization runs Crumb Loyalty, and the brand's program. */
   const loyaltyGuest = async (c: Ctx) => {

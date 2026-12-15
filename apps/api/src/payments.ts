@@ -15,6 +15,11 @@
  *  - test: a page of our own with Pay and Decline buttons. Free, staging only (PAYMENTS_TEST_MODE=on,
  *    never on a production address).
  * Neither configured: online payment is off and guests pay cash as before.
+ *
+ * Saved cards: when a signed-in guest ticks "save card", Paymob calls back with a card token (TOKEN);
+ * we keep it on the guest's account (core.saved_cards) and pass it back as card_tokens next time, so
+ * Paymob's fields show that card ready to pay. Refunds: staff with orders.refund give money back
+ * through the provider (refund); refunds made in Paymob's own dashboard come back as callbacks.
  */
 import { phoneKey } from "./orders";
 
@@ -33,6 +38,8 @@ export interface CheckoutRequest {
   amount: number;
   currency: string;
   customer: { name: string; phone: string; email?: string | null };
+  /** Saved cards (the provider's tokens) the guest may pay with, the one they picked first. */
+  cardTokens?: string[];
   items: { name: string; amount: number; quantity: number }[];
   /** Where the guest lands after paying or giving up. */
   returnUrl: string;
@@ -57,7 +64,8 @@ export interface Checkout {
 export interface PaymentEvent {
   providerRef: string | null;
   paymentId: string | null;
-  outcome: "paid" | "failed" | "pending";
+  /** refunded: money given back (amount is the refund; transactionRef the refund's own transaction). */
+  outcome: "paid" | "failed" | "pending" | "refunded";
   /** Minor units, as charged. */
   amount: number;
   currency: string;
@@ -66,16 +74,36 @@ export interface PaymentEvent {
   reason: string | null;
 }
 
+/** A card the guest asked the provider to keep, from its signed callback. */
+export interface CardSaved {
+  kind: "card";
+  /** The checkout it was saved in (same as Checkout.providerRef), which says whose card it is. */
+  providerRef: string;
+  token: string;
+  brand: string | null;
+  last4: string;
+  expMonth: number | null;
+  expYear: number | null;
+}
+
+export interface Refund {
+  /** The provider's id for the refund itself. */
+  ref: string;
+  amount: number;
+}
+
 export interface PaymentProvider {
   readonly name: string;
   /** The ways to pay this provider is set up for, in the order the checkout lists them. */
   readonly methods: readonly PayMethod[];
   createCheckout(req: CheckoutRequest): Promise<Checkout>;
   /**
-   * The callback's event; "ack" for a genuine callback with nothing to settle (a saved card's token);
-   * null when its signature doesn't check out (never trust it then).
+   * The callback's event: a payment outcome, a saved card, or "ack" for a genuine callback with nothing
+   * to do; null when its signature doesn't check out (never trust it then).
    */
-  verifyCallback(request: Request): Promise<PaymentEvent | "ack" | null>;
+  verifyCallback(request: Request): Promise<PaymentEvent | CardSaved | "ack" | null>;
+  /** Gives back amount (minor units) of a paid transaction. Throws with a message staff can read. */
+  refund(transactionRef: string, amount: number): Promise<Refund>;
 }
 
 export interface PaymentsConfig {
@@ -100,6 +128,10 @@ export function testProvider(apiBaseUrl: string): PaymentProvider {
     // The test page settles in-process; nothing outside may call back for it.
     async verifyCallback() {
       return null;
+    },
+    // Nothing was charged, so nothing to give back: always works.
+    async refund(transactionRef, amount) {
+      return { ref: `${transactionRef}_refund_${Date.now().toString(36)}`, amount };
     },
   };
 }
@@ -232,6 +264,7 @@ export function paymobProvider(cfg: PaymobConfig): PaymentProvider {
           floor: "NA",
           apartment: "NA",
         },
+        ...(req.cardTokens?.length ? { card_tokens: req.cardTokens.slice(0, 3) } : {}),
         special_reference: req.paymentId,
         notification_url: req.notifyUrl,
         redirection_url: req.returnUrl,
@@ -253,26 +286,59 @@ export function paymobProvider(cfg: PaymobConfig): PaymentProvider {
       const body = (await request.json().catch(() => null)) as { type?: string; obj?: Record<string, unknown> } | null;
       if (!hmac || !body?.obj) return null;
       const obj = body.obj;
-      // A saved card's token (sent to the same address when the guest ticks "save card"). Checked by
-      // its own signature and acknowledged, so Paymob stops retrying; saved cards aren't kept yet.
-      if (body.type === "TOKEN") return sameText(await hmacSha512Hex(cfg.hmacSecret, paymobTokenSignedString(obj)), hmac) ? "ack" : null;
+      // A saved card's token (sent to the same address when the guest ticks "save card"), checked by its own signature.
+      if (body.type === "TOKEN") {
+        if (!sameText(await hmacSha512Hex(cfg.hmacSecret, paymobTokenSignedString(obj)), hmac)) return null;
+        const token = flat(obj.token);
+        const last4 = flat(obj.masked_pan).replace(/\D/g, "").slice(-4);
+        const orderId = flat(obj.order_id);
+        if (!token || !orderId || last4.length !== 4) return "ack";
+        const month = Number(flat(obj.expiry_month));
+        const year = Number(flat(obj.expiry_year));
+        return {
+          kind: "card",
+          providerRef: orderId,
+          token,
+          brand: flat(obj.card_subtype).slice(0, 40) || null,
+          last4,
+          expMonth: month >= 1 && month <= 12 ? month : null,
+          expYear: year > 0 ? (year < 100 ? 2000 + year : year) : null,
+        };
+      }
       if (body.type !== "TRANSACTION") return null;
       if (!sameText(await hmacSha512Hex(cfg.hmacSecret, paymobSignedString(obj)), hmac)) return null;
       const success = obj.success === true;
       const pending = obj.pending === true;
-      // A refund or void arrives as its own transaction pointing at the original; it never pays an order.
-      const refundish = obj.is_refund === true || obj.is_void === true || obj.is_refunded === true || obj.is_voided === true;
+      // A refund or void arrives as its own transaction on the same Paymob order: money given back.
+      // The original transaction is also sent again, marked is_refunded or is_voided: nothing new then.
+      const givesBack = obj.is_refund === true || obj.is_void === true;
+      const resent = obj.is_refunded === true || obj.is_voided === true;
       const merchantRef = pick(obj, "order.merchant_order_id");
       return {
         providerRef: pick(obj, "order.id") != null ? String(pick(obj, "order.id")) : null,
         paymentId: typeof merchantRef === "string" && merchantRef ? merchantRef : null,
-        outcome: refundish ? "pending" : success ? "paid" : pending ? "pending" : "failed",
+        outcome: givesBack ? (success ? "refunded" : "pending") : resent ? "pending" : success ? "paid" : pending ? "pending" : "failed",
         amount: Number(obj.amount_cents) || 0,
         currency: flat(obj.currency) || "EGP",
         transactionRef: obj.id != null ? String(obj.id) : null,
         method: paymobMethod(obj),
         reason: success ? null : flat(pick(obj, "data.message")).slice(0, 300) || null,
       };
+    },
+    // Refund API (developers.paymob.com, Manage Payment APIs > Refund): the secret key, the paid transaction, the amount.
+    async refund(transactionRef, amount) {
+      const res = await doFetch(`${base}/api/acceptance/void_refund/refund`, {
+        method: "POST",
+        headers: { authorization: `Token ${cfg.secretKey}`, "content-type": "application/json" },
+        body: JSON.stringify({ transaction_id: transactionRef, amount_cents: amount }),
+      });
+      const json = (await res.json().catch(() => null)) as { id?: number | string; success?: boolean; pending?: boolean; message?: string; data?: { message?: string } } | null;
+      if (!res.ok || !json || json.id == null || (json.success !== true && json.pending !== true)) {
+        const why = json?.message || json?.data?.message || `HTTP ${res.status}`;
+        console.error(`Paymob refund of ${transactionRef} failed (${res.status}): ${JSON.stringify(json)?.slice(0, 500)}`);
+        throw fail(502, `Paymob didn't refund it: ${String(why).slice(0, 200)}`);
+      }
+      return { ref: String(json.id), amount };
     },
   };
 }
