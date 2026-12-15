@@ -6,7 +6,7 @@ import { schema } from "@menu/db";
 import { createLocalDb } from "@menu/db/local";
 import { createApi } from "../apps/api/src/app";
 import { MemoryMailer } from "../apps/api/src/email/mailer";
-import { hmacSha512Hex, parseIntegrations, paymobProvider, paymobSignedString, paymentsFromEnv, testProvider } from "../apps/api/src/payments";
+import { hmacSha512Hex, parseIntegrations, paymobItems, paymobPhone, paymobProvider, paymobSignedString, paymobTokenSignedString, paymentsFromEnv, testProvider } from "../apps/api/src/payments";
 import { client, seedAccounts, seedSeekhMashwy, type ApiCall } from "../scripts/seed";
 import { memoryStore } from "./helpers";
 
@@ -182,8 +182,13 @@ describe("Paying online with Paymob", () => {
     expect(sent.url).toBe("https://accept.paymob.com/v1/intention/");
     expect(sent.auth).toBe("Token sk_test");
     expect(sent.body).toMatchObject({ amount: c.total, currency: "EGP", payment_methods: [111], special_reference: c.paymentId, notification_url: "http://app.local/api/public/payments/paymob/callback" });
-    expect((sent.body.items as { amount: number; quantity: number }[]).reduce((n, i) => n + i.amount * i.quantity, 0)).toBe(c.total);
-    expect(c.checkoutUrl).toBe(`https://accept.paymob.com/unifiedcheckout/?publicKey=egy_pk_test&clientSecret=egy_csk_test_${intentions.length}`);
+    // Line totals that add up to the amount however Paymob counts quantity.
+    const items = sent.body.items as { amount: number; quantity: number }[];
+    expect(items.every((i) => i.quantity === 1)).toBe(true);
+    expect(items.reduce((n, i) => n + i.amount, 0)).toBe(c.total);
+    // Billing data in the shape Paymob checks: international phone, a real email, 3-letter country.
+    expect(sent.body.billing_data).toMatchObject({ phone_number: expect.stringMatching(/^\+20\d+$/), email: "no-reply@crumblabs.app", country: "EGY" });
+    expect(c.checkoutUrl).toBe(`https://eg.checkout.paymob.com/?publicKey=egy_pk_test&clientSecret=egy_csk_test_${intentions.length}`);
     // Our own checkout embeds Paymob's fields with these instead of sending the guest away.
     expect(c.embed).toEqual({ provider: "paymob", publicKey: "egy_pk_test", clientSecret: `egy_csk_test_${intentions.length}` });
   });
@@ -194,7 +199,7 @@ describe("Paying online with Paymob", () => {
     const wallet = await guest<Checkout>("POST", "/public/orders", order({ method: "wallet" }));
     expect(intentions.at(-1)!.body.payment_methods).toEqual([333]);
     expect(wallet.embed).toBeUndefined();
-    expect(wallet.checkoutUrl).toContain("/unifiedcheckout/");
+    expect(wallet.checkoutUrl).toContain("https://eg.checkout.paymob.com/");
     expect(await status(guest("POST", "/public/orders", order({ method: "valu" })))).toBe(400);
     expect(await status(guest("POST", "/public/orders", order({ method: "bitcoin" })))).toBe(400);
   });
@@ -212,6 +217,25 @@ describe("Paying online with Paymob", () => {
     expect(await onlineOrders()).toBe(before + 1);
     const [p] = await dbHandle.db.select().from(schema.corePayments).where(eq(schema.corePayments.id, c.paymentId));
     expect(p).toMatchObject({ state: "paid", method: "apple_pay", transactionRef: String(5550000 + ref), providerRef: String(ref) });
+  });
+
+  it("acknowledges a genuine saved-card token callback and refuses a forged one", async () => {
+    const obj = { id: 15978654, token: "3f22ce8a", masked_pan: "xxxx-xxxx-xxxx-2346", merchant_id: 1053928, card_subtype: "MasterCard", created_at: "2026-08-24T13:28:31.015314", email: "no-reply@crumblabs.app", order_id: "593881581" };
+    const send = async (secret: string) =>
+      paymobApi.request(`/api/public/payments/paymob/callback?hmac=${await hmacSha512Hex(secret, paymobTokenSignedString(obj))}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "TOKEN", obj }) });
+    expect(paymobTokenSignedString(obj)).toBe("MasterCard2026-08-24T13:28:31.015314no-reply@crumblabs.app15978654xxxx-xxxx-xxxx-234610539285938815813f22ce8a");
+    expect((await send(HMAC)).status).toBe(200);
+    expect((await send("wrong")).status).toBe(401);
+  });
+
+  it("sends Paymob lines that add up, a phone it reads, and one line when a reward is off", () => {
+    expect(paymobItems([{ name: "Brisket", amount: 500, quantity: 2 }, { name: "Delivery", amount: 300, quantity: 1 }], 1300)).toEqual([
+      { name: "2× Brisket", amount: 1000, quantity: 1 },
+      { name: "Delivery", amount: 300, quantity: 1 },
+    ]);
+    expect(paymobItems([{ name: "Brisket", amount: 1000, quantity: 1 }, { name: "Reward", amount: -200, quantity: 1 }], 800)).toEqual([{ name: "Order", amount: 800, quantity: 1 }]);
+    expect(paymobPhone("010 1234 5678")).toBe("+201012345678");
+    expect(paymobPhone("+20 101 234 5678")).toBe("+201012345678");
   });
 
   it("finds the payment by our own reference too, and marks declines failed", async () => {
