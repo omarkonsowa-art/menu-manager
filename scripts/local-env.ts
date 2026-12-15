@@ -23,7 +23,7 @@ export interface GuestOrderingOptions {
   limit?: number;
 }
 
-export async function startGuest(opts: { persistDir?: string; port?: number; analytics?: GuestAnalyticsOptions; ordering?: GuestOrderingOptions } = {}) {
+export async function startGuest(opts: { persistDir?: string; port?: number; analytics?: GuestAnalyticsOptions; ordering?: GuestOrderingOptions; vars?: Record<string, string> } = {}) {
   const a = opts.analytics;
   const mf = new Miniflare({
     modules: true,
@@ -34,12 +34,14 @@ export async function startGuest(opts: { persistDir?: string; port?: number; ana
     analyticsEngineDatasets: { MENUS_SERVED: { dataset: "menus_served" } },
     ...(a
       ? {
-          bindings: { ANALYTICS: "on", INGEST_URL: "http://analytics.local/internal/ingest", INGEST_TOKEN: a.token },
+          bindings: { ANALYTICS: "on", INGEST_URL: "http://analytics.local/internal/ingest", INGEST_TOKEN: a.token, ...opts.vars },
           queueProducers: { ANALYTICS_QUEUE: { queueName: "analytics" } },
           queueConsumers: { analytics: { maxBatchSize: 100, maxBatchTimeout: 1 } },
           outboundService: (req: Request) => a.ingest(new Request(req.url, { method: req.method, headers: req.headers, body: req.body, duplex: "half" } as RequestInit)),
         }
-      : {}),
+      : opts.vars
+        ? { bindings: opts.vars }
+        : {}),
     ...(opts.ordering
       ? {
           serviceBindings: { API: opts.ordering.api },
