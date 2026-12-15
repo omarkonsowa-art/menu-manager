@@ -30,7 +30,8 @@ export async function payWithPaymob(keys: PaymobKeys, appName: string): Promise<
   Paymob.setAppName(appName);
   Paymob.setButtonBackgroundColor(colors.forest);
   Paymob.setButtonTextColor("#FFFFFF");
-  Paymob.setShowSaveCard(true);
+  // No "save card" tick until saved cards are kept: Paymob would save it, but we'd never offer it back.
+  Paymob.setShowSaveCard(false);
   Paymob.setSaveCardDefault(false);
   Paymob.setShowConfirmationPage(false);
   return new Promise<SdkOutcome>((resolve) => {
