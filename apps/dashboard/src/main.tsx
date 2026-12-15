@@ -100,7 +100,7 @@ function DispatchApp() {
           <Route path="/branches/:branchId/orders/new" element={<DispatchNewOrder />} />
           <Route path="/branches/:branchId/orders/:orderId" element={<DispatchOrderSlip />} />
           <Route path="/branches/:branchId/orders/:orderId/edit" element={<DispatchNewOrder />} />
-          <Route path="/branches/:branchId/zones" element={<DispatchZones />} />
+          <Route path="/branches/:branchId/zones" element={<DispatchZones mode="operate" />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       ) : (
@@ -191,6 +191,7 @@ function DashboardApp() {
         <Route path="/branches/:branchId/history" element={<BranchHistory />} />
         <Route path="/branches/:branchId/dispatch" element={<DispatchMoved />} />
         <Route path="/branches/:branchId/dispatch/drivers" element={<DispatchDrivers />} />
+        <Route path="/branches/:branchId/zones" element={<DispatchZones mode="setup" />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/approvals/:id" element={<ApprovalDetail />} />
         <Route path="/team" element={<Team />} />

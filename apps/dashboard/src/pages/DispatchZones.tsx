@@ -7,6 +7,7 @@ import { useOrg } from "../Shell";
 import { useSession } from "../session";
 import { lang, nm, t, tn } from "../i18n";
 import { Loading, money, Notice, useAction, useLoad } from "../ui";
+import { adminUrl } from "../hosts";
 import type { MapSetup } from "./dispatchBasemap";
 import { blankZone, byPriority, draftOf, km, zoneBody, zoneRing, type DeliveryQuote, type DeliveryZone, type LatLng, type ZoneDraft } from "./dispatchZones";
 
@@ -198,14 +199,19 @@ function QuoteResult({ quote }: { quote: DeliveryQuote }) {
 /**
  * Where a branch delivers and what it costs (Mabroom plan, Milestone 2). Staff order entry and the
  * guest checkout take the fee and minimum from these zones.
+ *
+ * Two places show it: the dashboard sets zones up ("setup": add, edit, delete, needs
+ * dispatch.policy.edit), and the Dispatcher Console only opens and closes them on the day
+ * ("operate": needs dispatch.assign).
  */
-export function DispatchZones() {
+export function DispatchZones({ mode }: { mode: "setup" | "operate" }) {
   const { branchId = "" } = useParams();
   const { branches } = useOrg();
   const { can } = useSession();
   const ask = useConfirm();
   const branch = branches.find((b) => b.id === branchId);
-  const manage = can("dispatch.policy.edit");
+  const manage = mode === "setup" && can("dispatch.policy.edit");
+  const operate = mode === "operate" && can("dispatch.assign");
   const { data, error, reload } = useLoad(async () => {
     const [zones, setup] = await Promise.all([get<DeliveryZone[]>(`/dispatch/branches/${branchId}/zones`), get<MapSetup>(`/dispatch/branches/${branchId}/map`).catch(() => null)]);
     return { zones: [...zones].sort(byPriority), setup };
@@ -257,6 +263,10 @@ export function DispatchZones() {
   };
 
   const toggle = async (z: DeliveryZone) => {
+    if (mode === "operate") {
+      if ((await action.run(() => api("POST", `/dispatch/zones/${z.id}/active`, { active: !z.active }))) !== undefined) await reload();
+      return;
+    }
     const r = zoneBody({ ...draftOf(z), active: !z.active });
     if ("problem" in r) return;
     if ((await action.run(() => api("PUT", `/dispatch/zones/${z.id}`, r.body))) !== undefined) await reload();
@@ -290,6 +300,12 @@ export function DispatchZones() {
           </div>
         )}
       </div>
+      {mode === "operate" && (
+        <p className="muted small">
+          {t("Open or close zones here for the day. Zones are added and changed in the dashboard, under the branch.")}{" "}
+          {can("dispatch.policy.edit") && <a href={adminUrl(`/branches/${encodeURIComponent(branchId)}/zones`)}>{t("Set up zones")}</a>}
+        </p>
+      )}
       {!pin && <Notice kind="warning">{t("{branch} has no pin on the map yet. Circles need it: set it under Branches, Location.", { branch: nm(branch) })}</Notice>}
       {token ? (
         <>
@@ -312,19 +328,28 @@ export function DispatchZones() {
               <th className="num">{t("Delivery fee")}</th>
               <th className="num">{t("Minimum order")}</th>
               <th className="num">{t("Free over")}</th>
-              {manage && <th />}
+              {(manage || operate) && <th />}
             </tr>
           </thead>
           <tbody>
             {data.zones.map((z) => (
               <tr key={z.id} className={z.active ? undefined : "muted"}>
                 <td>
-                  {nm(z)} {!z.active && <span className="pill">{t("Off")}</span>}
+                  {nm(z)} {!z.active && <span className="pill">{t("Not delivering")}</span>}
                 </td>
                 <td className="muted small">{z.kind === "radius" ? t("Circle, {km} km", { km: km(z.radiusM ?? 0) }) : tn(z.polygon?.length ?? 0, "Drawn area, one corner", "Drawn area, {n} corners")}</td>
                 <td className="num">{money(z.deliveryFee)}</td>
                 <td className="num">{z.minOrder ? money(z.minOrder) : t("None")}</td>
                 <td className="num">{z.freeOver != null ? money(z.freeOver) : t("Never")}</td>
+                {operate && (
+                  <td>
+                    <div className="row-end inline">
+                      <button className="ghost small-button" disabled={action.busy} onClick={() => void toggle(z)}>
+                        {z.active ? t("Close zone") : t("Open zone")}
+                      </button>
+                    </div>
+                  </td>
+                )}
                 {manage && (
                   <td>
                     <div className="row-end inline">
@@ -332,7 +357,7 @@ export function DispatchZones() {
                         {t("Edit")}
                       </button>
                       <button className="ghost small-button" disabled={action.busy || !!draft} onClick={() => void toggle(z)}>
-                        {z.active ? t("Switch off") : t("Switch on")}
+                        {z.active ? t("Close zone") : t("Open zone")}
                       </button>
                       <button className="ghost small-button" disabled={action.busy || !!draft} onClick={() => void remove(z)}>
                         {t("Delete")}
@@ -345,7 +370,7 @@ export function DispatchZones() {
           </tbody>
         </table>
       ) : (
-        !draft && <p className="muted">{manage ? t("No zones yet. Until you add one, staff type the delivery fee on each order.") : t("No zones yet. Staff type the delivery fee on each order.")}</p>
+        !draft && <p className="muted">{manage ? t("No zones yet. Until you add one, staff type the delivery fee on each order.") : t("No zones yet. Staff type the delivery fee on each order. Zones are set up in the dashboard, under the branch.")}</p>
       )}
     </div>
   );

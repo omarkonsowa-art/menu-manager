@@ -92,6 +92,20 @@ export async function updateZone(db: Db, organizationId: string, zoneId: string,
   return row;
 }
 
+/**
+ * Opens or closes a zone for deliveries, e.g. for the evening rush or bad weather. Only the switch
+ * changes; the version moves on, so a setup edit made from an older read answers 409.
+ */
+export async function setZoneActive(db: Db, organizationId: string, zoneId: string, active: boolean): Promise<ZoneRow> {
+  const [row] = await db
+    .update(dispatchDeliveryZones)
+    .set({ active, version: sql`${dispatchDeliveryZones.version} + 1`, updatedAt: new Date() })
+    .where(and(eq(dispatchDeliveryZones.id, zoneId), eq(dispatchDeliveryZones.organizationId, organizationId)))
+    .returning();
+  if (!row) throw fail(404, "Delivery zone not found");
+  return row;
+}
+
 /** Zones aren't referenced by orders (an order keeps the fee it was charged), so they can simply go. */
 export async function deleteZone(db: Db, organizationId: string, zoneId: string): Promise<void> {
   await db.delete(dispatchDeliveryZones).where(and(eq(dispatchDeliveryZones.id, zoneId), eq(dispatchDeliveryZones.organizationId, organizationId)));

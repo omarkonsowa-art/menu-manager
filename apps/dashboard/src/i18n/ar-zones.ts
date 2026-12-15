@@ -50,6 +50,12 @@ export const ZONES: Dictionary = {
   "Drawn area, {n} corners": { one: "منطقة مرسومة، نقطة واحدة", two: "منطقة مرسومة، نقطتان", few: "منطقة مرسومة، {n} نقاط", other: "منطقة مرسومة، {n} نقطة" },
   "No zones yet. Until you add one, staff type the delivery fee on each order.": "لا توجد مناطق بعد. حتى تضيف واحدة، يكتب الموظفون رسوم التوصيل في كل طلب.",
   "No zones yet. Staff type the delivery fee on each order.": "لا توجد مناطق بعد. يكتب الموظفون رسوم التوصيل في كل طلب.",
+  "Close zone": "أوقف المنطقة",
+  "Open zone": "شغّل المنطقة",
+  "Not delivering": "التوصيل متوقف",
+  "Open or close zones here for the day. Zones are added and changed in the dashboard, under the branch.": "شغّل أو أوقف المناطق من هنا حسب اليوم. إضافة المناطق وتعديلها من لوحة التحكم، تحت الفرع.",
+  "Set up zones": "إعداد المناطق",
+  "No zones yet. Staff type the delivery fee on each order. Zones are set up in the dashboard, under the branch.": "لا توجد مناطق بعد. يكتب الموظفون رسوم التوصيل في كل طلب. تُعدّ المناطق من لوحة التحكم، تحت الفرع.",
   // Form problems (dispatchZones.ts zoneBody), shown through t().
   "Give the zone a name in English and Arabic": "اكتب اسم المنطقة بالإنجليزية والعربية",
   "The radius must be between 0.1 and 50 km": "نصف القطر يجب أن يكون بين 0.1 و50 كم",
