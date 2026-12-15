@@ -4,3 +4,5 @@ import type { Point } from "./location";
 export function PinMap(_: { pin: Point | null; onPin: (p: Point) => void }) {
   return null;
 }
+
+export const hasMap = false;

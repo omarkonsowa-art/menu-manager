@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useI18n } from "../src/i18n";
 import { currentPoint, precisePoint, type Point } from "../src/location";
-import { PinMap } from "../src/PinMap";
+import { PinMap, hasMap } from "../src/PinMap";
 import { newId, useStore } from "../src/store";
 import { colors } from "../src/theme";
 import { Body, Button, Field, Heading } from "../src/ui";
@@ -43,7 +43,7 @@ export default function AddressScreen() {
         <Heading>{t.addressTitle}</Heading>
         <Body style={styles.muted}>{t.pinFirst}</Body>
         <PinMap pin={pin} onPin={setPin} />
-        {Platform.OS !== "web" && <Body style={styles.muted}>{t.pinMove}</Body>}
+        {hasMap && <Body style={styles.muted}>{t.pinMove}</Body>}
         <Button kind={pin ? "dark" : "plain"} label={locating === "busy" ? t.locating : pin ? t.located : t.useLocation} onPress={() => void locate()} disabled={locating === "busy"} />
         {locating === "off" && <Body style={styles.warn}>{t.locationOff}</Body>}
         <Field label={t.label} value={f.label} onChangeText={set("label")} />
