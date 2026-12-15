@@ -35,9 +35,9 @@ export async function payWithPaymob(keys: PaymobKeys, appName: string): Promise<
   Paymob.setAppName(appName);
   Paymob.setButtonBackgroundColor(colors.forest);
   Paymob.setButtonTextColor("#FFFFFF");
-  // No "save card" tick until saved cards are kept: Paymob would save it, but we'd never offer it back.
-  Paymob.setShowSaveCard(false);
-  Paymob.setSaveCardDefault(false);
+  // "Save card", ticked to start: the card is kept on the guest's account and offered on the receipt next time.
+  Paymob.setShowSaveCard(true);
+  Paymob.setSaveCardDefault(true);
   Paymob.setShowConfirmationPage(false);
   return new Promise<SdkOutcome>((resolve) => {
     Paymob.setSdkListener((res: unknown) => {
@@ -92,8 +92,8 @@ export function PaymobCardView({ keys, onOutcome }: { keys: PaymobKeys; onOutcom
     if (handle != null) (UIManager.dispatchViewManagerCommand as unknown as (h: number, c: string, a: unknown[]) => void)(handle, command, args);
   };
   useEffect(() => {
-    // No "save card" until saved cards are kept (see the full-screen settings above).
-    send("configure", [{ showAddNewCard: true, showSaveCard: false, saveCardByDefault: false, payFromOutside: false, uiCustomization: UI }]);
+    // "Save card" ticked to start, as in the full-screen settings above.
+    send("configure", [{ showAddNewCard: true, showSaveCard: true, saveCardByDefault: true, payFromOutside: false, uiCustomization: UI }]);
     send("setPaymentKeys", [{ publicKey: keys.publicKey, clientSecret: keys.clientSecret }]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys.clientSecret]);

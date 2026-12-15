@@ -69,6 +69,8 @@ export interface GuestOrderBody {
   payment?: "cash" | "online";
   /** How the guest pays online, one of the quote's payMethods. */
   method?: PayMethod;
+  /** Card: one of the guest's saved cards (fetchCards), paid with without typing it. */
+  cardId?: string | null;
   /** Where the payment page sends the guest back: mabroom://payment for the app. */
   returnTo?: "app" | "web";
 }
@@ -139,7 +141,8 @@ async function post<T>(path: string, body: unknown, token?: string | null): Prom
 /** Through the guest worker, like the web checkout: it checks the branch takes orders and limits each connection. */
 export const quoteOrder = (token: string, body: GuestOrderBody, session?: string | null) => post<Quote>(`/m/${encodeURIComponent(token)}/order/quote`, body, session);
 export const placeOrder = (token: string, body: GuestOrderBody, session?: string | null) => post<Placed>(`/m/${encodeURIComponent(token)}/order`, body, session);
-export const startPayment = (token: string, body: GuestOrderBody, method: PayMethod, session?: string | null) => post<PaymentStarted>(`/m/${encodeURIComponent(token)}/order`, { ...body, payment: "online", method, returnTo: "app" }, session);
+export const startPayment = (token: string, body: GuestOrderBody, method: PayMethod, session?: string | null, cardId?: string | null) =>
+  post<PaymentStarted>(`/m/${encodeURIComponent(token)}/order`, { ...body, payment: "online", method, returnTo: "app", ...(cardId ? { cardId } : {}) }, session);
 export const fetchPayment = (id: string, lang: "ar" | "en") => getJson<PaymentState>(`${config.apiBaseUrl}/public/payments/${encodeURIComponent(id)}?lang=${lang}`);
 
 /* ----- live tracking: GET /api/track/:token, mirrors TrackingView in apps/api/src/dispatch-track.ts ----- */
@@ -205,6 +208,24 @@ export const checkCode = (phone: string, code: string, lang: "ar" | "en") =>
 export const fetchMe = (token: string, lang: "ar" | "en") => sendJson<{ customer: Customer }>("GET", accountUrl(`/me?lang=${lang}`), undefined, token);
 export const saveMe = (token: string, body: { name?: string; email?: string }, lang: "ar" | "en") => sendJson<{ customer: Customer }>("PUT", accountUrl("/me"), { ...body, lang }, token);
 export const endSession = (token: string) => sendJson<{ ok: true }>("POST", accountUrl("/sign-out"), undefined, token);
+
+/** A card Paymob keeps for the guest (saved with "save card" when paying). Never the card number. */
+export interface SavedCard {
+  id: string;
+  brand: string | null;
+  last4: string;
+  expMonth: number | null;
+  expYear: number | null;
+  lastUsedAt: string | null;
+}
+
+/** The guest's saved cards, last used first. Empty on servers without them. */
+export const fetchCards = (token: string, lang: "ar" | "en") =>
+  sendJson<{ cards: SavedCard[] }>("GET", accountUrl(`/me/cards?lang=${lang}`), undefined, token).then(
+    (r) => r.cards,
+    () => [] as SavedCard[],
+  );
+export const forgetCard = (token: string, id: string, lang: "ar" | "en") => sendJson<{ ok: true }>("DELETE", accountUrl(`/me/cards/${encodeURIComponent(id)}?lang=${lang}`), undefined, token);
 
 /** A guest's Crumb Loyalty summary (GET /public/brands/:slug/me/loyalty). Money in minor units, XP whole. */
 export interface Loyalty {

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { formatMoney } from "@menu/core";
-import { cancelRedemption, fetchPayment, placeOrder, quoteOrder, startPayment, type GuestOrderBody, type PayMethod, type PaymentState, type Quote } from "../src/api";
+import { cancelRedemption, fetchCards, fetchPayment, forgetCard, placeOrder, quoteOrder, startPayment, type GuestOrderBody, type PayMethod, type PaymentState, type Quote, type SavedCard } from "../src/api";
 import { affordableDiscounts, heldDiscount, useMarketplace } from "../src/rewards";
 import { count } from "../src/loyalty";
 import { useI18n } from "../src/i18n";
@@ -20,6 +20,16 @@ import { priceLines } from "../src/store";
 import { Back, Body, Button, Field, Heading, Strong, ui } from "../src/ui";
 
 const CONTACT_KEY = "contact";
+/** How the guest paid last time on this phone: the order page starts there (Omar, 16 Dec). */
+const LAST_PAY_KEY = "last-pay";
+type LastPay = { method: "cash" | PayMethod; cardId?: string | null };
+
+/** The hand-printed drawings (scripts/draw-pay-icons.py), in the look of the opening screen's fire. */
+const ICONS = {
+  cash: require("../assets/pay-cash.png"),
+  card: require("../assets/pay-card.png"),
+  newCard: require("../assets/pay-new-card.png"),
+};
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -53,6 +63,12 @@ export default function OrderScreen() {
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [paying, setPaying] = useState<"cash" | PayMethod>("cash");
+  /** With card: the saved card picked, or null for a new one typed in Paymob's fields. */
+  const [cardId, setCardId] = useState<string | null>(null);
+  const [cards, setCards] = useState<SavedCard[]>([]);
+  const [choosing, setChoosing] = useState(false);
+  /** The guest picked a way to pay themselves, so the last-used default stops applying. */
+  const picked = useRef(false);
   /** A card payment started with Paymob's fields showing on this page (builds that have them). */
   const [cardPay, setCardPay] = useState<{ paymentId: string; keys: PaymobKeys } | null>(null);
   const asked = useRef(0);
@@ -118,7 +134,26 @@ export default function OrderScreen() {
     void ask();
   }, [ask]);
   // A changed order or way to pay makes the started payment stale; the guest presses Pay again.
-  useEffect(() => setCardPay(null), [ask, paying]);
+  useEffect(() => setCardPay(null), [ask, paying, cardId]);
+
+  useEffect(() => {
+    if (session) void fetchCards(session, lang).then(setCards);
+  }, [session]);
+
+  // Start on the way they paid last time (the card they used, else their newest), when it's still offered.
+  const offered = quote?.payOnline ? (quote.payMethods ?? ["card"]) : [];
+  useEffect(() => {
+    if (!offered.length) return;
+    void AsyncStorage.getItem(LAST_PAY_KEY).then((raw) => {
+      if (picked.current || !raw) return;
+      const last = JSON.parse(raw) as LastPay;
+      if (last.method === "apple_pay" && offered.includes("apple_pay") && Platform.OS === "ios") return setPaying("apple_pay");
+      if (last.method === "card" && offered.includes("card")) {
+        setPaying("card");
+        setCardId(cards.find((c) => c.id === last.cardId)?.id ?? cards[0]?.id ?? null);
+      }
+    });
+  }, [offered.join(), cards]);
 
   if (!store) return null;
   const { snap, branch } = store.ready;
@@ -145,6 +180,7 @@ export default function OrderScreen() {
   /** The order is in (placed cash, or paid online): keep it, empty the cart, and say so. */
   const finish = async (o: { number: string; total: number; placedAt: string; trackToken?: string | null }, paid: boolean) => {
     await AsyncStorage.setItem(CONTACT_KEY, JSON.stringify({ name: name.trim(), phone: phone.trim() }));
+    await AsyncStorage.setItem(LAST_PAY_KEY, JSON.stringify({ method: paid ? paying : "cash", cardId: paid && paying === "card" ? cardId : null } satisfies LastPay));
     store.recordOrder({
       number: o.number,
       total: o.total,
@@ -172,7 +208,7 @@ export default function OrderScreen() {
    * the cart stays until it is.
    */
   const payOnline = async () => {
-    const r = await startPayment(branch.token, body(true), paying as PayMethod, session);
+    const r = await startPayment(branch.token, body(true), paying as PayMethod, session, paying === "card" ? cardId : null);
     if (!r.ok) {
       setSending(false);
       if (reward) market.reload();
@@ -226,11 +262,27 @@ export default function OrderScreen() {
   const fee = channel === "pickup" ? 0 : quote?.deliveryFee;
   const total = quote?.total ?? store.subtotal + (fee ?? 0);
   const blocked = sending || !lines.length || (quote != null && !quote.deliverable);
-  // Online payment only where the server offers it; cash otherwise, as before.
   // Online payment only where the server offers that method (Apple Pay only on iPhone); cash otherwise.
-  const methods = (quote?.payOnline ? (quote.payMethods ?? ["card"]) : []).filter((m) => m !== "apple_pay" || Platform.OS === "ios");
+  // No mobile wallets in the app (Omar, 16 Dec).
+  const methods = offered.filter((m) => m !== "wallet" && (m !== "apple_pay" || Platform.OS === "ios"));
   const online = paying !== "cash" && methods.includes(paying);
-  const methodLabel: Record<PayMethod, string> = { card: t.payCard, apple_pay: t.payApple, wallet: t.payWallet };
+  const cashLabel = channel === "pickup" ? t.cashPickup : t.cash;
+  const card = paying === "card" && cardId ? cards.find((c) => c.id === cardId) : undefined;
+  const expiry = (c: SavedCard) => (c.expMonth && c.expYear ? t.cardExpires(String(c.expMonth).padStart(2, "0"), String(c.expYear % 100).padStart(2, "0")) : null);
+  const payName = !online ? cashLabel : paying === "apple_pay" ? t.payApple : card ? t.cardEnding(card.last4) : t.newCard;
+  const choose = (m: "cash" | PayMethod, id: string | null = null) => {
+    picked.current = true;
+    setPaying(m);
+    setCardId(id);
+    setChoosing(false);
+  };
+  const forget = async (c: SavedCard) => {
+    if (!session) return;
+    await forgetCard(session, c.id, lang).catch(() => undefined);
+    const left = await fetchCards(session, lang);
+    setCards(left);
+    if (cardId === c.id) setCardId(left[0]?.id ?? null);
+  };
   const discount = reward && quote && !quote.rewardMessage ? (quote.discount ?? 0) : 0;
   const spendable = !reward && !held ? affordableDiscounts(market.rewards) : [];
   const tokens = market.rewards?.enabled ? market.rewards.tokens : 0;
@@ -276,7 +328,19 @@ export default function OrderScreen() {
             changeLabel: t.change,
             onChange: () => router.push("/start"),
           }}
-          footer={`${online ? methodLabel[paying as PayMethod] : channel === "pickup" ? t.cashPickup : t.cash} · ${t.receiptThanks}`}
+          pay={
+            methods.length
+              ? {
+                  heading: t.payingWith,
+                  name: payName,
+                  lines: card && expiry(card) ? [expiry(card)!] : [],
+                  icon: !online ? ICONS.cash : paying === "apple_pay" ? undefined : card ? ICONS.card : ICONS.newCard,
+                  changeLabel: t.change,
+                  onChange: () => !sending && setChoosing(true),
+                }
+              : undefined
+          }
+          footer={methods.length ? t.receiptThanks : `${payName} · ${t.receiptThanks}`}
         />
 
         {/* Just the receipt and where it goes (Omar, 11 Dec): name and phone come from the account.
@@ -304,33 +368,6 @@ export default function OrderScreen() {
           </Pressable>
         )}
 
-        {/* Payment method (Omar's reference, 14 Dec): one list with a round button per way to pay. */}
-        {methods.length > 0 && (
-          <View style={{ gap: 8, marginTop: 8 }}>
-            <Strong>{t.payMethods}</Strong>
-            <View style={styles.methods}>
-              {(["cash", ...methods] as ("cash" | PayMethod)[]).map((m, i) => (
-                <Pressable
-                  key={m}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: paying === m }}
-                  onPress={() => !sending && setPaying(m)}
-                  style={[styles.method, i > 0 && styles.methodLine]}
-                >
-                  <View style={styles.methodIcon}>
-                    <Body style={styles.methodGlyph}>{m === "cash" ? "💵" : m === "card" ? "💳" : m === "apple_pay" ? "" : "📱"}</Body>
-                  </View>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Strong>{m === "cash" ? (channel === "pickup" ? t.cashPickup : t.cash) : methodLabel[m]}</Strong>
-                    {m === "wallet" && paying === "wallet" ? <Body style={styles.muted}>{t.payWalletHow}</Body> : null}
-                  </View>
-                  <View style={[styles.radio, paying === m && styles.radioOn]}>{paying === m && <View style={styles.radioDot} />}</View>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-        )}
-
         {problem && <Body style={styles.warn}>{problem}</Body>}
         {/* At the end, so the guest scrolls past the whole order before placing it. */}
         <View style={[styles.end, { paddingBottom: insets.bottom + 12 }]}>
@@ -348,6 +385,45 @@ export default function OrderScreen() {
           )}
         </View>
       </ScrollView>
+
+      {/* Change on the receipt's payment row: cash, the saved cards, a new card, Apple Pay. */}
+      <Modal visible={choosing} transparent animationType="slide" onRequestClose={() => setChoosing(false)}>
+        <Pressable style={styles.sheetShade} onPress={() => setChoosing(false)} accessibilityLabel={t.choosePay} />
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + 16, direction: rtl ? "rtl" : "ltr" }]}>
+          <Heading style={styles.sheetTitle}>{t.choosePay}</Heading>
+          {(
+            [
+              { key: "cash", method: "cash", id: null, icon: ICONS.cash, name: cashLabel, sub: null },
+              ...(methods.includes("card")
+                ? [
+                    ...cards.map((c) => ({ key: c.id, method: "card", id: c.id, icon: ICONS.card, name: t.cardEnding(c.last4), sub: expiry(c), saved: c })),
+                    { key: "new", method: "card", id: null, icon: ICONS.newCard, name: t.newCard, sub: t.newCardHow },
+                  ]
+                : []),
+              ...(methods.includes("apple_pay") ? [{ key: "apple", method: "apple_pay", id: null, icon: null, name: t.payApple, sub: null }] : []),
+            ] as { key: string; method: "cash" | PayMethod; id: string | null; icon: number | null; name: string; sub: string | null; saved?: SavedCard }[]
+          ).map((o) => {
+            const on = paying === o.method && (o.method !== "card" || cardId === o.id);
+            return (
+              <View key={o.key} style={styles.option}>
+                <Pressable accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => choose(o.method, o.id)} style={styles.optionMain}>
+                  {o.icon != null ? <Image source={o.icon} style={styles.optionIcon} /> : <View style={[styles.optionIcon, styles.appleMark]}><Body style={styles.appleMarkText}>{"\uF8FF"}Pay</Body></View>}
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Strong>{o.name}</Strong>
+                    {o.sub ? <Body style={styles.muted}>{o.sub}</Body> : null}
+                  </View>
+                  <View style={[styles.radio, on && styles.radioOn]}>{on && <View style={styles.radioDot} />}</View>
+                </Pressable>
+                {o.saved && (
+                  <Pressable accessibilityRole="button" accessibilityLabel={`${t.forgetCard} ${o.name}`} onPress={() => void forget(o.saved!)} hitSlop={8}>
+                    <Body style={styles.link}>{t.forgetCard}</Body>
+                  </Pressable>
+                )}
+              </View>
+            );
+          })}
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -363,11 +439,14 @@ const styles = StyleSheet.create({
   end: { marginTop: 18 },
   rewardRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
   link: { color: colors.forest, fontSize: 14, textDecorationLine: "underline" },
-  methods: { backgroundColor: colors.card, borderRadius: radius.card, borderWidth: 1, borderColor: colors.line, overflow: "hidden" },
-  method: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 16 },
-  methodLine: { borderTopWidth: 1, borderTopColor: colors.line },
-  methodIcon: { width: 40, height: 28, borderRadius: 6, backgroundColor: colors.cream, alignItems: "center", justifyContent: "center" },
-  methodGlyph: { fontSize: 16 },
+  sheetShade: { flex: 1, backgroundColor: "rgba(20,17,15,0.35)" },
+  sheet: { backgroundColor: colors.cream, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, paddingHorizontal: 16, paddingTop: 18 },
+  sheetTitle: { fontSize: 20, marginBottom: 6 },
+  option: { flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
+  optionMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14 },
+  optionIcon: { width: 48, height: 34 },
+  appleMark: { backgroundColor: "#000", borderRadius: 6, alignItems: "center", justifyContent: "center" },
+  appleMarkText: { color: "#fff", fontSize: 13, fontWeight: "600" },
   radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: colors.muted, alignItems: "center", justifyContent: "center" },
   radioOn: { borderColor: colors.forest },
   radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.forest },
