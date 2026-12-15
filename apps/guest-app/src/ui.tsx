@@ -25,7 +25,9 @@ export function Heading({ children, style }: { children: ReactNode; style?: Styl
 /** Orange call to action with ink text (white on orange fails contrast). Forest for the quieter kind. */
 export function Button({ label, onPress, disabled, kind = "cta", style, trailing }: { label: string; onPress: () => void; disabled?: boolean; kind?: "cta" | "dark" | "plain"; style?: StyleProp<ViewStyle>; trailing?: string }) {
   const { font } = useI18n();
-  const text = kind === "dark" ? colors.cream : colors.ink;
+  // Every button is the Reorder button (Omar, 15 Dec): forest, no outline, the label in the page's
+  // cream so it reads as cut out of the button.
+  const text = colors.cream;
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [ui.button, ui[kind], disabled && ui.disabled, pressed && ui.pressed, style]}>
       <Text numberOfLines={1} style={[ui.buttonText, ui.shrink, { fontFamily: font.bodyBold, color: text }]}>{label}</Text>
@@ -67,9 +69,10 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
 /** Round back button; the arrow flips for right-to-left. */
 export function Back({ onPress, light }: { onPress?: () => void; light?: boolean }) {
   const { rtl } = useI18n();
-  const c = light ? colors.cream : colors.ink;
+  const fill = light ? colors.cream : colors.forest;
+  const c = light ? colors.forest : colors.cream;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={rtl ? "رجوع" : "Back"} onPress={onPress ?? (() => (router.canGoBack() ? router.back() : router.replace("/")))} hitSlop={8} style={[ui.back, { borderColor: c }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={rtl ? "رجوع" : "Back"} onPress={onPress ?? (() => (router.canGoBack() ? router.back() : router.replace("/")))} hitSlop={8} style={[ui.back, { backgroundColor: fill }]}>
       <Text style={[ui.backArrow, { color: c }]}>{rtl ? "→" : "←"}</Text>
     </Pressable>
   );
@@ -102,7 +105,7 @@ export const ui = StyleSheet.create({
   fieldLabel: { fontSize: 13, color: colors.muted },
   input: { minHeight: 50, borderWidth: 2, borderColor: colors.ink, borderRadius: 14, paddingHorizontal: 14, backgroundColor: colors.card, color: colors.ink, fontSize: 16 },
   multi: { minHeight: 80, paddingTop: 12, textAlignVertical: "top" },
-  back: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  back: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   backArrow: { fontSize: 20, fontWeight: "700", marginTop: -2 },
   row: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
   rowLabel: { flexShrink: 1 },
@@ -110,19 +113,19 @@ export const ui = StyleSheet.create({
   heading: { color: colors.ink, fontSize: 26 },
   upper: { textTransform: "uppercase" },
   card: { backgroundColor: colors.card, borderRadius: radius.card, borderWidth: 2, borderColor: colors.ink, padding: 14 },
-  button: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12, borderRadius: radius.pill, borderWidth: 2, borderColor: colors.ink, paddingHorizontal: 18, minHeight: 54 },
-  cta: { backgroundColor: colors.orange },
-  dark: { backgroundColor: colors.forest, borderColor: colors.forest },
-  plain: { backgroundColor: colors.card },
+  button: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12, borderRadius: radius.pill, paddingHorizontal: 18, minHeight: 54 },
+  cta: { backgroundColor: colors.forest },
+  dark: { backgroundColor: colors.forest },
+  plain: { backgroundColor: colors.forest },
   disabled: { opacity: 0.45 },
   pressed: { transform: [{ scale: 0.98 }] },
   buttonText: { fontSize: 17 },
   shrink: { flexShrink: 1 },
-  stepper: { flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 2, borderColor: colors.ink, borderRadius: radius.pill, backgroundColor: colors.card },
+  stepper: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: radius.pill, backgroundColor: colors.forest },
   step: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
-  stepText: { fontSize: 20, color: colors.ink },
-  stepValue: { minWidth: 22, textAlign: "center", fontSize: 16, color: colors.ink },
-  segment: { flexDirection: "row", borderWidth: 2, borderColor: colors.ink, borderRadius: radius.pill, padding: 3, backgroundColor: colors.card },
+  stepText: { fontSize: 20, color: colors.cream },
+  stepValue: { minWidth: 22, textAlign: "center", fontSize: 16, color: colors.cream },
+  segment: { flexDirection: "row", borderRadius: radius.pill, padding: 3, backgroundColor: colors.line },
   segOption: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: radius.pill },
   segOn: { backgroundColor: colors.forest },
   segText: { color: colors.ink, fontSize: 15 },

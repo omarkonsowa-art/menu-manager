@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
   muted: { color: colors.muted, fontSize: 13 },
   warn: { color: colors.tomato, fontSize: 14 },
   modes: { flexDirection: "row", gap: 10 },
-  mode: { flex: 1, height: 112, borderRadius: radius.card, borderWidth: 2, borderColor: colors.ink, backgroundColor: colors.card, padding: 14, justifyContent: "space-between" },
+  mode: { flex: 1, height: 112, borderRadius: radius.card, backgroundColor: colors.card, padding: 14, justifyContent: "space-between" },
   modeOn: { backgroundColor: colors.forest },
   modeIcon: { fontSize: 26 },
   modeLabel: { fontSize: 17, color: colors.ink },
@@ -182,7 +182,7 @@ const styles = StyleSheet.create({
   dotOn: { backgroundColor: colors.forest, borderColor: colors.forest },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   badge: { backgroundColor: colors.sunshine, color: colors.ink, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 1, overflow: "hidden", fontSize: 11 },
-  dashed: { borderStyle: "dashed", backgroundColor: "transparent", marginTop: 12 },
+  dashed: { marginTop: 12 },
   bar: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12, backgroundColor: colors.cream, borderTopWidth: 2, borderTopColor: colors.ink },
   checking: { minHeight: 54, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
 });

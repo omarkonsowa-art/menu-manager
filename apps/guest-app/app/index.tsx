@@ -211,8 +211,8 @@ function useBanners(): BrandDesign["banners"] {
 function PersonIcon() {
   return (
     <View pointerEvents="none" style={{ width: 20, height: 20, alignItems: "center" }}>
-      <View style={{ width: 9, height: 9, borderRadius: 5, borderWidth: 2, borderColor: colors.cream }} />
-      <View style={{ width: 16, height: 8, marginTop: 2, borderTopLeftRadius: 8, borderTopRightRadius: 8, borderWidth: 2, borderBottomWidth: 0, borderColor: colors.cream }} />
+      <View style={{ width: 9, height: 9, borderRadius: 5, borderWidth: 2, borderColor: colors.forest }} />
+      <View style={{ width: 16, height: 8, marginTop: 2, borderTopLeftRadius: 8, borderTopRightRadius: 8, borderWidth: 2, borderBottomWidth: 0, borderColor: colors.forest }} />
     </View>
   );
 }
@@ -252,7 +252,7 @@ const styles = StyleSheet.create({
   header: { backgroundColor: colors.forest, paddingHorizontal: 20, paddingBottom: 12, overflow: "hidden" },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", zIndex: 1 },
   logo: { width: 96, height: 52 },
-  iconButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: colors.cream, alignItems: "center", justifyContent: "center" },
+  iconButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.cream, alignItems: "center", justifyContent: "center" },
   iconPressed: { backgroundColor: "rgba(243,232,204,0.2)" },
   body: { padding: 20, gap: 18 },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
