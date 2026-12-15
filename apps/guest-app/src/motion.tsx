@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, Animated, Easing, Image, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { useI18n } from "./i18n";
 import { colors } from "./theme";
-import { FIRE_H, FIRE_W, Fire, MatchStrike } from "./Fire";
+import { FireRise } from "./FireRise";
 
 /*
  * Motion, after the mood board: loud but quick. Every piece here stands still when the phone asks
@@ -21,7 +21,6 @@ export function useReducedMotion(): boolean {
 
 const LOGO = require("../assets/logo-orange.png");
 const GRAIN = require("../assets/grain.png");
-const LOGO_CREAM = require("../assets/logo-cream.png");
 
 /** Film grain over a dark surface, drifting a step at a time like old stock. */
 export function Grain({ live = false, opacity = 0.35 }: { live?: boolean; opacity?: number }) {
@@ -62,10 +61,9 @@ export function useOpened(): boolean {
 }
 
 /**
- * The opening screen: grain drifting on forest, a match struck to light the grill, then a drawn fire
- * that builds up behind the brush logo as the app loads (Omar, 15 Dec). "Firing up the grill…" shows
- * from the first moment, the tagline after the logo. The fire creeps up while we wait and roars to
- * full once the app is ready; then the screen goes.
+ * The opening screen, after Omar's reference (15 Dec): grain on forest, the brush logo, the tagline
+ * and "Firing up the grill…". The low fire comes up from the very bottom and burns while the app
+ * loads; once it is ready the tall fire rises up the page and the next screen shows up behind it.
  */
 export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean }) {
   const { t, font } = useI18n();
@@ -73,94 +71,66 @@ export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean 
   const stamp = useRef(new Animated.Value(0)).current;
   const words = useRef(new Animated.Value(0)).current;
   const firing = useRef(new Animated.Value(0)).current;
-  const heat = useRef(new Animated.Value(0)).current;
+  const rise = useRef(new Animated.Value(0)).current;
   const out = useRef(new Animated.Value(1)).current;
   const [shown, setShown] = useState(false);
-  const [hot, setHot] = useState(false);
-  const [lit, setLit] = useState(false);
-  const [striking, setStriking] = useState(!reduced);
 
   useEffect(() => {
     if (reduced) {
       stamp.setValue(1);
       words.setValue(1);
       firing.setValue(1);
+      rise.setValue(0.3);
       setShown(true);
       return;
     }
-    // The grill line shows at once, while the match is struck.
     Animated.timing(firing, { toValue: 1, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
-  }, [reduced]);
-
-  // The logo stamps in over the fire once the match has lit it, then the tagline.
-  useEffect(() => {
-    if (!lit || reduced) return;
     Animated.sequence([
       Animated.spring(stamp, { toValue: 1, friction: 5, tension: 120, useNativeDriver: true }),
       Animated.timing(words, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
     ]).start(() => setShown(true));
-  }, [lit, reduced, stamp, words]);
+    // The fire comes up from the bottom edge and keeps creeping while the app loads.
+    Animated.timing(rise, { toValue: 0.3, duration: 1400, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [reduced]);
 
-  // Once the match touches the grill, the fire creeps most of the way up; the last stretch waits for the app.
+  // Ready: the fire rises up the page and the next screen shows up behind it.
   useEffect(() => {
-    if (!lit || reduced) return;
-    heat.setValue(0.04);
-    Animated.timing(heat, { toValue: 0.8, duration: 3000, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
-  }, [lit, reduced, heat]);
-
-  // Ready: the flame roars to full, the logo has landed, then the screen leaves.
-  useEffect(() => {
-    if (!ready || (!lit && !reduced)) return;
+    if (!shown || !ready) return;
     if (reduced) {
-      heat.setValue(1);
-      return setHot(true);
+      Animated.timing(out, { toValue: 0, duration: 200, useNativeDriver: true }).start(onDone);
+      return;
     }
-    heat.stopAnimation((now) => {
-      Animated.timing(heat, { toValue: 1, duration: 250 + 700 * (1 - now), easing: Easing.out(Easing.back(1.4)), useNativeDriver: true }).start(() => setHot(true));
+    rise.stopAnimation(() => {
+      Animated.timing(rise, { toValue: 1, duration: 2800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }).start(onDone);
     });
-  }, [ready, lit, reduced, heat]);
-
-  useEffect(() => {
-    if (!shown || !hot) return;
-    Animated.timing(out, { toValue: 0, duration: reduced ? 0 : 260, delay: reduced ? 0 : 180, useNativeDriver: true }).start(onDone);
-  }, [shown, hot, reduced, out, onDone]);
+  }, [shown, ready, reduced, rise, out, onDone]);
 
   const scale = stamp.interpolate({ inputRange: [0, 1], outputRange: [1.35, 1] });
   const rotate = stamp.interpolate({ inputRange: [0, 1], outputRange: ["-6deg", "0deg"] });
-  const rise = words.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
-  const lift = firing.interpolate({ inputRange: [0, 1], outputRange: [10, 0] });
-  // The orange logo turns cream (with an ink shadow) once the flame climbs up behind it.
-  const behind = heat.interpolate({ inputRange: [0, 0.05, 0.2, 1], outputRange: [0, 0, 1, 1] });
-  const orange = Animated.multiply(stamp, behind.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }));
-  const cream = Animated.multiply(stamp, behind);
+  const lift = words.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
+  const liftFiring = firing.interpolate({ inputRange: [0, 1], outputRange: [10, 0] });
 
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, styles.opening, { opacity: out }]} accessibilityLabel="Mabroom">
-      <Grain live opacity={0.45} />
-      <View style={styles.logoBox}>
-        <View style={styles.fire}>
-          <Fire heat={heat} still={reduced} />
-          {striking && !reduced && <MatchStrike onLit={() => setLit(true)} onDone={() => setStriking(false)} />}
-        </View>
-        <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ scale }, { rotate }] }]}>
-          <Animated.Image source={LOGO} style={[styles.logo, { opacity: orange }]} resizeMode="contain" />
-          <Animated.Image source={LOGO_CREAM} style={[styles.logo, styles.logoShadow, { opacity: cream, tintColor: colors.ink }]} resizeMode="contain" />
-          <Animated.Image source={LOGO_CREAM} style={[styles.logo, { opacity: cream }]} resizeMode="contain" />
-        </Animated.View>
-      </View>
-      <View style={{ alignItems: "center", gap: 6 }}>
-        <Animated.Text style={[styles.tagline, { fontFamily: "IBMPlexSansArabic_700Bold", opacity: words, transform: [{ translateY: rise }] }]}>تزعلك الدنيا يرضيك واحد مبروم</Animated.Text>
-        <Animated.Text style={[styles.firing, { fontFamily: font.heading, opacity: firing, transform: [{ translateY: lift }] }]}>{t.firingUp}</Animated.Text>
-      </View>
-      <View style={styles.checker}>
-        {[0, 1].map((row) => (
-          <View key={row} style={styles.checkerRow}>
-            {Array.from({ length: 64 }, (_, i) => (
-              <View key={i} style={[styles.square, { backgroundColor: (i + row) % 2 ? colors.orange : colors.forest }]} />
+    <Animated.View style={[StyleSheet.absoluteFill, styles.openingRoot, { opacity: out }]} accessibilityLabel="Mabroom">
+      <FireRise rise={rise} still={reduced}>
+        <View style={[StyleSheet.absoluteFill, styles.opening]}>
+          <Grain live opacity={0.45} />
+          <Animated.Image source={LOGO} style={[styles.logo, { opacity: stamp, transform: [{ scale }, { rotate }] }]} resizeMode="contain" />
+          <View style={{ alignItems: "center", gap: 6 }}>
+            <Animated.Text style={[styles.tagline, { fontFamily: "IBMPlexSansArabic_700Bold", opacity: words, transform: [{ translateY: lift }] }]}>تزعلك الدنيا يرضيك واحد مبروم</Animated.Text>
+            <Animated.Text style={[styles.firing, { fontFamily: font.heading, opacity: firing, transform: [{ translateY: liftFiring }] }]}>{t.firingUp}</Animated.Text>
+          </View>
+          <View style={styles.checker}>
+            {[0, 1].map((row) => (
+              <View key={row} style={styles.checkerRow}>
+                {Array.from({ length: 64 }, (_, i) => (
+                  <View key={i} style={[styles.square, { backgroundColor: (i + row) % 2 ? colors.orange : colors.forest }]} />
+                ))}
+              </View>
             ))}
           </View>
-        ))}
-      </View>
+        </View>
+      </FireRise>
     </Animated.View>
   );
 }
@@ -277,12 +247,9 @@ export function Progress({ step, of, failed }: { step: number; of: number; faile
 }
 
 const styles = StyleSheet.create({
-  opening: { backgroundColor: colors.forest, alignItems: "center", justifyContent: "center", gap: 18, zIndex: 100 },
-  logoBox: { width: 220, height: 140, marginTop: 150 },
-  /* The fire behind the logo, growing from its base (Omar, 15 Dec). */
-  fire: { position: "absolute", width: FIRE_W, height: FIRE_H, left: (220 - FIRE_W) / 2, bottom: 6 },
-  logo: { position: "absolute", top: 0, left: 0, width: 220, height: 140 },
-  logoShadow: { top: 3, left: 2 },
+  openingRoot: { zIndex: 100 },
+  opening: { backgroundColor: colors.forest, alignItems: "center", justifyContent: "center", gap: 18 },
+  logo: { width: 220, height: 140, marginTop: -60 },
   tagline: { color: colors.sunshine, fontSize: 16, writingDirection: "rtl" },
   firing: { color: colors.cream, fontSize: 18 },
   checker: { position: "absolute", left: 0, right: 0, bottom: 0, height: 14, overflow: "hidden" },
