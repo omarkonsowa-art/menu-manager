@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AccessibilityInfo, Animated, Easing, Image, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { AccessibilityInfo, Animated, Easing, Image, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { useI18n } from "./i18n";
 import { colors } from "./theme";
 
@@ -20,7 +20,8 @@ export function useReducedMotion(): boolean {
 
 const LOGO = require("../assets/logo-orange.png");
 const GRAIN = require("../assets/grain.png");
-const FLAME = require("../assets/flame.png");
+const LOGO_CREAM = require("../assets/logo-cream.png");
+const FLAME = require("../assets/flame-big.png");
 
 /** Film grain over a dark surface, drifting a step at a time like old stock. */
 export function Grain({ live = false, opacity = 0.35 }: { live?: boolean; opacity?: number }) {
@@ -60,62 +61,90 @@ export function useOpened(): boolean {
   return is;
 }
 
-/** The opening screen: grain drifting on forest, grill flames flickering, the brush logo stamped in, then the tagline. */
+/**
+ * The opening screen: grain drifting on forest, one big grill flame building up behind the brush logo
+ * as the app loads (Omar, 15 Dec), "Firing up the grill…" from the first moment, then the tagline.
+ * The flame creeps up while we wait and roars to full once the app is ready; then the screen goes.
+ */
 export function Opening({ onDone, ready }: { onDone: () => void; ready: boolean }) {
   const { t, font } = useI18n();
   const reduced = useReducedMotion();
   const stamp = useRef(new Animated.Value(0)).current;
   const words = useRef(new Animated.Value(0)).current;
+  const firing = useRef(new Animated.Value(0)).current;
+  const heat = useRef(new Animated.Value(0)).current;
+  const flicker = useRef(new Animated.Value(0)).current;
   const out = useRef(new Animated.Value(1)).current;
-  const steam = [useRef(new Animated.Value(0)).current, useRef(new Animated.Value(0)).current, useRef(new Animated.Value(0)).current];
   const [shown, setShown] = useState(false);
+  const [hot, setHot] = useState(false);
 
   useEffect(() => {
     if (reduced) {
       stamp.setValue(1);
       words.setValue(1);
+      firing.setValue(1);
       setShown(true);
       return;
     }
+    // The grill line shows at once, alongside the logo, not after it.
+    Animated.timing(firing, { toValue: 1, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
     Animated.sequence([
       Animated.spring(stamp, { toValue: 1, friction: 5, tension: 120, useNativeDriver: true }),
       Animated.timing(words, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
     ]).start(() => setShown(true));
-    const loops = steam.map((v, i) =>
-      Animated.loop(Animated.sequence([Animated.delay(i * 140), Animated.timing(v, { toValue: 1, duration: 520 + i * 90, easing: Easing.inOut(Easing.quad), useNativeDriver: true }), Animated.timing(v, { toValue: 0, duration: 0, useNativeDriver: true })])),
-    );
-    loops.forEach((l) => l.start());
-    return () => loops.forEach((l) => l.stop());
+    // While loading, the flame creeps most of the way up; the last stretch waits for the app.
+    Animated.timing(heat, { toValue: 0.8, duration: 3600, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+    const loop = Animated.loop(Animated.sequence([Animated.timing(flicker, { toValue: 1, duration: 260, easing: Easing.inOut(Easing.quad), useNativeDriver: true }), Animated.timing(flicker, { toValue: 0, duration: 300, easing: Easing.inOut(Easing.quad), useNativeDriver: true })]));
+    loop.start();
+    return () => loop.stop();
   }, [reduced]);
 
-  // Leave once the logo has landed and the app has what it needs.
+  // Ready: the flame roars to full, the logo has landed, then the screen leaves.
   useEffect(() => {
-    if (!shown || !ready) return;
-    Animated.timing(out, { toValue: 0, duration: reduced ? 0 : 260, useNativeDriver: true }).start(onDone);
-  }, [shown, ready, reduced, out, onDone]);
+    if (!ready) return;
+    if (reduced) {
+      heat.setValue(1);
+      return setHot(true);
+    }
+    heat.stopAnimation((now) => {
+      Animated.timing(heat, { toValue: 1, duration: 250 + 700 * (1 - now), easing: Easing.out(Easing.back(1.4)), useNativeDriver: true }).start(() => setHot(true));
+    });
+  }, [ready, reduced, heat]);
+
+  useEffect(() => {
+    if (!shown || !hot) return;
+    Animated.timing(out, { toValue: 0, duration: reduced ? 0 : 260, delay: reduced ? 0 : 180, useNativeDriver: true }).start(onDone);
+  }, [shown, hot, reduced, out, onDone]);
 
   const scale = stamp.interpolate({ inputRange: [0, 1], outputRange: [1.35, 1] });
   const rotate = stamp.interpolate({ inputRange: [0, 1], outputRange: ["-6deg", "0deg"] });
   const rise = words.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
+  const lift = firing.interpolate({ inputRange: [0, 1], outputRange: [10, 0] });
+  // The orange logo turns cream (with an ink shadow) once the flame climbs up behind it.
+  const behind = heat.interpolate({ inputRange: [0, 0.06, 0.22, 1], outputRange: [0, 0, 1, 1] });
+  const orange = Animated.multiply(stamp, behind.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }));
+  const cream = Animated.multiply(stamp, behind);
+  const grow = heat.interpolate({ inputRange: [0, 1], outputRange: [0.12, 1] });
 
   return (
     <Animated.View style={[StyleSheet.absoluteFill, styles.opening, { opacity: out }]} accessibilityLabel="Mabroom">
       <Grain live opacity={0.45} />
-      <View style={styles.steam}>
-        {steam.map((v, i) => (
+      <Animated.View style={[styles.logoBox, { transform: [{ scale }, { rotate }] }]}>
+        <Animated.View style={[styles.bigFlame, { opacity: heat.interpolate({ inputRange: [0, 0.04], outputRange: [0, 1], extrapolate: "clamp" }), transform: [{ scale: grow }] }]}>
           <Animated.Image
-            key={i}
             source={FLAME}
             resizeMode="contain"
-            style={[styles.flame, i === 1 && styles.flameMid, { transform: [{ scaleY: v.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.86, 1.1, 0.86] }) }, { scaleX: v.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1.04, 0.94, 1.04] }) }] }]}
+            style={[styles.bigFlameImg, { transformOrigin: "bottom", transform: [{ scaleY: flicker.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.03] }) }, { scaleX: flicker.interpolate({ inputRange: [0, 1], outputRange: [1.02, 0.97] }) }] }]}
           />
-        ))}
-      </View>
-      <Animated.Image source={LOGO} style={[styles.logo, { opacity: stamp, transform: [{ scale }, { rotate }] }]} resizeMode="contain" />
-      <Animated.View style={{ opacity: words, transform: [{ translateY: rise }], alignItems: "center", gap: 6 }}>
-        <Text style={[styles.tagline, { fontFamily: "IBMPlexSansArabic_700Bold" }]}>تزعلك الدنيا يرضيك واحد مبروم</Text>
-        <Text style={[styles.firing, { fontFamily: font.heading }]}>{t.firingUp}</Text>
+        </Animated.View>
+        <Animated.Image source={LOGO} style={[styles.logo, { opacity: orange }]} resizeMode="contain" />
+        <Animated.Image source={LOGO_CREAM} style={[styles.logo, styles.logoShadow, { opacity: cream, tintColor: colors.ink }]} resizeMode="contain" />
+        <Animated.Image source={LOGO_CREAM} style={[styles.logo, { opacity: cream }]} resizeMode="contain" />
       </Animated.View>
+      <View style={{ alignItems: "center", gap: 6 }}>
+        <Animated.Text style={[styles.tagline, { fontFamily: "IBMPlexSansArabic_700Bold", opacity: words, transform: [{ translateY: rise }] }]}>تزعلك الدنيا يرضيك واحد مبروم</Animated.Text>
+        <Animated.Text style={[styles.firing, { fontFamily: font.heading, opacity: firing, transform: [{ translateY: lift }] }]}>{t.firingUp}</Animated.Text>
+      </View>
       <View style={styles.checker}>
         {[0, 1].map((row) => (
           <View key={row} style={styles.checkerRow}>
@@ -242,11 +271,12 @@ export function Progress({ step, of, failed }: { step: number; of: number; faile
 
 const styles = StyleSheet.create({
   opening: { backgroundColor: colors.forest, alignItems: "center", justifyContent: "center", gap: 18, zIndex: 100 },
-  steam: { flexDirection: "row", gap: 6, height: 44, alignItems: "flex-end" },
-  /* Grill flames flickering (Omar, 12 Dec: flames instead of the three bars). */
-  flame: { width: 22, height: 31, transformOrigin: "bottom" },
-  flameMid: { width: 28, height: 40 },
-  logo: { width: 220, height: 140 },
+  logoBox: { width: 220, height: 140, marginTop: 150 },
+  /* One big grill flame behind the logo, growing from its base (Omar, 15 Dec). */
+  bigFlame: { position: "absolute", width: 290, height: 406, left: -35, bottom: 4, transformOrigin: "bottom" },
+  bigFlameImg: { width: 290, height: 406 },
+  logo: { position: "absolute", top: 0, left: 0, width: 220, height: 140 },
+  logoShadow: { top: 3, left: 2 },
   tagline: { color: colors.sunshine, fontSize: 16, writingDirection: "rtl" },
   firing: { color: colors.cream, fontSize: 18 },
   checker: { position: "absolute", left: 0, right: 0, bottom: 0, height: 14, overflow: "hidden" },
