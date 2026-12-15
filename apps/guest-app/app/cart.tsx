@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -280,6 +280,11 @@ export default function OrderScreen() {
           footer={`${online ? methodLabel[paying as PayMethod] : channel === "pickup" ? t.cashPickup : t.cash} · ${t.receiptThanks}`}
         />
 
+        {/* Pickup: where the branch is, opened in the phone's maps app (Omar, 15 Dec). */}
+        {channel === "pickup" && branch.location && (
+          <Button label={t.branchLocation} onPress={() => openMap(branch.location!, branch.name[lang] || branch.name.en)} />
+        )}
+
         {/* Just the receipt and where it goes (Omar, 11 Dec): name and phone come from the account.
             A name field shows only if the account has none yet, since the branch needs one to call out. */}
         {account && !account.name?.trim() && (
@@ -350,6 +355,13 @@ export default function OrderScreen() {
       </View>
     </KeyboardAvoidingView>
   );
+}
+
+/** The branch in Apple Maps on iPhone, Google Maps (app or web) elsewhere. */
+function openMap(at: { lat: number; lng: number }, name: string) {
+  const q = encodeURIComponent(name);
+  const url = Platform.OS === "ios" ? `https://maps.apple.com/?ll=${at.lat},${at.lng}&q=${q}` : `https://www.google.com/maps/search/?api=1&query=${at.lat},${at.lng}`;
+  void Linking.openURL(url);
 }
 
 const styles = StyleSheet.create({

@@ -85,6 +85,8 @@ const en = {
   // home
   hi: "Hungry? We're ready",
   startOrder: "Start order",
+  orderNow: "Order",
+  branchLocation: "Branch location",
   activeTag: "Your order",
   activeLine: (n: string) => `Order ${n} is with the branch`,
   activeSub: "They'll call you if anything's off.",
@@ -355,6 +357,8 @@ const ar: typeof en = {
   newOrder: "ارجع للرئيسية",
   hi: "جعان؟ إحنا جاهزين",
   startOrder: "ابدأ طلبك",
+  orderNow: "اطلب",
+  branchLocation: "موقع الفرع",
   activeTag: "طلبك",
   activeLine: (n) => `طلب ${n} وصل للفرع`,
   activeSub: "هيكلموك لو في أي حاجة.",
