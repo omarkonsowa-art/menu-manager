@@ -82,15 +82,15 @@ export function FireRise({ rise, still = false, children }: { rise: Animated.Val
   // The band's top. Loading: the low fire comes up from below to sit along the bottom edge. Then the
   // whole band travels up past the top of the screen.
   const travel = 2 * tallH + mid;
-  // While loading only the low fire is on screen: it sits on the band's top part, above where the
-  // stacked copies start, so the copies come into view only once the band rises.
-  const peek = tallH * 0.3;
-  const y = rise.interpolate({ inputRange: [0, 0.3, 1], outputRange: [screen - peek + lowH, screen - peek, -travel - 20] });
-  // As it starts to rise, the low fire grows into the tall fire (upwards from the same base).
-  const grow = rise.interpolate({ inputRange: [0.3, 0.42], outputRange: [0.7, 1], extrapolate: "clamp" });
-  const tallOp = rise.interpolate({ inputRange: [0.3, 0.36], outputRange: [0, 1], extrapolate: "clamp" });
-  const lowOp = rise.interpolate({ inputRange: [0.32, 0.42], outputRange: [1, 0], extrapolate: "clamp" });
-  const stretch = Animated.multiply(grow, flicker.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.03] }));
+  // While loading only the low fire is on screen, its base on the bottom edge. Staggered: first the
+  // body of the fire (the big flame, with the rest of the fire under it) comes up from below and
+  // swallows the low fire's base, so its edge never shows; then all of it climbs the page as one.
+  const base = tallH * 0.86;
+  const hold = 0.37;
+  const y = rise.interpolate({ inputRange: [0, 0.3, hold, 1], outputRange: [screen - base + lowH, screen - base, screen - base, -travel - 20] });
+  const bodyY = rise.interpolate({ inputRange: [0.3, hold], outputRange: [base + 20, 0], extrapolate: "clamp" });
+  const lowOp = rise.interpolate({ inputRange: [hold, 0.45], outputRange: [1, 0], extrapolate: "clamp" });
+  const stretch = flicker.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.03] });
   // The page is cut off just inside the trailing flames, so the next screen shows through the gaps
   // between the downward flames and then fully behind them.
   const edge = tallH + mid + tallH * 0.1;
@@ -106,29 +106,31 @@ export function FireRise({ rise, still = false, children }: { rise: Animated.Val
       <Animated.View
         style={{ position: "absolute", top: 0, left: -8, width: w, transform: [{ translateY: y }, { translateX: sway.interpolate({ inputRange: [0, 1], outputRange: [-4, 4] }) }] }}
       >
-        {/* Behind the small gaps in the dense part, so the page cut never shows. */}
-        <View style={{ position: "absolute", left: 0, width: w, top: tallH, height: mid + tallH * 0.3, backgroundColor: ORANGE }} />
-        <View style={{ width: w, height: tallH }}>
-          <Animated.Image source={TALL} resizeMode="stretch" style={{ position: "absolute", bottom: 0, width: w, height: tallH, opacity: tallOp, transformOrigin: "bottom", transform: [{ scaleY: stretch }] }} />
-          <Animated.Image
-            source={LOW}
-            resizeMode="stretch"
-            style={{ position: "absolute", top: peek - lowH, width: w, height: lowH, opacity: lowOp, transformOrigin: "bottom", transform: [{ scaleY: flicker.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.03] }) }] }}
-          />
-          {sparks.map((s, i) => (
-            <Spark key={i} left={s.left} bottom={tallH - peek + lowH * 0.7} delay={s.delay} tilt={s.tilt} still={still} />
-          ))}
-        </View>
-        {Array.from({ length: copies }, (_, i) => (
-          <Animated.Image
-            key={i}
-            source={TALL}
-            resizeMode="stretch"
-            style={{ position: "absolute", left: 0, top: step * (i + 1), width: w, height: tallH, transform: i < copies - 1 && i % 2 === 0 ? [{ scaleX: -1 }] : [] }}
-          />
+        <Animated.Image
+          source={LOW}
+          resizeMode="stretch"
+          style={{ position: "absolute", top: base - lowH, width: w, height: lowH, opacity: lowOp, transformOrigin: "bottom", transform: [{ scaleY: flicker.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.03] }) }] }}
+        />
+        {sparks.map((s, i) => (
+          <Spark key={i} left={s.left} bottom={tallH - base + lowH * 0.7} delay={s.delay} tilt={s.tilt} still={still} />
         ))}
-        {/* The trailing edge: the drawing mirrored, so the fire ends in uneven downward flames. */}
-        <Image source={TALL} resizeMode="stretch" style={{ position: "absolute", left: 0, top: tallH + mid, width: w, height: tallH, transform: [{ scaleY: -1 }] }} />
+        <Animated.View style={{ transform: [{ translateY: bodyY }] }}>
+          {/* Behind the small gaps in the dense part, so the page cut never shows. */}
+          <View style={{ position: "absolute", left: 0, width: w, top: tallH, height: mid + tallH * 0.3, backgroundColor: ORANGE }} />
+          <View style={{ width: w, height: tallH }}>
+            <Animated.Image source={TALL} resizeMode="stretch" style={{ position: "absolute", bottom: 0, width: w, height: tallH, transformOrigin: "bottom", transform: [{ scaleY: stretch }] }} />
+          </View>
+          {Array.from({ length: copies }, (_, i) => (
+            <Animated.Image
+              key={i}
+              source={TALL}
+              resizeMode="stretch"
+              style={{ position: "absolute", left: 0, top: step * (i + 1), width: w, height: tallH, transform: i < copies - 1 && i % 2 === 0 ? [{ scaleX: -1 }] : [] }}
+            />
+          ))}
+          {/* The trailing edge: the drawing mirrored, so the fire ends in uneven downward flames. */}
+          <Image source={TALL} resizeMode="stretch" style={{ position: "absolute", left: 0, top: tallH + mid, width: w, height: tallH, transform: [{ scaleY: -1 }] }} />
+        </Animated.View>
       </Animated.View>
     </View>
   );
