@@ -201,7 +201,7 @@ const styles = StyleSheet.create({
   dot: { width: 2, height: 2, borderRadius: 1, backgroundColor: "#9A8F82" },
   picks: { paddingStart: 22 },
   qtyRow: { flexDirection: "row", alignItems: "center", gap: 4, paddingStart: 16 },
-  qtyButton: { width: 36, height: 32, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: INK, borderStyle: "dashed", borderRadius: 4 },
+  qtyButton: { width: 36, height: 32, alignItems: "center", justifyContent: "center" },
   qtyMark: { fontSize: 18, lineHeight: 20 },
   qtyValue: { minWidth: 28, textAlign: "center", fontSize: 15 },
   where: { gap: 4 },

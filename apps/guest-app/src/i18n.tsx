@@ -91,7 +91,7 @@ const en = {
   newOrder: "Back home",
   // home
   hi: "Hungry? We're ready",
-  startOrder: "Start an order",
+  startOrder: "Start order",
   activeTag: "Your order",
   activeLine: (n: string) => `Order ${n} is with the branch`,
   activeSub: "They'll call you if anything's off.",

@@ -305,11 +305,12 @@ export default function OrderScreen() {
 
   return (
     <KeyboardAvoidingView style={[styles.screen, { direction: rtl ? "rtl" : "ltr" }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView contentContainerStyle={[styles.list, { paddingTop: insets.top + 12 }]} keyboardShouldPersistTaps="handled">
-        <View style={styles.topRow}>
-          <Back />
-        </View>
-        <Heading>{t.yourOrder}</Heading>
+      {/* Back and the title stay pinned at the top, Place order at the bottom (Omar, 15 Dec). */}
+      <View style={[styles.top, { paddingTop: insets.top + 12 }]}>
+        <Back />
+        <Heading style={styles.topTitle}>{t.yourOrder}</Heading>
+      </View>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
 
         <Receipt
           title={snap.brand.name[lang] || snap.brand.name.en}
@@ -369,22 +370,21 @@ export default function OrderScreen() {
         )}
 
         {problem && <Body style={styles.warn}>{problem}</Body>}
-        {/* At the end, so the guest scrolls past the whole order before placing it. */}
-        <View style={[styles.end, { paddingBottom: insets.bottom + 12 }]}>
-          {sending ? (
-            <ActivityIndicator color={colors.forest} style={{ minHeight: 54 }} />
-          ) : cardPay && online && paying === "card" ? (
-            <PaymobCardView keys={cardPay.keys} onOutcome={onCard} />
-          ) : online && paying === "apple_pay" ? (
-            // Apple Pay picked: the black Apple Pay button, as Apple asks.
-            <Pressable accessibilityRole="button" accessibilityLabel={`${t.payWith} Apple Pay`} onPress={() => void place()} disabled={blocked} style={[styles.applePay, blocked && { opacity: 0.4 }]}>
-              <Body style={styles.applePayText}>{"\uF8FF"}Pay</Body>
-            </Pressable>
-          ) : (
-            <Button label={online ? t.toPay : t.place} trailing={money(total)} onPress={() => void place()} disabled={blocked} />
-          )}
-        </View>
       </ScrollView>
+      <View style={[styles.foot, { paddingBottom: insets.bottom + 12 }]}>
+        {sending ? (
+          <ActivityIndicator color={colors.forest} style={{ minHeight: 54 }} />
+        ) : cardPay && online && paying === "card" ? (
+          <PaymobCardView keys={cardPay.keys} onOutcome={onCard} />
+        ) : online && paying === "apple_pay" ? (
+          // Apple Pay picked: the black Apple Pay button, as Apple asks.
+          <Pressable accessibilityRole="button" accessibilityLabel={`${t.payWith} Apple Pay`} onPress={() => void place()} disabled={blocked} style={[styles.applePay, blocked && { opacity: 0.4 }]}>
+            <Body style={styles.applePayText}>{"\uF8FF"}Pay</Body>
+          </Pressable>
+        ) : (
+          <Button label={online ? t.toPay : t.place} onPress={() => void place()} disabled={blocked} />
+        )}
+      </View>
 
       {/* Change on the receipt's payment row: cash, the saved cards, a new card, Apple Pay. */}
       <Modal visible={choosing} transparent animationType="slide" onRequestClose={() => setChoosing(false)}>
@@ -431,12 +431,13 @@ export default function OrderScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   list: { padding: 16, gap: 10 },
-  topRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  top: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingBottom: 10, backgroundColor: colors.cream, borderBottomWidth: 1, borderBottomColor: colors.line },
+  topTitle: { flex: 1 },
+  foot: { paddingHorizontal: 16, paddingTop: 12, backgroundColor: colors.cream, borderTopWidth: 1, borderTopColor: colors.line },
   muted: { color: colors.muted, fontSize: 13 },
   section: { fontSize: 17, marginTop: 14 },
   empty: { alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
   warn: { color: colors.tomato, fontSize: 14 },
-  end: { marginTop: 18 },
   rewardRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
   link: { color: colors.forest, fontSize: 14, textDecorationLine: "underline" },
   sheetShade: { flex: 1, backgroundColor: "rgba(20,17,15,0.35)" },
