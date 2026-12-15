@@ -106,7 +106,6 @@ export default function StartScreen() {
       <ScrollView contentContainerStyle={[styles.body, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 120 }]}>
         <View style={styles.topRow}>
           <Back />
-          <Body style={styles.muted}>{t.step(1, 3)}</Body>
         </View>
         <Heading style={styles.title}>{t.howGetIt}</Heading>
         <View style={styles.modes}>
