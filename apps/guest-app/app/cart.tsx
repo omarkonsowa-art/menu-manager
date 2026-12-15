@@ -13,6 +13,7 @@ import { useSession } from "../src/session";
 import { useReady } from "../src/store";
 import { addressText } from "../src/where";
 import { followOrder } from "../src/push";
+import { payWithPaymob } from "../src/paymob";
 import { colors, radius } from "../src/theme";
 import { Receipt } from "../src/receipt";
 import { priceLines } from "../src/store";
@@ -161,8 +162,10 @@ export default function OrderScreen() {
   };
 
   /**
-   * Card, wallet or Apple Pay: the provider's page opens in the system browser sheet (Apple Pay works
-   * there, unlike in a web view) and comes back to mabroom://payment. The cart stays until it's paid.
+   * Card and Apple Pay: Paymob's native checkout (src/paymob.ts) over the app, Apple Pay in Apple's own
+   * sheet. Wallets, and builds without the SDK (Expo Go), use the provider's page in the system browser
+   * sheet, which comes back to mabroom://payment. Either way the server decides whether it's paid, and
+   * the cart stays until it is.
    */
   const payOnline = async () => {
     const r = await startPayment(branch.token, body(true), paying as PayMethod, session);
@@ -171,7 +174,14 @@ export default function OrderScreen() {
       if (reward) market.reload();
       return setProblem(r.error ?? t.failed);
     }
-    await WebBrowser.openAuthSessionAsync(r.data.checkoutUrl, "mabroom://payment").catch(() => null);
+    const embed = r.data.embed?.provider === "paymob" ? r.data.embed : null;
+    const sdk = embed ? await payWithPaymob(embed, snap.brand.name[lang] || snap.brand.name.en).catch(() => null) : null;
+    if (sdk === "cancelled" || sdk === "fail") {
+      // Closed or declined in Paymob's screen: nothing was taken, so the guest can simply try again.
+      setSending(false);
+      return setProblem(sdk === "fail" ? t.payFailed : null);
+    }
+    if (sdk == null) await WebBrowser.openAuthSessionAsync(r.data.checkoutUrl, "mabroom://payment").catch(() => null);
     setProblem(t.checkingPay);
     const outcome = await paymentOutcome(r.data.paymentId, lang);
     setSending(false);
