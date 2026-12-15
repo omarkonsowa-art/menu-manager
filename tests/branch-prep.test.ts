@@ -135,4 +135,17 @@ describe("Branch order receiving", () => {
     const [after] = await dbHandle.db.select().from(roles).where(eq(roles.id, staffRole.id));
     expect(after!.capabilities).toEqual(["availability.submit", "orders.prepare"]);
   });
+
+  it("gives Owners the right to receive orders even when nobody opened Team & Roles", async () => {
+    const { roles } = schema;
+    const all = await dbHandle.db.select().from(roles);
+    const owner = all.find((r) => r.starterKey === "owner")!;
+    const without = owner.capabilities.filter((c) => c !== "orders.prepare");
+    await dbHandle.db.update(roles).set({ capabilities: without }).where(eq(roles.id, owner.id));
+    const file = readFileSync(fileURLToPath(new URL("../packages/db/migrations/0045_owner_orders_prepare.sql", import.meta.url)), "utf8");
+    await dbHandle.db.execute(sql.raw(file));
+    await dbHandle.db.execute(sql.raw(file)); // twice changes nothing more
+    const [after] = await dbHandle.db.select().from(roles).where(eq(roles.id, owner.id));
+    expect(after!.capabilities).toEqual([...without, "orders.prepare"]);
+  });
 });
