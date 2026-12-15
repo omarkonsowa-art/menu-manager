@@ -16,6 +16,7 @@
  *    never on a production address).
  * Neither configured: online payment is off and guests pay cash as before.
  */
+import { phoneKey } from "./orders";
 
 /** The ways to pay online a guest can pick in our checkout. */
 export const PAY_METHODS = ["card", "apple_pay", "wallet"] as const;
@@ -31,7 +32,7 @@ export interface CheckoutRequest {
   /** Minor units (piastres). */
   amount: number;
   currency: string;
-  customer: { name: string; phone: string };
+  customer: { name: string; phone: string; email?: string | null };
   items: { name: string; amount: number; quantity: number }[];
   /** Where the guest lands after paying or giving up. */
   returnUrl: string;
@@ -70,8 +71,11 @@ export interface PaymentProvider {
   /** The ways to pay this provider is set up for, in the order the checkout lists them. */
   readonly methods: readonly PayMethod[];
   createCheckout(req: CheckoutRequest): Promise<Checkout>;
-  /** The callback's event, or null when its signature doesn't check out (never trust it then). */
-  verifyCallback(request: Request): Promise<PaymentEvent | null>;
+  /**
+   * The callback's event; "ack" for a genuine callback with nothing to settle (a saved card's token);
+   * null when its signature doesn't check out (never trust it then).
+   */
+  verifyCallback(request: Request): Promise<PaymentEvent | "ack" | null>;
 }
 
 export interface PaymentsConfig {
@@ -140,6 +144,10 @@ const PAYMOB_HMAC_FIELDS = [
 const pick = (obj: unknown, path: string): unknown => path.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), obj);
 const flat = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "boolean" ? (v ? "true" : "false") : String(v));
 
+/** The card token callback's signed fields, in its order (developers.paymob.com, HMAC for Card Tokens). */
+const PAYMOB_TOKEN_HMAC_FIELDS = ["card_subtype", "created_at", "email", "id", "masked_pan", "merchant_id", "order_id", "token"] as const;
+export const paymobTokenSignedString = (obj: unknown) => PAYMOB_TOKEN_HMAC_FIELDS.map((f) => flat(pick(obj, f))).join("");
+
 /** The string Paymob signs for a transaction callback's obj. */
 export const paymobSignedString = (obj: unknown) => PAYMOB_HMAC_FIELDS.map((f) => flat(pick(obj, f))).join("");
 
@@ -167,6 +175,33 @@ const paymobMethod = (obj: unknown): string | null => {
   return type.slice(0, 40);
 };
 
+const PLACEHOLDER_EMAIL = "no-reply@crumblabs.app";
+
+/** +20... from what the guest typed (Paymob's examples use the international form). */
+export const paymobPhone = (phone: string) => {
+  const key = phoneKey(phone);
+  return key ? `+${key}` : phone.trim();
+};
+
+/**
+ * The order's lines for Paymob, which wants item amounts that add up to the total. Each line goes as
+ * its line total with quantity 1 ("2× Brisket"), so the sum holds however Paymob reads quantity. A
+ * reward or anything else that doesn't add up becomes a single line for the whole order, since Paymob
+ * takes no negative amounts.
+ */
+export function paymobItems(items: CheckoutRequest["items"], total: number): { name: string; amount: number; quantity: number }[] {
+  const lines = items.map((i) => ({ name: (i.quantity > 1 ? `${i.quantity}× ${i.name}` : i.name).slice(0, 50), amount: i.amount * i.quantity, quantity: 1 }));
+  const fits = lines.length > 0 && lines.every((l) => Number.isInteger(l.amount) && l.amount > 0) && lines.reduce((n, l) => n + l.amount, 0) === total;
+  return fits ? lines : [{ name: "Order", amount: total, quantity: 1 }];
+}
+
+/** Paymob's Unified Checkout page for the API's region (Egypt: eg.checkout.paymob.com, per its docs). */
+const checkoutBase = (apiBase: string) => {
+  const region: Record<string, string> = { "accept.paymob.com": "eg", "uae.paymob.com": "uae", "oman.paymob.com": "om", "ksa.paymob.com": "ksa" };
+  const host = new URL(apiBase).host;
+  return region[host] ? `https://${region[host]}.checkout.paymob.com/` : `${apiBase}/unifiedcheckout/`;
+};
+
 export function paymobProvider(cfg: PaymobConfig): PaymentProvider {
   const base = (cfg.baseUrl ?? "https://accept.paymob.com").replace(/\/$/, "");
   const doFetch = cfg.fetch ?? fetch;
@@ -181,9 +216,22 @@ export function paymobProvider(cfg: PaymobConfig): PaymentProvider {
         amount: req.amount,
         currency: req.currency,
         payment_methods: ids,
-        items: req.items.map((i) => ({ name: i.name.slice(0, 50), amount: i.amount, quantity: i.quantity })),
-        // Paymob asks for these; a food order has no email or postal address, so NA stands in.
-        billing_data: { first_name: first || "Guest", last_name: rest.join(" ") || "NA", phone_number: req.customer.phone, email: "NA", country: "EG", city: "NA", street: "NA", building: "NA", floor: "NA", apartment: "NA" },
+        items: paymobItems(req.items, req.amount),
+        billing_data: {
+          first_name: (first || "Guest").slice(0, 50),
+          last_name: (rest.join(" ") || "NA").slice(0, 50),
+          phone_number: paymobPhone(req.customer.phone),
+          // Required and checked as an email; a food order has none, so ours stands in (not the guest's).
+          email: req.customer.email || PLACEHOLDER_EMAIL,
+          // Paymob wants the 3-letter ISO code. No postal address on a food order: NA stands in.
+          country: "EGY",
+          city: "NA",
+          state: "NA",
+          street: "NA",
+          building: "NA",
+          floor: "NA",
+          apartment: "NA",
+        },
         special_reference: req.paymentId,
         notification_url: req.notifyUrl,
         redirection_url: req.returnUrl,
@@ -196,15 +244,19 @@ export function paymobProvider(cfg: PaymobConfig): PaymentProvider {
       }
       return {
         providerRef: String(json.intention_order_id ?? json.id ?? req.paymentId),
-        checkoutUrl: `${base}/unifiedcheckout/?publicKey=${encodeURIComponent(cfg.publicKey)}&clientSecret=${encodeURIComponent(json.client_secret)}`,
+        checkoutUrl: `${checkoutBase(base)}?publicKey=${encodeURIComponent(cfg.publicKey)}&clientSecret=${encodeURIComponent(json.client_secret)}`,
         ...(EMBEDDED_METHODS.includes(req.method) ? { embed: { provider: "paymob", publicKey: cfg.publicKey, clientSecret: json.client_secret } } : {}),
       };
     },
     async verifyCallback(request) {
       const hmac = new URL(request.url).searchParams.get("hmac")?.toLowerCase() ?? "";
       const body = (await request.json().catch(() => null)) as { type?: string; obj?: Record<string, unknown> } | null;
-      if (!hmac || !body || body.type !== "TRANSACTION" || !body.obj) return null;
+      if (!hmac || !body?.obj) return null;
       const obj = body.obj;
+      // A saved card's token (sent to the same address when the guest ticks "save card"). Checked by
+      // its own signature and acknowledged, so Paymob stops retrying; saved cards aren't kept yet.
+      if (body.type === "TOKEN") return sameText(await hmacSha512Hex(cfg.hmacSecret, paymobTokenSignedString(obj)), hmac) ? "ack" : null;
+      if (body.type !== "TRANSACTION") return null;
       if (!sameText(await hmacSha512Hex(cfg.hmacSecret, paymobSignedString(obj)), hmac)) return null;
       const success = obj.success === true;
       const pending = obj.pending === true;

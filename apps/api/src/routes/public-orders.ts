@@ -88,6 +88,7 @@ export function registerPublicOrderRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     if (!provider || provider.name !== c.req.param("provider") || provider.name === "test") return c.json({ error: "Not found" }, 404);
     const event = await provider.verifyCallback(c.req.raw);
     if (!event) return c.json({ error: "Bad signature" }, 401);
+    if (event === "ack") return c.json({ ok: true });
     const row = await settlePayment(db, { id: event.paymentId, provider: provider.name, providerRef: event.providerRef }, event);
     if (!row) console.error(`Payment callback for unknown ${provider.name} ref ${event.providerRef} / ${event.paymentId}`);
     // 200 either way, or the provider keeps retrying a payment we will never know.
