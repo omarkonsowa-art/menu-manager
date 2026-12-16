@@ -5,6 +5,7 @@ import type { LoyaltyAnswer } from "./api";
 import { useI18n } from "./i18n";
 import { count, dropShare, isOn, levelShare, textOn, times } from "./loyalty";
 import { colors, radius } from "./theme";
+import { Shimmer } from "./motion";
 import { Body, Heading, Strong, ui } from "./ui";
 
 /** A plain bar that fills from the reading start: the right in Arabic, the left in English. */
@@ -24,6 +25,22 @@ export function Meter({ share, color, label }: { share: number; color: string; l
  */
 export function LoyaltyCard({ loyalty, link = true }: { loyalty: LoyaltyAnswer | null; link?: boolean }) {
   const { t, lang } = useI18n();
+  if (loyalty === null) {
+    return (
+      <View style={styles.loading} accessible accessibilityLabel={t.loyaltyLoading}>
+        <Shimmer style={{ width: "55%", height: 26, borderRadius: 8 }} />
+        <View style={styles.loadingRow}>
+          <Shimmer style={{ width: 86, height: 100, borderRadius: 10 }} />
+          <View style={styles.loadingDetails}>
+            <Shimmer style={{ width: "60%", height: 14, borderRadius: 6 }} />
+            <Shimmer style={{ width: "90%", height: 22, borderRadius: 6 }} />
+            <Shimmer style={{ width: "100%", height: 10, borderRadius: 6 }} />
+            <Shimmer style={{ width: "70%", height: 14, borderRadius: 6 }} />
+          </View>
+        </View>
+      </View>
+    );
+  }
   if (!isOn(loyalty)) {
     return (
       <View style={styles.card}>
@@ -95,6 +112,9 @@ export function LoyaltyCard({ loyalty, link = true }: { loyalty: LoyaltyAnswer |
 
 const styles = StyleSheet.create({
   card: { gap: 14 },
+  loading: { gap: 14 },
+  loadingRow: { flexDirection: "row", gap: 16, alignItems: "center" },
+  loadingDetails: { flex: 1, gap: 10 },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
   title: { fontSize: 22, flex: 1 },
   rank: { flexShrink: 0, fontSize: 14, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 3, overflow: "hidden" },
