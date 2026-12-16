@@ -224,19 +224,27 @@ export interface StampProps {
   name?: { en: string; ar: string } | null;
   width: number;
   label: string;
+  /**
+   * For motion: "pieces" draws only the `only` pieces on clear paper (a torn fragment that flies in),
+   * "postmark" draws only the postmark (it lands on a finished stamp). Default draws everything.
+   */
+  layer?: "all" | "pieces" | "postmark";
+  only?: number[];
 }
 
-export function Stamp({ art, pieces, of, order, postmark, name, width, label }: StampProps) {
+export function Stamp({ art, pieces, of, order, postmark, name, width, label, layer = "all", only }: StampProps) {
   const raw = useId();
   const id = `m${raw.replace(/[^A-Za-z0-9]/g, "")}`;
   const n = Math.max(0, Math.min(of, pieces));
   const shapes = piecePolygons(of);
   const sequence = order && order.length === of ? order : shapes.map((_, i) => i);
-  const got = new Set(sequence.slice(0, n));
+  const got = new Set(layer === "pieces" ? (only ?? []) : sequence.slice(0, n));
+  const paper = layer === "all";
+  const art_ = layer !== "postmark";
   const design = (art && ART[art]) || { ...PLAIN, en: name?.en.toUpperCase() ?? "", ar: name?.ar ?? "" };
-  const torn = n > 0 && n < of;
+  const torn = layer === "pieces" || (n > 0 && n < of);
   return (
-    <View style={{ width, aspectRatio: 212 / 262, direction: "ltr" }} accessible accessibilityRole="image" accessibilityLabel={label}>
+    <View style={{ width, aspectRatio: 212 / 262, direction: "ltr" }} accessible={paper} accessibilityRole={paper ? "image" : undefined} accessibilityLabel={paper ? label : undefined} pointerEvents="none">
       <Svg width="100%" height="100%" viewBox="-6 -6 212 262">
         <Defs>
           <Mask id={id} x={0} y={0} width={W} height={H} maskUnits="userSpaceOnUse">
@@ -244,10 +252,10 @@ export function Stamp({ art, pieces, of, order, postmark, name, width, label }: 
             {shapes.map((p, i) => (got.has(i) ? <Polygon key={i} points={pts(p)} fill="white" /> : null))}
           </Mask>
         </Defs>
-        <Path d={EDGE} fill={colors.ink} opacity={0.1} transform="translate(2 3)" />
-        <Path d={EDGE} fill={colors.card} stroke={colors.line} strokeWidth={0.8} />
-        <Rect x={X0} y={Y0} width={X1 - X0} height={Y1 - Y0} fill="none" stroke={colors.line} strokeWidth={0.8} strokeDasharray="2 3" />
-        {n > 0 && (
+        {paper && <Path d={EDGE} fill={colors.ink} opacity={0.1} transform="translate(2 3)" />}
+        {paper && <Path d={EDGE} fill={colors.card} stroke={colors.line} strokeWidth={0.8} />}
+        {paper && <Rect x={X0} y={Y0} width={X1 - X0} height={Y1 - Y0} fill="none" stroke={colors.line} strokeWidth={0.8} strokeDasharray="2 3" />}
+        {art_ && got.size > 0 && (
           <G mask={`url(#${id})`}>
             {design.draw()}
             <SvgText x={22} y={227} fontFamily={fonts.en.heading} fontSize={11} fill={colors.cream}>
@@ -262,7 +270,7 @@ export function Stamp({ art, pieces, of, order, postmark, name, width, label }: 
             {torn && shapes.map((p, i) => (got.has(i) ? <Polygon key={i} points={pts(p)} fill="none" stroke={colors.card} strokeWidth={2.2} strokeLinejoin="round" /> : null))}
           </G>
         )}
-        {postmark ? (
+        {postmark && layer !== "pieces" ? (
           <G transform="rotate(-14 136 176)" opacity={0.82}>
             <Path d="M40 160 q10 -6 20 0 t20 0 t20 0 M40 170 q10 -6 20 0 t20 0 t20 0 M40 180 q10 -6 20 0 t20 0 t20 0 M40 190 q10 -6 20 0 t20 0 t20 0" fill="none" stroke={colors.ink} strokeWidth={2.4} />
             <Circle cx={140} cy={176} r={36} fill="none" stroke={colors.ink} strokeWidth={2.6} />

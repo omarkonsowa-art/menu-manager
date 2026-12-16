@@ -175,6 +175,8 @@ const en = {
   kindChallenge: "Challenges",
   kindExpiring: "Tokens about to expire",
   kindStamp: "A finished stamp",
+  passportSounds: "Passport sounds",
+  passportSoundsHint: "A tear for each new piece and a thump for the postmark. Silent mode keeps them quiet.",
   /* ----- stamp passport ----- */
   passport: "Mabroom passport",
   mystery: (n: number) => `Stamp no. ${n} · mystery`,
@@ -482,6 +484,8 @@ const ar: typeof en = {
   kindChallenge: "التحديات",
   kindExpiring: "توكنز قربت تنتهي",
   kindStamp: "طابع كمل",
+  passportSounds: "أصوات الجواز",
+  passportSoundsHint: "صوت قطع الورق مع كل حتة جديدة وخبطة الختم. الوضع الصامت بيسكتهم.",
   passport: "جواز مبروم",
   mystery: (n) => `الطابع رقم ⁦${n}⁩ · مفاجأة`,
   piecesOf: (n, of) => `⁦${n}⁩ من ⁦${of}⁩ قطع`,

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Toggle } from "../src/Toggle";
 import { router, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { allowLoyaltyPush, saveNoticePrefs, stopLoyaltyPush, type GuestNotice, type NoticeKind, type NoticePrefs } from "../src/api";
@@ -145,23 +146,6 @@ export default function InboxScreen() {
           </>
         )}
       </ScrollView>
-    </View>
-  );
-}
-
-/** The platform switch in Mabroom colours. Kept left-to-right: on the web it breaks apart in RTL. */
-function Toggle({ label, value, disabled, onChange }: { label: string; value: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <View style={{ direction: "ltr" }}>
-      <Switch
-        accessibilityLabel={label}
-        value={value}
-        disabled={disabled}
-        onValueChange={onChange}
-        trackColor={{ true: colors.forest, false: colors.line }}
-        thumbColor={colors.card}
-        {...({ activeThumbColor: colors.card } as object)}
-      />
     </View>
   );
 }

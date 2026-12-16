@@ -5,6 +5,7 @@ import type { Loyalty, Passport } from "./api";
 import { useI18n } from "./i18n";
 import { count, times } from "./loyalty";
 import { Meter } from "./LoyaltyCard";
+import { CurrentStamp, LiveStamp } from "./passportFx";
 import { postmarkDate, Stamp } from "./Stamp";
 import { colors, radius } from "./theme";
 import { Body, Heading, Strong, ui } from "./ui";
@@ -18,11 +19,7 @@ export function usePieceLine() {
   return (p: Passport) => (p.pointsToNext > p.piecePoints ? t.pointsAway(count(p.pointsToNext)) : t.pointsToPiece(count(p.pointsIntoPiece), count(p.piecePoints)));
 }
 
-/** The current mystery stamp, drawn with the pieces collected so far. */
-export function CurrentStamp({ p, width }: { p: Passport; width: number }) {
-  const { t } = useI18n();
-  return <Stamp art={p.current?.art ?? null} pieces={p.pieces} of={p.piecesPerStamp} order={p.current?.revealOrder} width={width} label={t.stampLabel(p.pieces, p.piecesPerStamp)} />;
-}
+export { CurrentStamp };
 
 /**
  * Home's stamp card (Omar's brief): the mystery stamp, "3 of 6 pieces", the points bar and
@@ -34,7 +31,7 @@ export function StampCard({ p }: { p: Passport }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`${t.piecesOf(p.pieces, p.piecesPerStamp)}. ${line}`} accessibilityHint={t.openPassport} onPress={() => router.push("/rewards")} style={({ pressed }) => [styles.card, pressed && ui.pressed]}>
       <View style={{ transform: [{ rotate: rtl ? "3deg" : "-3deg" }] }}>
-        <CurrentStamp p={p} width={112} />
+        <LiveStamp p={p} width={112} />
       </View>
       <View style={styles.cardText}>
         <Body style={styles.kicker}>{t.mystery(p.stampNumber)}</Body>

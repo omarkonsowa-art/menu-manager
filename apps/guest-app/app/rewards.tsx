@@ -7,8 +7,10 @@ import { cancelRedemption, redeemReward, type GuestReward, type Loyalty, type Re
 import { useI18n } from "../src/i18n";
 import { count, isOn, textOn, times, useLoyalty } from "../src/loyalty";
 import { LoyaltyCard, Meter } from "../src/LoyaltyCard";
-import { BookStamp, CurrentStamp, GrillStreak, pieceShare, StampBook, usePieceLine } from "../src/Passport";
+import { BookStamp, GrillStreak, pieceShare, StampBook, usePieceLine } from "../src/Passport";
+import { LiveStamp, usePassportSounds } from "../src/passportFx";
 import { Sheet } from "../src/sheet";
+import { Toggle } from "../src/Toggle";
 import type { Passport } from "../src/api";
 import { liveRedemptions, redeemKey, useMarketplace } from "../src/rewards";
 import { ordered, unseen, useAchievements } from "../src/achievements";
@@ -110,7 +112,7 @@ export default function RewardsScreen() {
             <Body style={styles.kicker}>{t.mystery(on.passport.stampNumber)}</Body>
             <View style={styles.bigStamp}>
               <View style={{ transform: [{ rotate: rtl ? "2deg" : "-2deg" }] }}>
-                <CurrentStamp p={on.passport} width={230} />
+                <LiveStamp p={on.passport} width={230} />
               </View>
             </View>
             <View style={styles.headRow}>
@@ -122,6 +124,7 @@ export default function RewardsScreen() {
             <Body>{t.passportLine}</Body>
             <GrillStreak s={on.streak} minLabel={money(on.streak.qualifyingMinor)} />
             <StampBook book={on.passport.book} onOpen={setOpened} when={when} />
+            <SoundsRow />
           </View>
         ) : (
           <LoyaltyCard loyalty={loyalty} link={false} />
@@ -291,6 +294,21 @@ function HistoryRow({ h, when }: { h: Loyalty["history"][number]; when: string }
         <Strong style={[styles.num, h.reversed && styles.struck]}>{t.plusXp(count(h.xp))}</Strong>
         {h.tokens > 0 && <Body style={[styles.num, styles.muted, h.reversed && styles.struck]}>{t.plusTokens(count(h.tokens))}</Body>}
       </View>
+    </View>
+  );
+}
+
+/** Passport sounds (tear, postmark), on by default; the phone's silent switch still wins. */
+function SoundsRow() {
+  const { t } = useI18n();
+  const [on, set] = usePassportSounds();
+  return (
+    <View style={[styles.line, styles.fact]}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Strong>{t.passportSounds}</Strong>
+        <Body style={styles.muted}>{t.passportSoundsHint}</Body>
+      </View>
+      <Toggle label={t.passportSounds} value={on} onChange={set} />
     </View>
   );
 }
