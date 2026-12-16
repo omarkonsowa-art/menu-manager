@@ -7,7 +7,7 @@ import { count, times } from "./loyalty";
 import { Meter } from "./LoyaltyCard";
 import { CurrentStamp, LiveStamp } from "./passportFx";
 import { postmarkDate, Stamp } from "./Stamp";
-import { colors, radius } from "./theme";
+import { colors } from "./theme";
 import { Body, Heading, Strong, ui } from "./ui";
 
 /** 0..1 toward the next piece. */
@@ -112,7 +112,7 @@ export function BookStamp({ b, width }: { b: Passport["book"][number]; width: nu
 }
 
 const styles = StyleSheet.create({
-  card: { flexDirection: "row", alignItems: "center", gap: 16, backgroundColor: colors.card, borderRadius: radius.card, borderWidth: 1.5, borderColor: colors.ink, padding: 16 },
+  card: { flexDirection: "row", alignItems: "center", gap: 16 },
   cardText: { flex: 1, gap: 7, minWidth: 0 },
   kicker: { fontSize: 12, color: colors.muted, letterSpacing: 0.6 },
   big: { fontSize: 24, lineHeight: 28 },
