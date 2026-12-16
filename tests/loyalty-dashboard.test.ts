@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, configProblems } from "@crumb/loyalty";
-import { badgeFrom, badgeToForm, challengeFrom, challengeToForm, changedFields, emptyChallenge, configFrom, emptyBadge, emptyReward, rewardEconomics, rewardFrom, rewardToForm, signed, toForm, type BadgeRow, type ChallengeRow, type RewardRow } from "../apps/dashboard/src/pages/loyaltyModel";
+import { badgeFrom, badgeToForm, challengeFrom, challengeToForm, changedFields, emptyChallenge, configFrom, emptyBadge, emptyReward, rewardEconomics, rewardFrom, rewardToForm, signed, stampFrom, stampToForm, toForm, type BadgeRow, type ChallengeRow, type RewardRow } from "../apps/dashboard/src/pages/loyaltyModel";
 
 /** The Loyalty settings form: typed the way people read the rules, sent the way the API stores them. */
 describe("loyalty settings form", () => {
@@ -126,5 +126,29 @@ describe("challenge form", () => {
     const form = challengeToForm(row);
     expect(form).toMatchObject({ steps: [{ kind: "spend", goal: "1500", categoryId: "" }], minLevel: "3", ends: "2027-01-01", branchIds: ["br_1"] });
     expect(challengeFrom(form)).toMatchObject({ steps: [{ kind: "spend", target: 150_000 }], branchIds: ["br_1"], minLevel: 3, endsAt: "2027-01-01T00:00:00+02:00" });
+  });
+});
+
+describe("stamp passport settings and designs", () => {
+  it("shows the stamp rules and checks them", () => {
+    const f = toForm(true, DEFAULT_CONFIG);
+    expect(f).toMatchObject({ piecePoints: "100", piecesPerStamp: "6" });
+    expect(configFrom({ ...f, piecePoints: "150", piecesPerStamp: "8" }, DEFAULT_CONFIG)).toMatchObject({ stamps: { piecePoints: 150, piecesPerStamp: 8 } });
+    expect(configFrom({ ...f, piecePoints: "0" }, DEFAULT_CONFIG)).toBe("piecePoints");
+    expect(configFrom({ ...f, piecesPerStamp: "1" }, DEFAULT_CONFIG)).toBe("piecesPerStamp");
+    // Versions saved before stamps read the defaults, and a change shows in the history.
+    const { stamps: _old, ...before } = DEFAULT_CONFIG;
+    expect(toForm(true, before).piecePoints).toBe("100");
+    expect(changedFields(DEFAULT_CONFIG, { ...DEFAULT_CONFIG, stamps: { piecePoints: 200, piecesPerStamp: 6 } })).toEqual(["Stamps"]);
+  });
+
+  it("reads a reveal order counted from 1 and sends it from 0", () => {
+    const form = { nameEn: "Qaitbay Citadel", nameAr: "قلعة قايتباي", art: "qaitbay", order: "5, 6, 2, 3, 4, 1", status: "active" as const };
+    expect(stampFrom(form, 6, 10)).toEqual({ name: { en: "Qaitbay Citadel", ar: "قلعة قايتباي" }, art: "qaitbay", revealOrder: [4, 5, 1, 2, 3, 0], status: "active", sort: 10 });
+    expect(stampFrom({ ...form, order: "" }, 6)).toMatchObject({ revealOrder: null });
+    expect(stampFrom({ ...form, order: "1 2 3" }, 6)).toBe("order");
+    expect(stampFrom({ ...form, order: "1, 1, 2, 3, 4, 5" }, 6)).toBe("order");
+    expect(stampFrom({ ...form, nameAr: " " }, 6)).toBe("name");
+    expect(stampToForm({ id: "s", name: form.nameEn ? { en: form.nameEn, ar: form.nameAr } : { en: "", ar: "" }, art: "qaitbay", revealOrder: [4, 5, 1, 2, 3, 0], status: "active", sort: 0 }).order).toBe("5, 6, 2, 3, 4, 1");
   });
 });

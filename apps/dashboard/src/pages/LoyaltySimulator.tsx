@@ -52,6 +52,8 @@ export function LoyaltySimulator({ config, problem }: { config: LoyaltyConfig | 
     { label: t("Orders with a streak boost"), now: (s) => pct(s.boostedBp) },
     { label: t("Average multiplier"), now: (s) => `×${(s.avgMultiplierPct / 100).toFixed(2)}` },
     { label: t("Middle guest's level"), now: (s) => whole(s.medianLevel) },
+    { label: t("Stamp pieces collected"), now: (s) => whole(s.stampPieces ?? 0) },
+    { label: t("Stamps finished"), now: (s) => whole(s.stampsCompleted ?? 0) },
   ];
 
   return (
