@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchDelivery, type PublicBranch } from "./api";
 import { useI18n } from "./i18n";
 import { useReady, type SavedAddress } from "./store";
-import { colors, radius } from "./theme";
-import { Body, Heading, Strong } from "./ui";
+import { colors } from "./theme";
+import { Sheet } from "./sheet";
+import { Body, Strong } from "./ui";
 import { addressText } from "./where";
 
 /**
@@ -16,22 +16,16 @@ import { addressText } from "./where";
  */
 export function WhereSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const store = useReady();
-  const { t, lang, rtl } = useI18n();
-  const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
-  const [shown, setShown] = useState(open);
+  const { t, lang } = useI18n();
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const v = useRef(new Animated.Value(0)).current;
   /** Addresses saved before "New address" was tapped: a new one picked up on the way back is chosen. */
   const before = useRef<Set<string> | null>(null);
 
-  // The shade fades in while the sheet slides up; both go the other way on close.
+  // The shared sheet fades its shade in and slides up (src/sheet.tsx).
   useEffect(() => {
-    if (open) setShown(true);
-    Animated.timing(v, { toValue: open ? 1 : 0, duration: open ? 260 : 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(() => !open && setShown(false));
     if (open) setProblem(null);
-  }, [open, v]);
+  }, [open]);
 
   const mode = store?.mode;
   const channel = mode?.channel ?? "pickup";
@@ -78,7 +72,7 @@ export function WhereSheet({ open, onClose }: { open: boolean; onClose: () => vo
     }, [store, pickAddress]),
   );
 
-  if (!store || !shown) return null;
+  if (!store) return null;
   const branches = store.brand?.branches ?? [];
   const rows =
     channel === "delivery"
@@ -86,18 +80,7 @@ export function WhereSheet({ open, onClose }: { open: boolean; onClose: () => vo
       : branches.map((b) => ({ id: b.id, name: b.name[lang] || b.name.en, sub: b.hours[lang] ?? null, pick: () => moveTo(b, { channel: "pickup", branchId: b.id }) }));
 
   return (
-    <Modal visible transparent animationType="none" onRequestClose={onClose}>
-      <Animated.View style={[StyleSheet.absoluteFill, styles.shade, { opacity: v }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={channel === "delivery" ? t.deliverWhere : t.whichBranch} />
-      </Animated.View>
-      <Animated.View
-        style={[
-          styles.sheet,
-          { paddingBottom: insets.bottom + 16, maxHeight: height * 0.8, direction: rtl ? "rtl" : "ltr" },
-          { transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [height * 0.6, 0] }) }] },
-        ]}
-      >
-        <Heading style={styles.title}>{channel === "delivery" ? t.deliverWhere : t.whichBranch}</Heading>
+    <Sheet visible={open} onClose={onClose} title={channel === "delivery" ? t.deliverWhere : t.whichBranch}>
         <ScrollView>
           {rows.map((r) => {
             const on = r.id === current;
@@ -126,15 +109,11 @@ export function WhereSheet({ open, onClose }: { open: boolean; onClose: () => vo
           )}
         </ScrollView>
         {problem && <Body style={styles.warn}>{problem}</Body>}
-      </Animated.View>
-    </Modal>
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  shade: { backgroundColor: "rgba(20,17,15,0.35)" },
-  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: colors.cream, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, paddingHorizontal: 16, paddingTop: 18 },
-  title: { fontSize: 20, marginBottom: 6 },
   option: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 60, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
   muted: { color: colors.muted, fontSize: 13 },
   add: { color: colors.forest },
