@@ -7,7 +7,7 @@
  *    set as an EAS environment variable (a build without it just has no Apple Pay; signing a merchant ID
  *    the Apple account doesn't have would fail the build).
  */
-const { withAppBuildGradle, withEntitlementsPlist, withProjectBuildGradle } = require("@expo/config-plugins");
+const { withAndroidManifest, withAppBuildGradle, withEntitlementsPlist, withProjectBuildGradle } = require("@expo/config-plugins");
 
 const LOCAL_REPO = `    maven { url "$rootDir/../node_modules/paymob-reactnative/android/libs" }`;
 const JITPACK = `    maven { url "https://jitpack.io" }`;
@@ -32,6 +32,16 @@ function addDataBinding(gradle) {
 }
 
 module.exports = function withPaymob(config, { merchantId } = {}) {
+  config = withAndroidManifest(config, (c) => {
+    const manifest = c.modResults.manifest;
+    manifest.$["xmlns:tools"] = "http://schemas.android.com/tools";
+    const application = manifest.application?.[0];
+    if (!application) throw new Error("with-paymob: no application in AndroidManifest.xml");
+    const replace = new Set((application.$["tools:replace"] ?? "").split(",").map((v) => v.trim()).filter(Boolean));
+    replace.add("android:enableOnBackInvokedCallback");
+    application.$["tools:replace"] = [...replace].join(",");
+    return c;
+  });
   config = withProjectBuildGradle(config, (c) => {
     c.modResults.contents = addRepos(c.modResults.contents);
     return c;
