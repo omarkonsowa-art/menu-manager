@@ -22,7 +22,7 @@ export type LoyaltyNoticeKind = typeof loyaltyNotifications.$inferSelect.kind;
  * which only reads the database when KV says one is due (so Neon can still scale to zero).
  */
 
-export const NOTICE_KINDS: LoyaltyNoticeKind[] = ["tokens", "level", "rank", "badge", "challenge", "expiring"];
+export const NOTICE_KINDS: LoyaltyNoticeKind[] = ["tokens", "level", "rank", "badge", "challenge", "expiring", "stamp"];
 /** Pushes a guest gets in any 24 hours, at most. The inbox has everything. */
 export const MAX_PUSHES_PER_DAY = 3;
 export const NEXT_PUSH_KEY = "loyalty-push:next";
@@ -57,6 +57,11 @@ export function noticeText(kind: LoyaltyNoticeKind, d: Record<string, unknown>):
       return {
         title: { en: `${num(n)} tokens expire ${String(d.on ?? "")}`, ar: `⁦${num(n)}⁩ توكنز بتنتهي ${String(d.onAr ?? d.on ?? "")}` },
         body: { en: "You can spend them on a reward in the app before then.", ar: "تقدر تصرفهم على مكافأة في التطبيق قبلها." },
+      };
+    case "stamp":
+      return {
+        title: { en: name.en ? `Stamp complete: ${name.en}` : "Stamp complete", ar: name.ar || name.en ? `كملت طابع: ${name.ar || name.en}` : "كملت طابع" },
+        body: { en: "It's postmarked and in your passport. A new mystery stamp has started.", ar: "اتختم واتحط في جواز سفرك. بدأ طابع مفاجأة جديد." },
       };
     default:
       throw new Error(`Unknown notice kind ${String(kind)}`);

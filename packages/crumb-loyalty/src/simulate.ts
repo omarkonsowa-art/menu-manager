@@ -2,6 +2,7 @@ import type { LoyaltyConfig } from "./config";
 import { EMPTY_GUEST, processOrder, type GuestState, type OrderInput } from "./order";
 import { levelFor, wholeXp } from "./progression";
 import { pendingValue, valueToMinor } from "./tokens";
+import { piecesFromPoints, stampRules } from "./stamps";
 
 /**
  * The program simulator (spec Phase 5): replays guests' real orders under a configuration, in
@@ -29,6 +30,9 @@ export interface SimulationResult {
   ranks: { key: string; name: { en: string; ar: string }; guests: number }[];
   /** Median level at the end. */
   medianLevel: number;
+  /** Stamp pieces and finished stamps the orders reach, over all guests. */
+  stampPieces: number;
+  stampsCompleted: number;
 }
 
 export function simulateProgram(config: LoyaltyConfig, guests: OrderInput[][]): SimulationResult {
@@ -41,6 +45,9 @@ export function simulateProgram(config: LoyaltyConfig, guests: OrderInput[][]): 
   let pctSum = 0;
   const rankCount = new Map(config.ranks.map((r) => [r.key, 0]));
   const levels: number[] = [];
+  const rules = stampRules(config);
+  let stampPieces = 0;
+  let stampsCompleted = 0;
   let counted = 0;
   for (const list of guests) {
     if (!list.length) continue;
@@ -60,6 +67,9 @@ export function simulateProgram(config: LoyaltyConfig, guests: OrderInput[][]): 
     xpMilli += guestXp;
     pending += pendingValue(state.accrual);
     const lv = levelFor(config, wholeXp(guestXp));
+    const pieces = piecesFromPoints(rules, wholeXp(guestXp));
+    stampPieces += pieces;
+    stampsCompleted += Math.floor(pieces / rules.piecesPerStamp);
     levels.push(lv.level);
     rankCount.set(lv.rank.key, (rankCount.get(lv.rank.key) ?? 0) + 1);
   }
@@ -78,5 +88,7 @@ export function simulateProgram(config: LoyaltyConfig, guests: OrderInput[][]): 
     avgMultiplierPct: orders ? Math.round(pctSum / orders) : 100,
     ranks: config.ranks.map((r) => ({ key: r.key, name: r.name, guests: rankCount.get(r.key) ?? 0 })),
     medianLevel: levels.length ? levels[Math.floor((levels.length - 1) / 2)]! : 1,
+    stampPieces,
+    stampsCompleted,
   };
 }

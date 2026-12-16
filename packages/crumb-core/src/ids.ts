@@ -54,6 +54,7 @@ export const ID_PREFIXES = {
   loyaltyNotice: "lno",
   loyaltyExperiment: "lex",
   loyaltyProgram: "lpg",
+  loyaltyStamp: "lst",
 } as const;
 
 export type EntityKind = keyof typeof ID_PREFIXES;

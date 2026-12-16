@@ -64,6 +64,13 @@
       "when": 1797175452542,
       "tag": "0008_loyalty_programs",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797382949985,
+      "tag": "0009_loyalty_stamps",
+      "breakpoints": true
     }
   ]
 }

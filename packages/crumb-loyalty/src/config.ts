@@ -5,6 +5,8 @@
  * the version they were processed with, so a later change never rewrites history.
  */
 
+import { DEFAULT_STAMP_RULES, stampRuleProblems, type StampRules } from "./stamps";
+
 export interface RankDefinition {
   key: string;
   name: { en: string; ar: string };
@@ -52,6 +54,9 @@ export interface LoyaltyConfig {
   /** Cumulative XP to reach each level: [0, 500, …]; index 0 is level 1. Strictly increasing. */
   levelThresholds: number[];
   ranks: RankDefinition[];
+
+  /** The stamp passport: points per piece and pieces per stamp. Missing in versions saved before it; read it with stampRules(). */
+  stamps?: StampRules;
 }
 
 /** Level thresholds from the launch spec (cumulative XP for levels 1 to 50). */
@@ -73,6 +78,7 @@ export const DEFAULT_CONFIG: LoyaltyConfig = {
   xpRateMilli: 1000,
   streak: { ladderPct: [100, 125, 150, 175, 200, 250, 300], decayPct: 50, qualifyingMinor: 15_000, belowMinimumGetsMultiplier: true, freezesPerMonth: 1 },
   levelThresholds: DEFAULT_LEVEL_THRESHOLDS,
+  stamps: DEFAULT_STAMP_RULES,
   ranks: [
     { key: "rookie", name: { en: "Rookie", ar: "مبتدئ" }, fromLevel: 1, color: "#90C23F" },
     { key: "regular", name: { en: "Regular", ar: "زبون دايم" }, fromLevel: 11, color: "#F66115" },
@@ -107,5 +113,9 @@ export function configProblems(c: LoyaltyConfig): string[] {
   if (t.length < 1 || t.length > 500 || t[0] !== 0 || t.some((x, i) => !Number.isInteger(x) || (i > 0 && x <= t[i - 1]!))) out.push("Level XP starts at 0 and strictly increases");
   const r = c.ranks;
   if (!r.length || r[0]!.fromLevel !== 1 || r.some((x, i) => !x.key || !x.name.en || !x.name.ar || !int(x.fromLevel, 1, t.length) || (i > 0 && x.fromLevel <= r[i - 1]!.fromLevel))) out.push("Ranks start at level 1, go up in order and each has an English and Arabic name");
+  if (c.stamps !== undefined) {
+    if (!c.stamps || typeof c.stamps !== "object") out.push("The stamp settings aren't in the right shape");
+    else out.push(...stampRuleProblems(c.stamps));
+  }
   return out;
 }

@@ -4,3 +4,4 @@ export * from "./streak";
 export * from "./progression";
 export * from "./order";
 export * from "./simulate";
+export * from "./stamps";
