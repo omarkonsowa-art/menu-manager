@@ -4,6 +4,7 @@ import { levelFor, wholeXp, XP_SCALE } from "@crumb/loyalty";
 import { schema, type Db } from "@menu/db";
 import { activeConfig, addMonths, lockMember } from "./loyalty";
 import { checkAchievements } from "./loyalty-achievements";
+import { collectStamps } from "./loyalty-stamps";
 
 const { loyaltyMembers, loyaltyRewards, loyaltyRedemptions, loyaltyTokenLedger, loyaltyTokenLots, loyaltyXpLedger } = schema;
 
@@ -427,7 +428,10 @@ export async function adjustMember(
     .set({ tokens: sql`${loyaltyMembers.tokens} + ${input.tokens}`, xpMilli: sql`${loyaltyMembers.xpMilli} + ${input.xp * XP_SCALE}`, updatedAt: now })
     .where(and(eq(loyaltyMembers.programId, programId), eq(loyaltyMembers.customerId, customerId)));
   // Added XP can reach a level achievement.
-  if (input.xp > 0) await checkAchievements(db, programId, customerId, { now, actor });
+  if (input.xp > 0) {
+    await checkAchievements(db, programId, customerId, { now, actor });
+    await collectStamps(db, programId, customerId, { now });
+  }
 }
 
 /* ---------------------------------------------------------------- daily sweep */

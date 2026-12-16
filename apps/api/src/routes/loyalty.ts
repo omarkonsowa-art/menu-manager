@@ -12,6 +12,7 @@ import { activeConfig, configHistory, loyaltySummary, saveConfig } from "../loya
 import { orgPrograms } from "../loyalty-programs";
 import { ADJUST_REASONS, adjustMember, cancelRedemption, confirmRedemption, createReward, fulfillRedemption, listRewards, redemptionByCode, rewardInput, settleWallet, updateReward, type AdjustReason } from "../loyalty-rewards";
 import { achievementInput, addStarterAchievements, createAchievement, listAchievements, updateAchievement } from "../loyalty-achievements";
+import { addStarterStamps, createStamp, listStamps, stampInput, updateStamp } from "../loyalty-stamps";
 import { challengeInput, createChallenge, listChallenges, updateChallenge } from "../loyalty-challenges";
 import { simulateConfig } from "../loyalty-simulate";
 import { loyaltyAnalytics } from "../loyalty-analytics";
@@ -36,6 +37,8 @@ const { branches, brands, coreCustomers, loyaltyRedemptions } = schema;
  *   POST /customers/:id/loyalty/adjustments  loyalty.adjust { tokens, xp, reason, note }
  *   GET/POST /loyalty/achievements, PUT /loyalty/achievements/:id, POST /loyalty/achievements/starter
  *   GET/POST /loyalty/challenges, PUT /loyalty/challenges/:id
+ *   GET/POST /loyalty/stamps, PUT /loyalty/stamps/:id, POST /loyalty/stamps/starter
+ *                                  loyalty.manage → the stamp passport's series (starter = the Alexandria four)
  *                                  loyalty.manage → achievements (the starter set lands as drafts)
  *   GET/POST /loyalty/experiments, PUT /loyalty/experiments/:id, POST …/:id/start, POST …/:id/end,
  *   GET …/:id/results              loyalty.manage → A/B tests of earning settings
@@ -278,6 +281,34 @@ export function registerLoyaltyRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const added = await inTx((tx) => addStarterAchievements(tx, programId));
     if (added.length) await audit(db, { ...actorOf(p), action: "create", entity: "loyalty_achievement", entityId: "starter", after: { added: added.map((a) => a.id) } });
     return c.json({ added: added.length, achievements: await listAchievements(db, programId) });
+  });
+
+  app.get("/loyalty/stamps", async (c) => {
+    const { programId } = await need(c, "loyalty.manage");
+    return c.json({ stamps: await listStamps(db, programId) });
+  });
+
+  app.post("/loyalty/stamps", async (c) => {
+    const { p, programId } = await need(c, "loyalty.manage");
+    const input = await inTx(async () => stampInput(await body(c)));
+    const row = await createStamp(db, programId, input);
+    await audit(db, { ...actorOf(p), action: "create", entity: "loyalty_stamp", entityId: row.id, after: row });
+    return c.json(row, 201);
+  });
+
+  app.put("/loyalty/stamps/:id", async (c) => {
+    const { p, programId } = await need(c, "loyalty.manage");
+    const b = await body(c);
+    const { before, after } = await inTx((tx) => updateStamp(tx, programId, c.req.param("id"), stampInput(b)));
+    await audit(db, { ...actorOf(p), action: "update", entity: "loyalty_stamp", entityId: after.id, before, after });
+    return c.json(after);
+  });
+
+  app.post("/loyalty/stamps/starter", async (c) => {
+    const { p, programId } = await need(c, "loyalty.manage");
+    const added = await inTx((tx) => addStarterStamps(tx, programId));
+    if (added.length) await audit(db, { ...actorOf(p), action: "create", entity: "loyalty_stamp", entityId: "starter", after: { added: added.map((a) => a.id) } });
+    return c.json({ added: added.length, stamps: await listStamps(db, programId) });
   });
 
   app.get("/loyalty/challenges", async (c) => {

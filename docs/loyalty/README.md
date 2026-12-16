@@ -214,3 +214,27 @@ Each brand runs its own loyalty program (Omar, Dec 2026: brands separate for now
 - Migration 0008 gives every existing brand a program and moves existing loyalty data to the program of each organization's oldest brand.
 - Known limit: push devices are per guest, not per brand app, so with two brand apps on one phone a push can show in both apps (only one app exists today).
 - Tests: `tests/loyalty-programs.test.ts`, `tests/loyalty-programs-migration.test.ts`.
+
+## Stamp passport (Mabroom, Dec 2026)
+
+The guest app shows loyalty as a passport of mystery Alexandria stamps. It sits on top of the engine
+without changing what anything earns:
+
+- **Points** are lifetime XP (1 per EGP times the streak, plus badge, challenge and staff bonuses).
+- **Pieces**: every `stamps.piecePoints` points (default 100) tears off one piece of the current
+  stamp; `stamps.piecesPerStamp` pieces (default 6) finish it. Rules: `packages/crumb-loyalty/src/stamps.ts`.
+  Versions saved before stamps existed read the defaults (`stampRules()`).
+- Pieces are a high-water mark (`loyalty.members.stamp_pieces`). A cancellation takes XP back but
+  never a piece; the next piece waits until points reach `(pieces + 1) x piecePoints`.
+- A finished stamp is written once to the stamp book (`loyalty.member_stamps`, numbered from 1)
+  with the design it was, and a "stamp" notice goes to the inbox.
+- **Designs** (`loyalty.stamps`): a series per program; a guest's nth stamp is the nth active design,
+  repeating. `art` names a design the apps draw; `revealOrder` lists piece indexes (left to right,
+  top to bottom) in the order they appear. `POST /loyalty/stamps/starter` adds Qaitbay, the Raml
+  tram, Stanley Bridge and the Library. Designs are archived, never deleted.
+- **Tokens** are unchanged (7% of eligible spending), separate from pieces: spending them never
+  removes a piece. Levels still come from lifetime points.
+- `collectStamps()` (`apps/api/src/loyalty-stamps.ts`) runs after an order (after badges and
+  challenges) and after a staff XP correction. The summary's `passport` gives the current stamp's
+  design (not its name: it's a mystery), pieces, points to the next piece and the book.
+- The simulator reports `stampPieces` and `stampsCompleted`.

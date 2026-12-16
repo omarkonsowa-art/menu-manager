@@ -126,21 +126,22 @@ describe("notifications", () => {
     const { me, customerId } = await signIn("01006660002");
     await ingest(order("01006660002", 600, afternoon("2026-12-01")));
     const box = await inbox(me);
-    expect(box.notifications.map((n) => n.kind).sort()).toEqual(["level", "tokens"]);
+    // 600 points also finish the first passport stamp (6 pieces of 100).
+    expect(box.notifications.map((n) => n.kind).sort()).toEqual(["level", "stamp", "tokens"]);
     const tokens = box.notifications.find((n) => n.kind === "tokens")!;
     expect(tokens.title.en).toBe("+42 tokens");
     expect(tokens.data).toMatchObject({ kind: "tokens", link: "/rewards" });
     expect(box.notifications.find((n) => n.kind === "level")!.title.en).toBe("Level 2");
-    expect(box.unread).toBe(2);
+    expect(box.unread).toBe(3);
     expect((await rows(customerId)).every((r) => r.push === "off")).toBe(true);
     // Read one, then all.
     await me("POST", `${base}/me/loyalty/notifications/read`, { ids: [tokens.id] });
-    expect((await inbox(me)).unread).toBe(1);
+    expect((await inbox(me)).unread).toBe(2);
     await me("POST", `${base}/me/loyalty/notifications/read`, { all: true });
     expect((await inbox(me)).unread).toBe(0);
     // The same dedupe key never makes a second notice.
     expect(await notify(db, programId, customerId, "level", "level:2", { n: 2 })).toBe(false);
-    expect(await rows(customerId)).toHaveLength(2);
+    expect(await rows(customerId)).toHaveLength(3);
   });
 
   it("says a new rank instead of the level when an order crosses one", async () => {

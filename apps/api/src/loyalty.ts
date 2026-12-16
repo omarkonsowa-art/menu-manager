@@ -7,6 +7,7 @@ import { checkAchievements } from "./loyalty-achievements";
 import { checkChallenges } from "./loyalty-challenges";
 import { notify } from "./loyalty-notify";
 import { programForOrder } from "./loyalty-programs";
+import { collectStamps, passportOf } from "./loyalty-stamps";
 
 const { loyaltyConfigVersions, loyaltyExperiments, loyaltyMembers, loyaltyOrders, loyaltyXpLedger, loyaltyTokenLedger, loyaltyTokenLots, loyaltyRedemptions, coreOrders } = schema;
 
@@ -265,6 +266,8 @@ export async function processLoyaltyOrder(db: Db, orderId: string, now = new Dat
   // Challenges first: their XP can reach a level that unlocks a badge.
   await checkChallenges(db, programId, order.customerId, { orderId, now, actor });
   await checkAchievements(db, programId, order.customerId, { orderId, now, actor });
+  // After badges and challenges, so their bonus points count toward the next stamp piece.
+  await collectStamps(db, programId, order.customerId, { orderId, now });
   await tellAboutOrder(db, active.config, programId, order.customerId, orderId, wholeXp(before.xpMilli), now);
   return true;
 }
@@ -413,6 +416,8 @@ export async function loyaltySummary(db: Db, programId: string, customerId: stri
     },
     streak: { days: streak.days, today: streak.today, activePct: streak.activePct, nextPct: streak.nextPct, topPct: config.streak.ladderPct[config.streak.ladderPct.length - 1]!, longest: streak.longest, freezesLeft: streak.freezesLeft, qualifyingMinor: config.streak.qualifyingMinor },
     rewardRateBp: config.rewardRateBp,
+    /** The stamp passport: the mystery stamp being filled and the stamp book. */
+    passport: await passportOf(db, programId, customerId, config, m ?? null),
     history: history.map(({ order: o, ref }) => ({
       orderId: o.orderId,
       orderRef: ref,

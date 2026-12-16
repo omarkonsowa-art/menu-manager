@@ -24,6 +24,8 @@ describe("simulateProgram", () => {
     expect(r.avgMultiplierPct).toBe(Math.round((100 + 125 + 150 + 100) / 4));
     expect(r.ranks.map((x) => [x.key, x.guests])).toEqual([["rookie", 2], ["regular", 0], ["insider", 0], ["vip", 0], ["legend", 0]]);
     expect(r.medianLevel).toBe(1);
+    // 750 points make 7 pieces (one stamp done), 200 make 2.
+    expect(r).toMatchObject({ stampPieces: 9, stampsCompleted: 1 });
     expect(simulateProgram(richer, [[at("2026-12-01"), at("2026-12-02"), at("2026-12-03")]]).tokensIssued).toBe(60);
     expect(simulateProgram(DEFAULT_CONFIG, [])).toMatchObject({ guests: 0, orders: 0, costBp: 0, avgMultiplierPct: 100, medianLevel: 1 });
   });

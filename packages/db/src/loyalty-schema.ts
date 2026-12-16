@@ -81,6 +81,8 @@ export const loyaltyMembers = loyalty.table(
     streak: jsonb("streak").$type<StreakState>().notNull(),
     /** Tokens released and not yet spent, expired or taken back. Can dip below zero after a refund. */
     tokens: integer("tokens").notNull().default(0),
+    /** Stamp pieces ever collected (a high-water mark: a refund never takes a piece back). */
+    stampPieces: integer("stamp_pieces").notNull().default(0),
     joinedAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -349,7 +351,7 @@ export const loyaltyMemberChallenges = loyalty.table(
 
 /* ------------------------------------------------------------------ notifications (spec 15) */
 
-export type LoyaltyNoticeKind = "tokens" | "level" | "rank" | "badge" | "challenge" | "expiring";
+export type LoyaltyNoticeKind = "tokens" | "level" | "rank" | "badge" | "challenge" | "expiring" | "stamp";
 
 /**
  * What the program told a guest, newest first in the app's inbox. Every notice lands here; it also
@@ -424,4 +426,41 @@ export const loyaltyExperiments = loyalty.table(
     updatedAt: updatedAt(),
   },
   (t) => [index("experiments_program").on(t.programId, t.status)],
+);
+
+/**
+ * The stamp series of a program's passport, in order: a guest's first stamp is the first active
+ * one, and the series repeats once they have all of them. `art` names a design the apps ship
+ * (qaitbay, tram, bridge, library…). `revealOrder` is the order its pieces appear in (0-based).
+ * Stamps are archived, never deleted, because stamp books point at them.
+ */
+export const loyaltyStamps = loyalty.table(
+  "stamps",
+  {
+    id: text("id").primaryKey(),
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
+    name: jsonb("name").$type<{ en: string; ar: string }>().notNull(),
+    art: text("art").notNull(),
+    revealOrder: jsonb("reveal_order").$type<number[]>(),
+    status: text("status", { enum: ["active", "archived"] }).notNull().default("active"),
+    sort: integer("sort").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("stamps_program").on(t.programId, t.status)],
+);
+
+/** A guest's stamp book: each finished stamp, numbered from 1, with the design it was and when it was finished. */
+export const loyaltyMemberStamps = loyalty.table(
+  "member_stamps",
+  {
+    programId: text("program_id").notNull().references(() => loyaltyPrograms.id, { onDelete: "cascade" }),
+    customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
+    number: integer("number").notNull(),
+    /** Null when the program had no stamp designs then (a plain stamp). */
+    stampId: text("stamp_id").references(() => loyaltyStamps.id, { onDelete: "set null" }),
+    orderId: text("order_id"),
+    completedAt: timestamp("completed_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.programId, t.customerId, t.number] })],
 );
