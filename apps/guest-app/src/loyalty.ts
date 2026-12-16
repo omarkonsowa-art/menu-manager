@@ -19,7 +19,13 @@ export function useLoyalty(): LoyaltyAnswer | null {
       let live = true;
       fetchLoyalty(token, lang).then(
         (a) => live && setAnswer(a),
-        (err) => live && err instanceof ApiError && err.status === 404 && setAnswer({ enabled: false }),
+        (err) => {
+          if (!live) return;
+          // A failed first request must not leave the shimmer running indefinitely. Keep an
+          // already loaded answer on transient errors, as before.
+          if (err instanceof ApiError && err.status === 404) setAnswer({ enabled: false });
+          else setAnswer((previous) => previous ?? { enabled: false });
+        },
       );
       return () => {
         live = false;
