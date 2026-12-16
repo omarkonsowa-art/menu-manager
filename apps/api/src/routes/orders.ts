@@ -6,6 +6,7 @@ import { audit } from "../audit";
 import { branchTarget, can, demand } from "../auth/access";
 import { actorOf, merchant, type ApiDeps, type AppEnv, type Ctx } from "../env";
 import { cancelOrder, changeOrder, getOrder, liveMenu, takeOrder, type TakenOrder } from "../order-entry";
+import { orderPayment, refundOrder } from "../online-orders";
 
 /**
  * Orders staff take by phone and WhatsApp (Crumb Core). Prices come from the branch's live menu;
@@ -19,7 +20,7 @@ export function registerOrderRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
       return await fn();
     } catch (err) {
       const status = (err as { status?: number }).status;
-      if (status === 400 || status === 404 || status === 409 || status === 422) throw new HTTPException(status, { message: (err as Error).message });
+      if (status === 400 || status === 404 || status === 409 || status === 422 || status === 502) throw new HTTPException(status, { message: (err as Error).message });
       throw err;
     }
   };
@@ -83,6 +84,32 @@ export function registerOrderRoutes(app: Hono<AppEnv>, deps: ApiDeps) {
     const r = await service(() => changeOrder(db, store, orgId, order.id, b, actor));
     await audit(db, { ...actorOf(p), action: "order.change", entity: "order", entityId: order.id, branchId: order.branchId, before: { total: order.total, items: order.items.length }, after: { total: r.total, items: b.items?.length ?? 0 } });
     return c.json(await getOrder(db, orgId, order.id));
+  });
+
+  /**
+   * The order's online payment (null when paid otherwise), for whoever takes, prepares or refunds
+   * orders at its branch. refundable: what's left to give back, when this person may refund.
+   */
+  app.get("/orders/:orderId/payment", async (c) => {
+    const { p, orgId } = ctx(c);
+    const order = await service(() => getOrder(db, orgId, c.req.param("orderId")!));
+    const target = await branchTarget(db, p, order.branchId);
+    if (!can(p, "orders.take", target) && !can(p, "orders.prepare", target) && !can(p, "orders.refund", target)) throw new HTTPException(403, { message: "You don't have permission for this (orders.take, orders.prepare or orders.refund)" });
+    const payment = await orderPayment(db, orgId, order.id);
+    const refundable = payment && payment.state === "paid" && can(p, "orders.refund", target) ? payment.amount - payment.refunded : 0;
+    return c.json({ payment, refundable });
+  });
+
+  /** Gives back money paid online for the order: { amount? (minor units, default all that's left), reason? }. Needs orders.refund. */
+  app.post("/orders/:orderId/refund", async (c) => {
+    const { p, orgId } = ctx(c);
+    const order = await service(() => getOrder(db, orgId, c.req.param("orderId")!));
+    demand(p, "orders.refund", await branchTarget(db, p, order.branchId));
+    const b = await c.req.json<{ amount?: unknown; reason?: unknown }>().catch(() => ({}) as { amount?: unknown; reason?: unknown });
+    const before = await orderPayment(db, orgId, order.id);
+    const payment = await service(() => refundOrder(db, deps.payments?.provider, orgId, order.id, b, p.user.id));
+    await audit(db, { ...actorOf(p), action: "order.refund", entity: "order", entityId: order.id, branchId: order.branchId, before: { refunded: before?.refunded ?? 0 }, after: { number: order.number, refunded: payment.refunded, state: payment.state, reason: typeof b.reason === "string" ? b.reason.slice(0, 300) : null } });
+    return c.json({ payment, refundable: payment.state === "paid" ? payment.amount - payment.refunded : 0 });
   });
 
   app.post("/orders/:orderId/cancel", async (c) => {

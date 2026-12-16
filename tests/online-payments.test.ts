@@ -20,6 +20,8 @@ let testApi: ReturnType<typeof createApi>;
 let paymobApi: ReturnType<typeof createApi>;
 let cashApi: ReturnType<typeof createApi>;
 let dish: { product: SnapshotProduct; picks: string[] };
+let ownerToken: string;
+const refunds: { body: Record<string, unknown>; auth: string | null }[] = [];
 const intentions: { url: string; body: Record<string, unknown>; auth: string | null }[] = [];
 
 type Checkout = { paymentId: string; checkoutUrl: string; embed?: { provider: string; publicKey: string; clientSecret: string }; subtotal: number; deliveryFee: number; total: number };
@@ -35,11 +37,18 @@ beforeAll(async () => {
   cashApi = createApi(base);
   testApi = createApi({ ...base, payments: { apiBaseUrl: "http://app.local", provider: testProvider("http://app.local") } });
   const fakeFetch = (async (url: string, init: RequestInit) => {
+    if (url.endsWith("/api/acceptance/void_refund/refund")) {
+      const body = JSON.parse(String(init.body)) as { amount_cents: number };
+      refunds.push({ body, auth: new Headers(init.headers).get("authorization") });
+      if (body.amount_cents === 1) return Response.json({ message: "Refund isn't allowed for this transaction" }, { status: 400 });
+      return Response.json({ id: 880000 + refunds.length, pending: false, success: true, amount_cents: body.amount_cents });
+    }
     intentions.push({ url, body: JSON.parse(String(init.body)), auth: new Headers(init.headers).get("authorization") });
     return Response.json({ id: "pi_test_1", client_secret: `egy_csk_test_${intentions.length}`, intention_order_id: 900000 + intentions.length }, { status: 201 });
   }) as unknown as typeof fetch;
-  paymobApi = createApi({ ...base, payments: { apiBaseUrl: "http://app.local", provider: paymobProvider({ secretKey: "sk_test", publicKey: "egy_pk_test", hmacSecret: HMAC, integrations: { card: [111], apple_pay: [222], wallet: [333] }, fetch: fakeFetch }) } });
+  paymobApi = createApi({ ...base, signIn: { testMode: true }, payments: { apiBaseUrl: "http://app.local", provider: paymobProvider({ secretKey: "sk_test", publicKey: "egy_pk_test", hmacSecret: HMAC, integrations: { card: [111], apple_pay: [222], wallet: [333] }, fetch: fakeFetch }) } });
   const accounts = await seedAccounts(cashApi, dbHandle.db, mailer);
+  ownerToken = accounts.owners[0]!.token;
   seed = await seedSeekhMashwy(accounts.owner, xlsx);
   await accounts.owner("PUT", `/orders/online/${seed.branchA.id}`, { on: true });
   const snap = store.liveSnapshot(seed.branchA.id)!;
@@ -262,5 +271,140 @@ describe("Paying online with Paymob", () => {
     expect(parseIntegrations(full.PAYMOB_INTEGRATION_IDS)).toEqual({ card: [1, 4], apple_pay: [2], wallet: [3] });
     expect(paymentsFromEnv({ ...full, PAYMOB_INTEGRATION_IDS: "" }, "https://admin.x", false)).toBeUndefined();
     expect(paymentsFromEnv({}, "https://admin.x", true)?.provider.name).toBe("test");
+  });
+});
+
+describe("Saved cards and refunds (Paymob)", () => {
+  const slug = "seekh-mashwy";
+  let guest: ApiCall;
+  let app: ApiCall;
+  let owner: ApiCall;
+  beforeAll(async () => {
+    guest = client(paymobApi);
+    const phone = "01001112233";
+    const start = await guest<{ testCode: string }>("POST", `/public/brands/${slug}/sign-in`, { phone });
+    const v = await guest<{ token: string }>("POST", `/public/brands/${slug}/sign-in/verify`, { phone, code: start.testCode });
+    app = client(paymobApi, v.token);
+    owner = client(paymobApi, ownerToken);
+  });
+
+  const signedCallback = async (type: "TOKEN" | "TRANSACTION", obj: Record<string, unknown>) => {
+    const hmac = await hmacSha512Hex(HMAC, type === "TOKEN" ? paymobTokenSignedString(obj) : paymobSignedString(obj));
+    return paymobApi.request(`/api/public/payments/paymob/callback?hmac=${hmac}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type, obj }) });
+  };
+  const txn = (o: { id: number; orderId: number; amount: number; refund?: boolean; refunded?: boolean }) => ({
+    id: o.id,
+    pending: false,
+    amount_cents: o.amount,
+    success: true,
+    is_auth: false,
+    is_capture: false,
+    is_standalone_payment: !o.refund,
+    is_voided: false,
+    is_refunded: o.refunded ?? false,
+    is_refund: o.refund ?? false,
+    is_3d_secure: true,
+    integration_id: 111,
+    has_parent_transaction: o.refund ?? false,
+    order: { id: o.orderId, merchant_order_id: null },
+    created_at: "2026-12-16T10:00:00.000000",
+    currency: "EGP",
+    source_data: { pan: "2346", type: "card", sub_type: "MasterCard" },
+    error_occured: false,
+    owner: 4242,
+    data: { message: "Approved" },
+  });
+  const tokenObj = (orderId: number, token: string) => ({ id: 15978654, token, masked_pan: "xxxx-xxxx-xxxx-2346", merchant_id: 1053928, card_subtype: "MasterCard", created_at: "2026-12-16T10:00:00.000000", email: "x@y.z", order_id: String(orderId), expiry_month: "01", expiry_year: "39" });
+
+  /** Pays an order as the signed-in guest; returns the payment and Paymob's order id. */
+  const paid = async (o: Record<string, unknown> = {}) => {
+    const c = await app<Checkout>("POST", "/public/orders", order(o));
+    const ref = 900000 + intentions.length;
+    await signedCallback("TRANSACTION", txn({ id: 7770000 + ref, orderId: ref, amount: c.total }));
+    return { c, ref };
+  };
+
+  it("keeps a card saved by a signed-in guest, gives each account its own email, and pays with it next time", async () => {
+    const { ref } = await paid();
+    const billing = intentions.at(-1)!.body.billing_data as { email: string };
+    expect(billing.email).toMatch(/^no-reply\+[a-z]+_[a-z0-9]+@crumblabs\.app$/);
+    expect((await signedCallback("TOKEN", tokenObj(ref, "tok_abc"))).status).toBe(200);
+    // Sent twice: still one card.
+    await signedCallback("TOKEN", tokenObj(ref, "tok_abc"));
+    const { cards } = await app<{ cards: { id: string; brand: string; last4: string; expMonth: number; expYear: number; lastUsedAt: string | null }[] }>("GET", `/public/brands/${slug}/me/cards`);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ brand: "MasterCard", last4: "2346", expMonth: 1, expYear: 2039, lastUsedAt: null });
+    expect(JSON.stringify(cards)).not.toContain("tok_abc");
+
+    await paid({ cardId: cards[0]!.id });
+    expect(intentions.at(-1)!.body.card_tokens).toEqual(["tok_abc"]);
+    const after = await app<{ cards: { lastUsedAt: string | null }[] }>("GET", `/public/brands/${slug}/me/cards`);
+    expect(after.cards[0]!.lastUsedAt).not.toBeNull();
+  });
+
+  it("keeps no card for a guest who wasn't signed in, and lets no one pay with another's card", async () => {
+    const c = await guest<Checkout>("POST", "/public/orders", order());
+    const ref = 900000 + intentions.length;
+    expect(intentions.at(-1)!.body.billing_data).toMatchObject({ email: "no-reply@crumblabs.app" });
+    expect(await (await signedCallback("TOKEN", tokenObj(ref, "tok_anon"))).json()).toMatchObject({ saved: false });
+    expect(c.total).toBeGreaterThan(0);
+    const { cards } = await app<{ cards: { id: string }[] }>("GET", `/public/brands/${slug}/me/cards`);
+    expect(await status(guest("POST", "/public/orders", order({ cardId: cards[0]!.id })))).toBe(401);
+    expect(await status(app("POST", "/public/orders", order({ cardId: "card_nothere" })))).toBe(404);
+    expect(await status(guest("GET", `/public/brands/${slug}/me/cards`))).toBe(401);
+  });
+
+  it("takes a card off the account", async () => {
+    const { cards } = await app<{ cards: { id: string }[] }>("GET", `/public/brands/${slug}/me/cards`);
+    await app("DELETE", `/public/brands/${slug}/me/cards/${cards[0]!.id}`);
+    expect((await app<{ cards: unknown[] }>("GET", `/public/brands/${slug}/me/cards`)).cards).toEqual([]);
+    expect(await status(app("DELETE", `/public/brands/${slug}/me/cards/${cards[0]!.id}`))).toBe(404);
+    expect(await status(app("POST", "/public/orders", order({ cardId: cards[0]!.id })))).toBe(404);
+  });
+
+  it("lets staff with orders.refund give money back, in part and then the rest, through Paymob", async () => {
+    const { c } = await paid();
+    const [pay] = await dbHandle.db.select().from(schema.corePayments).where(eq(schema.corePayments.id, c.paymentId));
+    const orderId = pay!.orderId!;
+    expect(await owner<{ payment: { state: string; amount: number; refunded: number }; refundable: number }>("GET", `/orders/${orderId}/payment`)).toMatchObject({ payment: { state: "paid", amount: c.total, refunded: 0 }, refundable: c.total });
+
+    const part = await owner<{ payment: { state: string; refunded: number; refunds: { amount: number; reason: string }[] }; refundable: number }>("POST", `/orders/${orderId}/refund`, { amount: 100, reason: "Missing drink" });
+    expect(refunds.at(-1)).toMatchObject({ auth: "Token sk_test", body: { transaction_id: pay!.transactionRef, amount_cents: 100 } });
+    expect(part).toMatchObject({ payment: { state: "paid", refunded: 100, refunds: [{ amount: 100, reason: "Missing drink" }] }, refundable: c.total - 100 });
+
+    // Paymob then calls back for the refund we made: not counted twice.
+    await signedCallback("TRANSACTION", txn({ id: 880000 + refunds.length, orderId: Number(pay!.providerRef), amount: 100, refund: true }));
+    // ...and sends the original again, marked refunded: it never pays anything twice.
+    await signedCallback("TRANSACTION", txn({ id: Number(pay!.transactionRef), orderId: Number(pay!.providerRef), amount: c.total, refunded: true }));
+    expect((await owner<{ payment: { refunded: number } }>("GET", `/orders/${orderId}/payment`)).payment.refunded).toBe(100);
+
+    expect(await status(owner("POST", `/orders/${orderId}/refund`, { amount: c.total }))).toBe(400);
+    const rest = await owner<{ payment: { state: string; refunded: number }; refundable: number }>("POST", `/orders/${orderId}/refund`, {});
+    expect(rest).toMatchObject({ payment: { state: "refunded", refunded: c.total }, refundable: 0 });
+    expect(await status(owner("POST", `/orders/${orderId}/refund`, {}))).toBe(409);
+  });
+
+  it("records refunds made in Paymob's dashboard, and says why Paymob refused one", async () => {
+    const { c, ref } = await paid();
+    const [pay] = await dbHandle.db.select().from(schema.corePayments).where(eq(schema.corePayments.id, c.paymentId));
+    await signedCallback("TRANSACTION", txn({ id: 6660001, orderId: ref, amount: c.total, refund: true }));
+    const [after] = await dbHandle.db.select().from(schema.corePayments).where(eq(schema.corePayments.id, c.paymentId));
+    expect(after).toMatchObject({ state: "refunded", refunded: c.total });
+    expect(after!.refunds[0]).toMatchObject({ ref: "6660001", by: null });
+
+    const other = await paid();
+    const [p2] = await dbHandle.db.select().from(schema.corePayments).where(eq(schema.corePayments.id, other.c.paymentId));
+    const res = await paymobApi.request(`/api/orders/${p2!.orderId}/refund`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${ownerToken}` }, body: JSON.stringify({ amount: 1 }) });
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { error: string }).error).toContain("Refund isn't allowed");
+    expect((await owner<{ payment: { refunded: number } }>("GET", `/orders/${p2!.orderId}/payment`)).payment.refunded).toBe(0);
+    expect(pay!.state).toBe("paid");
+  });
+
+  it("is an Owner's right to start with, not other starter roles'", async () => {
+    const { STARTER_ROLES } = await import("../apps/api/src/auth/capabilities");
+    expect(STARTER_ROLES.find((r) => r.key === "owner")!.capabilities).toContain("orders.refund");
+    expect(STARTER_ROLES.filter((r) => r.key !== "owner" && r.capabilities.includes("orders.refund" as never))).toEqual([]);
+    expect(await status(client(paymobApi)("POST", "/orders/ord_x/refund", {}))).toBe(401);
   });
 });

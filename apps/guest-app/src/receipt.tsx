@@ -1,4 +1,4 @@
-import { Platform, Pressable, StyleSheet, Text, View, type TextStyle } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View, type ImageSourcePropType, type TextStyle } from "react-native";
 import { useI18n } from "./i18n";
 
 /**
@@ -28,6 +28,8 @@ export interface ReceiptWhere {
   lines: string[];
   changeLabel: string;
   onChange: () => void;
+  /** A small drawing before the name (the payment row's cash or card). */
+  icon?: ImageSourcePropType;
 }
 
 export interface ReceiptRow {
@@ -86,7 +88,7 @@ function Barcode() {
   );
 }
 
-export function Receipt({ title, subtitle, lines, rows, total, where, footer }: { title: string; subtitle: string[]; lines: ReceiptLine[]; rows: ReceiptRow[]; total: ReceiptRow; where?: ReceiptWhere; footer: string }) {
+export function Receipt({ title, subtitle, lines, rows, total, where, pay, footer }: { title: string; subtitle: string[]; lines: ReceiptLine[]; rows: ReceiptRow[]; total: ReceiptRow; where?: ReceiptWhere; pay?: ReceiptWhere; footer: string }) {
   const { lang, font, rtl } = useI18n();
   const type: TextStyle = { fontFamily: lang === "ar" ? font.body : MONO, color: INK };
   const bold: TextStyle = { fontFamily: lang === "ar" ? font.bodyBold : MONO, fontWeight: lang === "ar" ? undefined : "700", color: INK };
@@ -142,24 +144,29 @@ export function Receipt({ title, subtitle, lines, rows, total, where, footer }: 
         <Rule double />
         <Leader {...total} strong />
         <Rule />
-        {where && (
-          <View style={styles.where}>
-            <Text style={[type, styles.small, upper, start]}>{where.heading}</Text>
-            <View style={styles.whereRow}>
-              <View style={styles.whereText}>
-                <Text style={[bold, styles.text, upper, start]}>{where.name}</Text>
-                {where.lines.map((l) => (
-                  <Text key={l} style={[type, styles.small, start]} numberOfLines={2}>
-                    {l}
-                  </Text>
-                ))}
+        {/* Where it goes, then how it's paid: the same printed block, each with its Change. */}
+        {[where, pay].map(
+          (w, i) =>
+            w && (
+              <View key={i} style={styles.where}>
+                <Text style={[type, styles.small, upper, start]}>{w.heading}</Text>
+                <View style={styles.whereRow}>
+                  {w.icon && <Image source={w.icon} style={styles.icon} accessibilityIgnoresInvertColors />}
+                  <View style={styles.whereText}>
+                    <Text style={[bold, styles.text, upper, start]}>{w.name}</Text>
+                    {w.lines.map((l) => (
+                      <Text key={l} style={[type, styles.small, start]} numberOfLines={2}>
+                        {l}
+                      </Text>
+                    ))}
+                  </View>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`${w.changeLabel}: ${w.heading}`} onPress={w.onChange} hitSlop={12}>
+                    <Text style={[bold, styles.change, upper]}>{w.changeLabel}</Text>
+                  </Pressable>
+                </View>
+                <Rule />
               </View>
-              <Pressable accessibilityRole="button" onPress={where.onChange} hitSlop={12}>
-                <Text style={[bold, styles.change, upper]}>{where.changeLabel}</Text>
-              </Pressable>
-            </View>
-            <Rule />
-          </View>
+            ),
         )}
         <Text style={[type, styles.center, styles.small, upper]}>{footer}</Text>
         <Barcode />
@@ -200,6 +207,7 @@ const styles = StyleSheet.create({
   where: { gap: 4 },
   whereRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   whereText: { flex: 1, gap: 2 },
+  icon: { width: 42, height: 30 },
   change: { fontSize: 14, textDecorationLine: "underline" },
   barcode: { flexDirection: "row", justifyContent: "center", marginTop: 6, direction: "ltr" },
 });

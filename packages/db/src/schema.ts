@@ -1103,6 +1103,10 @@ export const corePayments = core.table(
     draft: jsonb("draft").notNull(),
     failureReason: text("failure_reason"),
     paidAt: timestamp("paid_at", { withTimezone: true }),
+    /** Given back so far, minor units. State turns refunded once it reaches amount. */
+    refunded: integer("refunded").notNull().default(0),
+    /** Each refund: by staff here (by = user id) or seen in the provider's callbacks (by null). ref = the provider's refund transaction. */
+    refunds: jsonb("refunds").$type<{ ref: string; amount: number; at: string; by: string | null; reason: string | null }[]>().notNull().default([]),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1111,6 +1115,31 @@ export const corePayments = core.table(
     index("payments_org_phone_time").on(t.organizationId, t.phoneKey, t.createdAt),
     index("payments_order").on(t.orderId),
   ],
+);
+
+/**
+ * A guest's card kept by the payment provider (Paymob card token), so they can pay with it again
+ * without typing it. We hold only the provider's token and what the guest needs to recognise the
+ * card (brand, last 4, expiry); the token is useless without our secret key. removedAt: the guest
+ * took it off their account.
+ */
+export const coreSavedCards = core.table(
+  "saved_cards",
+  {
+    id: id(),
+    organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    customerId: text("customer_id").notNull().references(() => coreCustomers.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    token: text("token").notNull(),
+    brand: text("brand"),
+    last4: text("last4").notNull(),
+    expMonth: integer("exp_month"),
+    expYear: integer("exp_year"),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("saved_cards_token").on(t.provider, t.customerId, t.token), index("saved_cards_customer").on(t.customerId)],
 );
 
 export const coreOrderItems = core.table("order_items", {

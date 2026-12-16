@@ -77,6 +77,7 @@ export const CAPABILITIES = {
   // Orders (Crumb Core)
   "orders.take": "Take phone and WhatsApp orders, and change or cancel them",
   "orders.prepare": "Receive the branch's incoming orders and mark them preparing, ready and handed over",
+  "orders.refund": "Give back money a guest paid online, in full or in part",
 } as const;
 
 export type Capability = keyof typeof CAPABILITIES;
