@@ -59,7 +59,7 @@ export function useNoticePrefs() {
   return [prefs, setPrefs] as const;
 }
 
-export const NOTICE_KINDS: NoticeKind[] = ["tokens", "level", "rank", "badge", "challenge", "expiring"];
+export const NOTICE_KINDS: NoticeKind[] = ["tokens", "level", "rank", "badge", "challenge", "expiring", "stamp"];
 
 /** Quiet-hours presets the app offers, in minutes after midnight. */
 export const QUIET = {

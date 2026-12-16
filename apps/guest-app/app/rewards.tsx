@@ -6,7 +6,10 @@ import { formatMoney } from "@menu/core";
 import { cancelRedemption, redeemReward, type GuestReward, type Loyalty, type Redemption } from "../src/api";
 import { useI18n } from "../src/i18n";
 import { count, isOn, textOn, times, useLoyalty } from "../src/loyalty";
-import { LoyaltyCard } from "../src/LoyaltyCard";
+import { LoyaltyCard, Meter } from "../src/LoyaltyCard";
+import { BookStamp, CurrentStamp, GrillStreak, pieceShare, StampBook, usePieceLine } from "../src/Passport";
+import { Sheet } from "../src/sheet";
+import type { Passport } from "../src/api";
 import { liveRedemptions, redeemKey, useMarketplace } from "../src/rewards";
 import { ordered, unseen, useAchievements } from "../src/achievements";
 import { BadgeRow } from "../src/Badges";
@@ -19,6 +22,8 @@ import { colors, radius } from "../src/theme";
 import { Back, Body, Button, Heading, Strong } from "../src/ui";
 
 /**
+ * The passport (Omar's stamp brief, Dec 2026) when the server sends one: tokens to spend, the
+ * mystery stamp, the grill streak, the stamp book and rewards as tickets; then the rest as before.
  * Rewards, from the card on Home: the card again, the streak (best run, freezes), tokens about to
  * expire, what tokens buy and the rewards the guest holds, the ranks ladder, how it works, then each
  * recent order with its XP, multiplier and tokens. Opened from the order page (?from=order), taking a
@@ -44,6 +49,8 @@ export default function RewardsScreen() {
     if (finished) challenges.markSeen(finished.split(","));
   }, [finished, challenges.markSeen]);
   const [busy, setBusy] = useState<string | null>(null);
+  const [opened, setOpened] = useState<Passport["book"][number] | null>(null);
+  const pieceLine = usePieceLine();
   const [problem, setProblem] = useState<string | null>(null);
   const keys = useRef(new Map<string, string>());
   const rewards = market.rewards?.enabled ? market.rewards.rewards : [];
@@ -87,7 +94,38 @@ export default function RewardsScreen() {
     <View style={[styles.screen, { direction: rtl ? "rtl" : "ltr" }]}>
       <ScrollView contentContainerStyle={[styles.body, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 32 }]}>
         <Back />
-        <LoyaltyCard loyalty={loyalty} link={false} />
+        {on?.passport ? (
+          <View style={styles.passport}>
+            <View style={styles.headRow}>
+              <Heading style={styles.passportTitle}>{t.passport}</Heading>
+              <Strong style={[styles.rankChip, { backgroundColor: on.rank.color, color: textOn(on.rank.color) }]}>{`${t.level(on.level.level)} · ${on.rank.name[lang]}`}</Strong>
+            </View>
+            <View style={[styles.line, styles.fact, styles.tokensRow]}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Strong>{t.tokensToSpend}</Strong>
+                <Body style={styles.muted}>{t.tokenIsWorth(money(on.tokens.tokenValueMinor))}</Body>
+              </View>
+              <Heading style={styles.tokenCount}>{count(on.tokens.available)}</Heading>
+            </View>
+            <Body style={styles.kicker}>{t.mystery(on.passport.stampNumber)}</Body>
+            <View style={styles.bigStamp}>
+              <View style={{ transform: [{ rotate: rtl ? "2deg" : "-2deg" }] }}>
+                <CurrentStamp p={on.passport} width={230} />
+              </View>
+            </View>
+            <View style={styles.headRow}>
+              <Heading style={styles.title}>{t.piecesOf(on.passport.pieces, on.passport.piecesPerStamp)}</Heading>
+              <Body style={styles.muted}>{t.piecesLeft(on.passport.piecesPerStamp - on.passport.pieces)}</Body>
+            </View>
+            <Meter share={pieceShare(on.passport)} color={colors.forest} label={pieceLine(on.passport)} />
+            <Body style={styles.muted}>{pieceLine(on.passport)}</Body>
+            <Body>{t.passportLine}</Body>
+            <GrillStreak s={on.streak} minLabel={money(on.streak.qualifyingMinor)} />
+            <StampBook book={on.passport.book} onOpen={setOpened} when={when} />
+          </View>
+        ) : (
+          <LoyaltyCard loyalty={loyalty} link={false} />
+        )}
 
         {on && (
           <>
@@ -112,7 +150,7 @@ export default function RewardsScreen() {
             {problem && <Body style={styles.warn}>{problem}</Body>}
             {market.rewards?.enabled && !rewards.length && <Body style={styles.muted}>{t.noRewardsToSpend}</Body>}
             {rewards.map((r) => (
-              <RewardRow key={r.id} r={r} money={money} busy={busy === r.id} onUse={() => void take(r)} />
+              <TicketRow key={r.id} r={r} money={money} busy={busy === r.id} onUse={() => void take(r)} />
             ))}
 
             {challenges.list.length > 0 && (
@@ -169,6 +207,15 @@ export default function RewardsScreen() {
           </>
         )}
       </ScrollView>
+      <Sheet visible={!!opened} onClose={() => setOpened(null)} title={opened ? (opened.name ? opened.name[lang] || opened.name.en : t.aStamp(opened.number)) : ""}>
+        {opened && (
+          <View style={styles.opened}>
+            <BookStamp b={opened} width={250} />
+            <Body style={styles.muted}>{t.completedOn(when(opened.completedAt))}</Body>
+            <Button label={t.close} kind="dark" onPress={() => setOpened(null)} />
+          </View>
+        )}
+      </Sheet>
     </View>
   );
 }
@@ -182,24 +229,25 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** One reward tokens buy: what it is, its cost, and Use (or why not yet). */
-function RewardRow({ r, money, busy, onUse }: { r: GuestReward; money: (m: number) => string; busy: boolean; onUse: () => void }) {
+/** One reward tokens buy, drawn as a vintage ticket or coupon: what it is, its cost on the stub, and Use (or why not yet). */
+function TicketRow({ r, money, busy, onUse }: { r: GuestReward; money: (m: number) => string; busy: boolean; onUse: () => void }) {
   const { t, lang } = useI18n();
   const why = r.blocked === "tokens" ? t.needMore(count(r.short)) : r.blocked === "level" ? t.fromLevel(r.minLevel) : r.blocked === "limit" ? t.usedAll : null;
   const detail = [r.description[lang] || r.description.en, r.minOrderMinor > 0 ? t.onOrdersOver(money(r.minOrderMinor)) : null, r.left !== null ? t.left(count(r.left)) : null].filter(Boolean).join(" · ");
+  const ready = !why && !busy;
   return (
-    <View style={[styles.line, styles.entry]}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Strong numberOfLines={2}>{r.name[lang] || r.name.en}</Strong>
-        <Body style={styles.muted}>{[t.tokenCost(count(r.tokens)), detail].filter(Boolean).join(" · ")}</Body>
+    <View style={[styles.ticket, { backgroundColor: ready ? colors.sunshine : colors.card }]}>
+      <View style={styles.ticketMain}>
+        <Body style={styles.kicker}>{r.kind === "discount" ? t.ticketCoupon : t.ticketAdmit}</Body>
+        <Strong numberOfLines={2} style={styles.ticketName}>{r.name[lang] || r.name.en}</Strong>
+        {(why || detail) && <Body style={styles.muted}>{why ?? detail}</Body>}
       </View>
-      {busy ? (
-        <ActivityIndicator color={colors.forest} />
-      ) : why ? (
-        <Body style={[styles.muted, styles.why]}>{why}</Body>
-      ) : (
-        <Button label={t.use} kind="dark" onPress={onUse} style={styles.use} />
-      )}
+      <View style={styles.stub}>
+        <Heading style={styles.stubCost}>{count(r.tokens)}</Heading>
+        {busy ? <ActivityIndicator color={colors.forest} /> : why ? <Body style={styles.muted}>{t.notYet}</Body> : <Button label={t.use} kind="dark" onPress={onUse} style={styles.use} />}
+      </View>
+      <View style={[styles.notch, { left: -10 }]} />
+      <View style={[styles.notch, { right: -10 }]} />
     </View>
   );
 }
@@ -240,7 +288,7 @@ function HistoryRow({ h, when }: { h: Loyalty["history"][number]; when: string }
         <Body style={styles.muted}>{detail}</Body>
       </View>
       <View style={styles.amounts}>
-        <Strong style={[styles.num, h.reversed && styles.struck]}>{`+${count(h.xp)} XP`}</Strong>
+        <Strong style={[styles.num, h.reversed && styles.struck]}>{t.plusXp(count(h.xp))}</Strong>
         {h.tokens > 0 && <Body style={[styles.num, styles.muted, h.reversed && styles.struck]}>{t.plusTokens(count(h.tokens))}</Body>}
       </View>
     </View>
@@ -270,5 +318,19 @@ const styles = StyleSheet.create({
   why: { maxWidth: 130 },
   use: { minHeight: 40, paddingHorizontal: 18, flexGrow: 0 },
   code: { fontSize: 17, letterSpacing: 2 },
+  passport: { gap: 12 },
+  passportTitle: { fontSize: 30, flex: 1 },
+  headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  tokensRow: { borderTopWidth: 1, borderTopColor: colors.line },
+  tokenCount: { fontSize: 32, writingDirection: "ltr" },
+  kicker: { fontSize: 12, color: colors.muted, letterSpacing: 0.6 },
+  bigStamp: { alignItems: "center", paddingVertical: 6 },
+  opened: { alignItems: "center", gap: 12, paddingBottom: 8 },
+  ticket: { flexDirection: "row", alignItems: "stretch", borderWidth: 1.5, borderColor: colors.ink, borderRadius: 10, minHeight: 84, overflow: "hidden", marginBottom: 10 },
+  ticketMain: { flex: 1, paddingVertical: 12, paddingStart: 20, paddingEnd: 12, gap: 3, justifyContent: "center" },
+  ticketName: { fontSize: 17 },
+  stub: { width: 100, borderStartWidth: 2, borderStyle: "dashed", borderColor: colors.ink, alignItems: "center", justifyContent: "center", gap: 6, padding: 8 },
+  stubCost: { fontSize: 20, writingDirection: "ltr" },
+  notch: { position: "absolute", top: "50%", marginTop: -10, width: 20, height: 20, borderRadius: 10, backgroundColor: colors.cream, borderWidth: 1.5, borderColor: colors.ink },
   link: { color: colors.forest, fontSize: 14, textDecorationLine: "underline" },
 });
