@@ -23,11 +23,11 @@ export function Heading({ children, style }: { children: ReactNode; style?: Styl
 }
 
 /** Orange call to action with ink text (white on orange fails contrast). Forest for the quieter kind. */
-export function Button({ label, onPress, disabled, kind = "cta", style, trailing }: { label: string; onPress: () => void; disabled?: boolean; kind?: "cta" | "dark" | "plain"; style?: StyleProp<ViewStyle>; trailing?: string }) {
+export function Button({ label, onPress, disabled, kind = "cta", style, trailing }: { label: string; onPress: () => void; disabled?: boolean; kind?: "cta" | "dark" | "plain" | "light"; style?: StyleProp<ViewStyle>; trailing?: string }) {
   const { font } = useI18n();
   // Every button is the Reorder button (Omar, 15 Dec): forest, no outline, the label in the page's
   // cream so it reads as cut out of the button.
-  const text = colors.cream;
+  const text = kind === "light" ? colors.forest : colors.cream;
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [ui.button, ui[kind], disabled && ui.disabled, pressed && ui.pressed, style]}>
       <Text numberOfLines={1} style={[ui.buttonText, ui.shrink, { fontFamily: font.bodyBold, color: text }]}>{label}</Text>
@@ -117,6 +117,8 @@ export const ui = StyleSheet.create({
   cta: { backgroundColor: colors.forest },
   dark: { backgroundColor: colors.forest },
   plain: { backgroundColor: colors.forest },
+  /** The same button on a forest page: cream, the label cut out in forest. */
+  light: { backgroundColor: colors.cream },
   disabled: { opacity: 0.45 },
   pressed: { transform: [{ scale: 0.98 }] },
   buttonText: { fontSize: 17 },
