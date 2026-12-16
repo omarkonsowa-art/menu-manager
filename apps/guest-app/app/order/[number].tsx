@@ -1,4 +1,5 @@
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { openMap } from "../../src/maps";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatMoney } from "@menu/core";
@@ -183,6 +184,7 @@ function LocalBody({ order, state }: { order: PastOrder | undefined; state: "end
           </View>
         </View>
       )}
+      {order?.channel === "pickup" && branch?.location && <Button label={t.branchLocation} onPress={() => openMap(branch.location!, name)} />}
       {branch?.phone && <Button label={t.callBranch} onPress={() => call(branch.phone!)} kind="plain" />}
     </>
   );

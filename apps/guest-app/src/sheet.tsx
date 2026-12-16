@@ -55,6 +55,6 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
 const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: "flex-end" },
   shade: { backgroundColor: "rgba(20,17,15,0.4)" },
-  sheet: { backgroundColor: colors.cream, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, paddingHorizontal: 16, paddingTop: 18 },
+  sheet: { maxHeight: "85%", backgroundColor: colors.cream, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, paddingHorizontal: 16, paddingTop: 18 },
   title: { fontSize: 20, marginBottom: 6 },
 });

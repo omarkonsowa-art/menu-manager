@@ -6,6 +6,7 @@ import { useI18n } from "../src/i18n";
 import { useReady } from "../src/store";
 import { colors, radius } from "../src/theme";
 import { Body, Button } from "../src/ui";
+import { openMap } from "../src/maps";
 
 /** After ordering: the number to quote on the phone, how to pay (or that it's paid), and the way to follow it live. */
 export default function DoneScreen() {
@@ -13,6 +14,7 @@ export default function DoneScreen() {
   const store = useReady();
   const { t, lang, font, rtl } = useI18n();
   const insets = useSafeAreaInsets();
+  const branch = store?.ready.branch;
   const amount = formatMoney(Number(total) || 0, store?.ready.snap.brand.currency ?? "EGP", lang);
 
   return (
@@ -27,8 +29,10 @@ export default function DoneScreen() {
         <Body style={[styles.center, styles.muted]}>{t.willCall}</Body>
       </View>
       <View style={styles.button}>
-        <Button label={t.trackMyOrder} onPress={() => router.replace({ pathname: "/order/[number]", params: { number } })} />
-        <Button label={t.newOrder} onPress={() => router.replace("/")} kind="plain" />
+        {/* Pickup: where to collect it, once the order is in (Omar, 16 Dec). */}
+        {channel === "pickup" && branch?.location && <Button kind="light" label={t.branchLocation} onPress={() => openMap(branch.location!, branch.name[lang] || branch.name.en)} />}
+        <Button kind="light" label={t.trackMyOrder} onPress={() => router.replace({ pathname: "/order/[number]", params: { number } })} />
+        <Button kind="light" label={t.newOrder} onPress={() => router.replace("/")} />
       </View>
     </View>
   );

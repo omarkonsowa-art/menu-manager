@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,6 +17,7 @@ import { hasEmbeddedPaymob, PaymobCardView, payWithPaymob, type PaymobKeys } fro
 import { colors, radius } from "../src/theme";
 import { Receipt } from "../src/receipt";
 import { Sheet } from "../src/sheet";
+import { WhereSheet } from "../src/WhereSheet";
 import { priceLines } from "../src/store";
 import { Back, Body, Button, Field, Heading, Strong, ui } from "../src/ui";
 
@@ -68,6 +69,8 @@ export default function OrderScreen() {
   const [cardId, setCardId] = useState<string | null>(null);
   const [cards, setCards] = useState<SavedCard[]>([]);
   const [choosing, setChoosing] = useState(false);
+  /** The sheet for another address or branch (Omar, 16 Dec: changing it doesn't start the order over). */
+  const [where, setWhere] = useState(false);
   /** The guest picked a way to pay themselves, so the last-used default stops applying. */
   const picked = useRef(false);
   /** A card payment started with Paymob's fields showing on this page (builds that have them). */
@@ -156,7 +159,13 @@ export default function OrderScreen() {
     });
   }, [offered.join(), cards]);
 
-  if (!store) return null;
+  // Moving the order to another branch reloads that branch's menu for a moment.
+  if (!store)
+    return (
+      <View style={[styles.screen, styles.loading]}>
+        <ActivityIndicator color={colors.forest} />
+      </View>
+    );
   const { snap, branch } = store.ready;
   const money = (v: number) => formatMoney(v, snap.brand.currency, lang);
   /** "−EGP 50"; in Arabic the minus stays on its number ("‎−50 ج.م"). */
@@ -334,7 +343,7 @@ export default function OrderScreen() {
             name: channel === "delivery" ? (address?.label ?? t.needAddress) : branch.name[lang] || branch.name.en,
             lines: channel === "delivery" && address ? [addressText(address, { building: t.building, floor: t.floor, flat: t.flat })] : [],
             changeLabel: t.change,
-            onChange: () => router.push("/start"),
+            onChange: () => setWhere(true),
           }}
           pay={
             methods.length
@@ -351,10 +360,6 @@ export default function OrderScreen() {
           footer={methods.length ? t.receiptThanks : `${payName} · ${t.receiptThanks}`}
         />
 
-        {/* Pickup: where the branch is, opened in the phone's maps app (Omar, 15 Dec). */}
-        {channel === "pickup" && branch.location && (
-          <Button label={t.branchLocation} onPress={() => openMap(branch.location!, branch.name[lang] || branch.name.en)} />
-        )}
 
         {/* Just the receipt and where it goes (Omar, 11 Dec): name and phone come from the account.
             A name field shows only if the account has none yet, since the branch needs one to call out. */}
@@ -438,19 +443,14 @@ export default function OrderScreen() {
             </Pressable>
           )}
       </Sheet>
+      <WhereSheet open={where} onClose={() => setWhere(false)} />
     </KeyboardAvoidingView>
   );
 }
 
-/** The branch in Apple Maps on iPhone, Google Maps (app or web) elsewhere. */
-function openMap(at: { lat: number; lng: number }, name: string) {
-  const q = encodeURIComponent(name);
-  const url = Platform.OS === "ios" ? `https://maps.apple.com/?ll=${at.lat},${at.lng}&q=${q}` : `https://www.google.com/maps/search/?api=1&query=${at.lat},${at.lng}`;
-  void Linking.openURL(url);
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
+  loading: { alignItems: "center", justifyContent: "center" },
   list: { padding: 16, gap: 10 },
   top: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingBottom: 10, backgroundColor: colors.cream, borderBottomWidth: 1, borderBottomColor: colors.line },
   topTitle: { flex: 1 },
