@@ -5,6 +5,7 @@ import { lang, t } from "../i18n";
 import { useSession } from "../session";
 import { dateTime, Loading, money, Notice, useAction, useLoad } from "../ui";
 import { LoyaltyBadges } from "./LoyaltyBadges";
+import { LoyaltyStamps } from "./LoyaltyStamps";
 import { LoyaltyChallenges } from "./LoyaltyChallenges";
 import { LoyaltyDesk } from "./LoyaltyDesk";
 import { LoyaltyRewards } from "./LoyaltyRewards";
@@ -43,6 +44,8 @@ const problem = (p: FormProblem) =>
     minOrder: t("Type the smallest order that keeps a streak, in pounds"),
     freezes: t("Freezes are a whole number from 0 to 31"),
     dayEnds: t("The day ends between 00:00 and 12:00, like 05:00"),
+    piecePoints: t("Points for a piece is a whole number, 1 or more"),
+    piecesPerStamp: t("A stamp has 2 to 24 pieces"),
   })[p];
 
 /**
@@ -57,6 +60,7 @@ export function Loyalty() {
     { key: "analytics", label: t("Analytics"), show: can("loyalty.manage") },
     { key: "experiments", label: t("Experiments"), show: can("loyalty.manage") },
     { key: "rewards", label: t("Rewards"), show: can("loyalty.manage") },
+    { key: "stamps", label: t("Stamps"), show: can("loyalty.manage") },
     { key: "badges", label: t("Badges"), show: can("loyalty.manage") },
     { key: "challenges", label: t("Challenges"), show: can("loyalty.manage") },
     { key: "desk", label: t("Till and corrections"), show: can("loyalty.redeem") || (can("loyalty.adjust") && can("customers.view")) },
@@ -106,6 +110,7 @@ export function Loyalty() {
         {tab === "analytics" && <LoyaltyAnalytics />}
         {tab === "experiments" && <ExperimentsTab />}
         {tab === "rewards" && <LoyaltyRewards />}
+        {tab === "stamps" && <LoyaltyStamps />}
         {tab === "badges" && <LoyaltyBadges />}
         {tab === "challenges" && <LoyaltyChallenges />}
         {tab === "desk" && <LoyaltyDesk />}
@@ -241,6 +246,21 @@ function LoyaltySettings() {
           })}
         </p>
       )}
+
+      <section className="card stack">
+        <h2>{t("Stamp passport")}</h2>
+        <div className="grid-2">
+          <label>
+            {t("Points for each piece")}
+            <input inputMode="numeric" dir="ltr" value={form.piecePoints} onChange={(e) => set({ piecePoints: e.target.value })} />
+          </label>
+          <label>
+            {t("Pieces in a stamp")}
+            <input inputMode="numeric" dir="ltr" value={form.piecesPerStamp} onChange={(e) => set({ piecesPerStamp: e.target.value })} />
+          </label>
+        </div>
+        <small className="muted">{t("Points are lifetime XP. Pieces never go back, even after a refund. Pick the stamps on the Stamps tab.")}</small>
+      </section>
 
       <LoyaltySimulator config={example} problem={typeof config === "string" ? problem(config) : null} />
 

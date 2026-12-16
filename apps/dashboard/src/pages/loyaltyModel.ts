@@ -1,4 +1,4 @@
-import type { LoyaltyConfig } from "@crumb/loyalty";
+import { stampRules, type LoyaltyConfig } from "@crumb/loyalty";
 
 /**
  * The Loyalty settings form, typed the way people read the rules (7 %, EGP 100, ×1.25) and sent the
@@ -27,10 +27,13 @@ export interface LoyaltyForm {
   /** When the loyalty day ends, "HH:MM" from 00:00 to 12:00. */
   dayEnds: string;
   excludeDeliveryFee: boolean;
+  /** Stamp passport: points for each piece, and pieces that finish a stamp. */
+  piecePoints: string;
+  piecesPerStamp: string;
   note: string;
 }
 
-export type FormProblem = "rewardPct" | "tokenValue" | "milestone" | "validity" | "xpPerPound" | "ladder" | "decay" | "minOrder" | "freezes" | "dayEnds";
+export type FormProblem = "rewardPct" | "tokenValue" | "milestone" | "validity" | "xpPerPound" | "ladder" | "decay" | "minOrder" | "freezes" | "dayEnds" | "piecePoints" | "piecesPerStamp";
 
 /** "7,5" and "7.5" both read as 7.5; empty or junk is NaN. */
 const num = (s: string) => (/^\s*\d+([.,]\d+)?\s*$/.test(s) ? Number(s.trim().replace(",", ".")) : NaN);
@@ -52,6 +55,8 @@ export function toForm(enabled: boolean, c: LoyaltyConfig, note = ""): LoyaltyFo
     freezes: String(c.streak.freezesPerMonth),
     dayEnds: hhmm(c.dayCutoffMinutes),
     excludeDeliveryFee: c.eligibility.excludeDeliveryFee,
+    piecePoints: String(stampRules(c).piecePoints),
+    piecesPerStamp: String(stampRules(c).piecesPerStamp),
     note,
   };
 }
@@ -83,6 +88,10 @@ export function configFrom(f: LoyaltyForm, base: LoyaltyConfig): LoyaltyConfig |
   const m = /^\s*(\d{1,2}):(\d{2})\s*$/.exec(f.dayEnds);
   const cutoff = m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
   if (!(m && Number(m[2]) < 60 && cutoff >= 0 && cutoff <= 720)) return "dayEnds";
+  const piecePoints = num(f.piecePoints);
+  if (!(Number.isInteger(piecePoints) && piecePoints >= 1 && piecePoints <= 1_000_000)) return "piecePoints";
+  const piecesPerStamp = num(f.piecesPerStamp);
+  if (!(Number.isInteger(piecesPerStamp) && piecesPerStamp >= 2 && piecesPerStamp <= 24)) return "piecesPerStamp";
 
   return {
     ...base,
@@ -100,6 +109,7 @@ export function configFrom(f: LoyaltyForm, base: LoyaltyConfig): LoyaltyConfig |
       qualifyingMinor: Math.round(minOrder * 100),
       freezesPerMonth: freezes,
     },
+    stamps: { piecePoints, piecesPerStamp },
   };
 }
 
@@ -116,6 +126,7 @@ export function changedFields(before: LoyaltyConfig | null, after: LoyaltyConfig
   if (!same(before.streak, after.streak)) out.push("Streak");
   if (before.dayCutoffMinutes !== after.dayCutoffMinutes || before.timezone !== after.timezone) out.push("Business day");
   if (!same(before.eligibility, after.eligibility)) out.push("Eligible spending");
+  if (!same(stampRules(before), stampRules(after))) out.push("Stamps");
   if (!same(before.levelThresholds, after.levelThresholds) || !same(before.ranks, after.ranks)) out.push("Levels and ranks");
   return out;
 }
@@ -442,4 +453,47 @@ export function setLoyaltyProgram(id: string | null) {
 /** A loyalty API path for the program picked on the Loyalty page. */
 export function lp(path: string): string {
   return program ? `${path}${path.includes("?") ? "&" : "?"}program=${encodeURIComponent(program)}` : path;
+}
+
+/* ----- stamp passport designs: mirrors loyalty-stamps.ts in apps/api ----- */
+
+/** The designs the guest app draws; any other key shows as a plain stamp. */
+export const STAMP_ARTS = ["qaitbay", "tram", "bridge", "library"] as const;
+
+export interface StampRow {
+  id: string;
+  name: { en: string; ar: string };
+  art: string;
+  /** 0-based piece indexes in the order they appear. */
+  revealOrder: number[] | null;
+  status: "active" | "archived";
+  sort: number;
+}
+
+export interface StampForm {
+  nameEn: string;
+  nameAr: string;
+  art: string;
+  /** Pieces in the order they appear, counted from 1, like "5, 6, 2, 3, 4, 1"; empty for 1, 2, 3… */
+  order: string;
+  status: StampRow["status"];
+}
+
+export type StampProblem = "name" | "art" | "order";
+
+export const emptyStamp = (): StampForm => ({ nameEn: "", nameAr: "", art: "qaitbay", order: "", status: "active" });
+
+export const stampToForm = (r: StampRow): StampForm => ({ nameEn: r.name.en, nameAr: r.name.ar, art: r.art, order: r.revealOrder ? r.revealOrder.map((i) => i + 1).join(", ") : "", status: r.status });
+
+/** The body to save, or what's wrong. The order must list each piece once (1 to `pieces`). */
+export function stampFrom(f: StampForm, pieces: number, sort = 0): Record<string, unknown> | StampProblem {
+  if (!f.nameEn.trim() || !f.nameAr.trim()) return "name";
+  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(f.art.trim())) return "art";
+  let revealOrder: number[] | null = null;
+  if (f.order.trim()) {
+    const list = f.order.split(/[\s,،;]+/).filter(Boolean).map((x) => (/^\d+$/.test(x) ? Number(x) - 1 : NaN));
+    if (list.length !== pieces || new Set(list).size !== pieces || list.some((i) => !(i >= 0 && i < pieces))) return "order";
+    revealOrder = list;
+  }
+  return { name: { en: f.nameEn.trim(), ar: f.nameAr.trim() }, art: f.art.trim(), revealOrder, status: f.status, sort };
 }
