@@ -1,12 +1,12 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { formatMoney } from "@menu/core";
-import type { LoyaltyAnswer } from "./api";
+import type { LoyaltyState } from "./loyalty";
 import { useI18n } from "./i18n";
 import { count, dropShare, isOn, levelShare, textOn, times } from "./loyalty";
 import { colors, radius } from "./theme";
 import { Shimmer } from "./motion";
-import { Body, Heading, Strong, ui } from "./ui";
+import { Body, Button, Heading, Strong, ui } from "./ui";
 
 /** A plain bar that fills from the reading start: the right in Arabic, the left in English. */
 export function Meter({ share, color, label }: { share: number; color: string; label: string }) {
@@ -23,7 +23,7 @@ export function Meter({ share, color, label }: { share: number; color: string; l
  * spending toward the next drop, and the streak's multiplier. Opens the rewards screen. Before the
  * program is switched on (or offline on first open) it keeps the "coming soon" card.
  */
-export function LoyaltyCard({ loyalty, link = true }: { loyalty: LoyaltyAnswer | null; link?: boolean }) {
+export function LoyaltyCard({ loyalty, link = true, retry }: { loyalty: LoyaltyState; link?: boolean; retry?: () => void }) {
   const { t, lang } = useI18n();
   if (loyalty === null) {
     return (
@@ -41,6 +41,7 @@ export function LoyaltyCard({ loyalty, link = true }: { loyalty: LoyaltyAnswer |
       </View>
     );
   }
+  if (loyalty === "error") return <View style={styles.card}><Body>{t.offline}</Body>{retry && <Button label={t.retry} onPress={retry} />}</View>;
   if (!isOn(loyalty)) {
     return (
       <View style={styles.card}>

@@ -19,7 +19,7 @@ import { orderedChallenges, unseenDone, useChallenges } from "../src/challenges"
 import { ChallengeRow } from "../src/Challenges";
 import { InboxRow } from "../src/InboxRow";
 import { useSession } from "../src/session";
-import { Rise } from "../src/motion";
+import { Rise, Shimmer } from "../src/motion";
 import { colors, radius } from "../src/theme";
 import { Back, Body, Button, Heading, Strong } from "../src/ui";
 
@@ -34,7 +34,7 @@ import { Back, Body, Button, Heading, Strong } from "../src/ui";
 export default function RewardsScreen() {
   const { t, lang, rtl } = useI18n();
   const insets = useSafeAreaInsets();
-  const loyalty = useLoyalty();
+  const { loyalty, retry } = useLoyalty();
   const on = isOn(loyalty) ? loyalty : null;
   const { token } = useSession();
   const { from } = useLocalSearchParams<{ from?: string }>();
@@ -96,7 +96,7 @@ export default function RewardsScreen() {
     <View style={[styles.screen, { direction: rtl ? "rtl" : "ltr" }]}>
       <ScrollView contentContainerStyle={[styles.body, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 32 }]}>
         <Back />
-        {on?.passport ? (
+        {loyalty === null ? <PassportSkeleton /> : on?.passport ? (
           <View style={styles.passport}>
             <View style={styles.headRow}>
               <Heading style={styles.passportTitle}>{t.passport}</Heading>
@@ -127,7 +127,7 @@ export default function RewardsScreen() {
             <SoundsRow />
           </View>
         ) : (
-          <LoyaltyCard loyalty={loyalty} link={false} />
+          <LoyaltyCard loyalty={loyalty} link={false} retry={retry} />
         )}
 
         {on && (
@@ -219,6 +219,45 @@ export default function RewardsScreen() {
           </View>
         )}
       </Sheet>
+    </View>
+  );
+}
+
+/** Mirrors the passport's heading, token balance, stamp, progress, streak and book while loading. */
+function PassportSkeleton() {
+  const { t } = useI18n();
+  return (
+    <View style={styles.passport} accessible accessibilityLabel={t.loyaltyLoading}>
+      <View style={styles.headRow}>
+        <Shimmer style={{ width: 170, height: 34, borderRadius: 8 }} />
+        <Shimmer style={{ width: 100, height: 28, borderRadius: 14 }} />
+      </View>
+      <View style={[styles.line, styles.fact, styles.tokensRow]}>
+        <View style={{ flex: 1, gap: 8 }}>
+          <Shimmer style={{ width: 140, height: 18, borderRadius: 6 }} />
+          <Shimmer style={{ width: 180, height: 13, borderRadius: 6 }} />
+        </View>
+        <Shimmer style={{ width: 45, height: 32, borderRadius: 6 }} />
+      </View>
+      <Shimmer style={{ width: 120, height: 14, borderRadius: 6 }} />
+      <View style={styles.bigStamp}>
+        <Shimmer style={{ width: 230, height: 284, borderRadius: 10 }} />
+      </View>
+      <View style={styles.headRow}>
+        <Shimmer style={{ width: 140, height: 24, borderRadius: 6 }} />
+        <Shimmer style={{ width: 75, height: 14, borderRadius: 6 }} />
+      </View>
+      <Shimmer style={{ width: "100%", height: 10, borderRadius: 5 }} />
+      <Shimmer style={{ width: "70%", height: 14, borderRadius: 6 }} />
+      <View style={[styles.line, styles.fact]}>
+        <Shimmer style={{ width: 92, height: 62, borderRadius: 10 }} />
+        <View style={{ flex: 1, gap: 8 }}>
+          <Shimmer style={{ width: "70%", height: 20, borderRadius: 6 }} />
+          <Shimmer style={{ width: "90%", height: 14, borderRadius: 6 }} />
+        </View>
+      </View>
+      <Shimmer style={{ width: 140, height: 24, borderRadius: 6 }} />
+      <Shimmer style={{ width: 140, height: 170, borderRadius: 8 }} />
     </View>
   );
 }

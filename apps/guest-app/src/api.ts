@@ -193,10 +193,10 @@ export interface CodeSent {
 
 const accountUrl = (path: string) => `${config.apiBaseUrl}/public/brands/${encodeURIComponent(config.brandSlug)}${path}`;
 
-async function sendJson<T>(method: string, url: string, body: unknown, token?: string | null): Promise<T> {
+async function sendJson<T>(method: string, url: string, body: unknown, token?: string | null, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json" };
   if (token) headers.authorization = `Bearer ${token}`;
-  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
   const json = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
   if (!res.ok) throw new ApiError(res.status, json?.error ?? `HTTP ${res.status}`);
   return json as T;
@@ -268,7 +268,7 @@ export interface Passport {
 /** Before the program is switched on the API answers { enabled: false } alone (or 404 while the module is off). */
 export type LoyaltyAnswer = Loyalty | { enabled: false };
 
-export const fetchLoyalty = (token: string, lang: "ar" | "en") => sendJson<LoyaltyAnswer>("GET", accountUrl(`/me/loyalty?lang=${lang}`), undefined, token);
+export const fetchLoyalty = (token: string, lang: "ar" | "en", signal?: AbortSignal) => sendJson<LoyaltyAnswer>("GET", accountUrl(`/me/loyalty?lang=${lang}`), undefined, token, signal);
 
 /* ----- rewards marketplace: mirrors guestRewards and the redemption routes in apps/api ----- */
 

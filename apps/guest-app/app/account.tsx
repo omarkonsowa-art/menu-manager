@@ -24,7 +24,7 @@ export default function AccountScreen() {
   const insets = useSafeAreaInsets();
   const session = useSession();
   const who = session.customer ?? { name: null, phone: null };
-  const loyalty = useLoyalty();
+  const { loyalty, retry } = useLoyalty();
 
   const reorder = (o: PastOrder) => {
     store.queueReorder(o.lines);
@@ -111,7 +111,7 @@ export default function AccountScreen() {
         />
 
         <View style={styles.points}>
-          <LoyaltyCard loyalty={loyalty} />
+          <LoyaltyCard loyalty={loyalty} retry={retry} />
         </View>
         {isOn(loyalty) && <InboxRow />}
         <Button
