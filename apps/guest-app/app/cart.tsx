@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -16,6 +16,7 @@ import { followOrder } from "../src/push";
 import { hasEmbeddedPaymob, PaymobCardView, payWithPaymob, type PaymobKeys } from "../src/paymob";
 import { colors, radius } from "../src/theme";
 import { Receipt } from "../src/receipt";
+import { Sheet } from "../src/sheet";
 import { priceLines } from "../src/store";
 import { Back, Body, Button, Field, Heading, Strong, ui } from "../src/ui";
 
@@ -161,12 +162,13 @@ export default function OrderScreen() {
   /** "−EGP 50"; in Arabic the minus stays on its number ("‎−50 ج.م"). */
   const off = (v: number) => (lang === "ar" ? money(v).replace(/^([\d.]+)/, "\u2066−$1\u2069") : `−${money(v)}`);
 
-  const place = async () => {
+  /** Places the order, or starts paying online; how is the receipt's choice unless given (Add card). */
+  const place = async (how: { method: "cash" | PayMethod; cardId: string | null } = { method: paying, cardId }) => {
     const missing = !name.trim() ? t.needName : phone.replace(/\D/g, "").length < 7 ? t.needPhone : channel === "delivery" && !address ? t.needAddress : null;
     if (missing) return setProblem(missing);
     setSending(true);
     setProblem(null);
-    if (online) return void payOnline();
+    if (how.method !== "cash" && methods.includes(how.method)) return void payOnline(how.method, how.cardId);
     const r = await placeOrder(branch.token, body(true), session);
     setSending(false);
     if (!r.ok) {
@@ -207,15 +209,15 @@ export default function OrderScreen() {
    * sheet, which comes back to mabroom://payment. Either way the server decides whether it's paid, and
    * the cart stays until it is.
    */
-  const payOnline = async () => {
-    const r = await startPayment(branch.token, body(true), paying as PayMethod, session, paying === "card" ? cardId : null);
+  const payOnline = async (method: PayMethod, card: string | null) => {
+    const r = await startPayment(branch.token, body(true), method, session, method === "card" ? card : null);
     if (!r.ok) {
       setSending(false);
       if (reward) market.reload();
       return setProblem(r.error ?? t.failed);
     }
     const embed = r.data.embed?.provider === "paymob" ? r.data.embed : null;
-    if (embed && paying === "card" && hasEmbeddedPaymob) {
+    if (embed && method === "card" && hasEmbeddedPaymob) {
       // Card: Paymob's fields open here on the page, with their own Pay button (onCard below).
       setSending(false);
       return setCardPay({ paymentId: r.data.paymentId, keys: embed });
@@ -275,6 +277,11 @@ export default function OrderScreen() {
     setPaying(m);
     setCardId(id);
     setChoosing(false);
+  };
+  /** Add card: closes the sheet and opens the card fields to type a new one (saved for next time when ticked). */
+  const addCard = () => {
+    choose("card", null);
+    if (!blocked) void place({ method: "card", cardId: null });
   };
   const forget = async (c: SavedCard) => {
     if (!session) return;
@@ -392,17 +399,13 @@ export default function OrderScreen() {
       </View>
 
       {/* Change on the receipt's payment row: cash, the saved cards, a new card, Apple Pay. */}
-      <Modal visible={choosing} transparent animationType="slide" onRequestClose={() => setChoosing(false)}>
-        <Pressable style={styles.sheetShade} onPress={() => setChoosing(false)} accessibilityLabel={t.choosePay} />
-        <View style={[styles.sheet, { paddingBottom: insets.bottom + 16, direction: rtl ? "rtl" : "ltr" }]}>
-          <Heading style={styles.sheetTitle}>{t.choosePay}</Heading>
+      <Sheet visible={choosing} onClose={() => setChoosing(false)} title={t.choosePay}>
           {(
             [
               { key: "cash", method: "cash", id: null, icon: ICONS.cash, name: cashLabel, sub: null },
               ...(methods.includes("card")
                 ? [
                     ...cards.map((c) => ({ key: c.id, method: "card", id: c.id, icon: ICONS.card, name: t.cardEnding(c.last4), sub: expiry(c), saved: c })),
-                    { key: "new", method: "card", id: null, icon: ICONS.newCard, name: t.newCard, sub: t.newCardHow },
                   ]
                 : []),
               ...(methods.includes("apple_pay") ? [{ key: "apple", method: "apple_pay", id: null, icon: null, name: t.payApple, sub: null }] : []),
@@ -427,8 +430,14 @@ export default function OrderScreen() {
               </View>
             );
           })}
-        </View>
-      </Modal>
+          {/* A new card isn't a choice to tick: Add card opens Paymob's card fields straight away (Omar, 16 Dec). */}
+          {methods.includes("card") && (
+            <Pressable accessibilityRole="button" onPress={addCard} style={styles.addCard}>
+              <Image source={ICONS.newCard} style={styles.optionIcon} />
+              <Strong style={styles.addCardText}>{t.addCard}</Strong>
+            </Pressable>
+          )}
+      </Sheet>
     </KeyboardAvoidingView>
   );
 }
@@ -452,9 +461,8 @@ const styles = StyleSheet.create({
   warn: { color: colors.tomato, fontSize: 14 },
   rewardRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
   link: { color: colors.forest, fontSize: 14, textDecorationLine: "underline" },
-  sheetShade: { flex: 1, backgroundColor: "rgba(20,17,15,0.35)" },
-  sheet: { backgroundColor: colors.cream, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, paddingHorizontal: 16, paddingTop: 18 },
-  sheetTitle: { fontSize: 20, marginBottom: 6 },
+  addCard: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12, marginTop: 14, minHeight: 54, borderRadius: radius.pill, backgroundColor: colors.forest },
+  addCardText: { color: colors.cream },
   option: { flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
   optionMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14 },
   optionIcon: { width: 48, height: 34 },
