@@ -9,33 +9,47 @@ import { useSession } from "./session";
  * tokens land when an order is delivered, so Home picks them up on the way back). Keeps the last
  * answer when offline. null until the first answer; { enabled: false } while the program is off.
  */
-export function useLoyalty(): LoyaltyAnswer | null {
-  const { token } = useSession();
+export type LoyaltyState = LoyaltyAnswer | null | "error";
+
+export function useLoyalty(): { loyalty: LoyaltyState; retry: () => void } {
+  const { token, ready } = useSession();
   const { lang } = useI18n();
-  const [answer, setAnswer] = useState<LoyaltyAnswer | null>(null);
+  const [answer, setAnswer] = useState<LoyaltyState>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => { setAnswer(null); setAttempt((n) => n + 1); }, []);
   useFocusEffect(
     useCallback(() => {
-      if (!token) return;
+      if (!token) { if (ready) setAnswer("error"); return; }
       let live = true;
-      fetchLoyalty(token, lang).then(
-        (a) => live && setAnswer(a),
+      let timedOut = false;
+      const controller = new AbortController();
+      // A request may never settle after a rapid screen transition or a network interruption.
+      // Bound it, and show a retry instead of leaving the screen loading indefinitely.
+      const timeout = setTimeout(() => {
+        if (!live) return;
+        timedOut = true;
+        controller.abort();
+        setAnswer((previous) => previous && previous !== "error" ? previous : "error");
+      }, 10000);
+      fetchLoyalty(token, lang, controller.signal).then(
+        (a) => live && !timedOut && setAnswer(a),
         (err) => {
           if (!live) return;
-          // A failed first request must not leave the shimmer running indefinitely. Keep an
-          // already loaded answer on transient errors, as before.
           if (err instanceof ApiError && err.status === 404) setAnswer({ enabled: false });
-          else setAnswer((previous) => previous ?? { enabled: false });
+          else setAnswer((previous) => previous && previous !== "error" ? previous : "error");
         },
-      );
+      ).finally(() => clearTimeout(timeout));
       return () => {
         live = false;
+        clearTimeout(timeout);
+        controller.abort();
       };
-    }, [token, lang]),
+    }, [token, lang, ready, attempt]),
   );
-  return answer;
+  return { loyalty: answer, retry };
 }
 
-export const isOn = (a: LoyaltyAnswer | null): a is Loyalty => !!a && a.enabled;
+export const isOn = (a: LoyaltyState): a is Loyalty => !!a && a !== "error" && a.enabled;
 
 /** "×1.25" for 125, "×3" for 300. */
 export const times = (pct: number) => `×${String(Math.round(pct) / 100)}`;
