@@ -245,7 +245,24 @@ export interface Loyalty {
   };
   streak: { days: number; today: boolean; activePct: number; nextPct: number; topPct: number; longest: number; freezesLeft: number; qualifyingMinor: number };
   rewardRateBp: number;
+  /** The stamp passport (missing from servers before it shipped). Mirrors passportOf in apps/api/src/loyalty-stamps.ts. */
+  passport?: Passport;
   history: { orderId: string; orderRef: string | null; day: string; eligibleMinor: number; multiplierPct: number; baseXp: number; xp: number; tokens: number; rewardMinor: number; reversed: boolean }[];
+}
+
+export interface Passport {
+  piecePoints: number;
+  piecesPerStamp: number;
+  /** The stamp being filled (1 for the first). */
+  stampNumber: number;
+  pieces: number;
+  pointsIntoPiece: number;
+  /** Points still needed for the next piece (more than piecePoints after a refund). */
+  pointsToNext: number;
+  /** The current stamp's design and the order its pieces appear in; its name stays a mystery. */
+  current: { art: string; revealOrder: number[] } | null;
+  /** Finished stamps, newest first. */
+  book: { number: number; name: { en: string; ar: string } | null; art: string | null; completedAt: string }[];
 }
 
 /** Before the program is switched on the API answers { enabled: false } alone (or 404 while the module is off). */
@@ -342,7 +359,7 @@ export const markChallengesSeen = (token: string, ids: string[]) => sendJson<{ o
 
 /* ----- notifications: mirrors guestNotices and noticePrefs in apps/api/src/loyalty-notify.ts ----- */
 
-export type NoticeKind = "tokens" | "level" | "rank" | "badge" | "challenge" | "expiring";
+export type NoticeKind = "tokens" | "level" | "rank" | "badge" | "challenge" | "expiring" | "stamp";
 export interface GuestNotice {
   id: string;
   kind: NoticeKind;

@@ -76,7 +76,7 @@ export default function InboxScreen() {
       setBusy(false);
     }
   };
-  const kindLabel: Record<NoticeKind, string> = { tokens: t.kindTokens, level: t.kindLevel, rank: t.kindRank, badge: t.kindBadge, challenge: t.kindChallenge, expiring: t.kindExpiring };
+  const kindLabel: Record<NoticeKind, string> = { tokens: t.kindTokens, level: t.kindLevel, rank: t.kindRank, badge: t.kindBadge, challenge: t.kindChallenge, expiring: t.kindExpiring, stamp: t.kindStamp };
   const quietLabel: Record<QuietChoice, string> = { night: t.quietNight, late: t.quietLate, none: t.quietNone };
   const quiet = prefs ? quietChoice(prefs) : null;
 

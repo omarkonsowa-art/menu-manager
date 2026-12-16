@@ -58,7 +58,7 @@ export function LoyaltyCard({ loyalty, link = true }: { loyalty: LoyaltyAnswer |
       <View style={styles.block}>
         <View style={styles.row}>
           <Strong>{t.level(level.level)}</Strong>
-          <Body style={styles.num}>{`${count(level.xp)} XP`}</Body>
+          <Body style={styles.num}>{t.pointsCount(count(level.xp))}</Body>
         </View>
         <Meter share={levelShare(level)} color={colors.kiwi} label={levelLine} />
         <Body style={styles.muted}>{levelLine}</Body>

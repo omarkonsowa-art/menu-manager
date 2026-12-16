@@ -12,8 +12,9 @@ import { livePropsFrom } from "../src/live/props";
 import { isActive, useStore, type PastOrder } from "../src/store";
 import { colors, radius } from "../src/theme";
 import { Body, Button, Heading, Strong, ui } from "../src/ui";
-import { useLoyalty } from "../src/loyalty";
+import { isOn, useLoyalty } from "../src/loyalty";
 import { LoyaltyCard } from "../src/LoyaltyCard";
+import { StampCard } from "../src/Passport";
 import { useAchievements, unseen } from "../src/achievements";
 import { NewBadge } from "../src/Badges";
 import { unseenDone, useChallenges } from "../src/challenges";
@@ -84,7 +85,7 @@ export default function HomeScreen() {
           ) : null}
 
           <Rise delay={80}>
-            <LoyaltyCard loyalty={loyalty} />
+            {isOn(loyalty) && loyalty.passport ? <StampCard p={loyalty.passport} /> : <LoyaltyCard loyalty={loyalty} />}
           </Rise>
 
           {banners.length > 0 && (
