@@ -88,7 +88,7 @@ function Barcode() {
   );
 }
 
-export function Receipt({ title, subtitle, lines, rows, total, where, pay, footer }: { title: string; subtitle: string[]; lines: ReceiptLine[]; rows: ReceiptRow[]; total: ReceiptRow; where?: ReceiptWhere; pay?: ReceiptWhere; footer: string }) {
+export function Receipt({ title, logo, subtitle, lines, rows, total, where, pay, footer }: { title: string; /** Printed at the top instead of the title text (the brand logo in black, Omar 16 Dec). */ logo?: ImageSourcePropType; subtitle: string[]; lines: ReceiptLine[]; rows: ReceiptRow[]; total: ReceiptRow; where?: ReceiptWhere; pay?: ReceiptWhere; footer: string }) {
   const { lang, font, rtl } = useI18n();
   const type: TextStyle = { fontFamily: lang === "ar" ? font.body : MONO, color: INK };
   const bold: TextStyle = { fontFamily: lang === "ar" ? font.bodyBold : MONO, fontWeight: lang === "ar" ? undefined : "700", color: INK };
@@ -107,7 +107,7 @@ export function Receipt({ title, subtitle, lines, rows, total, where, pay, foote
     <View style={styles.wrap}>
       <Teeth />
       <View style={styles.paper}>
-        <Text style={[bold, styles.title, upper]}>{title}</Text>
+        {logo ? <Image source={logo} style={styles.logo} resizeMode="contain" accessibilityLabel={title} /> : <Text style={[bold, styles.title, upper]}>{title}</Text>}
         {subtitle.map((s) => (
           <Text key={s} style={[type, styles.center, styles.small]}>
             {s}
@@ -186,6 +186,7 @@ const styles = StyleSheet.create({
   toothUp: { marginTop: TOOTH / 2 - 1 },
   toothDown: { marginTop: -TOOTH / 2 - 1 },
   title: { fontSize: 22, textAlign: "center" },
+  logo: { width: 120, height: 76, alignSelf: "center", marginBottom: 2 },
   center: { textAlign: "center" },
   text: { fontSize: 15 },
   small: { fontSize: 13, color: "#5E554C" },

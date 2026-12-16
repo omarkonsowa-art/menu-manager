@@ -22,6 +22,7 @@ import { priceLines } from "../src/store";
 import { Back, Body, Button, Field, Heading, Strong, ui } from "../src/ui";
 
 const CONTACT_KEY = "contact";
+const LOGO_INK = require("../assets/logo-ink.png");
 /** How the guest paid last time on this phone: the order page starts there (Omar, 16 Dec). */
 const LAST_PAY_KEY = "last-pay";
 type LastPay = { method: "cash" | PayMethod; cardId?: string | null };
@@ -330,6 +331,7 @@ export default function OrderScreen() {
 
         <Receipt
           title={snap.brand.name[lang] || snap.brand.name.en}
+          logo={LOGO_INK}
           subtitle={[branch.name[lang] || branch.name.en, when]}
           lines={receiptLines}
           rows={[
@@ -399,7 +401,7 @@ export default function OrderScreen() {
             <Body style={styles.applePayText}>{"\uF8FF"}Pay</Body>
           </Pressable>
         ) : (
-          <Button label={online ? t.toPay : t.place} onPress={() => void place()} disabled={blocked} />
+          <Button label={t.place} onPress={() => void place()} disabled={blocked} />
         )}
       </View>
 

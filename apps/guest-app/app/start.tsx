@@ -151,7 +151,7 @@ export default function StartScreen() {
             <Body style={styles.muted}>{t.checking}</Body>
           </View>
         ) : (
-          <Button label={t.startOrder} trailing={target ? target.name[lang] || target.name.en : undefined} onPress={go} disabled={!target} />
+          <Button label={t.startOrder} onPress={go} disabled={!target} />
         )}
       </View>
     </View>
