@@ -32,7 +32,7 @@ export default function HomeScreen() {
   const banners = useBanners();
   const active = store.orders.filter((o) => isActive(o));
   const last = store.orders[0];
-  const loyalty = useLoyalty();
+  const { loyalty, retry } = useLoyalty();
   const badges = useAchievements();
   const fresh = unseen(badges.list);
   const challenges = useChallenges();
@@ -85,7 +85,7 @@ export default function HomeScreen() {
           ) : null}
 
           <Rise delay={80}>
-            {isOn(loyalty) && loyalty.passport ? <StampCard p={loyalty.passport} /> : <LoyaltyCard loyalty={loyalty} />}
+            {isOn(loyalty) && loyalty.passport ? <StampCard p={loyalty.passport} /> : <LoyaltyCard loyalty={loyalty} retry={retry} />}
           </Rise>
 
           {banners.length > 0 && (
