@@ -112,7 +112,7 @@ export default function HomeScreen() {
       {/* Start order stays pinned to the bottom (Omar, 15 Dec). */}
       <View style={[styles.startBar, { paddingBottom: insets.bottom + 12 }]}>
         <Rise delay={200}>
-          <Button label={t.startOrder} onPress={() => router.push("/start")} style={styles.start} />
+          <Button label={t.orderNow} onPress={() => router.push("/start")} style={styles.start} />
         </Rise>
       </View>
     </View>

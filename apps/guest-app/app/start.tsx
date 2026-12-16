@@ -151,7 +151,7 @@ export default function StartScreen() {
             <Body style={styles.muted}>{t.checking}</Body>
           </View>
         ) : (
-          <Button label={t.seeMenu} trailing={target ? target.name[lang] || target.name.en : undefined} onPress={go} disabled={!target} />
+          <Button label={t.startOrder} trailing={target ? target.name[lang] || target.name.en : undefined} onPress={go} disabled={!target} />
         )}
       </View>
     </View>
@@ -182,6 +182,6 @@ const styles = StyleSheet.create({
   nameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   badge: { backgroundColor: colors.sunshine, color: colors.ink, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 1, overflow: "hidden", fontSize: 11 },
   dashed: { marginTop: 12 },
-  bar: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12, backgroundColor: colors.cream, borderTopWidth: 2, borderTopColor: colors.ink },
+  bar: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12, backgroundColor: colors.cream },
   checking: { minHeight: 54, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
 });
