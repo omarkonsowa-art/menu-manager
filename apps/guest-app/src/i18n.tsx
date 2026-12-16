@@ -92,7 +92,7 @@ const en = {
   newOrder: "Back home",
   // home
   hi: "Hungry? We're ready",
-  startOrder: "Start order",
+  startOrder: "Start Order",
   orderNow: "Order",
   branchLocation: "Branch location",
   activeTag: "Your order",
