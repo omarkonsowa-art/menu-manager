@@ -20,7 +20,10 @@
     },
     "extra": {
       "liveUrl": "https://admin.crumblabs.app",
-      "stagingUrl": "https://admin-test.crumblabs.app"
+      "stagingUrl": "https://admin-test.crumblabs.app",
+      "eas": {
+        "projectId": "d5fc692c-d217-401e-8916-e46a481c86f1"
+      }
     }
   }
 }

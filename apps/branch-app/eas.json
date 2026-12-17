@@ -1,7 +1,7 @@
 {
   "cli": { "version": ">= 16.0.0", "appVersionSource": "local" },
   "build": {
-    "tablet": { "android": { "buildType": "apk" }, "distribution": "internal" },
-    "production": { "android": { "buildType": "app-bundle" } }
+    "tablet": { "android": { "buildType": "apk", "image": "sdk-58" }, "distribution": "internal" },
+    "production": { "android": { "buildType": "app-bundle", "image": "sdk-58" } }
   }
 }
