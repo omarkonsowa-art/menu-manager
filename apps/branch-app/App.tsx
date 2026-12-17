@@ -100,7 +100,8 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar hidden />
-      <SafeAreaView style={styles.fill} edges={["left", "right"]}>
+      <SafeAreaView style={styles.fill} edges={["left", "right", "bottom"]}>
+        <View style={styles.fill}>
         {chrome > 0 && chrome < MIN_CHROME ? (
           <View style={[styles.fill, styles.old]}>
             <Text style={styles.title}>This device's web view is too old</Text>
@@ -134,7 +135,10 @@ export default function App() {
         ) : (
           <ActivityIndicator style={styles.fill} />
         )}
-        <Pressable accessibilityLabel="Crumb Branch settings" onLongPress={() => setMenu(true)} delayLongPress={1500} style={styles.corner} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Crumb Branch settings" onPress={() => setMenu(true)} style={styles.corner}>
+          <Text style={styles.cornerText}>⚙</Text>
+        </Pressable>
+        </View>
       </SafeAreaView>
       <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)}>
         <Pressable style={styles.backdrop} onPress={() => setMenu(false)}>
@@ -164,8 +168,8 @@ function Choice({ label, onPress }: { label: string; onPress: () => void }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: "#f3eee6" },
-  // Hold the bottom-left corner for a second and a half to switch live and staging.
-  corner: { position: "absolute", left: 0, bottom: 0, width: 44, height: 44 },
+  corner: { position: "absolute", left: 8, bottom: 8, width: 44, height: 44, borderRadius: 22, backgroundColor: "#211c18", alignItems: "center", justifyContent: "center", zIndex: 10, elevation: 10 },
+  cornerText: { color: "#fff", fontSize: 23 },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)", alignItems: "center", justifyContent: "center" },
   sheet: { backgroundColor: "#fbf8f2", borderRadius: 12, padding: 20, minWidth: 320, gap: 8 },
   title: { fontSize: 18, fontWeight: "700", color: "#211c18" },

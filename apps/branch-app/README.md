@@ -16,7 +16,7 @@ address to set. The page sees it as `crumbBranch.builtIn = { paper: 58 }`.
 
 The V2 runs Android 7.1. The dashboard needs Android System WebView 111 or newer (the newest for
 Android 7 is 119). If the device's is older, the app says so instead of showing a blank page:
-update "Android System WebView" from the SUNMI App Store. Hold the bottom-left corner to see the
+update "Android System WebView" from the SUNMI App Store. Tap the bottom-left settings button to see the
 WebView version and whether the built-in printer was found.
 
 ## Build an APK to install on a tablet
@@ -35,5 +35,5 @@ the build page and open it on the tablet (allow "install unknown apps" once).
 ## On the tablet
 
 - Sign in once; the app remembers it.
-- Hold the bottom-left corner for 1.5 s to switch live / staging or reload.
+- Tap the bottom-left settings button to switch live / staging or reload.
 - Pin the app (Android "App pinning") so staff can't leave it by accident.
